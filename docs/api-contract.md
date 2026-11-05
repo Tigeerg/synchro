@@ -52,6 +52,72 @@ registration returns `403`.
 type Model = { id: string; name: string; provider: string };
 ```
 
+## Presets and agents
+
+Built-in catalog, read-only in Step 2.1. All endpoints require auth.
+
+```ts
+type Preset = {
+  key: string;
+  name: string;
+  description: string;
+  instructions: string;
+  default_agent_keys: string[];
+};
+type Agent = {
+  key: string;
+  name: string;
+  description: string;
+  model_tier: "reasoning" | "code" | "fast" | "analysis";
+  skills: string[];
+};
+```
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/presets` | `{items: Preset[]}` |
+| GET | `/agents` | `{items: Agent[]}` |
+
+## Projects
+
+```ts
+type Project = {
+  id: string;
+  name: string;
+  description: string | null;
+  preset_key: string;
+  default_agent_key: string;
+  agent_keys: string[];
+  conversation_count: number;
+  created_at: string;
+  updated_at: string;
+};
+type ProjectDetail = Project & { preset: Preset; agents: Agent[] };
+type ProjectCreate = {
+  name: string;
+  description?: string | null;
+  preset_key: string;
+  agent_keys?: string[];
+  default_agent_key?: string;
+};
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/projects` | — | `{items: Project[]}` |
+| POST | `/projects` | `ProjectCreate` | `201 ProjectDetail` |
+| GET | `/projects/{id}` | — | `ProjectDetail` |
+| PATCH | `/projects/{id}` | `Partial<ProjectCreate>` | `ProjectDetail` |
+| DELETE | `/projects/{id}` | — | `204` |
+
+Deleting a project does not delete its conversations: they become ordinary hub chats and
+their composed `system_prompt` is cleared.
+
+`conversation_count` counts active (non-archived) project conversations only. Repeating the
+current `preset_key` in PATCH is a no-op for the role set. A real preset change without
+`agent_keys` resets roles to the new preset defaults, recomposes prompts of all project
+conversations and reassigns chats whose role left the project to the default role.
+
 ## Conversations
 
 ```ts
@@ -66,6 +132,9 @@ type Conversation = {
   archived: boolean;
   tags: Tag[];
   message_count: number;
+  project_id: string | null;
+  agent_key: string | null;
+  project_name: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -73,10 +142,10 @@ type Conversation = {
 
 | Method | Path | Body / query | Response |
 |---|---|---|---|
-| GET | `/conversations` | `q?, pinned?, archived?, tag_id?, model?, limit?, offset?` | `{items: Conversation[], total: number}` |
-| POST | `/conversations` | `{title?, model?, system_prompt?}` | `201 Conversation` |
+| GET | `/conversations` | `q?, pinned?, archived?, tag_id?, model?, project_id?, limit?, offset?` | `{items: Conversation[], total: number}` |
+| POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?}` | `201 Conversation` |
 | GET | `/conversations/{id}` | — | `Conversation` |
-| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, pinned?, archived?}` | `Conversation` |
+| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, agent_key?, pinned?, archived?}` | `Conversation` |
 | DELETE | `/conversations/{id}` | — | `204` |
 | PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
 | PUT | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
@@ -84,6 +153,10 @@ type Conversation = {
 
 `q` searches the title and message text (case-insensitive substring). `archived` defaults
 to `false`; pass `archived=true` to see the archive. `pinned=true` filters pinned only.
+
+For a project conversation the server always composes `system_prompt` from the project
+preset and role: a client-supplied `system_prompt` is ignored on create and PATCH, and
+changing `agent_key` recomposes it.
 
 ## Messages and streaming
 

@@ -10,7 +10,8 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { conversationsApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
-import type { Conversation, Model, Tag } from '../api/types'
+import type { Agent, Conversation, Model, Preset, Tag } from '../api/types'
+import { useCatalog } from '../hooks/useCatalog'
 import {
   EMPTY_FILTERS,
   useConversations,
@@ -40,6 +41,11 @@ interface WorkspaceContextValue {
   modelsLoading: boolean
   modelsError: string | null
   refreshModels: () => Promise<void>
+  presets: Preset[]
+  agents: Agent[]
+  catalogLoading: boolean
+  catalogError: string | null
+  refreshCatalog: () => Promise<void>
   startNewChat: () => Promise<void>
   creatingChat: boolean
   createError: string | null
@@ -56,6 +62,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
   const conversationsState = useConversations(filters)
   const tagsState = useTags()
   const modelsState = useModels()
+  const catalogState = useCatalog()
   const navigate = useNavigate()
 
   const setFilters = useCallback((patch: Partial<ConversationFilters>): void => {
@@ -105,12 +112,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       modelsLoading: modelsState.loading,
       modelsError: modelsState.error,
       refreshModels: modelsState.refresh,
+      presets: catalogState.presets,
+      agents: catalogState.agents,
+      catalogLoading: catalogState.loading,
+      catalogError: catalogState.error,
+      refreshCatalog: catalogState.refresh,
       startNewChat,
       creatingChat,
       createError,
       clearCreateError: () => setCreateError(null),
     }),
-    [conversationsState, createError, creatingChat, filters, modelsState, setFilters, startNewChat, tagsState],
+    [
+      catalogState,
+      conversationsState,
+      createError,
+      creatingChat,
+      filters,
+      modelsState,
+      setFilters,
+      startNewChat,
+      tagsState,
+    ],
   )
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>

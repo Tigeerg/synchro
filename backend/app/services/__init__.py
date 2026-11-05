@@ -28,8 +28,17 @@ from app.services.errors import (
     ForbiddenError,
     NotFoundError,
     ServiceError,
+    ValidationError,
 )
 from app.services.messages import list_messages, total_message_count
+from app.services.projects import (
+    create_project,
+    delete_project,
+    get_owned_project,
+    get_project_detail,
+    list_projects,
+    update_project,
+)
 from app.services.search import search_messages
 from app.services.usage import usage_summary
 
@@ -41,17 +50,23 @@ __all__ = [
     "NotFoundError",
     "PreparedChat",
     "ServiceError",
+    "ValidationError",
     "attach_tag",
     "create_conversation",
     "create_device",
+    "create_project",
     "create_tag",
     "delete_conversation",
+    "delete_project",
     "delete_tag",
     "detach_tag",
     "get_owned_conversation",
+    "get_owned_project",
+    "get_project_detail",
     "list_conversations",
     "list_devices",
     "list_messages",
+    "list_projects",
     "list_tags",
     "login_user",
     "logout_user",
@@ -65,6 +80,7 @@ __all__ = [
     "stream_reply",
     "total_message_count",
     "update_conversation",
+    "update_project",
     "update_tag",
     "usage_summary",
     "user_to_read",

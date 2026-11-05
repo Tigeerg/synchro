@@ -44,6 +44,61 @@ export interface ModelList {
   models: Model[]
 }
 
+export interface Preset {
+  key: string
+  name: string
+  description: string
+  instructions: string
+  default_agent_keys: string[]
+}
+
+export interface PresetList {
+  items: Preset[]
+}
+
+export interface Agent {
+  key: string
+  name: string
+  description: string
+  model_tier: 'reasoning' | 'code' | 'fast' | 'analysis'
+  skills: string[]
+}
+
+export interface AgentList {
+  items: Agent[]
+}
+
+export interface Project {
+  id: string
+  name: string
+  description: string | null
+  preset_key: string
+  default_agent_key: string
+  agent_keys: string[]
+  conversation_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ProjectDetail extends Project {
+  preset: Preset
+  agents: Agent[]
+}
+
+export interface ProjectList {
+  items: Project[]
+}
+
+export interface ProjectCreate {
+  name: string
+  description?: string | null
+  preset_key: string
+  agent_keys?: string[]
+  default_agent_key?: string
+}
+
+export type ProjectUpdate = Partial<ProjectCreate>
+
 export interface Tag {
   id: string
   name: string
@@ -64,6 +119,9 @@ export interface Conversation {
   archived: boolean
   tags: Tag[]
   message_count: number
+  project_id: string | null
+  agent_key: string | null
+  project_name: string | null
   created_at: string
   updated_at: string
 }
@@ -77,12 +135,15 @@ export interface CreateConversationRequest {
   title?: string
   model?: string
   system_prompt?: string
+  project_id?: string
+  agent_key?: string
 }
 
 export interface UpdateConversationRequest {
   title?: string
   model?: string
   system_prompt?: string
+  agent_key?: string
   pinned?: boolean
   archived?: boolean
 }

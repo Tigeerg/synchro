@@ -3,7 +3,7 @@ import { NavLink } from 'react-router-dom'
 import type { Conversation } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { messagesLabel, formatRelativeDate } from '../../lib/format'
-import { ArchiveIcon, PinIcon } from '../ui/Icons'
+import { ArchiveIcon, FolderIcon, PinIcon } from '../ui/Icons'
 
 interface ConversationItemProps {
   conversation: Conversation
@@ -55,6 +55,12 @@ export function ConversationItem({ conversation, onNavigate }: ConversationItemP
             <span aria-hidden="true">·</span>
             <span className="shrink-0">{formatRelativeDate(conversation.updated_at)}</span>
           </div>
+          {conversation.project_name ? (
+            <div className="mt-1 flex items-center gap-1 text-[10px] text-accent-soft/80">
+              <FolderIcon className="h-3 w-3 shrink-0" />
+              <span className="truncate">{conversation.project_name}</span>
+            </div>
+          ) : null}
           {conversation.tags.length > 0 ? (
             <div className="mt-1.5 flex flex-wrap items-center gap-1">
               {visibleTags.map((tag) => (

@@ -25,6 +25,11 @@ class NotFoundError(ServiceError):
     code = "not_found"
 
 
+class ValidationError(ServiceError):
+    status_code = 422
+    code = "validation_error"
+
+
 class ConflictError(ServiceError):
     status_code = 409
     code = "conflict"

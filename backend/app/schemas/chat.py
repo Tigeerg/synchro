@@ -61,12 +61,17 @@ class ConversationRead(BaseModel):
     message_count: int
     created_at: datetime
     updated_at: datetime
+    project_id: uuid.UUID | None = None
+    agent_key: str | None = None
+    project_name: str | None = None
 
 
 class ConversationCreate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     model: str | None = Field(default=None, max_length=120)
     system_prompt: str | None = Field(default=None, max_length=20_000)
+    project_id: uuid.UUID | None = None
+    agent_key: str | None = Field(default=None, max_length=64)
 
 
 class ConversationUpdate(BaseModel):
@@ -75,6 +80,7 @@ class ConversationUpdate(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=20_000)
     pinned: bool | None = None
     archived: bool | None = None
+    agent_key: str | None = Field(default=None, max_length=64)
 
     @field_validator("title")
     @classmethod

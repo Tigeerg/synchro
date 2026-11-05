@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, NavLink } from 'react-router-dom'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { cn } from '../../lib/cn'
 import { formatNumber } from '../../lib/format'
@@ -9,7 +9,7 @@ import { Logo } from '../brand/Logo'
 import { ConversationFilters } from '../chat/ConversationFilters'
 import { ConversationListPanel } from '../chat/ConversationListPanel'
 import { Button } from '../ui/Button'
-import { CloseIcon, PlusIcon, SearchIcon } from '../ui/Icons'
+import { CloseIcon, FolderIcon, PlusIcon, SearchIcon } from '../ui/Icons'
 import { LanguageSwitch } from '../ui/LanguageSwitch'
 import { UserMenu } from './UserMenu'
 
@@ -92,6 +92,22 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
           >
             {t('sidebar.newChat')}
           </Button>
+
+          <NavLink
+            to="/projects"
+            onClick={onClose}
+            className={({ isActive }) =>
+              cn(
+                'flex h-10 items-center gap-2 rounded-xl border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                isActive
+                  ? 'border-accent/25 bg-accent/[0.08] text-accent-soft'
+                  : 'border-white/[0.07] bg-white/[0.02] text-slate-300 hover:border-white/15 hover:bg-white/[0.05] hover:text-slate-100',
+              )
+            }
+          >
+            <FolderIcon className="h-4 w-4 shrink-0" />
+            <span className="truncate">{t('sidebar.projects')}</span>
+          </NavLink>
 
           {createError ? (
             <div

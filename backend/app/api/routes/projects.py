@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user, get_session
+from app.catalog.loader import load_agents, load_presets
+from app.models.user import User
+from app.schemas.projects import (
+    AgentList,
+    PresetList,
+    ProjectCreate,
+    ProjectDetail,
+    ProjectList,
+    ProjectUpdate,
+)
+from app.services.projects import (
+    agent_to_read,
+    create_project,
+    delete_project,
+    get_project_detail,
+    list_projects,
+    preset_to_read,
+    update_project,
+)
+
+router = APIRouter(tags=["projects"])
+
+
+@router.get("/presets", response_model=PresetList)
+async def get_presets(user: User = Depends(get_current_user)) -> PresetList:
+    return PresetList(items=[preset_to_read(preset) for preset in load_presets()])
+
+
+@router.get("/agents", response_model=AgentList)
+async def get_agents(user: User = Depends(get_current_user)) -> AgentList:
+    return AgentList(items=[agent_to_read(agent) for agent in load_agents()])
+
+
+@router.get("/projects", response_model=ProjectList)
+async def get_projects(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ProjectList:
+    return ProjectList(items=await list_projects(session, user))
+
+
+@router.post("/projects", response_model=ProjectDetail, status_code=201)
+async def post_project(
+    payload: ProjectCreate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ProjectDetail:
+    return await create_project(session, user, payload)
+
+
+@router.get("/projects/{project_id}", response_model=ProjectDetail)
+async def get_project(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ProjectDetail:
+    return await get_project_detail(session, user, project_id)
+
+
+@router.patch("/projects/{project_id}", response_model=ProjectDetail)
+async def patch_project(
+    project_id: uuid.UUID,
+    payload: ProjectUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ProjectDetail:
+    return await update_project(session, user, project_id, payload)
+
+
+@router.delete("/projects/{project_id}", status_code=204)
+async def remove_project(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    await delete_project(session, user, project_id)

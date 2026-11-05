@@ -47,6 +47,7 @@ async def get_conversations(
     archived: bool = Query(default=False),
     tag_id: uuid.UUID | None = Query(default=None),
     model: str | None = Query(default=None, max_length=120),
+    project_id: uuid.UUID | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
@@ -60,6 +61,7 @@ async def get_conversations(
         archived=archived,
         tag_id=tag_id,
         model=model,
+        project_id=project_id,
         limit=limit,
         offset=offset,
     )

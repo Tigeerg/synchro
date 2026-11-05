@@ -1,5 +1,6 @@
 import { request } from './client'
 import type {
+  AgentList,
   AuthResponse,
   Conversation,
   ConversationList,
@@ -9,6 +10,11 @@ import type {
   LoginRequest,
   MessageList,
   ModelList,
+  PresetList,
+  ProjectCreate,
+  ProjectDetail,
+  ProjectList,
+  ProjectUpdate,
   RegisterRequest,
   SupportedLocale,
   Tag,
@@ -24,6 +30,7 @@ export interface ConversationQuery {
   archived?: boolean
   tagId?: string
   model?: string
+  projectId?: string
   limit?: number
   offset?: number
 }
@@ -72,6 +79,41 @@ export const modelsApi = {
   },
 }
 
+export const catalogApi = {
+  presets(signal?: AbortSignal): Promise<PresetList> {
+    return request<PresetList>('/presets', signalInit(signal))
+  },
+
+  agents(signal?: AbortSignal): Promise<AgentList> {
+    return request<AgentList>('/agents', signalInit(signal))
+  },
+}
+
+export const projectsApi = {
+  list(signal?: AbortSignal): Promise<ProjectList> {
+    return request<ProjectList>('/projects', signalInit(signal))
+  },
+
+  get(id: string, signal?: AbortSignal): Promise<ProjectDetail> {
+    return request<ProjectDetail>(`/projects/${encodeURIComponent(id)}`, signalInit(signal))
+  },
+
+  create(payload: ProjectCreate): Promise<ProjectDetail> {
+    return request<ProjectDetail>('/projects', jsonBody(payload))
+  },
+
+  update(id: string, payload: ProjectUpdate): Promise<ProjectDetail> {
+    return request<ProjectDetail>(`/projects/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  remove(id: string): Promise<void> {
+    return request<void>(`/projects/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+}
+
 export const conversationsApi = {
   list(query: ConversationQuery, signal?: AbortSignal): Promise<ConversationList> {
     const params = new URLSearchParams()
@@ -89,6 +131,9 @@ export const conversationsApi = {
     }
     if (query.model) {
       params.set('model', query.model)
+    }
+    if (query.projectId) {
+      params.set('project_id', query.projectId)
     }
     if (typeof query.limit === 'number') {
       params.set('limit', String(query.limit))

@@ -3,11 +3,14 @@ import { conversationsApi } from '../api/endpoints'
 import { isAbortError, toUserMessage } from '../api/errors'
 import type { Conversation } from '../api/types'
 
+const PAGE_SIZE = 50
+
 export interface ConversationFilters {
   q: string
   pinnedOnly: boolean
   showArchived: boolean
   tagId: string
+  projectId: string
 }
 
 export const EMPTY_FILTERS: ConversationFilters = {
@@ -15,14 +18,18 @@ export const EMPTY_FILTERS: ConversationFilters = {
   pinnedOnly: false,
   showArchived: false,
   tagId: '',
+  projectId: '',
 }
 
 export interface ConversationsState {
   items: Conversation[]
   total: number
   loading: boolean
+  loadingMore: boolean
+  hasMore: boolean
   error: string | null
   refresh: () => Promise<void>
+  loadMore: () => Promise<void>
   replaceConversation: (conversation: Conversation) => void
   removeConversation: (id: string) => void
 }
@@ -31,6 +38,7 @@ export function useConversations(filters: ConversationFilters): ConversationsSta
   const [items, setItems] = useState<Conversation[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const requestIdRef = useRef(0)
 
@@ -39,6 +47,7 @@ export function useConversations(filters: ConversationFilters): ConversationsSta
       const requestId = requestIdRef.current + 1
       requestIdRef.current = requestId
       setLoading(true)
+      setLoadingMore(false)
       setError(null)
       try {
         const data = await conversationsApi.list(
@@ -47,7 +56,8 @@ export function useConversations(filters: ConversationFilters): ConversationsSta
             pinned: filters.pinnedOnly ? true : undefined,
             archived: filters.showArchived,
             tagId: filters.tagId || undefined,
-            limit: 50,
+            projectId: filters.projectId || undefined,
+            limit: PAGE_SIZE,
           },
           signal,
         )
@@ -68,8 +78,53 @@ export function useConversations(filters: ConversationFilters): ConversationsSta
         }
       }
     },
-    [filters.q, filters.pinnedOnly, filters.showArchived, filters.tagId],
+    [filters.q, filters.pinnedOnly, filters.showArchived, filters.tagId, filters.projectId],
   )
+
+  const loadMore = useCallback(async (): Promise<void> => {
+    if (loading || loadingMore || items.length >= total) {
+      return
+    }
+    const requestId = requestIdRef.current
+    setLoadingMore(true)
+    setError(null)
+    try {
+      const data = await conversationsApi.list({
+        q: filters.q,
+        pinned: filters.pinnedOnly ? true : undefined,
+        archived: filters.showArchived,
+        tagId: filters.tagId || undefined,
+        projectId: filters.projectId || undefined,
+        limit: PAGE_SIZE,
+        offset: items.length,
+      })
+      if (requestIdRef.current === requestId) {
+        setItems((current) => {
+          const seen = new Set(current.map((item) => item.id))
+          return [...current, ...data.items.filter((item) => !seen.has(item.id))]
+        })
+        setTotal(data.total)
+      }
+    } catch (caught) {
+      if (!isAbortError(caught) && requestIdRef.current === requestId) {
+        setError(toUserMessage(caught))
+      }
+    } finally {
+      if (requestIdRef.current === requestId) {
+        setLoadingMore(false)
+      }
+    }
+  }, [
+    filters.q,
+    filters.pinnedOnly,
+    filters.showArchived,
+    filters.tagId,
+    filters.projectId,
+    items.length,
+    total,
+    loading,
+    loadingMore,
+  ])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -92,8 +147,11 @@ export function useConversations(filters: ConversationFilters): ConversationsSta
     items,
     total,
     loading,
+    loadingMore,
+    hasMore: items.length < total,
     error,
     refresh: useCallback(async () => refresh(), [refresh]),
+    loadMore,
     replaceConversation,
     removeConversation,
   }

@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     Boolean,
@@ -24,6 +25,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.user import User
+
+if TYPE_CHECKING:
+    from app.models.project import Project
 
 
 class MessageRole(StrEnum):
@@ -49,6 +53,10 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    agent_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="New chat")
     model: Mapped[str] = mapped_column(String(120), nullable=False)
     system_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -66,6 +74,7 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
 
     user: Mapped[User] = relationship(back_populates="conversations", lazy="raise")
+    project: Mapped[Project | None] = relationship(back_populates="conversations", lazy="raise")
     messages: Mapped[list[Message]] = relationship(
         back_populates="conversation",
         cascade="all, delete-orphan",

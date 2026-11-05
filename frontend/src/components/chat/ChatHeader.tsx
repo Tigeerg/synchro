@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import type { Conversation, Model, UpdateConversationRequest } from '../../api/types'
+import type { Agent, Conversation, Model, UpdateConversationRequest } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { Button } from '../ui/Button'
 import {
@@ -11,6 +11,7 @@ import {
   TrashIcon,
 } from '../ui/Icons'
 import { ChatActionsMenu } from './ChatActionsMenu'
+import { ChatProjectBadges } from './ChatProjectBadges'
 import { EditableTitle } from './EditableTitle'
 import { ModelSelect } from './ModelSelect'
 
@@ -18,6 +19,8 @@ interface ChatHeaderProps {
   conversation: Conversation
   models: Model[]
   modelsLoading: boolean
+  projectAgents: Agent[]
+  catalogAgents: Agent[]
   streaming: boolean
   summaryOpen: boolean
   onToggleSummary: () => void
@@ -31,6 +34,8 @@ export function ChatHeader({
   conversation,
   models,
   modelsLoading,
+  projectAgents,
+  catalogAgents,
   streaming,
   summaryOpen,
   onToggleSummary,
@@ -116,6 +121,21 @@ export function ChatHeader({
       </div>
 
       <div className="flex items-center gap-2 overflow-x-auto px-3 pb-2 no-scrollbar sm:px-5">
+        {conversation.project_id && conversation.project_name ? (
+          <>
+            <ChatProjectBadges
+              projectId={conversation.project_id}
+              projectName={conversation.project_name}
+              agentKey={conversation.agent_key}
+              agents={projectAgents}
+              catalogAgents={catalogAgents}
+              disabled={streaming}
+              onAgentChange={(agentKey) => void onPatch({ agent_key: agentKey })}
+            />
+            <span className="h-4 w-px shrink-0 bg-white/10" aria-hidden="true" />
+          </>
+        ) : null}
+
         <ModelSelect
           models={models}
           value={conversation.model}

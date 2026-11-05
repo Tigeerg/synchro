@@ -4,12 +4,15 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import func, or_, select
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.catalog.loader import build_system_prompt, get_agent, get_preset
 from app.core.config import Settings
 from app.models.chat import Conversation, Message, Tag
+from app.models.project import Project
 from app.models.user import User
 from app.schemas.chat import (
     ConversationCreate,
@@ -17,8 +20,9 @@ from app.schemas.chat import (
     ConversationUpdate,
     TagRead,
 )
-from app.services.errors import ConflictError, NotFoundError
+from app.services.errors import ConflictError, NotFoundError, ValidationError
 from app.services.like import contains_pattern
+from app.services.projects import get_owned_project
 
 MAX_PAGE_SIZE = 100
 
@@ -33,6 +37,7 @@ def _message_count_subquery():
 
 
 def conversation_to_read(conversation: Conversation, message_count: int) -> ConversationRead:
+    project = _conversation_project(conversation)
     return ConversationRead(
         id=conversation.id,
         title=conversation.title,
@@ -45,7 +50,26 @@ def conversation_to_read(conversation: Conversation, message_count: int) -> Conv
         message_count=message_count,
         created_at=conversation.created_at,
         updated_at=conversation.updated_at,
+        project_id=conversation.project_id,
+        agent_key=conversation.agent_key,
+        project_name=project.name if project is not None else None,
     )
+
+
+def _conversation_project(conversation: Conversation) -> Project | None:
+    if "project" in sa_inspect(conversation).unloaded:
+        return None
+    return conversation.project
+
+
+def compose_project_prompt(project: Project, agent_key: str) -> str:
+    preset = get_preset(project.preset_key)
+    agent = get_agent(agent_key)
+    if preset is None or agent is None:
+        raise RuntimeError(
+            f"project {project.id} references catalog entries that are no longer available"
+        )
+    return build_system_prompt(preset, agent)
 
 
 def validate_model(settings: Settings, model: str) -> str:
@@ -60,7 +84,7 @@ async def get_owned_conversation(
     conversation = await session.scalar(
         select(Conversation)
         .where(Conversation.id == conversation_id, Conversation.user_id == user.id)
-        .options(selectinload(Conversation.tags))
+        .options(selectinload(Conversation.tags), selectinload(Conversation.project))
     )
     if conversation is None:
         raise NotFoundError("conversation not found")
@@ -71,7 +95,7 @@ async def _reload_conversation(session: AsyncSession, conversation_id: uuid.UUID
     conversation = await session.scalar(
         select(Conversation)
         .where(Conversation.id == conversation_id)
-        .options(selectinload(Conversation.tags))
+        .options(selectinload(Conversation.tags), selectinload(Conversation.project))
     )
     if conversation is None:
         raise NotFoundError("conversation not found")
@@ -95,11 +119,29 @@ async def create_conversation(
     session: AsyncSession, settings: Settings, user: User, payload: ConversationCreate
 ) -> ConversationRead:
     model = validate_model(settings, payload.model or settings.default_model)
+
+    project: Project | None = None
+    agent_key = payload.agent_key
+    system_prompt = payload.system_prompt
+    if payload.project_id is not None:
+        project = await get_owned_project(session, user, payload.project_id)
+        if agent_key is None:
+            agent_key = project.default_agent_key
+        elif agent_key not in project.agent_keys:
+            raise ValidationError(f"agent is not available in this project: {agent_key}")
+        # Project chats always run on the preset + role prompt. A custom
+        # system prompt would silently bypass the project rules.
+        system_prompt = compose_project_prompt(project, agent_key)
+    elif agent_key is not None:
+        raise ValidationError("agent_key requires project_id")
+
     conversation = Conversation(
         user_id=user.id,
         title=(payload.title or "New chat").strip() or "New chat",
         model=model,
-        system_prompt=payload.system_prompt,
+        system_prompt=system_prompt,
+        project_id=project.id if project is not None else None,
+        agent_key=agent_key,
     )
     session.add(conversation)
     await session.commit()
@@ -117,6 +159,7 @@ async def list_conversations(
     archived: bool = False,
     tag_id: uuid.UUID | None = None,
     model: str | None = None,
+    project_id: uuid.UUID | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[ConversationRead], int]:
@@ -130,6 +173,8 @@ async def list_conversations(
         conditions.append(Conversation.model == model)
     if tag_id:
         conditions.append(Conversation.tags.any(Tag.id == tag_id))
+    if project_id is not None:
+        conditions.append(Conversation.project_id == project_id)
     cleaned_query = (query or "").strip()
     if cleaned_query:
         pattern = contains_pattern(cleaned_query)
@@ -146,7 +191,7 @@ async def list_conversations(
         await session.execute(
             select(Conversation, count_subquery.label("message_count"))
             .where(*conditions)
-            .options(selectinload(Conversation.tags))
+            .options(selectinload(Conversation.tags), selectinload(Conversation.project))
             .order_by(Conversation.pinned.desc(), Conversation.updated_at.desc())
             .limit(limit)
             .offset(offset)
@@ -165,6 +210,23 @@ async def update_conversation(
     data = payload.model_dump(exclude_unset=True)
     if "model" in data and data["model"] is not None:
         data["model"] = validate_model(settings, data["model"])
+    if "agent_key" in data and data["agent_key"] is None:
+        data.pop("agent_key")
+    if conversation.project_id is not None:
+        # Project chats are bound to the preset + role prompt; ignore attempts
+        # to override it through the generic conversation API.
+        data.pop("system_prompt", None)
+    if data.get("agent_key") is not None:
+        if conversation.project_id is None:
+            raise ValidationError("agent_key requires a project")
+        project = _conversation_project(conversation)
+        if project is None:
+            raise NotFoundError("project not found")
+        agent_key = data["agent_key"].strip()
+        if agent_key not in project.agent_keys:
+            raise ValidationError(f"agent is not available in this project: {agent_key}")
+        data["agent_key"] = agent_key
+        data["system_prompt"] = compose_project_prompt(project, agent_key)
     for field, value in data.items():
         setattr(conversation, field, value)
     conversation.updated_at = datetime.now(UTC)

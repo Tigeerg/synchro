@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING
+
+from sqlalchemy import JSON, ForeignKey, Index, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
+if TYPE_CHECKING:
+    from app.models.chat import Conversation
+
+
+class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "projects"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    preset_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    default_agent_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    agent_keys: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+
+    conversations: Mapped[list[Conversation]] = relationship(
+        back_populates="project",
+        lazy="raise",
+        passive_deletes=True,
+    )
+
+    __table_args__ = (Index("ix_projects_user_updated", "user_id", "updated_at"),)

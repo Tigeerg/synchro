@@ -16,6 +16,7 @@ import { useChatStream } from '../hooks/useChatStream'
 import { useConversation } from '../hooks/useConversation'
 import { useConversationActions } from '../hooks/useConversationActions'
 import { useMessages } from '../hooks/useMessages'
+import { useProject } from '../hooks/useProject'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
 export function ChatPage(): JSX.Element {
@@ -23,8 +24,9 @@ export function ChatPage(): JSX.Element {
   const { conversationId } = useParams<{ conversationId: string }>()
   const navigate = useNavigate()
   const { openSidebar } = useShell()
-  const { models, modelsLoading, refreshConversations } = useWorkspace()
+  const { models, modelsLoading, agents: catalogAgents, refreshConversations } = useWorkspace()
   const { conversation, loading, error, reload, apply } = useConversation(conversationId)
+  const projectState = useProject(conversation?.project_id ?? undefined)
   const messages = useMessages(conversationId)
   const stream = useChatStream()
   const actions = useConversationActions({
@@ -121,6 +123,8 @@ export function ChatPage(): JSX.Element {
         conversation={conversation}
         models={models}
         modelsLoading={modelsLoading}
+        projectAgents={projectState.project?.agents ?? []}
+        catalogAgents={catalogAgents}
         streaming={stream.streaming}
         summaryOpen={summaryOpen}
         onToggleSummary={() => setSummaryOpen((value) => !value)}

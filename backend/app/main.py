@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.router import api_router
+from app.catalog.loader import load_agents, load_presets
 from app.core.config import Settings, get_settings
 from app.core.database import Database
 from app.core.logging import configure_logging, request_id_context
@@ -29,6 +30,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # Load the read-only catalog eagerly so a broken YAML stops startup
+        # instead of surfacing as a 500 on the first /presets request.
+        presets = load_presets()
+        agents = load_agents()
+        logger.info("catalog_loaded", extra={"presets": len(presets), "agents": len(agents)})
         yield
         await database.dispose()
 

@@ -30,8 +30,21 @@ from app.schemas.chat import (
     TagUpdate,
     UsageRead,
 )
+from app.schemas.projects import (
+    AgentList,
+    AgentRead,
+    PresetList,
+    PresetRead,
+    ProjectCreate,
+    ProjectDetail,
+    ProjectList,
+    ProjectRead,
+    ProjectUpdate,
+)
 
 __all__ = [
+    "AgentList",
+    "AgentRead",
     "AuthResponse",
     "ChatRequest",
     "ConversationCreate",
@@ -48,6 +61,13 @@ __all__ = [
     "MessageResponse",
     "ModelList",
     "ModelRead",
+    "PresetList",
+    "PresetRead",
+    "ProjectCreate",
+    "ProjectDetail",
+    "ProjectList",
+    "ProjectRead",
+    "ProjectUpdate",
     "RefreshRequest",
     "RegisterRequest",
     "SearchHit",
