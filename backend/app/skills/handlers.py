@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chat import Conversation
 from app.models.user import User
-from app.services.search import search_messages
 
 
 class SkillError(ValueError):
@@ -81,6 +80,10 @@ def _int_arg(
 
 
 async def search_history(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    # Imported lazily: app.services.__init__ imports chat, which imports skills,
+    # so a module-level import here creates a circular import in fresh processes.
+    from app.services.search import search_messages
+
     data = _as_object(arguments)
     query = _string_arg(data, "query", required=True)
     limit = _int_arg(data, "limit", default=5, minimum=1, maximum=20)

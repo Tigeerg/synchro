@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 import uuid
 from datetime import datetime
 
@@ -44,6 +46,22 @@ def test_catalog_loads_three_valid_skills() -> None:
     assert properties["limit"]["default"] == 5
     assert search.input_schema["required"] == ["query"]
     assert get_skill("does_not_exist") is None
+
+
+def test_skills_package_imports_in_a_fresh_process() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from app.skills.registry import load_skills; print(len(load_skills()))",
+        ],
+        cwd=".",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "3"
 
 
 def test_agent_skill_references_resolve() -> None:
