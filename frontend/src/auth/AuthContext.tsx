@@ -12,6 +12,8 @@ import { AUTH_EXPIRED_EVENT, refreshSession } from '../api/client'
 import { authApi } from '../api/endpoints'
 import { normalizeError } from '../api/errors'
 import type { RegisterRequest, User } from '../api/types'
+import { useLanguage } from '../i18n/LanguageProvider'
+import type { SupportedLanguage } from '../i18n/language'
 import { clearTokens, hasStoredTokens, readAccessToken, readRefreshToken, writeTokens } from './tokens'
 
 export type AuthStatus = 'loading' | 'anonymous' | 'authenticated'
@@ -21,6 +23,7 @@ interface AuthContextValue {
   status: AuthStatus
   login: (email: string, password: string) => Promise<void>
   register: (payload: RegisterRequest) => Promise<void>
+  updateLocale: (locale: SupportedLanguage) => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -29,6 +32,7 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }): JSX.Element {
   const [user, setUser] = useState<User | null>(null)
   const [status, setStatus] = useState<AuthStatus>('loading')
+  const { language, setLanguage } = useLanguage()
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -52,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         const currentUser = await authApi.me()
         if (!cancelled) {
           setUser(currentUser)
+          setLanguage(currentUser.locale)
           setStatus('authenticated')
         }
       } catch (error) {
@@ -70,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [setLanguage])
 
   useEffect(() => {
     function handleExpired(): void {
@@ -85,23 +90,41 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     }
   }, [navigate])
 
-  const login = useCallback(async (email: string, password: string): Promise<void> => {
-    const response = await authApi.login({ email: email.trim(), password })
-    writeTokens(response.tokens)
-    setUser(response.user)
-    setStatus('authenticated')
-  }, [])
+  const login = useCallback(
+    async (email: string, password: string): Promise<void> => {
+      const response = await authApi.login({ email: email.trim(), password })
+      writeTokens(response.tokens)
+      setUser(response.user)
+      setLanguage(response.user.locale)
+      setStatus('authenticated')
+    },
+    [setLanguage],
+  )
 
-  const register = useCallback(async (payload: RegisterRequest): Promise<void> => {
-    const response = await authApi.register({
-      ...payload,
-      email: payload.email.trim(),
-      display_name: payload.display_name?.trim() || undefined,
-    })
-    writeTokens(response.tokens)
-    setUser(response.user)
-    setStatus('authenticated')
-  }, [])
+  const register = useCallback(
+    async (payload: RegisterRequest): Promise<void> => {
+      const response = await authApi.register({
+        ...payload,
+        email: payload.email.trim(),
+        display_name: payload.display_name?.trim() || undefined,
+        locale: payload.locale ?? language,
+      })
+      writeTokens(response.tokens)
+      setUser(response.user)
+      setLanguage(response.user.locale)
+      setStatus('authenticated')
+    },
+    [language, setLanguage],
+  )
+
+  const updateLocale = useCallback(
+    async (locale: SupportedLanguage): Promise<void> => {
+      const updated = await authApi.updatePreferences({ locale })
+      setUser(updated)
+      setLanguage(updated.locale)
+    },
+    [setLanguage],
+  )
 
   const logout = useCallback(async (): Promise<void> => {
     try {
@@ -119,8 +142,8 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   }, [])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, status, login, register, logout }),
-    [user, status, login, register, logout],
+    () => ({ user, status, login, register, updateLocale, logout }),
+    [user, status, login, register, updateLocale, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

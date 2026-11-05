@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { useLanguage } from '../../i18n/LanguageProvider'
+import { useAppLanguage } from '../../i18n/useAppLanguage'
 import { cn } from '../../lib/cn'
 
 interface LanguageSwitchProps {
@@ -8,7 +8,7 @@ interface LanguageSwitchProps {
 
 export function LanguageSwitch({ className }: LanguageSwitchProps): JSX.Element {
   const { t } = useTranslation()
-  const { language, setLanguage, supportedLanguages } = useLanguage()
+  const { language, setLanguage, supportedLanguages } = useAppLanguage()
 
   return (
     <div

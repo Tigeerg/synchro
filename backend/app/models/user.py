@@ -19,6 +19,9 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     display_name: Mapped[str] = mapped_column(String(100), nullable=False, default="Owner")
+    locale: Mapped[str] = mapped_column(
+        String(5), nullable=False, default="ru", server_default="ru"
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_owner: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     refresh_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

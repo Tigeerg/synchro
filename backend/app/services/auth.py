@@ -16,7 +16,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models.user import RefreshSession, User
-from app.schemas.auth import RegisterRequest, TokenPairRead, UserRead
+from app.schemas.auth import RegisterRequest, SupportedLocale, TokenPairRead, UserRead
 from app.services.errors import AuthenticationError, ConflictError, ForbiddenError
 
 
@@ -54,6 +54,7 @@ async def register_user(
         email=payload.email,
         password_hash=hash_password(payload.password),
         display_name=payload.display_name.strip() or "Owner",
+        locale=payload.locale,
         is_owner=user_count == 0,
     )
     session.add(user)
@@ -182,6 +183,13 @@ def _is_expired(value: datetime) -> bool:
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
     return value <= datetime.now(UTC)
+
+
+async def update_user_locale(session: AsyncSession, user: User, locale: SupportedLocale) -> User:
+    user.locale = locale
+    await session.commit()
+    await session.refresh(user)
+    return user
 
 
 def user_to_read(user: User) -> UserRead:

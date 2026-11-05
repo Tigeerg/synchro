@@ -17,12 +17,12 @@ import {
   SparklesIcon,
 } from '../components/ui/Icons'
 import { cn } from '../lib/cn'
-import { useLanguage } from '../i18n/LanguageProvider'
+import { useAppLanguage } from '../i18n/useAppLanguage'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
 export function SettingsPage(): JSX.Element {
   const { t } = useTranslation()
-  const { language, setLanguage, supportedLanguages } = useLanguage()
+  const { language, setLanguage, supportedLanguages } = useAppLanguage()
   const { user, logout } = useAuth()
   const { provider } = useWorkspace()
   const { openSidebar } = useShell()

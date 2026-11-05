@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+SupportedLocale = Literal["ru", "en"]
 
 
 class ORMModel(BaseModel):
@@ -14,7 +17,12 @@ class UserRead(ORMModel):
     id: uuid.UUID
     email: EmailStr
     display_name: str
+    locale: SupportedLocale
     created_at: datetime
+
+
+class LocaleUpdate(BaseModel):
+    locale: SupportedLocale
 
 
 class TokenPairRead(BaseModel):
@@ -33,6 +41,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=10, max_length=128)
     display_name: str = Field(default="Owner", min_length=1, max_length=100)
+    locale: SupportedLocale = "ru"
 
     @field_validator("email")
     @classmethod

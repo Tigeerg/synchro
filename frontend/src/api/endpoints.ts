@@ -10,6 +10,7 @@ import type {
   MessageList,
   ModelList,
   RegisterRequest,
+  SupportedLocale,
   Tag,
   TagList,
   UpdateConversationRequest,
@@ -51,6 +52,13 @@ export const authApi = {
 
   me(): Promise<User> {
     return request<User>('/auth/me')
+  },
+
+  updatePreferences(payload: { locale: SupportedLocale }): Promise<User> {
+    return request<User>('/auth/me/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
   },
 
   logout(): Promise<void> {

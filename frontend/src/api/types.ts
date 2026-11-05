@@ -1,7 +1,10 @@
+export type SupportedLocale = 'ru' | 'en'
+
 export interface User {
   id: string
   email: string
   display_name: string
+  locale: SupportedLocale
   created_at: string
 }
 
@@ -26,6 +29,7 @@ export interface RegisterRequest {
   email: string
   password: string
   display_name?: string
+  locale?: SupportedLocale
 }
 
 export interface Model {

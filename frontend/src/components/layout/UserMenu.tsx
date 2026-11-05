@@ -1,14 +1,14 @@
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
-import { useLanguage } from '../../i18n/LanguageProvider'
+import { useAppLanguage } from '../../i18n/useAppLanguage'
 import { initials } from '../../lib/format'
 import { Menu, MenuItem } from '../ui/Menu'
 import { CheckIcon, GlobeIcon, LogOutIcon, MoreIcon, SettingsIcon } from '../ui/Icons'
 
 export function UserMenu(): JSX.Element {
   const { t } = useTranslation()
-  const { language, setLanguage, supportedLanguages } = useLanguage()
+  const { language, setLanguage, supportedLanguages } = useAppLanguage()
   const { user, logout } = useAuth()
   const navigate = useNavigate()
 

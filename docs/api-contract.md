@@ -15,14 +15,21 @@
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| POST | `/auth/register` | `{email, password, display_name?}` | `201 {user, tokens}` |
+| POST | `/auth/register` | `{email, password, display_name?, locale?}` | `201 {user, tokens}` |
 | POST | `/auth/login` | `{email, password}` | `{user, tokens}` |
 | POST | `/auth/refresh` | `{refresh_token}` | `Tokens` (flat) |
 | POST | `/auth/logout` | — | `204` |
 | GET | `/auth/me` | — | `User` |
+| PATCH | `/auth/me/preferences` | `{locale: "ru" \| "en"}` | `User` |
 
 ```ts
-type User = { id: string; email: string; display_name: string; created_at: string };
+type User = {
+  id: string;
+  email: string;
+  display_name: string;
+  locale: "ru" | "en";
+  created_at: string;
+};
 type Tokens = {
   access_token: string;
   refresh_token: string;

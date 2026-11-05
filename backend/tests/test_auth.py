@@ -44,6 +44,53 @@ async def test_register_login_and_me(client: httpx.AsyncClient) -> None:
     assert login.status_code == 200
 
 
+async def test_locale_is_stored_and_updated(client: httpx.AsyncClient) -> None:
+    registered = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "locale@example.com", "password": PASSWORD, "locale": "en"},
+    )
+    assert registered.status_code == 201
+    body = registered.json()
+    assert body["user"]["locale"] == "en"
+    headers = {"Authorization": f"Bearer {body['tokens']['access_token']}"}
+
+    updated = await client.patch(
+        "/api/v1/auth/me/preferences",
+        headers=headers,
+        json={"locale": "ru"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["locale"] == "ru"
+
+    me = await client.get("/api/v1/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["locale"] == "ru"
+
+
+async def test_preferences_reject_unsupported_locale(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    response = await client.patch(
+        "/api/v1/auth/me/preferences",
+        headers=owner["headers"],
+        json={"locale": "de"},
+    )
+    assert response.status_code == 422
+
+
+async def test_preferences_require_authentication(client: httpx.AsyncClient) -> None:
+    response = await client.patch("/api/v1/auth/me/preferences", json={"locale": "en"})
+    assert response.status_code == 401
+
+
+async def test_registration_rejects_unsupported_locale(client: httpx.AsyncClient) -> None:
+    response = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "bad-locale@example.com", "password": PASSWORD, "locale": "de"},
+    )
+    assert response.status_code == 422
+
+
 async def test_duplicate_registration_conflicts(client: httpx.AsyncClient, owner: dict) -> None:
     response = await client.post(
         "/api/v1/auth/register",

@@ -8,6 +8,7 @@ from app.core.config import Settings
 from app.models.user import User
 from app.schemas.auth import (
     AuthResponse,
+    LocaleUpdate,
     LoginRequest,
     RefreshRequest,
     RegisterRequest,
@@ -19,6 +20,7 @@ from app.services.auth import (
     logout_user,
     refresh_tokens,
     register_user,
+    update_user_locale,
     user_to_read,
 )
 
@@ -65,3 +67,13 @@ async def logout(
 @router.get("/me", response_model=UserRead)
 async def me(user: User = Depends(get_current_user)) -> UserRead:
     return user_to_read(user)
+
+
+@router.patch("/me/preferences", response_model=UserRead)
+async def update_preferences(
+    payload: LocaleUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> UserRead:
+    updated = await update_user_locale(session, user, payload.locale)
+    return user_to_read(updated)
