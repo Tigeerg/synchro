@@ -1,0 +1,179 @@
+import { useTranslation } from 'react-i18next'
+import type { Message } from '../../api/types'
+import { CHAT_SUGGESTION_KEYS } from '../../lib/constants'
+import { AlertIcon, ChevronLeftIcon, SparklesIcon } from '../ui/Icons'
+import { Spinner } from '../ui/Spinner'
+import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
+import { Markdown } from './Markdown'
+import { MessageBubble } from './MessageBubble'
+import { TypingIndicator } from './TypingIndicator'
+
+interface MessageListProps {
+  messages: Message[]
+  loading: boolean
+  hasMore: boolean
+  loadingOlder: boolean
+  loadError: string | null
+  onRetry: () => void
+  onLoadOlder: () => void
+  optimisticUser: Message | null
+  streaming: boolean
+  streamText: string
+  streamError: string | null
+  stopped: boolean
+  onSuggestion: (text: string) => void
+}
+
+export function MessageList({
+  messages,
+  loading,
+  hasMore,
+  loadingOlder,
+  loadError,
+  onRetry,
+  onLoadOlder,
+  optimisticUser,
+  streaming,
+  streamText,
+  streamError,
+  stopped,
+  onSuggestion,
+}: MessageListProps): JSX.Element {
+  const { t } = useTranslation()
+  const isEmpty = messages.length === 0 && !optimisticUser && !loading && !loadError
+
+  return (
+    <div className="mx-auto w-full max-w-3xl px-3 pb-8 pt-4 sm:px-6">
+      {loadError ? (
+        <div
+          role="alert"
+          className="mb-4 flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+        >
+          <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p>{loadError}</p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-1 font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              {t('common.retry')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {hasMore ? (
+        <div className="mb-4 flex justify-center">
+          <Button size="sm" variant="ghost" onClick={onLoadOlder} loading={loadingOlder}>
+            <ChevronLeftIcon className="h-4 w-4 rotate-90" />
+            {t('chat.loadOlder')}
+          </Button>
+        </div>
+      ) : null}
+
+      {loading && messages.length === 0 && !optimisticUser ? (
+        <div className="space-y-5" aria-label={t('chat.loadingMessages')}>
+          {[0, 1, 2].map((index) => (
+            <div key={index} className={index % 2 === 0 ? 'flex justify-end' : 'flex gap-3'}>
+              {index % 2 === 1 ? (
+                <div className="h-8 w-8 shrink-0 animate-pulse rounded-xl bg-white/[0.06]" />
+              ) : null}
+              <div className="w-2/3 space-y-2 rounded-2xl border border-white/[0.05] bg-white/[0.02] p-4">
+                <div className="h-3 w-full animate-pulse rounded bg-white/[0.07]" />
+                <div className="h-3 w-4/5 animate-pulse rounded bg-white/[0.05]" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {isEmpty ? (
+        <EmptyState
+          icon={<SparklesIcon className="h-6 w-6" />}
+          title={t('chat.emptyTitle')}
+          description={t('chat.emptyDescription')}
+          action={
+            <div className="flex max-w-xl flex-col gap-2">
+              {CHAT_SUGGESTION_KEYS.map((suggestionKey) => {
+                const suggestion = t(suggestionKey)
+                return (
+                  <button
+                    key={suggestionKey}
+                    type="button"
+                    onClick={() => onSuggestion(suggestion)}
+                    className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2 text-left text-sm text-slate-300 transition-colors hover:border-accent/25 hover:bg-accent/[0.05] hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    {suggestion}
+                  </button>
+                )
+              })}
+            </div>
+          }
+        />
+      ) : null}
+
+      <div className="space-y-5">
+        {messages.map((message) => (
+          <MessageBubble key={message.id} message={message} />
+        ))}
+        {optimisticUser ? <MessageBubble message={optimisticUser} pending /> : null}
+
+        {streaming || streamText || streamError || stopped ? (
+          <div className="flex animate-fade-up gap-3" aria-label={t('chat.assistantMessageAria')}>
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-gradient-to-br from-accent/20 to-mint/10 text-accent-soft">
+              <SparklesIcon className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.025] px-4 py-3">
+                {streamText ? (
+                  <div>
+                    <Markdown content={streamText} />
+                    {streaming ? (
+                      <span
+                        className="ml-0.5 inline-block h-4 w-[2px] animate-caret bg-accent-soft align-text-bottom"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </div>
+                ) : streamError || stopped ? null : (
+                  <TypingIndicator />
+                )}
+
+                {streamError ? (
+                  <div
+                    role="alert"
+                    className="mt-2 flex items-start gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+                  >
+                    <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{streamError}</span>
+                  </div>
+                ) : null}
+
+                {stopped && !streamError ? (
+                  <p className="mt-2 text-xs text-amber-200/90">{t('chat.generationStopped')}</p>
+                ) : null}
+
+                {!streaming && streamText && !streamError && !stopped ? (
+                  <p className="mt-2 text-xs text-slate-500">{t('chat.draft')}</p>
+                ) : null}
+              </div>
+              {streaming ? (
+                <p className="sr-only" role="status" aria-live="polite">
+                  {t('chat.typing')}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {loadingOlder ? (
+        <div className="mt-4 flex justify-center">
+          <Spinner size="sm" label={t('chat.loadingHistory')} />
+        </div>
+      ) : null}
+    </div>
+  )
+}

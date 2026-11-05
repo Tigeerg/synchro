@@ -1,0 +1,54 @@
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { cn } from '../../lib/cn'
+import { Spinner } from './Spinner'
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle'
+export type ButtonSize = 'sm' | 'md' | 'icon'
+
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant
+  size?: ButtonSize
+  loading?: boolean
+  icon?: ReactNode
+}
+
+const variantClasses: Record<ButtonVariant, string> = {
+  primary:
+    'bg-gradient-to-r from-accent to-mint text-ink-950 shadow-[0_10px_30px_-14px_rgba(34,211,238,0.65)] hover:brightness-110 active:brightness-95',
+  secondary:
+    'border border-white/10 bg-white/[0.04] text-slate-100 hover:border-white/20 hover:bg-white/[0.08]',
+  ghost: 'text-slate-300 hover:bg-white/[0.06] hover:text-slate-100',
+  danger:
+    'border border-red-500/25 bg-red-500/10 text-red-200 hover:border-red-500/40 hover:bg-red-500/20',
+  subtle: 'bg-accent/10 text-accent-soft hover:bg-accent/15',
+}
+
+const sizeClasses: Record<ButtonSize, string> = {
+  sm: 'h-9 px-3 text-sm',
+  md: 'h-11 px-4 text-sm',
+  icon: 'h-9 w-9 shrink-0',
+}
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = 'secondary', size = 'md', loading = false, icon, className, children, disabled, type = 'button', ...props },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      type={type}
+      className={cn(
+        'inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-[background-color,border-color,color,filter,box-shadow] disabled:cursor-not-allowed disabled:opacity-50',
+        variantClasses[variant],
+        sizeClasses[size],
+        className,
+      )}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      {...props}
+    >
+      {loading ? <Spinner size={size === 'sm' ? 'sm' : 'md'} /> : icon}
+      {children}
+    </button>
+  )
+})

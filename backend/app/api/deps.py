@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.core.security import decode_token
+from app.models.user import User
+from app.services.ai.base import ChatProvider
+from app.services.errors import AuthenticationError
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_app_settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def get_provider(request: Request) -> ChatProvider:
+    return request.app.state.provider
+
+
+async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
+    async with request.app.state.db.session_factory() as session:
+        yield session
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> User:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise AuthenticationError("authentication required")
+    try:
+        claims = decode_token(credentials.credentials, settings, "access")
+    except ValueError as exc:
+        raise AuthenticationError("invalid access token") from exc
+
+    user = await session.get(User, claims.user_id)
+    if user is None or not user.is_active:
+        raise AuthenticationError("invalid access token")
+    if user.refresh_version != claims.refresh_version:
+        raise AuthenticationError("access token has been revoked")
+    return user
+
+
+def parse_uuid(value: str, field: str = "id") -> uuid.UUID:
+    try:
+        return uuid.UUID(value)
+    except ValueError as exc:
+        from app.services.errors import NotFoundError
+
+        raise NotFoundError(f"{field} not found") from exc

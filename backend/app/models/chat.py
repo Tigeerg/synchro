@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from enum import StrEnum
+
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.user import User
+
+
+class MessageRole(StrEnum):
+    user = "user"
+    assistant = "assistant"
+
+
+conversation_tags = Table(
+    "conversation_tags",
+    Base.metadata,
+    Column(
+        "conversation_id",
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("tag_id", ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "conversations"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False, default="New chat")
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    system_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary_through_sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    summary_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    summary_input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    summary_output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    summary_cost_rub: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6), nullable=False, default=Decimal("0")
+    )
+    pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+
+    user: Mapped[User] = relationship(back_populates="conversations", lazy="raise")
+    messages: Mapped[list[Message]] = relationship(
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="Message.sequence",
+        lazy="raise",
+    )
+    tags: Mapped[list[Tag]] = relationship(
+        secondary=conversation_tags,
+        back_populates="conversations",
+        lazy="selectin",
+    )
+
+    __table_args__ = (
+        Index("ix_conversations_user_updated", "user_id", "updated_at"),
+        Index("ix_conversations_user_archived", "user_id", "archived"),
+    )
+
+
+class Message(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "messages"
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    role: Mapped[MessageRole] = mapped_column(
+        Enum(MessageRole, native_enum=False, length=20, validate_strings=True),
+        nullable=False,
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_rub: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=Decimal("0"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+
+    conversation: Mapped[Conversation] = relationship(back_populates="messages", lazy="raise")
+
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "sequence", name="uq_messages_conversation_sequence"),
+    )
+
+
+class Tag(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "tags"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(50), nullable=False)
+    color: Mapped[str] = mapped_column(String(20), nullable=False, default="#64748b")
+
+    user: Mapped[User] = relationship(back_populates="tags", lazy="raise")
+    conversations: Mapped[list[Conversation]] = relationship(
+        secondary=conversation_tags,
+        back_populates="tags",
+        lazy="raise",
+    )
+
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_tags_user_name"),)

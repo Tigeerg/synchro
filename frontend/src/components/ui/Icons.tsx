@@ -1,0 +1,264 @@
+import type { ReactNode, SVGProps } from 'react'
+
+type IconProps = SVGProps<SVGSVGElement>
+
+function IconBase({ children, className, ...props }: IconProps & { children: ReactNode }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className ?? 'h-5 w-5'}
+      {...props}
+    >
+      {children}
+    </svg>
+  )
+}
+
+export function PlusIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M12 5v14M5 12h14" />
+    </IconBase>
+  )
+}
+
+export function SearchIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.4-3.4" />
+    </IconBase>
+  )
+}
+
+export function PinIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Z" />
+      <path d="M12 14v7" />
+    </IconBase>
+  )
+}
+
+export function ArchiveIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <rect x="3" y="4" width="18" height="4" rx="1" />
+      <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8" />
+      <path d="M10 12h4" />
+    </IconBase>
+  )
+}
+
+export function TrashIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
+      <path d="M10 11v6M14 11v6" />
+    </IconBase>
+  )
+}
+
+export function SettingsIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3" />
+      <circle cx="15" cy="6" r="2" />
+      <circle cx="9" cy="12" r="2" />
+      <circle cx="15" cy="18" r="2" />
+    </IconBase>
+  )
+}
+
+export function LogOutIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <path d="m16 17 5-5-5-5M21 12H9" />
+    </IconBase>
+  )
+}
+
+export function MenuIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </IconBase>
+  )
+}
+
+export function CloseIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m6 6 12 12M18 6 6 18" />
+    </IconBase>
+  )
+}
+
+export function SendIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M22 2 11 13" />
+      <path d="m22 2-7 20-4-9-9-4 20-7Z" />
+    </IconBase>
+  )
+}
+
+export function StopIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
+    </IconBase>
+  )
+}
+
+export function SparklesIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z" />
+      <path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" />
+    </IconBase>
+  )
+}
+
+export function ChevronDownIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m6 9 6 6 6-6" />
+    </IconBase>
+  )
+}
+
+export function ChevronLeftIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m15 18-6-6 6-6" />
+    </IconBase>
+  )
+}
+
+export function MoreIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    </IconBase>
+  )
+}
+
+export function TagIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M20 13 11 4H5v6l9 9a2 2 0 0 0 2.8 0l3.2-3.2a2 2 0 0 0 0-2.8Z" />
+      <circle cx="8" cy="7" r="1.2" fill="currentColor" stroke="none" />
+    </IconBase>
+  )
+}
+
+export function BookIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5V5.5Z" />
+      <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" />
+    </IconBase>
+  )
+}
+
+export function CopyIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <rect x="9" y="9" width="12" height="12" rx="2" />
+      <path d="M15 9V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h4" />
+    </IconBase>
+  )
+}
+
+export function CheckIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m5 12 4.5 4.5L19 7" />
+    </IconBase>
+  )
+}
+
+export function PencilIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5Z" />
+    </IconBase>
+  )
+}
+
+export function KeyIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <circle cx="8" cy="15" r="4" />
+      <path d="m11 12 9-9M17 6l3 3M14 9l2 2" />
+    </IconBase>
+  )
+}
+
+export function GlobeIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+    </IconBase>
+  )
+}
+
+export function WifiOffIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m2 2 20 20" />
+      <path d="M8.5 8.5A6 6 0 0 1 12 7.5c3.8 0 7 2 9 5" />
+      <path d="M5 12.5A10.5 10.5 0 0 1 7 11" />
+      <path d="M8.8 16a5 5 0 0 1 6.4 0" />
+      <path d="M12 20h.01" />
+    </IconBase>
+  )
+}
+
+export function ArrowDownIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M12 5v14M6 13l6 6 6-6" />
+    </IconBase>
+  )
+}
+
+export function AlertIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v4M12 16h.01" />
+    </IconBase>
+  )
+}
+
+export function RefreshIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M20 6v6h-6" />
+      <path d="M4 18v-6h6" />
+      <path d="M6.5 9a7 7 0 0 1 11.5-2L20 9M4 15l2 2a7 7 0 0 0 11.5-2" />
+    </IconBase>
+  )
+}
+
+export function UserIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </IconBase>
+  )
+}

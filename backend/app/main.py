@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.router import api_router
+from app.core.config import Settings, get_settings
+from app.core.database import Database
+from app.core.logging import configure_logging, request_id_context
+from app.services.ai.factory import create_provider
+from app.services.errors import ServiceError
+
+configure_logging()
+logger = logging.getLogger(__name__)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    app_settings = settings or get_settings()
+    app_settings.validate_for_startup()
+    database = Database(app_settings)
+    provider = create_provider(app_settings)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        await database.dispose()
+
+    app = FastAPI(
+        title="Synchro API",
+        version=app_settings.version,
+        lifespan=lifespan,
+        docs_url="/api/docs" if not app_settings.is_production else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if not app_settings.is_production else None,
+    )
+    app.state.settings = app_settings
+    app.state.db = database
+    app.state.provider = provider
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=app_settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        token = request_id_context.set(request_id)
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+            duration_ms = round((time.perf_counter() - started) * 1000, 1)
+            logger.info(
+                "request_completed",
+                extra={
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status": response.status_code,
+                    "duration_ms": duration_ms,
+                },
+            )
+            response.headers["X-Request-ID"] = request_id
+            return response
+        finally:
+            request_id_context.reset(token)
+
+    @app.exception_handler(ServiceError)
+    async def service_error_handler(_: Request, exc: ServiceError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.message, "code": exc.code},
+        )
+
+    @app.get("/health", tags=["health"])
+    async def root_health() -> dict[str, str]:
+        return {
+            "status": "ok",
+            "version": app_settings.version,
+            "environment": app_settings.environment,
+            "provider": app_settings.ai_provider,
+        }
+
+    app.include_router(api_router, prefix="/api/v1")
+    return app
+
+
+app = create_app()

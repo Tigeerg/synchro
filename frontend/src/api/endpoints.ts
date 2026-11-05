@@ -1,0 +1,190 @@
+import { request } from './client'
+import type {
+  AuthResponse,
+  Conversation,
+  ConversationList,
+  CreateConversationRequest,
+  DeviceCreated,
+  DeviceList,
+  LoginRequest,
+  MessageList,
+  ModelList,
+  RegisterRequest,
+  Tag,
+  TagList,
+  UpdateConversationRequest,
+  UsageSummary,
+  User,
+} from './types'
+
+export interface ConversationQuery {
+  q?: string
+  pinned?: boolean
+  archived?: boolean
+  tagId?: string
+  model?: string
+  limit?: number
+  offset?: number
+}
+
+export interface MessageQuery {
+  beforeSequence?: number
+  limit?: number
+}
+
+function jsonBody(body: unknown): RequestInit {
+  return { method: 'POST', body: JSON.stringify(body) }
+}
+
+function signalInit(signal?: AbortSignal): RequestInit {
+  return signal ? { signal } : {}
+}
+
+export const authApi = {
+  login(payload: LoginRequest): Promise<AuthResponse> {
+    return request<AuthResponse>('/auth/login', jsonBody(payload))
+  },
+
+  register(payload: RegisterRequest): Promise<AuthResponse> {
+    return request<AuthResponse>('/auth/register', jsonBody(payload))
+  },
+
+  me(): Promise<User> {
+    return request<User>('/auth/me')
+  },
+
+  logout(): Promise<void> {
+    return request<void>('/auth/logout', { method: 'POST' })
+  },
+}
+
+export const modelsApi = {
+  list(signal?: AbortSignal): Promise<ModelList> {
+    return request<ModelList>('/models', signalInit(signal))
+  },
+}
+
+export const conversationsApi = {
+  list(query: ConversationQuery, signal?: AbortSignal): Promise<ConversationList> {
+    const params = new URLSearchParams()
+    if (query.q?.trim()) {
+      params.set('q', query.q.trim())
+    }
+    if (typeof query.pinned === 'boolean') {
+      params.set('pinned', String(query.pinned))
+    }
+    if (typeof query.archived === 'boolean') {
+      params.set('archived', String(query.archived))
+    }
+    if (query.tagId) {
+      params.set('tag_id', query.tagId)
+    }
+    if (query.model) {
+      params.set('model', query.model)
+    }
+    if (typeof query.limit === 'number') {
+      params.set('limit', String(query.limit))
+    }
+    if (typeof query.offset === 'number') {
+      params.set('offset', String(query.offset))
+    }
+    const suffix = params.toString()
+    return request<ConversationList>(`/conversations${suffix ? `?${suffix}` : ''}`, signalInit(signal))
+  },
+
+  get(id: string, signal?: AbortSignal): Promise<Conversation> {
+    return request<Conversation>(`/conversations/${encodeURIComponent(id)}`, signalInit(signal))
+  },
+
+  create(payload: CreateConversationRequest): Promise<Conversation> {
+    return request<Conversation>('/conversations', jsonBody(payload))
+  },
+
+  update(id: string, payload: UpdateConversationRequest): Promise<Conversation> {
+    return request<Conversation>(`/conversations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  remove(id: string): Promise<void> {
+    return request<void>(`/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+
+  putSummary(id: string, summary: string | null): Promise<Conversation> {
+    return request<Conversation>(`/conversations/${encodeURIComponent(id)}/summary`, {
+      method: 'PUT',
+      body: JSON.stringify({ summary }),
+    })
+  },
+
+  attachTag(id: string, tagId: string): Promise<Conversation> {
+    return request<Conversation>(
+      `/conversations/${encodeURIComponent(id)}/tags/${encodeURIComponent(tagId)}`,
+      { method: 'PUT' },
+    )
+  },
+
+  detachTag(id: string, tagId: string): Promise<Conversation> {
+    return request<Conversation>(
+      `/conversations/${encodeURIComponent(id)}/tags/${encodeURIComponent(tagId)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  messages(id: string, query: MessageQuery = {}, signal?: AbortSignal): Promise<MessageList> {
+    const params = new URLSearchParams()
+    if (typeof query.beforeSequence === 'number') {
+      params.set('before_sequence', String(query.beforeSequence))
+    }
+    if (typeof query.limit === 'number') {
+      params.set('limit', String(query.limit))
+    }
+    const suffix = params.toString()
+    return request<MessageList>(
+      `/conversations/${encodeURIComponent(id)}/messages${suffix ? `?${suffix}` : ''}`,
+      signalInit(signal),
+    )
+  },
+}
+
+export const tagsApi = {
+  list(signal?: AbortSignal): Promise<TagList> {
+    return request<TagList>('/tags', signalInit(signal))
+  },
+
+  create(name: string, color?: string): Promise<Tag> {
+    return request<Tag>('/tags', jsonBody(color ? { name, color } : { name }))
+  },
+
+  update(id: string, payload: { name?: string; color?: string }): Promise<Tag> {
+    return request<Tag>(`/tags/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  remove(id: string): Promise<void> {
+    return request<void>(`/tags/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+}
+
+export const usageApi = {
+  summary(signal?: AbortSignal): Promise<UsageSummary> {
+    return request<UsageSummary>('/usage/summary', signalInit(signal))
+  },
+}
+
+export const devicesApi = {
+  list(signal?: AbortSignal): Promise<DeviceList> {
+    return request<DeviceList>('/devices', signalInit(signal))
+  },
+
+  create(name: string): Promise<DeviceCreated> {
+    return request<DeviceCreated>('/devices', jsonBody({ name }))
+  },
+
+  revoke(id: string): Promise<void> {
+    return request<void>(`/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+}

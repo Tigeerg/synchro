@@ -1,0 +1,170 @@
+export interface User {
+  id: string
+  email: string
+  display_name: string
+  created_at: string
+}
+
+export interface Tokens {
+  access_token: string
+  refresh_token: string
+  token_type: 'bearer'
+  expires_in: number
+}
+
+export interface AuthResponse {
+  user: User
+  tokens: Tokens
+}
+
+export interface LoginRequest {
+  email: string
+  password: string
+}
+
+export interface RegisterRequest {
+  email: string
+  password: string
+  display_name?: string
+}
+
+export interface Model {
+  id: string
+  name: string
+  provider: string
+}
+
+export interface ModelList {
+  default_model: string
+  provider: 'mock' | 'openai_compatible' | string
+  models: Model[]
+}
+
+export interface Tag {
+  id: string
+  name: string
+  color: string
+}
+
+export interface TagList {
+  items: Tag[]
+}
+
+export interface Conversation {
+  id: string
+  title: string
+  model: string
+  system_prompt: string | null
+  summary: string | null
+  pinned: boolean
+  archived: boolean
+  tags: Tag[]
+  message_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ConversationList {
+  items: Conversation[]
+  total: number
+}
+
+export interface CreateConversationRequest {
+  title?: string
+  model?: string
+  system_prompt?: string
+}
+
+export interface UpdateConversationRequest {
+  title?: string
+  model?: string
+  system_prompt?: string
+  pinned?: boolean
+  archived?: boolean
+}
+
+export interface Message {
+  id: string
+  conversation_id: string
+  sequence: number
+  role: 'user' | 'assistant'
+  content: string
+  model: string | null
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+  created_at: string
+}
+
+export interface MessageList {
+  items: Message[]
+  has_more: boolean
+}
+
+export interface SearchHit {
+  conversation_id: string
+  conversation_title: string
+  message_id: string
+  role: 'user' | 'assistant'
+  snippet: string
+  created_at: string
+}
+
+export interface SearchResponse {
+  items: SearchHit[]
+}
+
+export interface UsageSummary {
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+  messages: number
+}
+
+export interface Device {
+  id: string
+  name: string
+  key_prefix: string
+  last_used_at: string | null
+  created_at: string
+}
+
+export interface DeviceList {
+  items: Device[]
+}
+
+export interface DeviceCreated {
+  device: Device
+  key: string
+}
+
+export interface HealthResponse {
+  status: 'ok' | string
+  version: string
+  environment: string
+  provider: string
+}
+
+export interface StreamUsage {
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+}
+
+export interface StreamMeta {
+  conversation_id: string
+  user_message_id: string
+  model: string
+}
+
+export interface StreamDone {
+  message_id: string
+  model: string
+  title: string
+  usage: StreamUsage
+}
+
+export interface StreamErrorPayload {
+  code: string
+  message: string
+}

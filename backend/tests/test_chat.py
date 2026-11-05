@@ -1,0 +1,367 @@
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+
+import httpx
+import pytest
+
+from app.services.ai.base import ProviderChunk, ProviderError, ProviderMessage
+from tests.conftest import register_second_user
+
+
+def parse_sse(text: str) -> list[tuple[str, dict]]:
+    events: list[tuple[str, dict]] = []
+    for block in text.strip().split("\n\n"):
+        event_name = ""
+        data = ""
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                event_name = line.removeprefix("event:").strip()
+            elif line.startswith("data:"):
+                data += line.removeprefix("data:").strip()
+        if event_name and data:
+            events.append((event_name, json.loads(data)))
+    return events
+
+
+async def create_conversation(
+    client: httpx.AsyncClient, headers: dict, *, model: str = "test-model"
+) -> dict:
+    response = await client.post("/api/v1/conversations", json={"model": model}, headers=headers)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def test_conversation_crud_and_ownership(client: httpx.AsyncClient, owner: dict) -> None:
+    conversation = await create_conversation(client, owner["headers"])
+    assert conversation["title"] == "New chat"
+    assert conversation["message_count"] == 0
+
+    listed = await client.get("/api/v1/conversations", headers=owner["headers"])
+    assert listed.status_code == 200
+    assert listed.json()["total"] == 1
+
+    updated = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"title": "Renamed", "pinned": True},
+        headers=owner["headers"],
+    )
+    assert updated.status_code == 200
+    assert updated.json()["title"] == "Renamed"
+    assert updated.json()["pinned"] is True
+
+    other = await register_second_user(client)
+    forbidden = await client.get(
+        f"/api/v1/conversations/{conversation['id']}", headers=other["headers"]
+    )
+    assert forbidden.status_code == 404
+
+    deleted = await client.delete(
+        f"/api/v1/conversations/{conversation['id']}", headers=owner["headers"]
+    )
+    assert deleted.status_code == 204
+    missing = await client.get(
+        f"/api/v1/conversations/{conversation['id']}", headers=owner["headers"]
+    )
+    assert missing.status_code == 404
+
+
+async def test_chat_stream_persists_messages_and_title(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    conversation = await create_conversation(client, owner["headers"])
+    response = await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        json={"content": "How do Docker containers work?"},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+
+    events = parse_sse(response.text)
+    names = [name for name, _ in events]
+    assert names[0] == "meta"
+    assert "delta" in names
+    assert names[-1] == "done"
+    assert "error" not in names
+
+    meta = events[0][1]
+    done = events[-1][1]
+    assert meta["conversation_id"] == conversation["id"]
+    assert done["title"].startswith("How do Docker containers")
+    assert done["usage"]["input_tokens"] > 0
+
+    streamed = "".join(data["text"] for name, data in events if name == "delta")
+    assert "Демо-режим" in streamed
+
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    assert messages.status_code == 200
+    body = messages.json()
+    assert body["has_more"] is False
+    assert [item["role"] for item in body["items"]] == ["user", "assistant"]
+    assert body["items"][1]["content"] == streamed
+    assert body["items"][1]["model"] == "test-model"
+
+    refreshed = await client.get(
+        f"/api/v1/conversations/{conversation['id']}", headers=owner["headers"]
+    )
+    assert refreshed.json()["message_count"] == 2
+
+
+async def test_message_pagination(client: httpx.AsyncClient, owner: dict) -> None:
+    conversation = await create_conversation(client, owner["headers"])
+    await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        json={"content": "first question"},
+        headers=owner["headers"],
+    )
+    first_page = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages?limit=1",
+        headers=owner["headers"],
+    )
+    assert first_page.status_code == 200
+    assert first_page.json()["has_more"] is True
+    assert first_page.json()["items"][0]["role"] == "assistant"
+
+    previous = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages?limit=1&before_sequence=2",
+        headers=owner["headers"],
+    )
+    assert previous.json()["has_more"] is False
+    assert previous.json()["items"][0]["role"] == "user"
+
+
+async def test_model_can_change_mid_conversation(client: httpx.AsyncClient, owner: dict) -> None:
+    conversation = await create_conversation(client, owner["headers"])
+    response = await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        json={"content": "switch models", "model": "test-model-2"},
+        headers=owner["headers"],
+    )
+    events = parse_sse(response.text)
+    assert events[-1][0] == "done"
+    assert events[-1][1]["model"] == "test-model-2"
+
+    refreshed = await client.get(
+        f"/api/v1/conversations/{conversation['id']}", headers=owner["headers"]
+    )
+    assert refreshed.json()["model"] == "test-model-2"
+
+
+async def test_unknown_model_is_rejected(client: httpx.AsyncClient, owner: dict) -> None:
+    conversation = await create_conversation(client, owner["headers"])
+    response = await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        json={"content": "hello", "model": "does-not-exist"},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 409
+    assert "not available" in response.json()["detail"]
+
+
+async def test_tags_attach_detach_and_filter(client: httpx.AsyncClient, owner: dict) -> None:
+    conversation = await create_conversation(client, owner["headers"])
+    created = await client.post(
+        "/api/v1/tags", json={"name": "work", "color": "#22c55e"}, headers=owner["headers"]
+    )
+    assert created.status_code == 201
+    tag = created.json()
+
+    duplicate = await client.post("/api/v1/tags", json={"name": "work"}, headers=owner["headers"])
+    assert duplicate.status_code == 409
+
+    attached = await client.put(
+        f"/api/v1/conversations/{conversation['id']}/tags/{tag['id']}",
+        headers=owner["headers"],
+    )
+    assert attached.status_code == 200
+    assert [item["name"] for item in attached.json()["tags"]] == ["work"]
+
+    filtered = await client.get(
+        f"/api/v1/conversations?tag_id={tag['id']}", headers=owner["headers"]
+    )
+    assert filtered.json()["total"] == 1
+
+    detached = await client.delete(
+        f"/api/v1/conversations/{conversation['id']}/tags/{tag['id']}",
+        headers=owner["headers"],
+    )
+    assert detached.json()["tags"] == []
+
+
+async def test_search_finds_messages_by_word_and_model(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    conversation = await create_conversation(client, owner["headers"])
+    await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        json={"content": "needle in the haystack"},
+        headers=owner["headers"],
+    )
+
+    found = await client.get("/api/v1/search?q=needle", headers=owner["headers"])
+    assert found.status_code == 200
+    items = found.json()["items"]
+    # The mock assistant echoes the question, so both the user and assistant messages match.
+    assert len(items) >= 1
+    assert all(item["conversation_id"] == conversation["id"] for item in items)
+    assert any("needle" in item["snippet"] for item in items)
+
+    wrong_model = await client.get(
+        "/api/v1/search?q=needle&model=other-model", headers=owner["headers"]
+    )
+    assert wrong_model.json()["items"] == []
+
+
+async def test_search_treats_wildcards_as_literal(client: httpx.AsyncClient, owner: dict) -> None:
+    first = await create_conversation(client, owner["headers"])
+    second = await create_conversation(client, owner["headers"])
+    await client.post(
+        f"/api/v1/conversations/{first['id']}/messages/stream",
+        json={"content": "progress is 100% done"},
+        headers=owner["headers"],
+    )
+    await client.post(
+        f"/api/v1/conversations/{second['id']}/messages/stream",
+        json={"content": "plain text without wildcards"},
+        headers=owner["headers"],
+    )
+
+    found = await client.get("/api/v1/search?q=%25", headers=owner["headers"])
+    assert found.status_code == 200
+    items = found.json()["items"]
+    assert items
+    assert all(item["conversation_id"] == first["id"] for item in items)
+
+
+async def test_manual_summary_and_usage(client: httpx.AsyncClient, owner: dict) -> None:
+    conversation = await create_conversation(client, owner["headers"])
+    await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        json={"content": "remember the plan"},
+        headers=owner["headers"],
+    )
+    summary = await client.put(
+        f"/api/v1/conversations/{conversation['id']}/summary",
+        json={"summary": "The plan is to ship Stage 1."},
+        headers=owner["headers"],
+    )
+    assert summary.status_code == 200
+    assert summary.json()["summary"] == "The plan is to ship Stage 1."
+
+    usage = await client.get("/api/v1/usage/summary", headers=owner["headers"])
+    assert usage.status_code == 200
+    assert usage.json()["messages"] == 2
+    assert usage.json()["input_tokens"] > 0
+
+
+class FailingProvider:
+    name = "failing"
+
+    async def stream(
+        self, messages: list[ProviderMessage], model: str
+    ) -> AsyncIterator[ProviderChunk]:
+        raise ProviderError("provider is down")
+        yield ProviderChunk()
+
+    async def complete(self, messages: list[ProviderMessage], model: str):
+        raise ProviderError("provider is down")
+
+
+async def test_provider_failure_keeps_user_message(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    app.state.provider = FailingProvider()
+    conversation = await create_conversation(client, owner["headers"])
+    response = await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        json={"content": "will fail"},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200
+    events = parse_sse(response.text)
+    assert events[-1][0] == "error"
+    assert events[-1][1]["code"] == "provider_error"
+
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    assert [item["role"] for item in messages.json()["items"]] == ["user"]
+
+
+async def test_whitespace_search_returns_empty(client: httpx.AsyncClient, owner: dict) -> None:
+    response = await client.get("/api/v1/search", params={"q": "   "}, headers=owner["headers"])
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+
+
+async def test_message_length_limit(client: httpx.AsyncClient, owner: dict) -> None:
+    conversation = await create_conversation(client, owner["headers"])
+    response = await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        json={"content": "a" * 100_001},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 422
+
+
+async def test_service_message_limit_is_configurable(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    app.state.settings.max_message_chars = 10
+    conversation = await create_conversation(client, owner["headers"])
+    response = await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        json={"content": "a" * 11},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 413
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    assert messages.json()["items"] == []
+
+
+class CrashProvider(FailingProvider):
+    name = "crash"
+
+    async def stream(
+        self, messages: list[ProviderMessage], model: str
+    ) -> AsyncIterator[ProviderChunk]:
+        raise RuntimeError("database password leaked?")
+        yield ProviderChunk()
+
+
+async def test_generic_provider_crash_hides_details(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    app.state.provider = CrashProvider()
+    conversation = await create_conversation(client, owner["headers"])
+    response = await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        json={"content": "crash"},
+        headers=owner["headers"],
+    )
+    events = parse_sse(response.text)
+    assert events[-1][0] == "error"
+    assert events[-1][1]["code"] == "internal_error"
+    assert "password" not in events[-1][1]["message"]
+
+
+@pytest.mark.parametrize("field", ["content"])
+async def test_empty_message_is_rejected(
+    client: httpx.AsyncClient, owner: dict, field: str
+) -> None:
+    conversation = await create_conversation(client, owner["headers"])
+    response = await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        json={field: "   "},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 422

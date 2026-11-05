@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
+
+from app.api.deps import get_app_settings, get_current_user, get_provider, get_session
+from app.core.config import Settings
+from app.models.user import User
+from app.schemas.chat import (
+    ChatRequest,
+    ConversationCreate,
+    ConversationList,
+    ConversationRead,
+    ConversationUpdate,
+    MessageList,
+    SummaryUpdate,
+)
+from app.services.ai.base import ChatProvider
+from app.services.chat import prepare_chat, stream_reply
+from app.services.conversations import (
+    attach_tag,
+    create_conversation,
+    delete_conversation,
+    detach_tag,
+    get_owned_conversation,
+    list_conversations,
+    read_conversation,
+    set_summary,
+    update_conversation,
+)
+from app.services.memory import run_auto_summary
+from app.services.messages import list_messages
+
+router = APIRouter(prefix="/conversations", tags=["conversations"])
+
+
+@router.get("", response_model=ConversationList)
+async def get_conversations(
+    q: str | None = Query(default=None, max_length=200),
+    pinned: bool | None = Query(default=None),
+    archived: bool = Query(default=False),
+    tag_id: uuid.UUID | None = Query(default=None),
+    model: str | None = Query(default=None, max_length=120),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ConversationList:
+    items, total = await list_conversations(
+        session,
+        user,
+        query=q,
+        pinned=pinned,
+        archived=archived,
+        tag_id=tag_id,
+        model=model,
+        limit=limit,
+        offset=offset,
+    )
+    return ConversationList(items=items, total=total)
+
+
+@router.post("", response_model=ConversationRead, status_code=201)
+async def post_conversation(
+    payload: ConversationCreate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> ConversationRead:
+    return await create_conversation(session, settings, user, payload)
+
+
+@router.get("/{conversation_id}", response_model=ConversationRead)
+async def get_conversation(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ConversationRead:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    return await read_conversation(session, conversation)
+
+
+@router.patch("/{conversation_id}", response_model=ConversationRead)
+async def patch_conversation(
+    conversation_id: uuid.UUID,
+    payload: ConversationUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> ConversationRead:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    return await update_conversation(session, settings, conversation, payload)
+
+
+@router.delete("/{conversation_id}", status_code=204)
+async def remove_conversation(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    await delete_conversation(session, conversation)
+
+
+@router.put("/{conversation_id}/summary", response_model=ConversationRead)
+async def put_summary(
+    conversation_id: uuid.UUID,
+    payload: SummaryUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ConversationRead:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    return await set_summary(session, conversation, payload.summary)
+
+
+@router.put("/{conversation_id}/tags/{tag_id}", response_model=ConversationRead)
+async def put_conversation_tag(
+    conversation_id: uuid.UUID,
+    tag_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ConversationRead:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    return await attach_tag(session, user, conversation, tag_id)
+
+
+@router.delete("/{conversation_id}/tags/{tag_id}", response_model=ConversationRead)
+async def delete_conversation_tag(
+    conversation_id: uuid.UUID,
+    tag_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ConversationRead:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    return await detach_tag(session, conversation, tag_id)
+
+
+@router.get("/{conversation_id}/messages", response_model=MessageList)
+async def get_messages(
+    conversation_id: uuid.UUID,
+    before_sequence: Annotated[int | None, Query(ge=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> MessageList:
+    await get_owned_conversation(session, user, conversation_id)
+    return await list_messages(
+        session,
+        conversation_id,
+        before_sequence=before_sequence,
+        limit=limit,
+    )
+
+
+@router.post("/{conversation_id}/messages/stream")
+async def stream_message(
+    conversation_id: uuid.UUID,
+    payload: ChatRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    provider: ChatProvider = Depends(get_provider),
+) -> StreamingResponse:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    prepared = await prepare_chat(session, settings, conversation, payload)
+
+    async def event_stream():
+        async for event in stream_reply(session, provider, conversation, prepared):
+            if await request.is_disconnected():
+                break
+            data = json.dumps(event.data, ensure_ascii=False)
+            yield f"event: {event.kind}\ndata: {data}\n\n"
+
+    background = None
+    if settings.memory_auto_summary:
+        background = BackgroundTask(
+            run_auto_summary,
+            request.app.state.db,
+            provider,
+            settings,
+            conversation.id,
+        )
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+        background=background,
+    )

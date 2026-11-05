@@ -13,6 +13,8 @@ venv/
 .env
 .env.*
 !.env.example
+!.env.production.example
+!**/.env.example
 
 # --- Node / фронт ---
 node_modules/
@@ -24,4 +26,6 @@ frontend/.vite/
 Thumbs.db
 *.log
 *.db
+*.db-wal
+*.db-shm
 *.sqlite3

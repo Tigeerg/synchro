@@ -1,0 +1,80 @@
+name: synchro
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: synchro
+      POSTGRES_USER: synchro
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synchro -d synchro"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    shm_size: 128mb
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment:
+      SYNCHRO_ENVIRONMENT: production
+      SYNCHRO_DATABASE_URL: postgresql+asyncpg://synchro:${POSTGRES_PASSWORD}@db:5432/synchro
+      SYNCHRO_JWT_SECRET: ${SYNCHRO_JWT_SECRET:?set SYNCHRO_JWT_SECRET in .env}
+      SYNCHRO_ALLOW_REGISTRATION: "false"
+      SYNCHRO_CORS_ORIGINS: "[]"
+      SYNCHRO_AI_PROVIDER: ${SYNCHRO_AI_PROVIDER:-mock}
+      SYNCHRO_AI_BASE_URL: ${SYNCHRO_AI_BASE_URL:-}
+      SYNCHRO_AI_API_KEY: ${SYNCHRO_AI_API_KEY:-}
+      SYNCHRO_AI_PRICES: ${SYNCHRO_AI_PRICES:-}
+      SYNCHRO_AI_MAX_OUTPUT_TOKENS: ${SYNCHRO_AI_MAX_OUTPUT_TOKENS:-4096}
+      SYNCHRO_DEFAULT_MODEL: ${SYNCHRO_DEFAULT_MODEL:-gemini-3.8-flash}
+      SYNCHRO_AVAILABLE_MODELS: ${SYNCHRO_AVAILABLE_MODELS:-gemini-3.8-flash,gemini-3.1-pro-preview,deepseek-v4-pro,deepseek-v4-flash}
+      SYNCHRO_MEMORY_RECENT_MESSAGES: "12"
+      SYNCHRO_MEMORY_SUMMARIZE_AFTER: "8"
+      SYNCHRO_MEMORY_AUTO_SUMMARY: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  web:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Optional outbound tunnel for phone access when inbound 80/443 are closed.
+  # Enable with: docker compose --profile tunnel up -d
+  # The public URL appears in: docker compose logs cloudflared
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://web:80
+    depends_on:
+      - web
+
+volumes:
+  db_data:

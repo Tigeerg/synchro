@@ -7,6 +7,10 @@
 - [docs/charter.md](docs/charter.md) — устав: цели, не-цели, принципы, риски.
 - [docs/architecture.md](docs/architecture.md) — архитектура простыми словами, стек и ADR.
 - [docs/roadmap.md](docs/roadmap.md) — план фаз и вех (включая стек по фазам).
+- [docs/api-contract.md](docs/api-contract.md) — замороженный контракт API для параллельной
+  работы бэкенда и фронтенда.
+- [docs/operations.md](docs/operations.md) — запуск, доступ, обновление и резервные копии
+  на сервере.
 
 ## Процесс работы (`docs/process/`)
 
@@ -32,8 +36,14 @@
 
 ## Текущее состояние
 
-Код ещё не создан: репозиторий содержит только документацию. Прототип MVP-1 удалён,
-реализация начнётся с чистого листа по утверждённому плану.
+Stage 1 (фундамент + единый хаб чатов) реализован и развёрнут: `backend/` (FastAPI,
+async SQLAlchemy, Alembic, JWT, ротация refresh, стриминг, память, поиск, теги, учёт),
+`frontend/` (React/Vite/TS/PWA), Docker Compose, тесты и скрипты эксплуатации.
+Проверки зелёные, smoke-тест и UI на сервере пройдены. Сейчас работает демо-провайдер
+`mock`; для реальных моделей нужны base URL и ключ любого OpenAI-compatible провайдера
+(AITunnel, OpenRouter, Ollama и др.). В интерфейсе работает выбор языка RU/EN; осталось
+синхронизировать выбор через профиль. Следующие шаги по плану: Этап 1.6 (вход через
+Яндекс ID/VK ID после постоянного HTTPS), Этап 1.7 (прямые API) и Шаг 2 (проекты/агенты).
 
 ## Как разговаривать с распорядителем
 
@@ -43,13 +53,14 @@
 Любое изменение кода и архитектуры требует обновления затронутой документации,
 `CHANGELOG.md` и `VERSION` в том же коммите.
 
-## Структура (план)
+## Структура
 
 ```
-backend/    FastAPI-оркестратор — будет создан
-frontend/   Веб-клиент / PWA — будет создан
-agent/      Desktop-агент — Шаг 3
-docs/       charter, architecture, roadmap, process, archive
+backend/    FastAPI-оркестратор, async SQLAlchemy, Alembic, тесты
+frontend/   React + Vite + TypeScript + Tailwind, PWA
+agent/      Desktop-агент — Шаг 3 (ещё не создан)
+docs/       charter, architecture, roadmap, process, archive, API, эксплуатация
+scripts/    деплой, smoke-тест, резервное копирование
 .opencode/  Агенты, скилы, конфиг OpenCode
 ```
 

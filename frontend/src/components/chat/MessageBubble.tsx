@@ -1,0 +1,72 @@
+import { useTranslation } from 'react-i18next'
+import type { Message } from '../../api/types'
+import { cn } from '../../lib/cn'
+import { formatNumber, formatRub, formatTime } from '../../lib/format'
+import { SparklesIcon } from '../ui/Icons'
+import { Markdown } from './Markdown'
+
+interface MessageBubbleProps {
+  message: Message
+  pending?: boolean
+}
+
+export function MessageBubble({ message, pending = false }: MessageBubbleProps): JSX.Element {
+  const { t } = useTranslation()
+  const isUser = message.role === 'user'
+  const totalTokens = message.input_tokens + message.output_tokens
+  const hasUsage = totalTokens > 0 || message.cost_rub > 0
+
+  if (isUser) {
+    return (
+      <article
+        className={cn('flex animate-fade-up justify-end', pending && 'opacity-70')}
+        aria-label={t('chat.userMessageAria')}
+      >
+        <div className="max-w-[88%] sm:max-w-[78%]">
+          <div className="rounded-2xl rounded-br-md border border-accent/20 bg-accent/[0.09] px-4 py-2.5">
+            <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-slate-100">
+              {message.content}
+            </p>
+          </div>
+          <div className="mt-1 flex items-center justify-end gap-2 pr-1 text-[10px] text-slate-500">
+            {pending ? (
+              <span>{t('chat.sending')}</span>
+            ) : (
+              <span>{formatTime(message.created_at)}</span>
+            )}
+          </div>
+        </div>
+      </article>
+    )
+  }
+
+  return (
+    <article className="flex animate-fade-up gap-3" aria-label={t('chat.assistantMessageAria')}>
+      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-gradient-to-br from-accent/20 to-mint/10 text-accent-soft">
+        <SparklesIcon className="h-4 w-4" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.025] px-4 py-3">
+          <Markdown content={message.content} />
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[10px] text-slate-500">
+          {message.model ? <span>{message.model}</span> : null}
+          {hasUsage ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{t('chat.tokensCount', { count: formatNumber(totalTokens) })}</span>
+              {message.cost_rub > 0 ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{formatRub(message.cost_rub)}</span>
+                </>
+              ) : null}
+            </>
+          ) : null}
+          <span aria-hidden="true">·</span>
+          <span>{formatTime(message.created_at)}</span>
+        </div>
+      </div>
+    </article>
+  )
+}

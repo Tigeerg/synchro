@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class ORMModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TagRead(ORMModel):
+    id: uuid.UUID
+    name: str
+    color: str
+
+
+class TagCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=50)
+    color: str = Field(default="#64748b", pattern=r"^#[0-9a-fA-F]{6}$")
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("tag name is empty")
+        return stripped
+
+
+class TagUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=50)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("tag name is empty")
+        return stripped
+
+
+class TagList(BaseModel):
+    items: list[TagRead]
+
+
+class ConversationRead(BaseModel):
+    id: uuid.UUID
+    title: str
+    model: str
+    system_prompt: str | None
+    summary: str | None
+    pinned: bool
+    archived: bool
+    tags: list[TagRead]
+    message_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConversationCreate(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    model: str | None = Field(default=None, max_length=120)
+    system_prompt: str | None = Field(default=None, max_length=20_000)
+
+
+class ConversationUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    model: str | None = Field(default=None, min_length=1, max_length=120)
+    system_prompt: str | None = Field(default=None, max_length=20_000)
+    pinned: bool | None = None
+    archived: bool | None = None
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("title is empty")
+        return stripped
+
+
+class SummaryUpdate(BaseModel):
+    summary: str | None = Field(default=None, max_length=20_000)
+
+
+class ConversationList(BaseModel):
+    items: list[ConversationRead]
+    total: int
+
+
+class MessageRead(ORMModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    sequence: int
+    role: Literal["user", "assistant"]
+    content: str
+    model: str | None
+    input_tokens: int
+    output_tokens: int
+    cost_rub: float
+    created_at: datetime
+
+
+class MessageList(BaseModel):
+    items: list[MessageRead]
+    has_more: bool
+
+
+class ChatRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=100_000)
+    model: str | None = Field(default=None, max_length=120)
+
+    @field_validator("content")
+    @classmethod
+    def strip_content(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("message is empty")
+        return stripped
+
+
+class UsageRead(BaseModel):
+    input_tokens: int
+    output_tokens: int
+    cost_rub: float
+    messages: int
+
+
+class SearchHit(BaseModel):
+    conversation_id: uuid.UUID
+    conversation_title: str
+    message_id: uuid.UUID
+    role: Literal["user", "assistant"]
+    snippet: str
+    created_at: datetime
+
+
+class SearchResponse(BaseModel):
+    items: list[SearchHit]
+
+
+class ModelRead(BaseModel):
+    id: str
+    name: str
+    provider: str
+
+
+class ModelList(BaseModel):
+    default_model: str
+    provider: str
+    models: list[ModelRead]

@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from typing import Annotated, Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+DEFAULT_JWT_SECRET = "dev-only-change-me-please-32-characters"
+MIN_JWT_SECRET_LENGTH = 32
+_KNOWN_SECRET_PREFIXES = ("replace-with", "change-me", "dev-only", "changeme", "secret")
+
+
+class Settings(BaseSettings):
+    """Runtime configuration. Every value is read from SYNCHRO_* env variables."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="SYNCHRO_", extra="ignore")
+
+    environment: Literal["development", "test", "production"] = "development"
+    app_name: str = "Synchro"
+    version: str = "0.2.0"
+
+    database_url: str = "sqlite+aiosqlite:///./synchro.db"
+    database_echo: bool = False
+
+    jwt_secret: SecretStr = SecretStr(DEFAULT_JWT_SECRET)
+    jwt_issuer: str = "synchro"
+    jwt_audience: str = "synchro-web"
+    access_token_minutes: int = 30
+    refresh_token_days: int = 30
+    allow_registration: bool = False
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
+
+    # "mock" needs no network. "openai_compatible" works with AITunnel, OpenRouter,
+    # Ollama, LM Studio and any other provider exposing /chat/completions.
+    ai_provider: Literal["mock", "openai_compatible"] = "mock"
+    ai_base_url: str = ""
+    ai_api_key: SecretStr | None = None
+    # Model prices in RUB per 1M tokens: {"model": [input, output]}. Empty means 0.
+    # NoDecode lets the validator accept an empty env value instead of failing in JSON.
+    ai_prices: Annotated[dict[str, tuple[float, float]], NoDecode] = Field(default_factory=dict)
+    ai_request_timeout_seconds: float = 120.0
+    ai_max_output_tokens: int = 4096
+    default_model: str = "gemini-3.8-flash"
+    available_models: str = (
+        "gemini-3.8-flash,gemini-3.1-pro-preview,deepseek-v4-pro,deepseek-v4-flash"
+    )
+
+    memory_recent_messages: int = 12
+    memory_summarize_after: int = 8
+    memory_auto_summary: bool = True
+    max_message_chars: int = 100_000
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @field_validator("ai_base_url")
+    @classmethod
+    def normalize_ai_base_url(cls, value: str) -> str:
+        return value.strip().rstrip("/")
+
+    @field_validator("ai_prices", mode="before")
+    @classmethod
+    def parse_ai_prices(cls, value: object) -> object:
+        if value in (None, ""):
+            return {}
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    'SYNCHRO_AI_PRICES must be JSON like {"model": [input, output]}'
+                ) from exc
+        return value
+
+    @property
+    def model_list(self) -> list[str]:
+        models = [item.strip() for item in self.available_models.split(",") if item.strip()]
+        if self.default_model not in models:
+            models.insert(0, self.default_model)
+        return models
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    def validate_for_startup(self) -> None:
+        if self.is_production:
+            secret = self.jwt_secret.get_secret_value().strip()
+            if len(secret) < MIN_JWT_SECRET_LENGTH or secret.lower().startswith(
+                _KNOWN_SECRET_PREFIXES
+            ):
+                raise RuntimeError(
+                    "SYNCHRO_JWT_SECRET must be a random value of at least "
+                    f"{MIN_JWT_SECRET_LENGTH} characters in production"
+                )
+        if self.ai_provider == "openai_compatible" and not self.ai_base_url:
+            raise RuntimeError(
+                "SYNCHRO_AI_BASE_URL is required when AI provider is openai_compatible"
+            )
+
+    @property
+    def ai_api_key_value(self) -> str:
+        if self.ai_api_key is None:
+            return ""
+        return self.ai_api_key.get_secret_value().strip()
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

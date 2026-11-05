@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.chat import Conversation, Message
+from app.models.user import User
+from app.schemas.chat import UsageRead
+
+
+async def usage_summary(session: AsyncSession, user: User) -> UsageRead:
+    message_row = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(Message.input_tokens), 0),
+                func.coalesce(func.sum(Message.output_tokens), 0),
+                func.coalesce(func.sum(Message.cost_rub), 0),
+                func.count(Message.id),
+            )
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(Conversation.user_id == user.id)
+        )
+    ).one()
+    summary_row = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(Conversation.summary_input_tokens), 0),
+                func.coalesce(func.sum(Conversation.summary_output_tokens), 0),
+                func.coalesce(func.sum(Conversation.summary_cost_rub), 0),
+            ).where(Conversation.user_id == user.id)
+        )
+    ).one()
+    return UsageRead(
+        input_tokens=int(message_row[0]) + int(summary_row[0]),
+        output_tokens=int(message_row[1]) + int(summary_row[1]),
+        cost_rub=float(message_row[2]) + float(summary_row[2]),
+        messages=int(message_row[3]),
+    )

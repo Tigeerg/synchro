@@ -1,0 +1,116 @@
+import { useCallback, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { conversationsApi } from '../api/endpoints'
+import { toUserMessage } from '../api/errors'
+import type { Conversation, UpdateConversationRequest } from '../api/types'
+import { useWorkspace } from '../workspace/WorkspaceContext'
+
+interface UseConversationActionsParams {
+  conversation: Conversation | null
+  apply: (conversation: Conversation) => void
+  resetStream: () => void
+}
+
+export interface ConversationActions {
+  actionError: string | null
+  clearActionError: () => void
+  patchConversation: (patch: UpdateConversationRequest) => Promise<boolean>
+  saveSummary: (summary: string | null) => Promise<boolean>
+  handleTagUpdated: (conversation: Conversation) => void
+  deleteOpen: boolean
+  requestDelete: () => void
+  closeDelete: () => void
+  deleting: boolean
+  confirmDelete: () => Promise<void>
+}
+
+export function useConversationActions({
+  conversation,
+  apply,
+  resetStream,
+}: UseConversationActionsParams): ConversationActions {
+  const { refreshConversations, replaceConversation, removeConversation } = useWorkspace()
+  const navigate = useNavigate()
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  const patchConversation = useCallback(
+    async (patch: UpdateConversationRequest): Promise<boolean> => {
+      if (!conversation) {
+        return false
+      }
+      try {
+        const updated = await conversationsApi.update(conversation.id, patch)
+        apply(updated)
+        replaceConversation(updated)
+        if ('pinned' in patch || 'archived' in patch) {
+          void refreshConversations()
+        }
+        return true
+      } catch (caught) {
+        setActionError(toUserMessage(caught))
+        return false
+      }
+    },
+    [apply, conversation, refreshConversations, replaceConversation],
+  )
+
+  const saveSummary = useCallback(
+    async (summary: string | null): Promise<boolean> => {
+      if (!conversation) {
+        return false
+      }
+      try {
+        const updated = await conversationsApi.putSummary(conversation.id, summary)
+        apply(updated)
+        replaceConversation(updated)
+        return true
+      } catch (caught) {
+        setActionError(toUserMessage(caught))
+        return false
+      }
+    },
+    [apply, conversation, replaceConversation],
+  )
+
+  const handleTagUpdated = useCallback(
+    (updated: Conversation): void => {
+      apply(updated)
+      replaceConversation(updated)
+      void refreshConversations()
+    },
+    [apply, refreshConversations, replaceConversation],
+  )
+
+  const confirmDelete = useCallback(async (): Promise<void> => {
+    if (!conversation || deleting) {
+      return
+    }
+    setDeleting(true)
+    resetStream()
+    try {
+      await conversationsApi.remove(conversation.id)
+      removeConversation(conversation.id)
+      setDeleteOpen(false)
+      setDeleting(false)
+      navigate('/', { replace: true })
+    } catch (caught) {
+      setActionError(toUserMessage(caught))
+      setDeleting(false)
+    }
+  }, [conversation, deleting, navigate, removeConversation, resetStream])
+
+  return {
+    actionError,
+    clearActionError: () => setActionError(null),
+    patchConversation,
+    saveSummary,
+    handleTagUpdated,
+    deleteOpen,
+    requestDelete: () => setDeleteOpen(true),
+    closeDelete: () => setDeleteOpen(false),
+    deleting,
+    confirmDelete,
+  }
+}
