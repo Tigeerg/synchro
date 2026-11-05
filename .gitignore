@@ -1,0 +1,25 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# --- Env / секреты ---
+.env
+.env.*
+!.env.example
+
+# --- Node / фронт ---
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# --- Прочее ---
+.DS_Store
+Thumbs.db
+*.log
