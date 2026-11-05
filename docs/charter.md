@@ -1,8 +1,8 @@
 # Устав проекта (Project Charter)
 
 > Статус: проектирование / фундамент. Рабочее имя — **Synchro** (переименуем позже).
-> Связанные документы: `01-plan.md`, `02-skills.md`, `03-review-and-plan.md`,
-> `04-ARCHITECTURE.md`, `05-ROADMAP.md`, `06-COLLABORATION.md`.
+> Связанные документы: `architecture.md`, `roadmap.md`, `process/workflow.md`,
+> `archive/plan.md`.
 
 ## 1. Видение
 
