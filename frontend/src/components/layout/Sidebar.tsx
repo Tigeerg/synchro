@@ -10,6 +10,7 @@ import { ConversationFilters } from '../chat/ConversationFilters'
 import { ConversationListPanel } from '../chat/ConversationListPanel'
 import { Button } from '../ui/Button'
 import { CloseIcon, PlusIcon, SearchIcon } from '../ui/Icons'
+import { LanguageSwitch } from '../ui/LanguageSwitch'
 import { UserMenu } from './UserMenu'
 
 interface SidebarProps {
@@ -69,6 +70,7 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
           >
             <Logo compact />
           </Link>
+          <LanguageSwitch className="shrink-0" />
           <Button
             variant="ghost"
             size="icon"

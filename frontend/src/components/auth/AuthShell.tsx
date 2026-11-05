@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Logo } from '../brand/Logo'
+import { LanguageSwitch } from '../ui/LanguageSwitch'
 
 interface AuthShellProps {
   title: string
@@ -21,6 +22,9 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
 
   return (
     <div className="relative flex min-h-[100dvh] overflow-hidden bg-ink-950 text-slate-200">
+      <div className="absolute right-4 top-4 z-10 sm:right-6 sm:top-6">
+        <LanguageSwitch />
+      </div>
       <div
         className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-accent/10 blur-[120px]"
         aria-hidden="true"
