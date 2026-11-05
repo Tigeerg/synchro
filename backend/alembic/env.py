@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.core.db import Base
 
 # ВАЖНО: импортировать модели, чтобы их метаданные попали в Base.metadata
-# from app import models  # noqa: F401  (раскомментировать после появления моделей)
+from app import models  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)

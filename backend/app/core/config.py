@@ -17,13 +17,17 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
 
     # Безопасность
-    secret_key: str = "change-me"
+    secret_key: str = "dev-only-secret-change-me-in-production-32bytes"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 14
     jwt_algorithm: str = "HS256"
+    registration_enabled: bool = True
+    auto_create_tables: bool = True  # dev-удобство; в проде false + alembic upgrade head
 
     # БД
-    database_url: str = "postgresql+asyncpg://synchro:synchro@localhost:5432/synchro"
+    # Дефолт — SQLite (нулевая настройка для локальной разработки).
+    # На VDS переопределяется на postgresql+asyncpg://... через .env / docker-compose.
+    database_url: str = "sqlite+aiosqlite:///./dev.db"
 
     # Redis
     redis_url: str = "redis://localhost:6379/0"
