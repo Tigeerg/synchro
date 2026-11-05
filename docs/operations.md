@@ -74,6 +74,30 @@ SYNCHRO_AI_API_KEY=...                            # для локальных м
 SYNCHRO_AI_PRICES={"gemini-3.8-flash": [165, 825]}  # рубли за 1 млн токенов
 ```
 
+Прямые API:
+
+```
+# Google Gemini (ключ из Google AI Studio)
+SYNCHRO_AI_PROVIDER=gemini_direct
+SYNCHRO_AI_API_KEY=...
+SYNCHRO_DEFAULT_MODEL=gemini-...            # id из аккаунта провайдера
+SYNCHRO_AVAILABLE_MODELS=gemini-...,gemini-...
+
+# Anthropic (ключ из консоли Anthropic)
+SYNCHRO_AI_PROVIDER=anthropic_direct
+SYNCHRO_AI_API_KEY=...
+SYNCHRO_DEFAULT_MODEL=claude-sonnet-...     # id из аккаунта провайдера
+SYNCHRO_AVAILABLE_MODELS=claude-sonnet-...,claude-opus-...
+```
+
+Для прямых провайдеров `SYNCHRO_AI_BASE_URL` можно не задавать — используется
+встроенный адрес. `SYNCHRO_DEFAULT_MODEL` и `SYNCHRO_AVAILABLE_MODELS` нужно задать явно:
+скопируйте точные идентификаторы из аккаунта провайдера (примеры выше намеренно
+сокращены, версии моделей меняются). Для `gemini_direct` id должен начинаться с
+`gemini-` (допускается `models/gemini-...`), для `anthropic_direct` — с `claude-`;
+иначе запуск остановится с ошибкой про `SYNCHRO_DEFAULT_MODEL`. Цены всё равно задаются
+в `SYNCHRO_AI_PRICES`.
+
 После изменения: `docker compose up -d backend`. Проверка: `/health` показывает
 `provider`, а в чате появляется реальный ответ. Без `SYNCHRO_AI_PRICES` токены
 учитываются, но стоимость пишется как `0`.

@@ -241,6 +241,8 @@ export const en: TranslationCatalog = {
     provider: 'Model provider',
     providerMock: 'mock (local mode)',
     providerOpenAiCompatible: 'OpenAI-compatible',
+    providerGeminiDirect: 'Gemini (direct API)',
+    providerAnthropicDirect: 'Anthropic (direct API)',
     providerUnknown: 'not detected',
     installHint:
       'Install on your phone: open the browser menu and choose “Add to Home Screen” or “Install app”. Synchro opens in its own window and the offline shell loads from the cache.',

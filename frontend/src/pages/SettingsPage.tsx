@@ -137,7 +137,11 @@ export function SettingsPage(): JSX.Element {
                     ? t('settings.providerMock')
                     : provider === 'openai_compatible'
                       ? t('settings.providerOpenAiCompatible')
-                      : provider || t('settings.providerUnknown')}
+                      : provider === 'gemini_direct'
+                        ? t('settings.providerGeminiDirect')
+                        : provider === 'anthropic_direct'
+                          ? t('settings.providerAnthropicDirect')
+                          : provider || t('settings.providerUnknown')}
                 </dd>
               </div>
             </dl>

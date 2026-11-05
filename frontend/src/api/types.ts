@@ -36,7 +36,7 @@ export interface Model {
 
 export interface ModelList {
   default_model: string
-  provider: 'mock' | 'openai_compatible' | string
+  provider: 'mock' | 'openai_compatible' | 'gemini_direct' | 'anthropic_direct' | string
   models: Model[]
 }
 

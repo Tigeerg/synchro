@@ -11,6 +11,14 @@ DEFAULT_JWT_SECRET = "dev-only-change-me-please-32-characters"
 MIN_JWT_SECRET_LENGTH = 32
 _KNOWN_SECRET_PREFIXES = ("replace-with", "change-me", "dev-only", "changeme", "secret")
 
+DEFAULT_AI_BASE_URLS: dict[str, str] = {
+    "gemini_direct": "https://generativelanguage.googleapis.com/v1beta",
+    "anthropic_direct": "https://api.anthropic.com/v1",
+}
+_DIRECT_AI_PROVIDERS = frozenset(DEFAULT_AI_BASE_URLS)
+_GEMINI_MODEL_PREFIXES = ("gemini-", "models/gemini-")
+_ANTHROPIC_MODEL_PREFIXES = ("claude-", "anthropic/", "anthropic.claude-")
+
 
 class Settings(BaseSettings):
     """Runtime configuration. Every value is read from SYNCHRO_* env variables."""
@@ -36,7 +44,8 @@ class Settings(BaseSettings):
 
     # "mock" needs no network. "openai_compatible" works with AITunnel, OpenRouter,
     # Ollama, LM Studio and any other provider exposing /chat/completions.
-    ai_provider: Literal["mock", "openai_compatible"] = "mock"
+    # "gemini_direct" and "anthropic_direct" call each vendor's native API.
+    ai_provider: Literal["mock", "openai_compatible", "gemini_direct", "anthropic_direct"] = "mock"
     ai_base_url: str = ""
     ai_api_key: SecretStr | None = None
     # Model prices in RUB per 1M tokens: {"model": [input, output]}. Empty means 0.
@@ -105,6 +114,29 @@ class Settings(BaseSettings):
             raise RuntimeError(
                 "SYNCHRO_AI_BASE_URL is required when AI provider is openai_compatible"
             )
+        if self.ai_provider in _DIRECT_AI_PROVIDERS and not self.ai_api_key_value:
+            raise RuntimeError(
+                f"SYNCHRO_AI_API_KEY is required when AI provider is {self.ai_provider}"
+            )
+        if self.ai_provider == "gemini_direct" and not self.default_model.startswith(
+            _GEMINI_MODEL_PREFIXES
+        ):
+            raise RuntimeError(
+                "SYNCHRO_DEFAULT_MODEL must be a Gemini model id "
+                "(gemini-... or models/gemini-...) when AI provider is gemini_direct"
+            )
+        if self.ai_provider == "anthropic_direct" and not self.default_model.startswith(
+            _ANTHROPIC_MODEL_PREFIXES
+        ):
+            raise RuntimeError(
+                "SYNCHRO_DEFAULT_MODEL must be an Anthropic model id "
+                "(claude-...) when AI provider is anthropic_direct"
+            )
+
+    @property
+    def resolved_ai_base_url(self) -> str:
+        """Explicit base URL wins; direct providers fall back to the vendor default."""
+        return self.ai_base_url or DEFAULT_AI_BASE_URLS.get(self.ai_provider, "")
 
     @property
     def ai_api_key_value(self) -> str:

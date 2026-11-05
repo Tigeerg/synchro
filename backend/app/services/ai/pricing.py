@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping, Sequence
+
+logger = logging.getLogger(__name__)
 
 Price = tuple[float, float]
 
@@ -25,6 +28,28 @@ def estimate_cost_rub(
         output_tokens / 1_000_000
     ) * completion_price
     return round(cost, 6)
+
+
+def safe_estimate_cost_rub(
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    prices: Mapping[str, Sequence[float]],
+    *,
+    fallback_model: str | None = None,
+) -> float:
+    """Account for usage even when an operator supplied a broken price entry."""
+    try:
+        return estimate_cost_rub(
+            model,
+            input_tokens,
+            output_tokens,
+            prices,
+            fallback_model=fallback_model,
+        )
+    except (TypeError, ValueError):
+        logger.warning("ignored malformed AI price entry for model %s", model)
+        return 0.0
 
 
 def _lookup(prices: Mapping[str, Sequence[float]], model: str) -> Price:

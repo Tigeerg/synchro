@@ -36,10 +36,10 @@ registration returns `403`.
 
 ## Models
 
-`GET /models` → `{ default_model: string; provider: "mock" | "openai_compatible"; models: Model[] }`
+`GET /models` → `{ default_model: string; provider: "mock" | "openai_compatible" | "gemini_direct" | "anthropic_direct"; models: Model[] }`
 
-`provider` — вид провайдера, а не название компании. Прямые адаптеры добавят новые
-значения (`gemini_direct`, `anthropic_direct`) без изменения остальных полей.
+`provider` — вид провайдера, а не название компании. Новые прямые адаптеры добавляют
+значения в этот список без изменения остальных полей.
 
 ```ts
 type Model = { id: string; name: string; provider: string };

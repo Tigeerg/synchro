@@ -239,6 +239,8 @@ export const ru = {
     provider: 'Провайдер моделей',
     providerMock: 'mock (локальный режим)',
     providerOpenAiCompatible: 'OpenAI-совместимый',
+    providerGeminiDirect: 'Gemini (прямой API)',
+    providerAnthropicDirect: 'Anthropic (прямой API)',
     providerUnknown: 'не определён',
     installHint:
       'Установка на телефон: откройте меню браузера и выберите «Добавить на главный экран» или «Установить приложение». Synchro откроется в отдельном окне, офлайн-оболочка загрузится из кэша.',

@@ -13,7 +13,8 @@ from app.services.ai.base import (
     ProviderMessage,
     ProviderResult,
 )
-from app.services.ai.pricing import estimate_cost_rub
+from app.services.ai.http_errors import provider_http_error
+from app.services.ai.pricing import safe_estimate_cost_rub
 
 logger = logging.getLogger(__name__)
 
@@ -67,8 +68,8 @@ class OpenAICompatibleProvider(ChatProvider):
                     json=payload,
                 ) as response:
                     if response.status_code >= 400:
-                        body = (await response.aread()).decode(errors="replace")[:500]
-                        raise _http_error(response.status_code, body)
+                        body = (await response.aread()).decode(errors="replace")
+                        raise provider_http_error(response.status_code, body)
                     async for line in response.aiter_lines():
                         if not line.startswith("data:"):
                             continue
@@ -93,7 +94,7 @@ class OpenAICompatibleProvider(ChatProvider):
                             text=text,
                             input_tokens=input_tokens,
                             output_tokens=output_tokens,
-                            cost_rub=estimate_cost_rub(
+                            cost_rub=safe_estimate_cost_rub(
                                 response_model,
                                 input_tokens,
                                 output_tokens,
@@ -130,7 +131,7 @@ class OpenAICompatibleProvider(ChatProvider):
             raise ProviderError("AI provider is unreachable") from exc
 
         if response.status_code >= 400:
-            raise _http_error(response.status_code, response.text[:500])
+            raise provider_http_error(response.status_code, response.text)
 
         try:
             body = response.json()
@@ -149,7 +150,7 @@ class OpenAICompatibleProvider(ChatProvider):
             text=text,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
-            cost_rub=estimate_cost_rub(
+            cost_rub=safe_estimate_cost_rub(
                 response_model,
                 input_tokens,
                 output_tokens,
@@ -159,13 +160,3 @@ class OpenAICompatibleProvider(ChatProvider):
             model=response_model,
             finish_reason=finish_reason,
         )
-
-
-def _http_error(status_code: int, body: str) -> ProviderError:
-    # Do not log the provider body: it may echo prompt fragments or account details.
-    logger.warning("provider returned HTTP %s (%s bytes)", status_code, len(body))
-    if status_code == 429:
-        return ProviderError("Провайдер временно ограничил запросы. Попробуйте через минуту.")
-    if status_code >= 500:
-        return ProviderError("Провайдер временно недоступен. Попробуйте позже.")
-    return ProviderError(f"Провайдер отклонил запрос (HTTP {status_code}).")

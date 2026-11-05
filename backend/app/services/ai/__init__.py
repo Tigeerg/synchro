@@ -1,3 +1,4 @@
+from app.services.ai.anthropic_direct import AnthropicDirectProvider
 from app.services.ai.base import (
     ChatProvider,
     ProviderChunk,
@@ -6,11 +7,14 @@ from app.services.ai.base import (
     ProviderResult,
 )
 from app.services.ai.factory import create_provider
+from app.services.ai.gemini_direct import GeminiDirectProvider
 from app.services.ai.mock import MockProvider
 from app.services.ai.openai_compatible import OpenAICompatibleProvider
 
 __all__ = [
+    "AnthropicDirectProvider",
     "ChatProvider",
+    "GeminiDirectProvider",
     "MockProvider",
     "OpenAICompatibleProvider",
     "ProviderChunk",
