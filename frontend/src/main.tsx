@@ -5,7 +5,10 @@ import { App } from './App'
 import { AuthProvider } from './auth/AuthContext'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import { LanguageProvider } from './i18n/LanguageProvider'
+import { setupPwaUpdates } from './lib/pwa'
 import './index.css'
+
+setupPwaUpdates()
 
 const container = document.getElementById('root')
 if (!container) {
