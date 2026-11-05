@@ -37,6 +37,20 @@
 `archive/review.md` (620–880 ч на весь проект). Двигаемся фазами, чтобы каждая
 давала пользу.
 
+### 1.1. Стек по фазам
+
+| Фаза | [ГОТОВОЕ] | [РАСШИРЯЕМ] | [СВОЁ] |
+|---|---|---|---|
+| **Этап 1** (фундамент + хаб) | PostgreSQL+pgvector, Redis, Caddy, nginx, Docker, AITunnel | FastAPI, SQLAlchemy, Alembic, Pydantic, httpx, PyJWT, React/Vite/Tailwind | авторизация, прокси, чат, память, поиск, PWA |
+| **Шаг 2** (проекты/агенты) | — | Pydantic, YAML | пресеты, скилы, профили, function calling |
+| **Шаг 3** (агент) | Tesseract (опц.) | websockets | протокол задач, агент, подтверждения |
+| **Шаг 3.5** (документы) | pgvector | pymupdf, python-docx, openpyxl, mammoth/PDF.js | RAG, правки, обезличивание |
+| **Шаг 4** (ключница) | — | cryptography | ключница, статистика |
+| **Шаг 5** (программы) | — | COM, ExtendScript, Playwright | адаптеры приложений |
+| **Шаг 6** (PWA/натив) | — | Vite PWA | мобильный интерфейс |
+
+Подробный разбор «готовое / расширяем / своё» — в `architecture.md`, раздел 10.
+
 ## 2. Что нужно от вас на каждом шаге
 
 | Шаг | Что нужно |
