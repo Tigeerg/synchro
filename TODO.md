@@ -35,7 +35,8 @@
 
 ## Этап 1.6 (вход через Яндекс ID и VK ID)
 
-- [ ] Выбрать постоянный HTTPS-адрес: домен + Caddy или именованный Cloudflare Tunnel.
+- [ ] Дождаться выделенного IP и домена от владельца; затем настроить постоянный HTTPS
+  (домен + Caddy или именованный Cloudflare Tunnel).
 - [ ] Зарегистрировать приложения в Yandex ID и VK ID, получить Client ID/Secret.
 - [ ] Добавить Authlib (OAuth 2.0/OIDC), таблицу привязок `user_oauth_accounts`.
 - [ ] Реализовать Authorization Code + PKCE, `state`/`nonce`, белый список redirect URI.
