@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import type { Message } from '../../api/types'
+import type { Message, StreamToolEvent } from '../../api/types'
 import { CHAT_SUGGESTION_KEYS } from '../../lib/constants'
 import { AlertIcon, ChevronLeftIcon, SparklesIcon } from '../ui/Icons'
 import { Spinner } from '../ui/Spinner'
@@ -7,6 +7,7 @@ import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { Markdown } from './Markdown'
 import { MessageBubble } from './MessageBubble'
+import { ToolActivity } from './ToolActivity'
 import { TypingIndicator } from './TypingIndicator'
 
 interface MessageListProps {
@@ -20,6 +21,7 @@ interface MessageListProps {
   optimisticUser: Message | null
   streaming: boolean
   streamText: string
+  tool: StreamToolEvent | null
   streamError: string | null
   stopped: boolean
   onSuggestion: (text: string) => void
@@ -36,6 +38,7 @@ export function MessageList({
   optimisticUser,
   streaming,
   streamText,
+  tool,
   streamError,
   stopped,
   onSuggestion,
@@ -120,13 +123,14 @@ export function MessageList({
         ))}
         {optimisticUser ? <MessageBubble message={optimisticUser} pending /> : null}
 
-        {streaming || streamText || streamError || stopped ? (
+        {streaming || streamText || tool || streamError || stopped ? (
           <div className="flex animate-fade-up gap-3" aria-label={t('chat.assistantMessageAria')}>
             <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-gradient-to-br from-accent/20 to-mint/10 text-accent-soft">
               <SparklesIcon className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.025] px-4 py-3">
+                {tool ? <ToolActivity event={tool} /> : null}
                 {streamText ? (
                   <div>
                     <Markdown content={streamText} />

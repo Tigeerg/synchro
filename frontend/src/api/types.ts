@@ -68,6 +68,38 @@ export interface AgentList {
   items: Agent[]
 }
 
+export type SkillDanger = 'safe' | 'confirm' | 'critical'
+
+export interface Skill {
+  key: string
+  name: string
+  description: string
+  danger: SkillDanger
+  input_schema: Record<string, unknown>
+}
+
+export interface SkillList {
+  items: Skill[]
+}
+
+export type ToolRunStatus = 'ok' | 'error' | 'pending'
+
+export interface ToolRun {
+  id: string
+  skill_key: string
+  arguments: Record<string, unknown>
+  result: string | null
+  status: ToolRunStatus
+  error: string | null
+  created_at: string
+  completed_at: string | null
+}
+
+export interface ToolRunList {
+  items: ToolRun[]
+  total: number
+}
+
 export interface Project {
   id: string
   name: string
@@ -232,4 +264,14 @@ export interface StreamDone {
 export interface StreamErrorPayload {
   code: string
   message: string
+}
+
+export type StreamToolPhase = 'start' | 'done'
+export type StreamToolStatus = 'running' | 'ok' | 'error'
+
+export interface StreamToolEvent {
+  phase: StreamToolPhase
+  skill: string
+  status: StreamToolStatus
+  summary?: string
 }

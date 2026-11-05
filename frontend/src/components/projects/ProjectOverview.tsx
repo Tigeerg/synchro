@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import type { ProjectDetail } from '../../api/types'
 import { formatNumber } from '../../lib/format'
+import { resolveProjectSkills } from '../../lib/skills'
+import { useWorkspace } from '../../workspace/WorkspaceContext'
 import { Button } from '../ui/Button'
 import { BookIcon, PencilIcon } from '../ui/Icons'
 import { AgentChips } from './AgentChips'
@@ -12,6 +14,8 @@ interface ProjectOverviewProps {
 
 export function ProjectOverview({ project, onEdit }: ProjectOverviewProps): JSX.Element {
   const { t } = useTranslation()
+  const { skills } = useWorkspace()
+  const projectSkills = resolveProjectSkills(project.agents, skills)
 
   return (
     <>
@@ -80,6 +84,45 @@ export function ProjectOverview({ project, onEdit }: ProjectOverviewProps): JSX.
           />
         </section>
       </div>
+
+      <section
+        aria-labelledby="project-skills-title"
+        className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5"
+      >
+        <h2 id="project-skills-title" className="text-sm font-semibold text-slate-100">
+          {t('project.skillsTitle')}
+        </h2>
+        <p className="mt-1 text-xs leading-5 text-slate-500">{t('project.skillsHint')}</p>
+        {projectSkills.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-400">{t('project.skillsEmpty')}</p>
+        ) : (
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {projectSkills.map((skill) => (
+              <li
+                key={skill.key}
+                title={skill.description}
+                className="flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-white/[0.03] px-2.5 py-1.5 text-xs text-slate-300"
+              >
+                <span className="font-medium text-slate-200">{skill.name}</span>
+                {skill.danger !== 'safe' ? (
+                  <span className="rounded bg-amber-400/10 px-1.5 py-0.5 text-[10px] text-amber-200">
+                    {t('project.skillsConfirm')}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        {projectSkills.length > 0 ? (
+          <p className="mt-2 text-[11px] text-slate-500">
+            {t('project.skillsUsedBy', {
+              names: Array.from(
+                new Set(projectSkills.flatMap((skill) => skill.agentNames)),
+              ).join(', '),
+            })}
+          </p>
+        ) : null}
+      </section>
     </>
   )
 }

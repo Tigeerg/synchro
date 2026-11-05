@@ -1,6 +1,7 @@
 # Шаг 2.2 — скилы и вызов инструментов: записка архитектора
 
-> Статус: контракт заморожен. Реализуем после приёмки 2.1.
+> Статус: контракт заморожен. Шаг 2.2 реализован и принят (2026-11-06); полный сценарий
+> подтверждений и native tools — 2.2.1.
 
 ## 1. Цель
 
@@ -122,11 +123,14 @@ async def complete(messages, model, tools: Sequence[ToolSpec] = ()) -> ProviderR
 | GET | `/skills` | список доступных скилов (key, name, description, danger) |
 | GET | `/conversations/{id}/tool-runs` | журнал действий чата |
 
-SSE-событие:
+SSE-событие `tool`:
 
-```json
-{"type":"tool","phase":"start","skill":"search_history","status":"running"}
-{"type":"tool","phase":"done","skill":"search_history","status":"ok","summary":"найдено 3"}
+```text
+event: tool
+data: {"phase":"start","skill":"search_history","status":"running"}
+
+event: tool
+data: {"phase":"done","skill":"search_history","status":"ok","summary":"найдено 3"}
 ```
 
 Ошибка скила не рвёт ответ: модель получает текст ошибки и может объяснить пользователю.

@@ -10,7 +10,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { conversationsApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
-import type { Agent, Conversation, Model, Preset, Tag } from '../api/types'
+import type { Agent, Conversation, Model, Preset, Skill, Tag } from '../api/types'
 import { useCatalog } from '../hooks/useCatalog'
 import {
   EMPTY_FILTERS,
@@ -18,6 +18,7 @@ import {
   type ConversationFilters,
 } from '../hooks/useConversations'
 import { useModels } from '../hooks/useModels'
+import { useSkills } from '../hooks/useSkills'
 import { useTags } from '../hooks/useTags'
 
 interface WorkspaceContextValue {
@@ -46,6 +47,10 @@ interface WorkspaceContextValue {
   catalogLoading: boolean
   catalogError: string | null
   refreshCatalog: () => Promise<void>
+  skills: Skill[]
+  skillsLoading: boolean
+  skillsError: string | null
+  refreshSkills: () => Promise<void>
   startNewChat: () => Promise<void>
   creatingChat: boolean
   createError: string | null
@@ -63,6 +68,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
   const tagsState = useTags()
   const modelsState = useModels()
   const catalogState = useCatalog()
+  const skillsState = useSkills()
   const navigate = useNavigate()
 
   const setFilters = useCallback((patch: Partial<ConversationFilters>): void => {
@@ -117,6 +123,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       catalogLoading: catalogState.loading,
       catalogError: catalogState.error,
       refreshCatalog: catalogState.refresh,
+      skills: skillsState.skills,
+      skillsLoading: skillsState.loading,
+      skillsError: skillsState.error,
+      refreshSkills: skillsState.refresh,
       startNewChat,
       creatingChat,
       createError,
@@ -130,6 +140,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       filters,
       modelsState,
       setFilters,
+      skillsState,
       startNewChat,
       tagsState,
     ],

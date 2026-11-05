@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isAbortError, toUserMessage } from '../api/errors'
 import { streamChatMessage } from '../api/stream'
-import type { Message } from '../api/types'
+import type { Message, StreamToolEvent } from '../api/types'
 
 export interface SendMessageInput {
   conversationId: string
@@ -14,6 +14,7 @@ export interface SendMessageInput {
 export interface ChatStreamState {
   streaming: boolean
   text: string
+  tool: StreamToolEvent | null
   optimisticUser: Message | null
   error: string | null
   errorCode: string | null
@@ -26,6 +27,7 @@ export interface ChatStreamState {
 interface InternalState {
   streaming: boolean
   text: string
+  tool: StreamToolEvent | null
   optimisticUser: Message | null
   error: string | null
   errorCode: string | null
@@ -35,6 +37,7 @@ interface InternalState {
 const INITIAL_STATE: InternalState = {
   streaming: false,
   text: '',
+  tool: null,
   optimisticUser: null,
   error: null,
   errorCode: null,
@@ -92,6 +95,7 @@ export function useChatStream(): ChatStreamState {
     setState({
       streaming: true,
       text: '',
+      tool: null,
       optimisticUser,
       error: null,
       errorCode: null,
@@ -128,6 +132,11 @@ export function useChatStream(): ChatStreamState {
             accumulated += text
             if (runIdRef.current === runId) {
               setState((current) => ({ ...current, text: accumulated }))
+            }
+          },
+          onTool: (event) => {
+            if (runIdRef.current === runId) {
+              setState((current) => ({ ...current, tool: event }))
             }
           },
           onDone: () => {
@@ -192,6 +201,7 @@ export function useChatStream(): ChatStreamState {
           ...current,
           optimisticUser: null,
           text: completed && !streamError ? '' : current.text,
+          tool: completed && !streamError ? null : current.tool,
         }))
       }
     }

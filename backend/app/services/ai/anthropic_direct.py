@@ -13,6 +13,7 @@ from app.services.ai.base import (
     ProviderError,
     ProviderMessage,
     ProviderResult,
+    ToolSpec,
 )
 from app.services.ai.http_errors import provider_http_error
 from app.services.ai.pricing import safe_estimate_cost_rub
@@ -139,8 +140,13 @@ class AnthropicDirectProvider(ChatProvider):
         return f"{self._base_url}/messages"
 
     async def stream(
-        self, messages: Sequence[ProviderMessage], model: str
+        self,
+        messages: Sequence[ProviderMessage],
+        model: str,
+        tools: Sequence[ToolSpec] = (),
     ) -> AsyncIterator[ProviderChunk]:
+        if tools:
+            logger.debug("anthropic_direct ignores %s tool definition(s) for now", len(tools))
         payload = _build_payload(messages, model, self._max_output_tokens, stream=True)
         input_tokens = 0
         output_tokens = 0
@@ -209,7 +215,14 @@ class AnthropicDirectProvider(ChatProvider):
             model=response_model,
         )
 
-    async def complete(self, messages: Sequence[ProviderMessage], model: str) -> ProviderResult:
+    async def complete(
+        self,
+        messages: Sequence[ProviderMessage],
+        model: str,
+        tools: Sequence[ToolSpec] = (),
+    ) -> ProviderResult:
+        if tools:
+            logger.debug("anthropic_direct ignores %s tool definition(s) for now", len(tools))
         payload = _build_payload(messages, model, self._max_output_tokens, stream=False)
         try:
             async with self._client() as client:

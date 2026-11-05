@@ -179,6 +179,11 @@ export const en: TranslationCatalog = {
     agentsCount_other: '{{formattedCount}} roles',
     presetTitle: 'Project preset',
     agentsTitle: 'Project roles',
+    skillsTitle: 'Project tools',
+    skillsHint: 'Safe actions that the project roles can run during a conversation.',
+    skillsEmpty: 'The project roles do not use tools yet.',
+    skillsConfirm: 'requires confirmation',
+    skillsUsedBy: 'Roles: {{names}}',
     edit: 'Edit project',
     loadMore: 'Show more',
     conversationsTitle: 'Project conversations',
@@ -196,6 +201,11 @@ export const en: TranslationCatalog = {
     deleteDescription:
       'The project “{{name}}” will be deleted. Its conversations stay in the main chat list without a project.',
     deleteConfirm: 'Delete project',
+  },
+  tool: {
+    running: 'Tool: {{name}} — running',
+    done: 'Tool: {{name}} — done',
+    error: 'Tool: {{name}} — failed',
   },
   chat: {
     notFound: 'Chat not found. It may have been deleted.',

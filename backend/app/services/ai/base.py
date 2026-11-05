@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 
 class ProviderError(RuntimeError):
@@ -10,9 +10,30 @@ class ProviderError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class ToolSpec:
+    """A tool the model may call, described with JSON Schema parameters."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """A model request to run a tool. Arguments are an opaque JSON string."""
+
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True)
 class ProviderMessage:
     role: str
     content: str
+    tool_call_id: str | None = None
+    name: str | None = None
+    tool_calls: tuple[ToolCall, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -22,6 +43,7 @@ class ProviderChunk:
     output_tokens: int = 0
     cost_rub: float = 0.0
     model: str | None = None
+    tool_calls: tuple[ToolCall, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -32,13 +54,22 @@ class ProviderResult:
     cost_rub: float
     model: str
     finish_reason: str | None = None
+    tool_calls: tuple[ToolCall, ...] = ()
 
 
 class ChatProvider(Protocol):
     name: str
 
     def stream(
-        self, messages: Sequence[ProviderMessage], model: str
+        self,
+        messages: Sequence[ProviderMessage],
+        model: str,
+        tools: Sequence[ToolSpec] = (),
     ) -> AsyncIterator[ProviderChunk]: ...
 
-    async def complete(self, messages: Sequence[ProviderMessage], model: str) -> ProviderResult: ...
+    async def complete(
+        self,
+        messages: Sequence[ProviderMessage],
+        model: str,
+        tools: Sequence[ToolSpec] = (),
+    ) -> ProviderResult: ...

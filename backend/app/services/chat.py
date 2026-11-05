@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -11,15 +12,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models.chat import Conversation, Message, MessageRole
+from app.models.user import User
 from app.schemas.chat import ChatRequest
-from app.services.ai.base import ChatProvider, ProviderError, ProviderMessage
+from app.services.ai.base import (
+    ChatProvider,
+    ProviderChunk,
+    ProviderError,
+    ProviderMessage,
+    ToolCall,
+    ToolSpec,
+)
 from app.services.conversations import validate_model
 from app.services.errors import PayloadTooLargeError
 from app.services.memory import build_context
+from app.services.tool_runs import record_tool_run
+from app.skills.handlers import SkillContext, SkillError, SkillResult, get_handler
+from app.skills.registry import Skill, get_skill, skills_for_agent
 
 logger = logging.getLogger(__name__)
 
-EventKind = Literal["meta", "delta", "done", "error"]
+EventKind = Literal["meta", "delta", "done", "error", "tool"]
+
+MAX_TOOL_ROUNDS = 5
+MAX_TOOL_SUMMARY_CHARS = 200
+MAX_TOOL_MESSAGE_CHARS = 4_000
+MAX_RAW_ARGUMENTS_CHARS = 1_000
 
 
 @dataclass(frozen=True)
@@ -35,6 +52,13 @@ class PreparedChat:
     model: str
     title: str
     context: list[ProviderMessage]
+
+
+@dataclass(frozen=True)
+class ToolOutcome:
+    status: str
+    content: str
+    summary: str
 
 
 async def prepare_chat(
@@ -86,6 +110,7 @@ async def stream_reply(
     provider: ChatProvider,
     conversation: Conversation,
     prepared: PreparedChat,
+    user: User | None = None,
 ) -> AsyncIterator[ChatEvent]:
     yield ChatEvent(
         kind="meta",
@@ -96,39 +121,103 @@ async def stream_reply(
         },
     )
 
-    pieces: list[str] = []
+    resolved_user = user or await session.get(User, conversation.user_id)
+    allowed_skills = _resolve_skills(conversation)
+    allowed = {skill.key: skill for skill in allowed_skills}
+    tools = _tool_specs(allowed_skills)
+
+    messages = list(prepared.context)
     input_tokens = 0
     output_tokens = 0
     cost_rub = 0.0
     response_model = prepared.model
+    final_text = ""
 
-    try:
-        async for chunk in provider.stream(prepared.context, prepared.model):
-            if chunk.model:
-                response_model = chunk.model
-            if chunk.text:
-                pieces.append(chunk.text)
-                yield ChatEvent(kind="delta", data={"text": chunk.text})
-            input_tokens = max(input_tokens, chunk.input_tokens)
-            output_tokens = max(output_tokens, chunk.output_tokens)
-            cost_rub = max(cost_rub, chunk.cost_rub)
-    except ProviderError as exc:
-        logger.warning("provider failed for conversation %s: %s", conversation.id, exc)
-        yield ChatEvent(
-            kind="error",
-            data={"code": "provider_error", "message": str(exc)},
-        )
-        return
-    except Exception:
-        logger.exception("unexpected chat failure for conversation %s", conversation.id)
-        yield ChatEvent(
-            kind="error",
-            data={"code": "internal_error", "message": "Не удалось получить ответ"},
-        )
-        return
+    for round_number in range(MAX_TOOL_ROUNDS):
+        round_pieces: list[str] = []
+        round_calls: list[ToolCall] = []
+        round_input = 0
+        round_output = 0
+        round_cost = 0.0
+        round_model = response_model
 
-    content = "".join(pieces).strip()
-    if not content:
+        try:
+            async for chunk in _provider_stream(provider, messages, prepared.model, tools):
+                if chunk.model:
+                    round_model = chunk.model
+                if chunk.text:
+                    round_pieces.append(chunk.text)
+                    yield ChatEvent(kind="delta", data={"text": chunk.text})
+                round_input = max(round_input, chunk.input_tokens)
+                round_output = max(round_output, chunk.output_tokens)
+                round_cost = max(round_cost, chunk.cost_rub)
+                round_calls.extend(chunk.tool_calls)
+        except ProviderError as exc:
+            logger.warning("provider failed for conversation %s: %s", conversation.id, exc)
+            yield ChatEvent(
+                kind="error",
+                data={"code": "provider_error", "message": str(exc)},
+            )
+            return
+        except Exception:
+            logger.exception("unexpected chat failure for conversation %s", conversation.id)
+            yield ChatEvent(
+                kind="error",
+                data={"code": "internal_error", "message": "Не удалось получить ответ"},
+            )
+            return
+
+        input_tokens += round_input
+        output_tokens += round_output
+        cost_rub += round_cost
+        response_model = round_model
+        calls = _merge_tool_calls(round_calls)
+
+        if not calls:
+            final_text = "".join(round_pieces).strip()
+            break
+        if round_number + 1 >= MAX_TOOL_ROUNDS:
+            final_text = "".join(round_pieces).strip()
+            break
+
+        messages.append(
+            ProviderMessage(
+                role="assistant",
+                content="".join(round_pieces),
+                tool_calls=tuple(calls),
+            )
+        )
+        for call in calls:
+            yield ChatEvent(
+                kind="tool",
+                data={"phase": "start", "skill": call.name, "status": "running"},
+            )
+            outcome = await _execute_tool_call(
+                session,
+                resolved_user,
+                conversation,
+                allowed,
+                call,
+            )
+            yield ChatEvent(
+                kind="tool",
+                data={
+                    "phase": "done",
+                    "skill": call.name,
+                    "status": outcome.status,
+                    "summary": outcome.summary[:MAX_TOOL_SUMMARY_CHARS],
+                },
+            )
+            messages.append(
+                ProviderMessage(
+                    role="tool",
+                    content=outcome.content,
+                    tool_call_id=call.id,
+                    name=call.name,
+                )
+            )
+
+    if not final_text:
         yield ChatEvent(
             kind="error",
             data={"code": "empty_response", "message": "Модель вернула пустой ответ"},
@@ -145,7 +234,7 @@ async def stream_reply(
         conversation_id=conversation.id,
         sequence=last_sequence + 1,
         role=MessageRole.assistant,
-        content=content,
+        content=final_text,
         model=response_model,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
@@ -169,6 +258,190 @@ async def stream_reply(
             },
         },
     )
+
+
+def _resolve_skills(conversation: Conversation) -> tuple[Skill, ...]:
+    try:
+        return skills_for_agent(conversation.agent_key)
+    except RuntimeError:
+        logger.exception(
+            "agent %s has an invalid skill reference; continuing without tools",
+            conversation.agent_key,
+        )
+        return ()
+
+
+def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:
+    return tuple(
+        ToolSpec(
+            name=skill.key,
+            description=skill.description,
+            parameters=skill.input_schema,
+        )
+        for skill in skills
+    )
+
+
+def _provider_stream(
+    provider: ChatProvider,
+    messages: Sequence[ProviderMessage],
+    model: str,
+    tools: Sequence[ToolSpec],
+) -> AsyncIterator[ProviderChunk]:
+    if tools:
+        return provider.stream(messages, model, tools)
+    return provider.stream(messages, model)
+
+
+def _merge_tool_calls(calls: Sequence[ToolCall]) -> list[ToolCall]:
+    merged: dict[str, ToolCall] = {}
+    for call in calls:
+        merged[call.id or call.name] = call
+    return list(merged.values())
+
+
+async def _execute_tool_call(
+    session: AsyncSession,
+    user: User | None,
+    conversation: Conversation,
+    allowed: dict[str, Skill],
+    call: ToolCall,
+) -> ToolOutcome:
+    arguments = _safe_arguments(call.arguments)
+    skill = allowed.get(call.name)
+
+    if skill is None:
+        if get_skill(call.name) is not None:
+            error = f"инструмент {call.name} недоступен для этой роли"
+        else:
+            error = f"неизвестный инструмент: {call.name}"
+        return await _record_error(session, user, conversation, call, arguments, error)
+
+    if skill.danger != "safe":
+        error = f"инструмент {skill.key} требует подтверждения и не выполнен"
+        return await _record_error(session, user, conversation, call, arguments, error)
+
+    handler = get_handler(skill.key)
+    if handler is None:
+        return await _record_error(
+            session,
+            user,
+            conversation,
+            call,
+            arguments,
+            f"для инструмента {skill.key} нет обработчика",
+        )
+    if user is None:
+        return await _record_error(
+            session,
+            user,
+            conversation,
+            call,
+            arguments,
+            "не удалось определить пользователя для инструмента",
+        )
+
+    try:
+        result = await handler(SkillContext(session, user, conversation), arguments)
+    except SkillError as exc:
+        return await _record_error(session, user, conversation, call, arguments, str(exc))
+    except Exception:
+        logger.exception("skill %s failed for conversation %s", skill.key, conversation.id)
+        return await _record_error(
+            session,
+            user,
+            conversation,
+            call,
+            arguments,
+            "не удалось выполнить инструмент",
+        )
+
+    content = _serialize_result(result)
+    await _persist(
+        session,
+        user,
+        conversation,
+        skill_key=skill.key,
+        arguments=arguments,
+        status="ok",
+        result=content,
+    )
+    return ToolOutcome(status="ok", content=content, summary=result.summary)
+
+
+async def _record_error(
+    session: AsyncSession,
+    user: User | None,
+    conversation: Conversation,
+    call: ToolCall,
+    arguments: dict[str, Any],
+    error: str,
+) -> ToolOutcome:
+    content = _truncate(
+        json.dumps({"error": error}, ensure_ascii=False),
+        MAX_TOOL_MESSAGE_CHARS,
+    )
+    await _persist(
+        session,
+        user,
+        conversation,
+        skill_key=call.name[:64],
+        arguments=arguments,
+        status="error",
+        error=error,
+    )
+    return ToolOutcome(status="error", content=content, summary=error)
+
+
+async def _persist(
+    session: AsyncSession,
+    user: User | None,
+    conversation: Conversation,
+    *,
+    skill_key: str,
+    arguments: dict[str, Any],
+    status: str,
+    result: str | None = None,
+    error: str | None = None,
+) -> None:
+    if user is None:
+        return
+    try:
+        await record_tool_run(
+            session,
+            user_id=user.id,
+            conversation_id=conversation.id,
+            skill_key=skill_key,
+            arguments=arguments,
+            status=status,
+            result=result,
+            error=error,
+        )
+    except Exception:
+        logger.exception("failed to persist tool run for conversation %s", conversation.id)
+
+
+def _safe_arguments(raw: str) -> dict[str, Any]:
+    raw_text = raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
+    try:
+        value = json.loads(raw_text or "{}")
+    except (TypeError, json.JSONDecodeError):
+        return {"raw": _truncate(raw_text, MAX_RAW_ARGUMENTS_CHARS)}
+    if not isinstance(value, dict):
+        return {"raw": _truncate(raw_text, MAX_RAW_ARGUMENTS_CHARS)}
+    return value
+
+
+def _serialize_result(result: SkillResult) -> str:
+    payload = {"summary": result.summary, "data": result.payload}
+    text = json.dumps(payload, ensure_ascii=False, default=str)
+    return _truncate(text, MAX_TOOL_MESSAGE_CHARS)
+
+
+def _truncate(value: str, limit: int) -> str:
+    if len(value) <= limit:
+        return value
+    return value[: limit - 3] + "..."
 
 
 def _title_from(content: str) -> str:

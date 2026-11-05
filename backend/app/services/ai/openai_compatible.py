@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
+from typing import Any
 
 import httpx
 
@@ -12,11 +13,79 @@ from app.services.ai.base import (
     ProviderError,
     ProviderMessage,
     ProviderResult,
+    ToolCall,
+    ToolSpec,
 )
 from app.services.ai.http_errors import provider_http_error
 from app.services.ai.pricing import safe_estimate_cost_rub
 
 logger = logging.getLogger(__name__)
+
+
+def _serialize_message(item: ProviderMessage) -> dict[str, Any]:
+    message: dict[str, Any] = {"role": item.role, "content": item.content}
+    if item.role == "tool":
+        if item.tool_call_id:
+            message["tool_call_id"] = item.tool_call_id
+        if item.name:
+            message["name"] = item.name
+        return message
+    if item.tool_calls:
+        message["tool_calls"] = [
+            {
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.name, "arguments": call.arguments},
+            }
+            for call in item.tool_calls
+        ]
+    return message
+
+
+def _tools_payload(tools: Sequence[ToolSpec]) -> list[dict[str, Any]]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": tool.parameters,
+            },
+        }
+        for tool in tools
+    ]
+
+
+def _arguments_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return "{}"
+
+
+def _parse_tool_calls(raw_calls: object) -> tuple[ToolCall, ...]:
+    if not isinstance(raw_calls, list):
+        return ()
+    calls: list[ToolCall] = []
+    for index, raw in enumerate(raw_calls):
+        if not isinstance(raw, Mapping):
+            continue
+        function = raw.get("function")
+        if not isinstance(function, Mapping):
+            continue
+        name = function.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        calls.append(
+            ToolCall(
+                id=str(raw.get("id") or f"call-{index}"),
+                name=name,
+                arguments=_arguments_text(function.get("arguments")),
+            )
+        )
+    return tuple(calls)
 
 
 class OpenAICompatibleProvider(ChatProvider):
@@ -36,12 +105,17 @@ class OpenAICompatibleProvider(ChatProvider):
         timeout_seconds: float,
         max_output_tokens: int,
         prices: Mapping[str, Sequence[float]] | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._api_key = (api_key or "").strip()
         self._base_url = base_url.rstrip("/")
         self._timeout = httpx.Timeout(timeout_seconds, connect=15.0)
         self._max_output_tokens = max_output_tokens
         self._prices = prices or {}
+        self._transport = transport
+
+    def _client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(timeout=self._timeout, transport=self._transport)
 
     def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
@@ -49,18 +123,40 @@ class OpenAICompatibleProvider(ChatProvider):
             headers["Authorization"] = f"Bearer {self._api_key}"
         return headers
 
-    async def stream(
-        self, messages: Sequence[ProviderMessage], model: str
-    ) -> AsyncIterator[ProviderChunk]:
-        payload = {
+    def _payload(
+        self,
+        messages: Sequence[ProviderMessage],
+        model: str,
+        tools: Sequence[ToolSpec],
+        *,
+        stream: bool,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
             "model": model,
-            "messages": [{"role": item.role, "content": item.content} for item in messages],
-            "stream": True,
-            "stream_options": {"include_usage": True},
+            "messages": [_serialize_message(item) for item in messages],
+            "stream": stream,
             "max_tokens": self._max_output_tokens,
         }
+        if stream:
+            payload["stream_options"] = {"include_usage": True}
+        if tools:
+            payload["tools"] = _tools_payload(tools)
+            payload["tool_choice"] = "auto"
+        return payload
+
+    async def stream(
+        self,
+        messages: Sequence[ProviderMessage],
+        model: str,
+        tools: Sequence[ToolSpec] = (),
+    ) -> AsyncIterator[ProviderChunk]:
+        payload = self._payload(messages, model, tools, stream=True)
+        response_model = model
+        input_tokens = 0
+        output_tokens = 0
+        tool_state: dict[int, dict[str, str]] = {}
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with self._client() as client:
                 async with client.stream(
                     "POST",
                     f"{self._base_url}/chat/completions",
@@ -81,28 +177,19 @@ class OpenAICompatibleProvider(ChatProvider):
                         except json.JSONDecodeError:
                             logger.debug("ignored malformed provider SSE chunk")
                             continue
+                        response_model = event.get("model") or response_model
                         usage = event.get("usage") or {}
+                        if usage:
+                            input_tokens = int(usage.get("prompt_tokens") or 0)
+                            output_tokens = int(usage.get("completion_tokens") or 0)
                         choices = event.get("choices") or []
-                        text = ""
-                        if choices:
-                            delta = choices[0].get("delta") or {}
-                            text = delta.get("content") or ""
-                        response_model = event.get("model") or model
-                        input_tokens = int(usage.get("prompt_tokens") or 0)
-                        output_tokens = int(usage.get("completion_tokens") or 0)
-                        yield ProviderChunk(
-                            text=text,
-                            input_tokens=input_tokens,
-                            output_tokens=output_tokens,
-                            cost_rub=safe_estimate_cost_rub(
-                                response_model,
-                                input_tokens,
-                                output_tokens,
-                                self._prices,
-                                fallback_model=model,
-                            ),
-                            model=response_model,
-                        )
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        self._accumulate_tool_calls(tool_state, delta.get("tool_calls"))
+                        text = delta.get("content") or ""
+                        if text:
+                            yield ProviderChunk(text=text, model=response_model)
         except httpx.HTTPError as exc:
             logger.warning("provider network error during streaming", exc_info=True)
             raise ProviderError("AI provider is unreachable") from exc
@@ -112,15 +199,55 @@ class OpenAICompatibleProvider(ChatProvider):
             logger.exception("unexpected provider streaming failure")
             raise ProviderError("AI provider failed while streaming") from exc
 
-    async def complete(self, messages: Sequence[ProviderMessage], model: str) -> ProviderResult:
-        payload = {
-            "model": model,
-            "messages": [{"role": item.role, "content": item.content} for item in messages],
-            "stream": False,
-            "max_tokens": self._max_output_tokens,
-        }
+        tool_calls = _tool_calls_from_state(tool_state)
+        if tool_calls:
+            yield ProviderChunk(tool_calls=tool_calls, model=response_model)
+
+        yield ProviderChunk(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_rub=safe_estimate_cost_rub(
+                response_model,
+                input_tokens,
+                output_tokens,
+                self._prices,
+                fallback_model=model,
+            ),
+            model=response_model,
+        )
+
+    @staticmethod
+    def _accumulate_tool_calls(state: dict[int, dict[str, str]], fragments: object) -> None:
+        if not isinstance(fragments, list):
+            return
+        for position, fragment in enumerate(fragments):
+            if not isinstance(fragment, Mapping):
+                continue
+            index = fragment.get("index")
+            key = index if isinstance(index, int) else position
+            entry = state.setdefault(key, {"id": "", "name": "", "arguments": ""})
+            raw_id = fragment.get("id")
+            if isinstance(raw_id, str) and raw_id and not entry["id"]:
+                entry["id"] = raw_id
+            function = fragment.get("function")
+            if not isinstance(function, Mapping):
+                continue
+            name = function.get("name")
+            if isinstance(name, str) and name and not entry["name"]:
+                entry["name"] = name
+            arguments = function.get("arguments")
+            if isinstance(arguments, str):
+                entry["arguments"] += arguments
+
+    async def complete(
+        self,
+        messages: Sequence[ProviderMessage],
+        model: str,
+        tools: Sequence[ToolSpec] = (),
+    ) -> ProviderResult:
+        payload = self._payload(messages, model, tools, stream=False)
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with self._client() as client:
                 response = await client.post(
                     f"{self._base_url}/chat/completions",
                     headers=self._headers(),
@@ -136,7 +263,8 @@ class OpenAICompatibleProvider(ChatProvider):
         try:
             body = response.json()
             choice = body["choices"][0]
-            text = choice["message"]["content"]
+            message = choice["message"]
+            text = message.get("content") or ""
             usage = body.get("usage") or {}
             finish_reason = choice.get("finish_reason")
         except (ValueError, KeyError, IndexError, TypeError) as exc:
@@ -159,4 +287,22 @@ class OpenAICompatibleProvider(ChatProvider):
             ),
             model=response_model,
             finish_reason=finish_reason,
+            tool_calls=_parse_tool_calls(message.get("tool_calls")),
         )
+
+
+def _tool_calls_from_state(state: Mapping[int, Mapping[str, str]]) -> tuple[ToolCall, ...]:
+    calls: list[ToolCall] = []
+    for index in sorted(state):
+        entry = state[index]
+        name = entry.get("name", "")
+        if not name:
+            continue
+        calls.append(
+            ToolCall(
+                id=entry.get("id") or f"call-{index}",
+                name=name,
+                arguments=entry.get("arguments") or "{}",
+            )
+        )
+    return tuple(calls)

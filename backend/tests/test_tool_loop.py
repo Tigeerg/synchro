@@ -1,0 +1,358 @@
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+
+from app.models.tool_run import ToolRun
+from app.models.user import User
+from app.services.ai.base import (
+    ProviderChunk,
+    ProviderMessage,
+    ProviderResult,
+    ToolCall,
+    ToolSpec,
+)
+from app.skills.handlers import SkillResult
+from app.skills.registry import Skill
+from tests.conftest import register_second_user
+
+
+def parse_sse(text: str) -> list[tuple[str, dict]]:
+    events: list[tuple[str, dict]] = []
+    for block in text.strip().split("\n\n"):
+        event_name = ""
+        data = ""
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                event_name = line.removeprefix("event:").strip()
+            elif line.startswith("data:"):
+                data += line.removeprefix("data:").strip()
+        if event_name and data:
+            events.append((event_name, json.loads(data)))
+    return events
+
+
+async def create_project_conversation(
+    client: httpx.AsyncClient, headers: dict
+) -> tuple[dict, dict]:
+    project_response = await client.post(
+        "/api/v1/projects",
+        json={"name": "Skills project", "preset_key": "personal_assistant"},
+        headers=headers,
+    )
+    assert project_response.status_code == 201, project_response.text
+    project = project_response.json()
+
+    conversation_response = await client.post(
+        "/api/v1/conversations",
+        json={"model": "test-model", "project_id": project["id"]},
+        headers=headers,
+    )
+    assert conversation_response.status_code == 201, conversation_response.text
+    return project, conversation_response.json()
+
+
+async def create_plain_conversation(client: httpx.AsyncClient, headers: dict) -> dict:
+    response = await client.post(
+        "/api/v1/conversations", json={"model": "test-model"}, headers=headers
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def stream_message(
+    client: httpx.AsyncClient, headers: dict, conversation_id: str, content: str
+) -> list[tuple[str, dict]]:
+    response = await client.post(
+        f"/api/v1/conversations/{conversation_id}/messages/stream",
+        json={"content": content},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    return parse_sse(response.text)
+
+
+async def tool_runs(client: httpx.AsyncClient, headers: dict, conversation_id: str) -> dict:
+    response = await client.get(
+        f"/api/v1/conversations/{conversation_id}/tool-runs",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_mock_calls_time_tool_and_persists_only_final_text(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    _, conversation = await create_project_conversation(client, owner["headers"])
+
+    events = await stream_message(
+        client, owner["headers"], conversation["id"], "Какое сейчас время?"
+    )
+    names = [name for name, _ in events]
+    assert names[0] == "meta"
+    assert "tool" in names
+    assert names[-1] == "done"
+    assert "error" not in names
+
+    tool_events = [data for name, data in events if name == "tool"]
+    assert len(tool_events) == 2
+    assert tool_events[0] == {
+        "phase": "start",
+        "skill": "get_current_time",
+        "status": "running",
+    }
+    assert tool_events[1]["phase"] == "done"
+    assert tool_events[1]["skill"] == "get_current_time"
+    assert tool_events[1]["status"] == "ok"
+    assert "UTC" in tool_events[1]["summary"]
+    assert "type" not in tool_events[1]
+
+    streamed = "".join(data["text"] for name, data in events if name == "delta")
+    assert "Демо-режим: инструмент get_current_time выполнен" in streamed
+
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    items = messages.json()["items"]
+    assert [item["role"] for item in items] == ["user", "assistant"]
+    assert items[1]["content"] == streamed
+    assert all("tool" not in item["role"] for item in items)
+
+    runs = await tool_runs(client, owner["headers"], conversation["id"])
+    assert runs["total"] == 1
+    run = runs["items"][0]
+    assert run["skill_key"] == "get_current_time"
+    assert run["arguments"] == {}
+    assert run["status"] == "ok"
+    assert run["error"] is None
+    assert run["completed_at"] is not None
+    assert "timezone" in run["result"]
+
+
+async def test_mock_calls_search_history_with_arguments(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    other = await create_plain_conversation(client, owner["headers"])
+    await stream_message(client, owner["headers"], other["id"], "remember the roadmap decision")
+    _, conversation = await create_project_conversation(client, owner["headers"])
+
+    events = await stream_message(
+        client, owner["headers"], conversation["id"], "Что мы решали про roadmap?"
+    )
+    tool_events = [data for name, data in events if name == "tool"]
+    assert tool_events[0]["skill"] == "search_history"
+    assert tool_events[0]["status"] == "running"
+    assert tool_events[1]["status"] == "ok"
+    assert tool_events[1]["summary"].startswith("найдено ")
+
+    assert [name for name, _ in events][-1] == "done"
+    runs = await tool_runs(client, owner["headers"], conversation["id"])
+    assert runs["total"] == 1
+    run = runs["items"][0]
+    assert run["skill_key"] == "search_history"
+    assert run["arguments"]["query"] == "Что мы решали про roadmap?"
+    assert run["arguments"]["limit"] == 5
+    assert run["status"] == "ok"
+    assert "roadmap" in run["result"]
+
+
+async def test_mock_calls_list_project_chats(client: httpx.AsyncClient, owner: dict) -> None:
+    project, conversation = await create_project_conversation(client, owner["headers"])
+    second = await client.post(
+        "/api/v1/conversations",
+        json={"model": "test-model", "project_id": project["id"]},
+        headers=owner["headers"],
+    )
+    assert second.status_code == 201, second.text
+
+    events = await stream_message(
+        client, owner["headers"], conversation["id"], "Покажи чаты проекта"
+    )
+    tool_events = [data for name, data in events if name == "tool"]
+    assert tool_events[0]["skill"] == "list_project_chats"
+    assert tool_events[1]["status"] == "ok"
+    assert tool_events[1]["summary"] == "найдено 2"
+
+    runs = await tool_runs(client, owner["headers"], conversation["id"])
+    assert runs["items"][0]["skill_key"] == "list_project_chats"
+    assert runs["items"][0]["arguments"] == {}
+
+
+async def test_non_project_conversation_has_no_tools(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(
+        client, owner["headers"], conversation["id"], "Какое сейчас время?"
+    )
+    assert "tool" not in [name for name, _ in events]
+    streamed = "".join(data["text"] for name, data in events if name == "delta")
+    assert "выполнен" not in streamed
+    runs = await tool_runs(client, owner["headers"], conversation["id"])
+    assert runs == {"items": [], "total": 0}
+
+
+async def test_tool_runs_endpoint_ownership_ordering_and_paging(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    conversation = await create_plain_conversation(client, owner["headers"])
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        session.add_all(
+            [
+                ToolRun(
+                    user_id=user.id,
+                    conversation_id=uuid.UUID(conversation["id"]),
+                    skill_key="older",
+                    arguments={"query": "a"},
+                    result="old",
+                    status="ok",
+                    created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                    completed_at=datetime(2026, 1, 1, tzinfo=UTC),
+                ),
+                ToolRun(
+                    user_id=user.id,
+                    conversation_id=uuid.UUID(conversation["id"]),
+                    skill_key="newer",
+                    arguments={"query": "b"},
+                    result=None,
+                    status="error",
+                    error="failed",
+                    created_at=datetime(2026, 1, 2, tzinfo=UTC),
+                    completed_at=datetime(2026, 1, 2, tzinfo=UTC),
+                ),
+            ]
+        )
+        await session.commit()
+
+    listed = await tool_runs(client, owner["headers"], conversation["id"])
+    assert listed["total"] == 2
+    assert [item["skill_key"] for item in listed["items"]] == ["newer", "older"]
+    assert listed["items"][0]["status"] == "error"
+    assert listed["items"][0]["error"] == "failed"
+
+    paged = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/tool-runs?limit=1&offset=1",
+        headers=owner["headers"],
+    )
+    assert paged.status_code == 200
+    assert paged.json()["total"] == 2
+    assert [item["skill_key"] for item in paged.json()["items"]] == ["older"]
+
+    other = await register_second_user(client)
+    forbidden = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/tool-runs",
+        headers=other["headers"],
+    )
+    assert forbidden.status_code == 404
+
+
+class ScriptedProvider:
+    name = "scripted"
+
+    def __init__(self, call: ToolCall) -> None:
+        self._call = call
+
+    async def stream(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> AsyncIterator[ProviderChunk]:
+        if not any(item.role == "tool" for item in messages):
+            yield ProviderChunk(tool_calls=(self._call,), model=model)
+        else:
+            yield ProviderChunk(text="Готово: инструмент обработан.", model=model)
+        yield ProviderChunk(input_tokens=2, output_tokens=1, model=model)
+
+    async def complete(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> ProviderResult:
+        raise AssertionError("complete is not used in the tool loop")
+
+
+async def test_unknown_skill_is_reported_without_breaking_chat(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    app.state.provider = ScriptedProvider(
+        ToolCall(id="call-ghost", name="ghost_skill", arguments="{}")
+    )
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "run ghost")
+
+    assert "error" not in [name for name, _ in events]
+    tool_events = [data for name, data in events if name == "tool"]
+    assert tool_events[-1]["status"] == "error"
+    assert "неизвестный" in tool_events[-1]["summary"]
+
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    items = messages.json()["items"]
+    assert [item["role"] for item in items] == ["user", "assistant"]
+    assert items[1]["content"] == "Готово: инструмент обработан."
+
+    runs = await tool_runs(client, owner["headers"], conversation["id"])
+    assert runs["total"] == 1
+    assert runs["items"][0]["skill_key"] == "ghost_skill"
+    assert runs["items"][0]["status"] == "error"
+    assert "неизвестный" in runs["items"][0]["error"]
+
+
+async def test_confirm_skill_is_never_executed(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executed: list[dict] = []
+
+    async def handler(context, arguments):
+        executed.append(arguments)
+        return SkillResult(summary="should not happen")
+
+    danger_skill = Skill(
+        key="danger_zone",
+        name="Danger zone",
+        description="Needs confirmation",
+        danger="confirm",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (danger_skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    app.state.provider = ScriptedProvider(
+        ToolCall(id="call-danger", name="danger_zone", arguments="{}")
+    )
+
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "do it")
+    tool_events = [data for name, data in events if name == "tool"]
+    assert tool_events[-1]["status"] == "error"
+    assert "подтвержд" in tool_events[-1]["summary"]
+    assert executed == []
+
+    runs = await tool_runs(client, owner["headers"], conversation["id"])
+    assert runs["total"] == 1
+    assert runs["items"][0]["status"] == "error"
+    assert "подтвержд" in runs["items"][0]["error"]
+
+
+async def test_mock_tool_loop_is_bounded_to_one_tool_round(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    _, conversation = await create_project_conversation(client, owner["headers"])
+    events = await stream_message(
+        client, owner["headers"], conversation["id"], "Какое сейчас время?"
+    )
+    assert len([name for name, _ in events if name == "tool"]) == 2
+    runs = await tool_runs(client, owner["headers"], conversation["id"])
+    assert runs["total"] == 1

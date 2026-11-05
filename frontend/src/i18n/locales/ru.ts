@@ -176,6 +176,11 @@ export const ru = {
     agentsCount_other: '{{formattedCount}} роли',
     presetTitle: 'Пресет проекта',
     agentsTitle: 'Роли проекта',
+    skillsTitle: 'Инструменты проекта',
+    skillsHint: 'Безопасные действия, которые роли могут выполнить по ходу диалога.',
+    skillsEmpty: 'Роли проекта пока не используют инструменты.',
+    skillsConfirm: 'потребует подтверждения',
+    skillsUsedBy: 'Роли: {{names}}',
     edit: 'Изменить проект',
     loadMore: 'Показать ещё',
     conversationsTitle: 'Диалоги проекта',
@@ -192,6 +197,11 @@ export const ru = {
     deleteDescription:
       'Проект «{{name}}» будет удалён. Его диалоги останутся в общем списке чатов без привязки к проекту.',
     deleteConfirm: 'Удалить проект',
+  },
+  tool: {
+    running: 'Инструмент: {{name}} — выполняется',
+    done: 'Инструмент: {{name}} — готово',
+    error: 'Инструмент: {{name}} — ошибка',
   },
   chat: {
     notFound: 'Чат не найден. Возможно, он был удалён.',    scrollToLatest: 'Прокрутить к последнему сообщению',

@@ -14,6 +14,7 @@ from app.services.ai.base import (
     ProviderError,
     ProviderMessage,
     ProviderResult,
+    ToolSpec,
 )
 from app.services.ai.http_errors import provider_http_error
 from app.services.ai.pricing import safe_estimate_cost_rub
@@ -158,8 +159,13 @@ class GeminiDirectProvider(ChatProvider):
         return f"{self._base_url}/models/{model_id}:{action}"
 
     async def stream(
-        self, messages: Sequence[ProviderMessage], model: str
+        self,
+        messages: Sequence[ProviderMessage],
+        model: str,
+        tools: Sequence[ToolSpec] = (),
     ) -> AsyncIterator[ProviderChunk]:
+        if tools:
+            logger.debug("gemini_direct ignores %s tool definition(s) for now", len(tools))
         model_id = _strip_models_prefix(model)
         payload = _build_payload(messages, self._max_output_tokens)
         usage = _TokenUsage()
@@ -211,7 +217,14 @@ class GeminiDirectProvider(ChatProvider):
             model=response_model,
         )
 
-    async def complete(self, messages: Sequence[ProviderMessage], model: str) -> ProviderResult:
+    async def complete(
+        self,
+        messages: Sequence[ProviderMessage],
+        model: str,
+        tools: Sequence[ToolSpec] = (),
+    ) -> ProviderResult:
+        if tools:
+            logger.debug("gemini_direct ignores %s tool definition(s) for now", len(tools))
         model_id = _strip_models_prefix(model)
         payload = _build_payload(messages, self._max_output_tokens)
         try:

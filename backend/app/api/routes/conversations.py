@@ -174,7 +174,7 @@ async def stream_message(
     prepared = await prepare_chat(session, settings, conversation, payload)
 
     async def event_stream():
-        async for event in stream_reply(session, provider, conversation, prepared):
+        async for event in stream_reply(session, provider, conversation, prepared, user):
             if await request.is_disconnected():
                 break
             data = json.dumps(event.data, ensure_ascii=False)

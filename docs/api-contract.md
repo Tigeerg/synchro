@@ -188,6 +188,12 @@ data: {"conversation_id":"...","user_message_id":"...","model":"..."}
 event: delta
 data: {"text":"..."}
 
+event: tool
+data: {"phase":"start","skill":"search_history","status":"running"}
+
+event: tool
+data: {"phase":"done","skill":"search_history","status":"ok","summary":"найдено 3"}
+
 event: done
 data: {"message_id":"...","model":"...","title":"...","usage":{"input_tokens":0,"output_tokens":0,"cost_rub":0}}
 
@@ -196,7 +202,41 @@ data: {"code":"provider_error","message":"..."}
 ```
 
 The server persists the user message before streaming and the assistant message before
-`done`. On provider failure the user message remains and `error` is sent.
+`done`. On provider failure the user message remains and `error` is sent. Tool events are
+transient: intermediate assistant/tool turns are not stored in `messages`, only the final
+assistant text is. Tool failures never abort the stream; the model receives the error text.
+
+## Skills and tool runs
+
+```ts
+type Skill = {
+  key: string;
+  name: string;
+  description: string;
+  danger: "safe" | "confirm" | "critical";
+  input_schema: Record<string, unknown>;
+};
+type ToolRun = {
+  id: string;
+  skill_key: string;
+  arguments: Record<string, unknown>;
+  result: string | null;
+  status: "ok" | "error" | "pending";
+  error: string | null;
+  created_at: string;
+  completed_at: string | null;
+};
+```
+
+| Method | Path | Query | Response |
+|---|---|---|---|
+| GET | `/skills` | — | `{items: Skill[]}` |
+| GET | `/conversations/{id}/tool-runs` | `limit?, offset?` | `{items: ToolRun[], total: number}` |
+
+Skills are enabled per agent role. In Step 2.2 only `safe` skills are executed:
+`search_history`, `list_project_chats`, `get_current_time`. `confirm`/`critical` calls are
+refused with a clear error and recorded as `error`; the confirmation flow is Step 2.2.1.
+Tool runs are scoped to the current user, newest first; a foreign conversation is `404`.
 
 ## Tags
 

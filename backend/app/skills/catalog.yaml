@@ -1,0 +1,40 @@
+- key: search_history
+  name: "Поиск по истории"
+  description: "Найти сообщения пользователя по словам."
+  danger: safe
+  input_schema:
+    type: object
+    properties:
+      query:
+        type: string
+        description: "Что искать"
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 5
+    required: [query]
+    additionalProperties: false
+
+- key: list_project_chats
+  name: "Чаты проекта"
+  description: "Показать активные чаты текущего проекта."
+  danger: safe
+  input_schema:
+    type: object
+    properties:
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 10
+    additionalProperties: false
+
+- key: get_current_time
+  name: "Текущее время"
+  description: "Вернуть текущее время сервера в UTC."
+  danger: safe
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false

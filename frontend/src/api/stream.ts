@@ -1,11 +1,19 @@
 import i18n from '../i18n'
 import { authFetch } from './client'
 import { ApiError, errorFromResponse, isAbortError, localizeServerMessage } from './errors'
-import type { StreamDone, StreamErrorPayload, StreamMeta } from './types'
+import type {
+  StreamDone,
+  StreamErrorPayload,
+  StreamMeta,
+  StreamToolEvent,
+  StreamToolPhase,
+  StreamToolStatus,
+} from './types'
 
 export interface StreamHandlers {
   onMeta?: (meta: StreamMeta) => void
   onDelta?: (text: string) => void
+  onTool?: (event: StreamToolEvent) => void
   onDone?: (done: StreamDone) => void
   onError?: (error: StreamErrorPayload) => void
 }
@@ -80,6 +88,28 @@ function parseStreamError(payload: unknown): StreamErrorPayload {
   return { code, message: localizeServerMessage(rawMessage, fallback) }
 }
 
+function parseToolEvent(payload: unknown): StreamToolEvent | null {
+  if (!isRecord(payload)) {
+    return null
+  }
+  const skill = stringField(payload, 'skill')
+  const phase = stringField(payload, 'phase')
+  const status = stringField(payload, 'status')
+  if (!skill || (phase !== 'start' && phase !== 'done')) {
+    return null
+  }
+  if (status !== 'running' && status !== 'ok' && status !== 'error') {
+    return null
+  }
+  const summary = stringField(payload, 'summary')
+  return {
+    phase: phase as StreamToolPhase,
+    skill,
+    status: status as StreamToolStatus,
+    ...(summary ? { summary } : {}),
+  }
+}
+
 export async function streamChatMessage(
   conversationId: string,
   content: string,
@@ -143,6 +173,14 @@ export async function streamChatMessage(
         if (text) {
           handlers.onDelta?.(text)
         }
+      }
+      return
+    }
+
+    if (name === 'tool') {
+      const tool = parseToolEvent(payload)
+      if (tool) {
+        handlers.onTool?.(tool)
       }
       return
     }

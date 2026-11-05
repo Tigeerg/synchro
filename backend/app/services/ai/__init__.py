@@ -5,6 +5,8 @@ from app.services.ai.base import (
     ProviderError,
     ProviderMessage,
     ProviderResult,
+    ToolCall,
+    ToolSpec,
 )
 from app.services.ai.factory import create_provider
 from app.services.ai.gemini_direct import GeminiDirectProvider
@@ -21,5 +23,7 @@ __all__ = [
     "ProviderError",
     "ProviderMessage",
     "ProviderResult",
+    "ToolCall",
+    "ToolSpec",
     "create_provider",
 ]

@@ -16,9 +16,11 @@ import type {
   ProjectList,
   ProjectUpdate,
   RegisterRequest,
+  SkillList,
   SupportedLocale,
   Tag,
   TagList,
+  ToolRunList,
   UpdateConversationRequest,
   UsageSummary,
   User,
@@ -86,6 +88,12 @@ export const catalogApi = {
 
   agents(signal?: AbortSignal): Promise<AgentList> {
     return request<AgentList>('/agents', signalInit(signal))
+  },
+}
+
+export const skillsApi = {
+  list(signal?: AbortSignal): Promise<SkillList> {
+    return request<SkillList>('/skills', signalInit(signal))
   },
 }
 
@@ -196,6 +204,13 @@ export const conversationsApi = {
     const suffix = params.toString()
     return request<MessageList>(
       `/conversations/${encodeURIComponent(id)}/messages${suffix ? `?${suffix}` : ''}`,
+      signalInit(signal),
+    )
+  },
+
+  toolRuns(id: string, signal?: AbortSignal): Promise<ToolRunList> {
+    return request<ToolRunList>(
+      `/conversations/${encodeURIComponent(id)}/tool-runs`,
       signalInit(signal),
     )
   },
