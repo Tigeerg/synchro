@@ -6,6 +6,7 @@
 
 - [docs/charter.md](docs/charter.md) — устав: цели, не-цели, принципы, риски.
 - [docs/architecture.md](docs/architecture.md) — архитектура простыми словами и ADR.
+- [docs/stack.md](docs/stack.md) — стек: готовое / расширяем / пишем сами.
 - [docs/roadmap.md](docs/roadmap.md) — план фаз и вех.
 
 ## Процесс работы (`docs/process/`)
