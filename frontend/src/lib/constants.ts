@@ -19,3 +19,5 @@ export const TAG_COLORS: readonly string[] = [
 
 export const MAX_MESSAGE_LENGTH = 100_000
 export const MAX_SUMMARY_LENGTH = 20_000
+
+export const FLOW_CONVERSATION_STORAGE_KEY = 'synchro.flowConversationId'

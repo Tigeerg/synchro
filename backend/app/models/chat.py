@@ -20,6 +20,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -33,6 +34,10 @@ if TYPE_CHECKING:
 class MessageRole(StrEnum):
     user = "user"
     assistant = "assistant"
+
+
+CONVERSATION_MODE_STANDARD = "standard"
+CONVERSATION_MODE_FLOW = "flow"
 
 
 conversation_tags = Table(
@@ -62,6 +67,13 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
     )
     agent_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mode: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=CONVERSATION_MODE_STANDARD,
+        server_default=CONVERSATION_MODE_STANDARD,
+        index=True,
+    )
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="New chat")
     model: Mapped[str] = mapped_column(String(120), nullable=False)
     system_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -91,10 +103,23 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         back_populates="conversations",
         lazy="selectin",
     )
+    flow_notes: Mapped[list[FlowNote]] = relationship(
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="raise",
+    )
 
     __table_args__ = (
         Index("ix_conversations_user_updated", "user_id", "updated_at"),
         Index("ix_conversations_user_archived", "user_id", "archived"),
+        Index(
+            "uq_conversations_user_flow",
+            "user_id",
+            unique=True,
+            sqlite_where=text("mode = 'flow'"),
+            postgresql_where=text("mode = 'flow'"),
+        ),
     )
 
 
@@ -123,6 +148,22 @@ class Message(UUIDPrimaryKeyMixin, Base):
     __table_args__ = (
         UniqueConstraint("conversation_id", "sequence", name="uq_messages_conversation_sequence"),
     )
+
+
+class FlowNote(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A long-lived fact, preference or decision extracted from a Flow chat."""
+
+    __tablename__ = "flow_notes"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+
+    conversation: Mapped[Conversation] = relationship(back_populates="flow_notes", lazy="raise")
 
 
 class Tag(UUIDPrimaryKeyMixin, TimestampMixin, Base):

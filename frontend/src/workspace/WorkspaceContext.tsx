@@ -8,10 +8,11 @@ import {
   type ReactNode,
 } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { conversationsApi } from '../api/endpoints'
+import { conversationsApi, flowApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
 import type { Agent, Conversation, Model, Preset, ProviderProfile, Skill, Tag } from '../api/types'
 import { useCatalog } from '../hooks/useCatalog'
+import { FLOW_CONVERSATION_STORAGE_KEY } from '../lib/constants'
 import {
   EMPTY_FILTERS,
   useConversations,
@@ -60,6 +61,39 @@ interface WorkspaceContextValue {
   creatingChat: boolean
   createError: string | null
   clearCreateError: () => void
+  startFlow: () => Promise<void>
+  startingFlow: boolean
+  flowError: string | null
+  clearFlowError: () => void
+  flowConversationId: string | null
+  rememberFlow: (id: string) => void
+}
+
+function readStoredFlowId(): string | null {
+  if (typeof window === 'undefined') {
+    return null
+  }
+  try {
+    const value = window.localStorage.getItem(FLOW_CONVERSATION_STORAGE_KEY)
+    return value && value.trim() ? value : null
+  } catch {
+    return null
+  }
+}
+
+function persistFlowId(id: string | null): void {
+  if (typeof window === 'undefined') {
+    return
+  }
+  try {
+    if (id) {
+      window.localStorage.setItem(FLOW_CONVERSATION_STORAGE_KEY, id)
+    } else {
+      window.localStorage.removeItem(FLOW_CONVERSATION_STORAGE_KEY)
+    }
+  } catch {
+    // Private mode or a disabled storage must not break Flow navigation.
+  }
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null)
@@ -68,7 +102,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
   const [filters, setFiltersState] = useState<ConversationFilters>(EMPTY_FILTERS)
   const [creatingChat, setCreatingChat] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
+  const [startingFlow, setStartingFlow] = useState(false)
+  const [flowError, setFlowError] = useState<string | null>(null)
+  const [flowConversationId, setFlowConversationId] = useState<string | null>(() =>
+    readStoredFlowId(),
+  )
   const creatingRef = useRef(false)
+  const startingFlowRef = useRef(false)
   const conversationsState = useConversations(filters)
   const tagsState = useTags()
   const modelsState = useModels()
@@ -101,6 +141,33 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       setCreatingChat(false)
     }
   }, [conversationsState, modelsState.defaultModel, navigate])
+
+  const rememberFlow = useCallback((id: string): void => {
+    if (!id) {
+      return
+    }
+    setFlowConversationId(id)
+    persistFlowId(id)
+  }, [])
+
+  const startFlow = useCallback(async (): Promise<void> => {
+    if (startingFlowRef.current) {
+      return
+    }
+    startingFlowRef.current = true
+    setStartingFlow(true)
+    setFlowError(null)
+    try {
+      const flow = await flowApi.get()
+      rememberFlow(flow.id)
+      navigate(`/c/${flow.id}`)
+    } catch (caught) {
+      setFlowError(toUserMessage(caught))
+    } finally {
+      startingFlowRef.current = false
+      setStartingFlow(false)
+    }
+  }, [navigate, rememberFlow])
 
   const value = useMemo<WorkspaceContextValue>(
     () => ({
@@ -141,6 +208,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       creatingChat,
       createError,
       clearCreateError: () => setCreateError(null),
+      startFlow,
+      startingFlow,
+      flowError,
+      clearFlowError: () => setFlowError(null),
+      flowConversationId,
+      rememberFlow,
     }),
     [
       catalogState,
@@ -148,10 +221,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       createError,
       creatingChat,
       filters,
+      flowConversationId,
+      flowError,
       modelsState,
       providerProfilesState,
+      rememberFlow,
       setFilters,
       skillsState,
+      startFlow,
+      startingFlow,
       startNewChat,
       tagsState,
     ],

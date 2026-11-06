@@ -2,21 +2,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ChatActionError } from '../components/chat/ChatActionError'
+import { ChatDialogs } from '../components/chat/ChatDialogs'
 import { ChatHeader } from '../components/chat/ChatHeader'
 import { ChatErrorState, ChatLoading } from '../components/chat/ChatStates'
 import { Composer } from '../components/chat/Composer'
 import { MessageList } from '../components/chat/MessageList'
 import { SummaryPanel } from '../components/chat/SummaryPanel'
-import { TagPicker } from '../components/chat/TagPicker'
+import { FlowHeader } from '../components/flow/FlowHeader'
 import { useShell } from '../components/layout/ShellContext'
-import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { ArrowDownIcon } from '../components/ui/Icons'
 import { useAutoScroll } from '../hooks/useAutoScroll'
 import { useChatStream } from '../hooks/useChatStream'
 import { useConversation } from '../hooks/useConversation'
 import { useConversationActions } from '../hooks/useConversationActions'
+import { useFlowActions } from '../hooks/useFlowActions'
+import { useFlowVoice } from '../hooks/useFlowVoice'
 import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
+import { useLanguage } from '../i18n/LanguageProvider'
 import { effectiveChatProvider } from '../lib/providers'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
@@ -25,8 +28,15 @@ export function ChatPage(): JSX.Element {
   const { conversationId } = useParams<{ conversationId: string }>()
   const navigate = useNavigate()
   const { openSidebar } = useShell()
-  const { models, modelsLoading, agents: catalogAgents, providerProfiles, refreshConversations } =
-    useWorkspace()
+  const {
+    models,
+    modelsLoading,
+    agents: catalogAgents,
+    providerProfiles,
+    refreshConversations,
+    rememberFlow,
+  } = useWorkspace()
+  const { language } = useLanguage()
   const { conversation, loading, error, reload, apply } = useConversation(conversationId)
   const projectState = useProject(conversation?.project_id ?? undefined)
   const messages = useMessages(conversationId)
@@ -40,6 +50,35 @@ export function ChatPage(): JSX.Element {
   const [draft, setDraft] = useState('')
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
+  const isFlow = conversation?.mode === 'flow'
+  const lastAssistant = useMemo(() => {
+    for (let index = messages.items.length - 1; index >= 0; index -= 1) {
+      const message = messages.items[index]
+      if (message?.role === 'assistant') {
+        return message
+      }
+    }
+    return null
+  }, [messages.items])
+  const voice = useFlowVoice({
+    language,
+    conversationId,
+    draft,
+    setDraft,
+    lastAssistant,
+  })
+  const flow = useFlowActions({
+    conversation,
+    apply,
+    resetStream: stream.reset,
+    reloadConversation: reload,
+    reloadMessages: messages.reload,
+    onReset: () => {
+      voice.stopRecognition()
+      voice.stopSpeaking()
+      setDraft('')
+    },
+  })
   const projectProvider = projectState.project?.provider ?? null
   const chatProvider = effectiveChatProvider(
     providerProfiles,
@@ -83,6 +122,12 @@ export function ChatPage(): JSX.Element {
   }, [conversationId])
 
   useEffect(() => {
+    if (conversation?.mode === 'flow') {
+      rememberFlow(conversation.id)
+    }
+  }, [conversation?.id, conversation?.mode, rememberFlow])
+
+  useEffect(() => {
     if (summaryOpen) {
       scrollToBottom('auto')
     }
@@ -101,6 +146,7 @@ export function ChatPage(): JSX.Element {
       return
     }
     const lastSequence = messages.items[messages.items.length - 1]?.sequence ?? 0
+    voice.stopRecognition()
     setDraft('')
     actions.clearActionError()
     scrollToBottom()
@@ -122,6 +168,7 @@ export function ChatPage(): JSX.Element {
     refreshAfterStream,
     scrollToBottom,
     stream,
+    voice.stopRecognition,
   ])
 
   if (!conversationId) {
@@ -145,27 +192,52 @@ export function ChatPage(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ChatHeader
-        conversation={conversation}
-        models={chatModels}
-        modelsLoading={chatProvider ? false : modelsLoading}
-        provider={chatProvider}
-        projectAgents={projectState.project?.agents ?? []}
-        catalogAgents={catalogAgents}
-        streaming={stream.streaming}
-        summaryOpen={summaryOpen}
-        onToggleSummary={() => setSummaryOpen((value) => !value)}
-        onOpenTags={() => setTagsOpen(true)}
-        onOpenSidebar={openSidebar}
-        onPatch={actions.patchConversation}
-        onRequestDelete={actions.requestDelete}
-      />
+      {isFlow ? (
+        <FlowHeader
+          conversation={conversation}
+          streaming={stream.streaming}
+          notesOpen={flow.notesOpen}
+          onOpenNotes={flow.openNotes}
+          onRequestReset={flow.requestReset}
+          onOpenPromote={flow.openPromote}
+          onOpenSidebar={openSidebar}
+          voiceSupported={voice.synthesisSupported}
+          speechEnabled={voice.speechEnabled}
+          speaking={voice.speaking}
+          onToggleSpeech={voice.toggleSpeech}
+          onStopSpeaking={voice.stopSpeaking}
+        />
+      ) : (
+        <ChatHeader
+          conversation={conversation}
+          models={chatModels}
+          modelsLoading={chatProvider ? false : modelsLoading}
+          provider={chatProvider}
+          projectAgents={projectState.project?.agents ?? []}
+          catalogAgents={catalogAgents}
+          streaming={stream.streaming}
+          summaryOpen={summaryOpen}
+          onToggleSummary={() => setSummaryOpen((value) => !value)}
+          onOpenTags={() => setTagsOpen(true)}
+          onOpenSidebar={openSidebar}
+          onPatch={actions.patchConversation}
+          onRequestDelete={actions.requestDelete}
+        />
+      )}
 
-      {actions.actionError ? (
-        <ChatActionError message={actions.actionError} onDismiss={actions.clearActionError} />
+      {actions.actionError || flow.error ? (
+        <ChatActionError
+          message={actions.actionError ?? flow.error ?? ''}
+          onDismiss={() => {
+            actions.clearActionError()
+            flow.clearError()
+          }}
+        />
       ) : null}
 
-      <SummaryPanel summary={conversation.summary} open={summaryOpen} onSave={actions.saveSummary} />
+      {!isFlow ? (
+        <SummaryPanel summary={conversation.summary} open={summaryOpen} onSave={actions.saveSummary} />
+      ) : null}
 
       <div className="relative min-h-0 flex-1">
         <div ref={scrollRef} className="h-full overflow-y-auto overscroll-contain">
@@ -187,6 +259,8 @@ export function ChatPage(): JSX.Element {
               setDraft(suggestion)
               window.setTimeout(() => document.getElementById('composer')?.focus(), 0)
             }}
+            emptyTitle={isFlow ? t('flow.emptyTitle') : undefined}
+            emptyDescription={isFlow ? t('flow.emptyDescription') : undefined}
           />
         </div>
 
@@ -208,25 +282,20 @@ export function ChatPage(): JSX.Element {
         onSend={handleSend}
         onStop={stream.stop}
         streaming={stream.streaming}
+        micVisible={isFlow}
+        micSupported={voice.recognitionSupported}
+        listening={voice.listening}
+        micError={voice.recognitionErrorKey ? t(voice.recognitionErrorKey) : null}
+        onToggleMic={voice.toggleRecognition}
       />
 
-      <TagPicker
-        open={tagsOpen}
+      <ChatDialogs
         conversation={conversation}
-        onClose={() => setTagsOpen(false)}
-        onUpdated={actions.handleTagUpdated}
-      />
-
-      <ConfirmDialog
-        open={actions.deleteOpen}
-        title={t('chat.deleteTitle')}
-        description={t('chat.deleteDescription', {
-          title: conversation.title || t('common.untitled'),
-        })}
-        confirmLabel={t('chat.deleteConfirm')}
-        loading={actions.deleting}
-        onConfirm={() => void actions.confirmDelete()}
-        onClose={actions.closeDelete}
+        isFlow={isFlow}
+        actions={actions}
+        flow={flow}
+        tagsOpen={tagsOpen}
+        onCloseTags={() => setTagsOpen(false)}
       />
     </div>
   )

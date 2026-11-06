@@ -25,6 +25,8 @@ interface MessageListProps {
   streamError: string | null
   stopped: boolean
   onSuggestion: (text: string) => void
+  emptyTitle?: string
+  emptyDescription?: string
 }
 
 export function MessageList({
@@ -42,6 +44,8 @@ export function MessageList({
   streamError,
   stopped,
   onSuggestion,
+  emptyTitle,
+  emptyDescription,
 }: MessageListProps): JSX.Element {
   const { t } = useTranslation()
   const isEmpty = messages.length === 0 && !optimisticUser && !loading && !loadError
@@ -95,8 +99,8 @@ export function MessageList({
       {isEmpty ? (
         <EmptyState
           icon={<SparklesIcon className="h-6 w-6" />}
-          title={t('chat.emptyTitle')}
-          description={t('chat.emptyDescription')}
+          title={emptyTitle ?? t('chat.emptyTitle')}
+          description={emptyDescription ?? t('chat.emptyDescription')}
           action={
             <div className="flex max-w-xl flex-col gap-2">
               {CHAT_SUGGESTION_KEYS.map((suggestionKey) => {

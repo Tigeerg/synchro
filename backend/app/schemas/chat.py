@@ -52,6 +52,7 @@ class TagList(BaseModel):
 class ConversationRead(BaseModel):
     id: uuid.UUID
     title: str
+    mode: str = "standard"
     model: str
     system_prompt: str | None
     summary: str | None

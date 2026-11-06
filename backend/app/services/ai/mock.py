@@ -142,8 +142,19 @@ class MockProvider(ChatProvider):
         return SUMMARY_MARKER in joined_system and len(last_user) > 600
 
     def _reply(self, messages: Sequence[ProviderMessage]) -> str:
+        from app.services.flow import FLOW_NOTES_MARKER, FLOW_SUMMARY_MARKER
+
         joined_system = "\n".join(item.content for item in messages if item.role == "system")
         last_user = _last_user_text(messages)
+        if FLOW_NOTES_MARKER in joined_system:
+            return (
+                "- Предпочтение: краткие ответы\n"
+                "- Решение: созвониться в пятницу\n"
+                "- Важный факт: проект называется Synchro"
+            )
+        if FLOW_SUMMARY_MARKER in joined_system:
+            compact = " ".join(last_user.split())
+            return f"Краткое резюме обмена: {compact[:600]}"
         if SUMMARY_MARKER in joined_system:
             compact = " ".join(last_user.split())
             return f"Краткое резюме диалога: {compact[:600]}"

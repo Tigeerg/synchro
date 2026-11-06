@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.database import Database
-from app.models.chat import Conversation, Message, MessageRole
+from app.models.chat import CONVERSATION_MODE_FLOW, Conversation, Message, MessageRole
 from app.services.ai.base import ChatProvider, ProviderError, ProviderMessage
 from app.services.ai.mock import SUMMARY_MARKER
 
@@ -54,7 +54,14 @@ async def build_context(
             content=conversation.system_prompt or DEFAULT_SYSTEM_PROMPT,
         )
     ]
-    if conversation.summary:
+    if conversation.mode == CONVERSATION_MODE_FLOW:
+        # Flow keeps only distilled notes in context; raw old messages are gone.
+        from app.services.flow import build_flow_notes_block
+
+        notes_block = await build_flow_notes_block(session, conversation)
+        if notes_block:
+            messages.append(ProviderMessage(role="system", content=notes_block))
+    elif conversation.summary:
         messages.append(
             ProviderMessage(
                 role="system",
@@ -116,6 +123,10 @@ async def summarize_if_needed(
     async with database.session_factory() as session:
         conversation = await session.get(Conversation, conversation_id)
         if conversation is None:
+            return
+        if conversation.mode == CONVERSATION_MODE_FLOW:
+            # Flow compression owns its history; a rolling summary must never
+            # resurrect raw messages into the Flow context.
             return
 
         total_messages = (

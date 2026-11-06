@@ -178,9 +178,12 @@ export interface TagList {
   items: Tag[]
 }
 
+export type ConversationMode = 'standard' | 'flow'
+
 export interface Conversation {
   id: string
   title: string
+  mode: ConversationMode
   model: string
   system_prompt: string | null
   summary: string | null
@@ -199,6 +202,22 @@ export interface Conversation {
 export interface ConversationList {
   items: Conversation[]
   total: number
+}
+
+export interface FlowNote {
+  id: string
+  content: string
+  created_at: string
+  updated_at: string
+}
+
+export interface FlowNoteList {
+  items: FlowNote[]
+}
+
+export interface PromoteRequest {
+  project_id: string
+  agent_key?: string
 }
 
 export interface CreateConversationRequest {

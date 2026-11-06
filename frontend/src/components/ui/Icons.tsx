@@ -279,3 +279,49 @@ export function UserIcon(props: IconProps): JSX.Element {
     </IconBase>
   )
 }
+
+export function FlowIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M3 8c2.5-3 5.5 3 8 0s5.5 3 8 0" />
+      <path d="M3 14c2.5-3 5.5 3 8 0s5.5 3 8 0" />
+      <path d="M3 20c2.5-3 5.5 3 8 0s5.5 3 8 0" />
+    </IconBase>
+  )
+}
+
+export function MicIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" />
+    </IconBase>
+  )
+}
+
+export function SpeakerIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M4 9h4l5-4v14l-5-4H4Z" />
+      <path d="M17 8a6 6 0 0 1 0 8" />
+      <path d="M19.5 5.5a10 10 0 0 1 0 13" />
+    </IconBase>
+  )
+}
+
+export function SpeakerOffIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M4 9h4l5-4v14l-5-4H4Z" />
+      <path d="m17 9 4 6M21 9l-4 6" />
+    </IconBase>
+  )
+}
+
+export function ArrowUpRightIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M7 17 17 7M8 7h9v9" />
+    </IconBase>
+  )
+}

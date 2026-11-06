@@ -34,7 +34,7 @@ from app.services.conversations import (
     set_summary,
     update_conversation,
 )
-from app.services.memory import run_auto_summary
+from app.services.flow import run_post_chat_tasks
 from app.services.messages import list_messages
 from app.services.provider_resolution import resolve_conversation_provider
 
@@ -189,15 +189,13 @@ async def stream_message(
             data = json.dumps(event.data, ensure_ascii=False)
             yield f"event: {event.kind}\ndata: {data}\n\n"
 
-    background = None
-    if settings.memory_auto_summary:
-        background = BackgroundTask(
-            run_auto_summary,
-            request.app.state.db,
-            resolved.provider,
-            settings,
-            conversation.id,
-        )
+    background = BackgroundTask(
+        run_post_chat_tasks,
+        request.app.state.db,
+        resolved.provider,
+        settings,
+        conversation.id,
+    )
 
     return StreamingResponse(
         event_stream(),

@@ -287,6 +287,33 @@ Skills are enabled per agent role. In Step 2.2 only `safe` skills are executed:
 refused with a clear error and recorded as `error`; the confirmation flow is Step 2.2.1.
 Tool runs are scoped to the current user, newest first; a foreign conversation is `404`.
 
+## Flow mode
+
+```ts
+type ConversationMode = "standard" | "flow";
+type FlowNote = {
+  id: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
+};
+type PromoteRequest = { project_id: string; agent_key?: string };
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/flow` | — | `Conversation` (creates or returns the single flow chat) |
+| POST | `/flow/reset` | — | `Conversation` |
+| GET | `/conversations/{id}/flow-notes` | — | `{items: FlowNote[]}` |
+| DELETE | `/flow-notes/{id}` | — | `204` |
+| POST | `/conversations/{id}/promote` | `PromoteRequest` | `201 Conversation` |
+
+`Conversation.mode` is `standard` or `flow`. `/conversations` excludes flow chats by default;
+they remain available by direct id. Only the last 12 messages are kept; older messages are
+compressed into `flow_notes` and deleted after a successful extraction. `promote` copies a
+compact summary of the last meaningful exchange into a normal project conversation and leaves
+the flow chat untouched.
+
 ## Tags
 
 | Method | Path | Body | Response |

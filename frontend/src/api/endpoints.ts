@@ -7,6 +7,7 @@ import type {
   CreateConversationRequest,
   DeviceCreated,
   DeviceList,
+  FlowNoteList,
   LoginRequest,
   MessageList,
   ModelList,
@@ -15,6 +16,7 @@ import type {
   ProjectDetail,
   ProjectList,
   ProjectUpdate,
+  PromoteRequest,
   ProviderProfile,
   ProviderProfileCreate,
   ProviderProfileList,
@@ -249,6 +251,34 @@ export const conversationsApi = {
     return request<ToolRunList>(
       `/conversations/${encodeURIComponent(id)}/tool-runs`,
       signalInit(signal),
+    )
+  },
+}
+
+export const flowApi = {
+  get(signal?: AbortSignal): Promise<Conversation> {
+    return request<Conversation>('/flow', signalInit(signal))
+  },
+
+  reset(): Promise<Conversation> {
+    return request<Conversation>('/flow/reset', { method: 'POST' })
+  },
+
+  listNotes(conversationId: string, signal?: AbortSignal): Promise<FlowNoteList> {
+    return request<FlowNoteList>(
+      `/conversations/${encodeURIComponent(conversationId)}/flow-notes`,
+      signalInit(signal),
+    )
+  },
+
+  removeNote(noteId: string): Promise<void> {
+    return request<void>(`/flow-notes/${encodeURIComponent(noteId)}`, { method: 'DELETE' })
+  },
+
+  promote(conversationId: string, payload: PromoteRequest): Promise<Conversation> {
+    return request<Conversation>(
+      `/conversations/${encodeURIComponent(conversationId)}/promote`,
+      jsonBody(payload),
     )
   },
 }

@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.catalog.loader import build_system_prompt, get_agent, get_preset
 from app.core.config import Settings
-from app.models.chat import Conversation, Message, Tag
+from app.models.chat import CONVERSATION_MODE_FLOW, Conversation, Message, Tag
 from app.models.project import Project
 from app.models.user import User
 from app.schemas.chat import (
@@ -42,6 +42,7 @@ def conversation_to_read(conversation: Conversation, message_count: int) -> Conv
     return ConversationRead(
         id=conversation.id,
         title=conversation.title,
+        mode=conversation.mode,
         model=conversation.model,
         system_prompt=conversation.system_prompt,
         summary=conversation.summary,
@@ -177,6 +178,7 @@ async def list_conversations(
     tag_id: uuid.UUID | None = None,
     model: str | None = None,
     project_id: uuid.UUID | None = None,
+    include_flow: bool = False,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[ConversationRead], int]:
@@ -184,6 +186,9 @@ async def list_conversations(
     offset = max(0, offset)
 
     conditions = [Conversation.user_id == user.id, Conversation.archived == archived]
+    if not include_flow:
+        # Flow is a single dedicated screen; do not duplicate it in the hub list.
+        conditions.append(Conversation.mode != CONVERSATION_MODE_FLOW)
     if pinned is not None:
         conditions.append(Conversation.pinned == pinned)
     if model:

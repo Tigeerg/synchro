@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { cn } from '../../lib/cn'
 import { formatNumber } from '../../lib/format'
@@ -9,7 +9,7 @@ import { Logo } from '../brand/Logo'
 import { ConversationFilters } from '../chat/ConversationFilters'
 import { ConversationListPanel } from '../chat/ConversationListPanel'
 import { Button } from '../ui/Button'
-import { CloseIcon, FolderIcon, PlusIcon, SearchIcon } from '../ui/Icons'
+import { CloseIcon, FlowIcon, FolderIcon, PlusIcon, SearchIcon } from '../ui/Icons'
 import { LanguageSwitch } from '../ui/LanguageSwitch'
 import { UserMenu } from './UserMenu'
 
@@ -32,9 +32,17 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
     creatingChat,
     createError,
     clearCreateError,
+    startFlow,
+    startingFlow,
+    flowError,
+    clearFlowError,
+    flowConversationId,
   } = useWorkspace()
+  const { pathname } = useLocation()
   const [search, setSearch] = useState(filters.q)
   const debouncedSearch = useDebouncedValue(search, 300)
+  const flowActive = Boolean(flowConversationId) && pathname === `/c/${flowConversationId}`
+  const sidebarError = createError ?? flowError
 
   useEffect(() => {
     setFilters({ q: debouncedSearch })
@@ -84,6 +92,20 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
 
         <div className="space-y-3 px-3">
           <Button
+            variant="secondary"
+            className={cn(
+              'w-full justify-start border-accent/25 bg-accent/[0.06] text-slate-100 hover:border-accent/40 hover:bg-accent/[0.12]',
+              flowActive && 'border-accent/50 bg-accent/[0.14] text-accent-soft',
+            )}
+            onClick={() => void startFlow()}
+            loading={startingFlow}
+            icon={<FlowIcon className="h-4 w-4" />}
+            aria-current={flowActive ? 'page' : undefined}
+          >
+            {t('sidebar.flow')}
+          </Button>
+
+          <Button
             variant="primary"
             className="w-full"
             onClick={() => void startNewChat()}
@@ -109,15 +131,22 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
             <span className="truncate">{t('sidebar.projects')}</span>
           </NavLink>
 
-          {createError ? (
+          {sidebarError ? (
             <div
               role="alert"
               className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-200"
             >
-              <span className="min-w-0 flex-1">{createError}</span>
+              <span className="min-w-0 flex-1">{sidebarError}</span>
               <button
                 type="button"
-                onClick={clearCreateError}
+                onClick={() => {
+                  if (createError) {
+                    clearCreateError()
+                  }
+                  if (flowError) {
+                    clearFlowError()
+                  }
+                }}
                 className="shrink-0 rounded p-0.5 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 aria-label={t('common.hideError')}
               >
