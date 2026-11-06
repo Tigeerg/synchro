@@ -72,6 +72,25 @@ class EmptyProvider(FailingProvider):
         )
 
 
+class TruncatedProvider(FailingProvider):
+    name = "truncated"
+
+    async def complete(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools=(),
+    ):
+        return ProviderResult(
+            text="- Предпочтение: краткие ответы",
+            input_tokens=10,
+            output_tokens=4,
+            cost_rub=0.0,
+            model=model,
+            finish_reason="length",
+        )
+
+
 async def get_flow(client: httpx.AsyncClient, headers: dict) -> dict:
     response = await client.get("/api/v1/flow", headers=headers)
     assert response.status_code == 200, response.text
@@ -292,6 +311,25 @@ async def test_compression_failure_and_empty_answer_keep_messages(
         app.state.db, app.state.settings, conversation_id, EmptyProvider()
     )
     assert empty == 0
+    assert len(await message_contents(client, owner["headers"], flow["id"])) == 20
+
+    notes = await client.get(
+        f"/api/v1/conversations/{flow['id']}/flow-notes", headers=owner["headers"]
+    )
+    assert notes.json()["items"] == []
+
+
+async def test_truncated_compression_keeps_messages_and_notes(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    flow = await get_flow(client, owner["headers"])
+    conversation_id = uuid.UUID(flow["id"])
+    await seed_messages(app, conversation_id, 20)
+
+    created = await compress_flow_if_needed(
+        app.state.db, app.state.settings, conversation_id, TruncatedProvider()
+    )
+    assert created == 0
     assert len(await message_contents(client, owner["headers"], flow["id"])) == 20
 
     notes = await client.get(

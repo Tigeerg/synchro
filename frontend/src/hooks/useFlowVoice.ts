@@ -63,7 +63,7 @@ export function useFlowVoice({
     }
     const previous = spokenBaselineRef.current
     spokenBaselineRef.current = lastAssistant.id
-    if (previous && previous !== lastAssistant.id && speechEnabledRef.current) {
+    if (previous !== lastAssistant.id && speechEnabledRef.current) {
       synthesis.speak(lastAssistant.content)
     }
   }, [lastAssistant, synthesis.speak])

@@ -95,6 +95,8 @@ export function PromoteToProjectDialog({
     }
     const controller = new AbortController()
     let active = true
+    setDetail(null)
+    setAgentKey('')
     setDetailLoading(true)
     setDetailError(null)
 

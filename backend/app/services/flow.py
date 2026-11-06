@@ -109,6 +109,7 @@ async def get_or_create_flow(session: AsyncSession, settings: Settings, user: Us
         await session.commit()
     except IntegrityError:
         # A concurrent request created the Flow chat first; reuse that row.
+        logger.info("flow creation raced for user %s; reusing the existing chat", user.id)
         await session.rollback()
         existing = await session.scalar(_flow_query(user.id))
         if existing is not None:
@@ -271,6 +272,13 @@ async def compress_flow_if_needed(
             logger.exception("flow compression crashed for conversation %s", conversation_id)
             return 0
 
+        if result.finish_reason in {"length", "max_tokens"}:
+            logger.warning(
+                "flow compression was truncated by the provider; keeping history conversation=%s",
+                conversation_id,
+            )
+            return 0
+
         candidates = _parse_note_bullets(result.text)
         if not candidates:
             logger.info(
@@ -416,20 +424,21 @@ async def promote_flow(
 
 
 async def _last_exchange(session: AsyncSession, conversation_id: uuid.UUID) -> str:
-    last_user = await session.scalar(
-        select(Message)
-        .where(
-            Message.conversation_id == conversation_id,
-            Message.role == MessageRole.user,
-        )
-        .order_by(Message.sequence.desc())
-        .limit(1)
-    )
     last_assistant = await session.scalar(
         select(Message)
         .where(
             Message.conversation_id == conversation_id,
             Message.role == MessageRole.assistant,
+        )
+        .order_by(Message.sequence.desc())
+        .limit(1)
+    )
+    last_user = await session.scalar(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.role == MessageRole.user,
+            *([Message.sequence < last_assistant.sequence] if last_assistant is not None else []),
         )
         .order_by(Message.sequence.desc())
         .limit(1)
