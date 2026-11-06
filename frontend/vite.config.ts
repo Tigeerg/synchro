@@ -27,6 +27,11 @@ function readAppVersion(): string {
 }
 
 export default defineConfig({
+  build: {
+    // Older Android WebView and iOS Safari still open Synchro; transpile the
+    // optional chaining and nullish coalescing that Vite leaves in ES2020.
+    target: 'es2019',
+  },
   plugins: [
     react(),
     VitePWA({
