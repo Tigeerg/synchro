@@ -194,7 +194,7 @@ type Conversation = {
 | Method | Path | Body / query | Response |
 |---|---|---|---|
 | GET | `/conversations` | `q?, pinned?, archived?, tag_id?, model?, project_id?, limit?, offset?` | `{items: Conversation[], total: number}` |
-| POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?}` | `201 Conversation` |
+| POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?, preset_key?}` | `201 Conversation` |
 | GET | `/conversations/{id}` | — | `Conversation` |
 | PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, agent_key?, pinned?, archived?}` | `Conversation` |
 | DELETE | `/conversations/{id}` | — | `204` |
@@ -213,7 +213,9 @@ A **thematic chat** is a normal conversation without a project that supplies `pr
 and an optional `agent_key`. The server composes the prompt from the preset and role, ignores
 a client `system_prompt`, and defaults the role to the preset's first default agent. Passing
 both `project_id` and `preset_key` is `422`; `agent_key` without a project or preset is `422`.
-Thematic chats are listed normally and carry `preset_key` for display.
+Thematic chats are listed normally and carry `preset_key` for display. `PATCH` accepts
+`agent_key` for project and thematic chats but does not change `preset_key`; changing the
+preset of an existing chat is not supported.
 
 ## Messages and streaming
 
