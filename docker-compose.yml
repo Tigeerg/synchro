@@ -75,7 +75,10 @@ services:
     image: cloudflare/cloudflared:latest
     profiles: ["tunnel"]
     restart: unless-stopped
-    command: tunnel --no-autoupdate --url http://web:80
+    # Host networking avoids intermittent Docker DNS failures for the `web`
+    # service name after a deploy. nginx publishes 127.0.0.1:8080 on the host.
+    network_mode: host
+    command: tunnel --no-autoupdate --url http://127.0.0.1:8080
     depends_on:
       - web
 
