@@ -3,6 +3,7 @@ import {
   chatTabsStorageKey,
   closeChatTab,
   MAX_CHAT_TABS,
+  nextTabAfterClose,
   normalizeChatTabs,
   upsertChatTab,
   type ChatTab,
@@ -57,6 +58,41 @@ describe('closeChatTab', () => {
   it('is a no-op for an unknown id', () => {
     const tabs = makeTabs(2)
     expect(closeChatTab(tabs, 'missing').map((tab) => tab.id)).toEqual(['chat-0', 'chat-1'])
+  })
+})
+
+describe('nextTabAfterClose', () => {
+  it('picks the tab after the closed one', () => {
+    const tabs = makeTabs(3)
+    expect(nextTabAfterClose(tabs, 'chat-1')?.id).toBe('chat-2')
+  })
+
+  it('picks the tab before the closed one when it was last', () => {
+    const tabs = makeTabs(3)
+    expect(nextTabAfterClose(tabs, 'chat-2')?.id).toBe('chat-1')
+  })
+
+  it('picks the first remaining tab when closing the first one', () => {
+    const tabs = makeTabs(3)
+    expect(nextTabAfterClose(tabs, 'chat-0')?.id).toBe('chat-1')
+  })
+
+  it('does not resurrect the closed tab', () => {
+    const tabs = makeTabs(3)
+    const result = nextTabAfterClose(tabs, 'chat-1')
+    const remaining = closeChatTab(tabs, 'chat-1')
+    expect(remaining.some((tab) => tab.id === 'chat-1')).toBe(false)
+    expect(result?.id).not.toBe('chat-1')
+  })
+
+  it('returns null when nothing remains', () => {
+    expect(nextTabAfterClose(makeTabs(1), 'chat-0')).toBeNull()
+    expect(nextTabAfterClose([], 'missing')).toBeNull()
+  })
+
+  it('falls back to the last tab for an unknown id', () => {
+    const tabs = makeTabs(2)
+    expect(nextTabAfterClose(tabs, 'missing')?.id).toBe('chat-1')
   })
 })
 

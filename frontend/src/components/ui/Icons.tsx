@@ -205,6 +205,14 @@ export function CheckIcon(props: IconProps): JSX.Element {
   )
 }
 
+export function FilterIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M4 5h16l-6 7v5l-4 2v-7L4 5Z" />
+    </IconBase>
+  )
+}
+
 export function PencilIcon(props: IconProps): JSX.Element {
   return (
     <IconBase {...props}>

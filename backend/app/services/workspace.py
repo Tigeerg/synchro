@@ -1,0 +1,297 @@
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+import uuid
+from pathlib import Path
+
+from anyio import to_thread
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.models.project import Project
+from app.models.user import User
+from app.models.workspace import WorkspaceFile
+from app.schemas.workspace import WorkspaceFileList, WorkspaceFileRead, WorkspaceLimits
+from app.services.errors import ConflictError, NotFoundError, PayloadTooLargeError, ValidationError
+from app.services.projects import get_owned_project
+
+logger = logging.getLogger(__name__)
+
+
+def workspace_to_read(file_row: WorkspaceFile) -> WorkspaceFileRead:
+    return WorkspaceFileRead(
+        id=file_row.id,
+        path=file_row.path,
+        name=file_row.name,
+        mime=file_row.mime,
+        size_bytes=file_row.size_bytes,
+        created_at=file_row.created_at,
+        updated_at=file_row.updated_at,
+    )
+
+
+def _clean_filename(filename: str) -> str:
+    """Strip the client-provided name to a single safe path segment."""
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not base:
+        raise ValidationError("empty filename")
+    base = base.replace("/", "").replace("\\", "")
+    if base in (".", ".."):
+        raise ValidationError("invalid filename")
+    if len(base) > 255:
+        raise ValidationError("filename too long")
+    if any(ord(ch) < 32 for ch in base):
+        raise ValidationError("invalid filename: control character")
+    return base
+
+
+def normalize_path(folder: str | None, filename: str) -> tuple[str, str]:
+    """Build the logical project path and validate every segment."""
+    name = _clean_filename(filename)
+    segments = [name]
+    if folder and folder.strip():
+        parts = [part for part in folder.replace("\\", "/").split("/") if part]
+        # Splitting on "/" drops empty pieces; re-check by explicit walk so that
+        # an empty or '.'/'..' segment anywhere is rejected, including leading
+        # separator (absolute path) and double slashes.
+        raw_parts = folder.replace("\\", "/").split("/")
+        for part in raw_parts:
+            if not part:
+                raise ValidationError("invalid path: empty segment")
+            if part in (".", ".."):
+                raise ValidationError("invalid path: '.' or '..' not allowed")
+        segments = parts + [name]
+    path = "/".join(segments)
+    if len(path) > 500:
+        raise ValidationError("path too long")
+    return path, segments[-1]
+
+
+def _project_dir(settings: Settings, user_id: uuid.UUID, project_id: uuid.UUID) -> Path:
+    return Path(settings.workspace_dir) / str(user_id) / str(project_id)
+
+
+def _file_path(
+    settings: Settings, user_id: uuid.UUID, project_id: uuid.UUID, file_id: uuid.UUID
+) -> Path:
+    return _project_dir(settings, user_id, project_id) / str(file_id)
+
+
+_STREAM_CHUNK_SIZE = 1024 * 1024  # 1 MiB
+
+
+def _open_tmp(tmp_path: Path):
+    """Create the storage dir and open a temp file for streaming writes."""
+    tmp_path.parent.mkdir(parents=True, exist_ok=True)
+    return open(tmp_path, "wb")
+
+
+def _write_chunk(handle, chunk: bytes) -> None:
+    handle.write(chunk)
+
+
+def _close_and_unlink(handle, tmp_path: Path) -> None:
+    """Close an open handle and remove the temp file (Windows-safe order)."""
+    try:
+        handle.close()
+    finally:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning(
+                "workspace_tmp_cleanup_failed", extra={"path": str(tmp_path), "error": str(exc)}
+            )
+
+
+def _finalize(tmp_path: Path, dest: Path) -> None:
+    os.replace(tmp_path, dest)
+
+
+def _remove_file(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        # Missing or unreadable underlying storage must not 500 the API; the
+        # DB row is already gone, so the client-visible state is consistent.
+        logger.warning("workspace_remove_failed", extra={"path": str(path), "error": str(exc)})
+
+
+async def list_files(
+    session: AsyncSession, user: User, settings: Settings, project_id: uuid.UUID
+) -> WorkspaceFileList:
+    await get_owned_project(session, user, project_id)
+    rows = list(
+        await session.scalars(
+            select(WorkspaceFile)
+            .where(
+                WorkspaceFile.project_id == project_id,
+                WorkspaceFile.user_id == user.id,
+            )
+            .order_by(WorkspaceFile.path)
+        )
+    )
+    used = (
+        await session.scalar(
+            select(func.coalesce(func.sum(WorkspaceFile.size_bytes), 0)).where(
+                WorkspaceFile.project_id == project_id,
+                WorkspaceFile.user_id == user.id,
+            )
+        )
+        or 0
+    )
+    return WorkspaceFileList(
+        items=[workspace_to_read(row) for row in rows],
+        total=len(rows),
+        used_bytes=used,
+        limits=WorkspaceLimits(
+            max_file_bytes=settings.workspace_max_file_bytes,
+            max_project_bytes=settings.workspace_max_project_bytes,
+            max_files=settings.workspace_max_files_per_project,
+        ),
+    )
+
+
+async def create_file(
+    session: AsyncSession,
+    user: User,
+    project: Project,
+    settings: Settings,
+    upload_stream,
+    filename: str,
+    content_type: str | None,
+    folder: str | None,
+) -> WorkspaceFile:
+    path, name = normalize_path(folder, filename)
+    existing = await session.scalar(
+        select(WorkspaceFile.id).where(
+            WorkspaceFile.project_id == project.id, WorkspaceFile.path == path
+        )
+    )
+    if existing is not None:
+        raise ConflictError("a file with this path already exists in the project")
+
+    file_count = (
+        await session.scalar(
+            select(func.count(WorkspaceFile.id)).where(WorkspaceFile.project_id == project.id)
+        )
+        or 0
+    )
+    if file_count >= settings.workspace_max_files_per_project:
+        raise PayloadTooLargeError("project file limit reached")
+
+    file_id = uuid.uuid4()
+    storage_key = f"{user.id}/{project.id}/{file_id}"
+    disk_path = _file_path(settings, user.id, project.id, file_id)
+    tmp_path = disk_path.with_name(f"{disk_path.name}.tmp")
+
+    digest = hashlib.sha256()
+    size = 0
+    handle = None
+    replaced = False
+    try:
+        handle = await to_thread.run_sync(_open_tmp, tmp_path)
+        while True:
+            chunk = await upload_stream.read(_STREAM_CHUNK_SIZE)
+            if not chunk:
+                break
+            size += len(chunk)
+            digest.update(chunk)
+            if size > settings.workspace_max_file_bytes:
+                # Abort as soon as the limit is exceeded: do not keep draining
+                # the rest of the upload into memory or disk.
+                raise PayloadTooLargeError("file exceeds the per-file size limit")
+            await to_thread.run_sync(_write_chunk, handle, chunk)
+        if size == 0:
+            raise ValidationError("empty file is not allowed")
+        await to_thread.run_sync(handle.close)
+        handle = None
+        await to_thread.run_sync(_finalize, tmp_path, disk_path)
+        replaced = True
+    finally:
+        if handle is not None:
+            await to_thread.run_sync(_close_and_unlink, handle, tmp_path)
+        elif not replaced:
+            await to_thread.run_sync(_remove_file, tmp_path)
+
+    used = (
+        await session.scalar(
+            select(func.coalesce(func.sum(WorkspaceFile.size_bytes), 0)).where(
+                WorkspaceFile.project_id == project.id
+            )
+        )
+        or 0
+    )
+    if used + size > settings.workspace_max_project_bytes:
+        await to_thread.run_sync(_remove_file, disk_path)
+        raise PayloadTooLargeError("upload would exceed the project size limit")
+
+    row = WorkspaceFile(
+        id=file_id,
+        user_id=user.id,
+        project_id=project.id,
+        path=path,
+        name=name,
+        mime=content_type or "application/octet-stream",
+        size_bytes=size,
+        sha256=digest.hexdigest(),
+        storage_key=storage_key,
+    )
+    session.add(row)
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        await to_thread.run_sync(_remove_file, disk_path)
+        raise ConflictError("a file with this path already exists in the project") from exc
+    await session.refresh(row)
+    return row
+
+
+async def get_owned_file(
+    session: AsyncSession, user: User, project_id: uuid.UUID, file_id: uuid.UUID
+) -> WorkspaceFile:
+    await get_owned_project(session, user, project_id)
+    row = await session.scalar(
+        select(WorkspaceFile).where(
+            WorkspaceFile.id == file_id,
+            WorkspaceFile.project_id == project_id,
+            WorkspaceFile.user_id == user.id,
+        )
+    )
+    if row is None:
+        raise NotFoundError("file not found")
+    return row
+
+
+def resolve_file_path(settings: Settings, row: WorkspaceFile) -> Path:
+    return _file_path(settings, row.user_id, row.project_id, row.id)
+
+
+async def delete_file(
+    session: AsyncSession, user: User, settings: Settings, project_id: uuid.UUID, file_id: uuid.UUID
+) -> None:
+    row = await get_owned_file(session, user, project_id, file_id)
+    disk_path = _file_path(settings, user.id, project_id, file_id)
+    await session.delete(row)
+    await session.commit()
+    await to_thread.run_sync(_remove_file, disk_path)
+
+
+async def purge_project_dir(settings: Settings, user_id: uuid.UUID, project_id: uuid.UUID) -> None:
+    """Remove the whole project directory from disk (best-effort)."""
+
+    def _purge(path: Path) -> None:
+        try:
+            if path.exists():
+                for child in path.iterdir():
+                    if child.is_file():
+                        child.unlink(missing_ok=True)
+                path.rmdir()
+        except OSError as exc:
+            logger.warning("workspace_purge_partial", extra={"path": str(path), "error": str(exc)})
+
+    await to_thread.run_sync(_purge, _project_dir(settings, user_id, project_id))

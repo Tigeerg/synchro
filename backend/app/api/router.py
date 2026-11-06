@@ -14,6 +14,7 @@ from app.api.routes import (
     tags,
     tool_runs,
     usage,
+    workspace,
 )
 
 api_router = APIRouter()
@@ -30,3 +31,4 @@ api_router.include_router(usage.router)
 api_router.include_router(devices.router)
 api_router.include_router(skills.router)
 api_router.include_router(tool_runs.router)
+api_router.include_router(workspace.router)

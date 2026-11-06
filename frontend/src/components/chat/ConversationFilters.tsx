@@ -1,7 +1,15 @@
 import { useTranslation } from 'react-i18next'
 import { cn } from '../../lib/cn'
 import { useWorkspace } from '../../workspace/WorkspaceContext'
-import { ArchiveIcon, PinIcon } from '../ui/Icons'
+import { ArchiveIcon, CloseIcon, PinIcon } from '../ui/Icons'
+
+const toggleClasses = (active: boolean) =>
+  cn(
+    'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+    active
+      ? 'border-accent/30 bg-accent/10 text-accent-soft'
+      : 'border-white/[0.07] bg-white/[0.02] text-slate-400 hover:text-slate-200',
+  )
 
 export function ConversationFilters(): JSX.Element {
   const { t } = useTranslation()
@@ -9,42 +17,36 @@ export function ConversationFilters(): JSX.Element {
   const hasFilters = filters.pinnedOnly || filters.showArchived
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-1">
       <button
         type="button"
         aria-pressed={filters.pinnedOnly}
+        aria-label={t('filters.pinned')}
+        title={t('filters.pinned')}
         onClick={() => setFilters({ pinnedOnly: !filters.pinnedOnly })}
-        className={cn(
-          'inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-          filters.pinnedOnly
-            ? 'border-accent/30 bg-accent/10 text-accent-soft'
-            : 'border-white/[0.07] bg-white/[0.02] text-slate-400 hover:text-slate-200',
-        )}
+        className={toggleClasses(filters.pinnedOnly)}
       >
         <PinIcon className="h-3.5 w-3.5" />
-        {t('filters.pinned')}
       </button>
       <button
         type="button"
         aria-pressed={filters.showArchived}
+        aria-label={t('filters.archive')}
+        title={t('filters.archive')}
         onClick={() => setFilters({ showArchived: !filters.showArchived })}
-        className={cn(
-          'inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-          filters.showArchived
-            ? 'border-accent/30 bg-accent/10 text-accent-soft'
-            : 'border-white/[0.07] bg-white/[0.02] text-slate-400 hover:text-slate-200',
-        )}
+        className={toggleClasses(filters.showArchived)}
       >
         <ArchiveIcon className="h-3.5 w-3.5" />
-        {t('filters.archive')}
       </button>
       {hasFilters ? (
         <button
           type="button"
           onClick={() => setFilters({ pinnedOnly: false, showArchived: false })}
-          className="shrink-0 rounded-lg px-2 py-1 text-xs text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          aria-label={t('filters.reset')}
+          title={t('filters.reset')}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          {t('filters.reset')}
+          <CloseIcon className="h-3.5 w-3.5" />
         </button>
       ) : null}
     </div>

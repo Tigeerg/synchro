@@ -368,3 +368,26 @@ export interface StreamToolEvent {
   status: StreamToolStatus
   summary?: string
 }
+
+export interface WorkspaceFile {
+  id: string
+  path: string
+  name: string
+  mime: string
+  size_bytes: number
+  created_at: string
+  updated_at: string
+}
+
+export interface WorkspaceFileLimits {
+  max_file_bytes: number
+  max_project_bytes: number
+  max_files: number
+}
+
+export interface WorkspaceFileList {
+  items: WorkspaceFile[]
+  total: number
+  used_bytes: number
+  limits: WorkspaceFileLimits
+}

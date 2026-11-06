@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import type { Project } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatNumber } from '../../lib/format'
-import { SettingsIcon } from '../ui/Icons'
+import { FilterIcon, SettingsIcon } from '../ui/Icons'
 import { Spinner } from '../ui/Spinner'
 
 interface ProjectFilterListProps {
@@ -16,9 +16,6 @@ interface ProjectFilterListProps {
   onRetry: () => void
   onNavigate: () => void
 }
-
-const rowClasses =
-  'flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
 
 export function ProjectFilterList({
   projects,
@@ -76,10 +73,7 @@ export function ProjectFilterList({
             <button
               type="button"
               onClick={onReset}
-              className={cn(
-                rowClasses,
-                'border-transparent text-slate-400 hover:border-white/[0.06] hover:bg-white/[0.035] hover:text-slate-200',
-              )}
+              className="flex w-full items-center gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-xs text-slate-400 transition-colors hover:border-white/[0.06] hover:bg-white/[0.035] hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <span className="truncate">{t('sidebar.allChats')}</span>
             </button>
@@ -88,32 +82,54 @@ export function ProjectFilterList({
           {projects.map((project) => {
             const active = project.id === activeProjectId
             return (
-              <button
+              <div
                 key={project.id}
-                type="button"
-                onClick={() => onSelect(project.id)}
-                aria-pressed={active}
-                aria-label={t('sidebar.projectFilterAria', { name: project.name })}
                 className={cn(
-                  rowClasses,
+                  'flex items-center gap-0.5 rounded-lg border p-0.5',
                   active
-                    ? 'border-accent/25 bg-accent/[0.08] text-accent-soft'
-                    : 'border-transparent text-slate-300 hover:border-white/[0.06] hover:bg-white/[0.035] hover:text-slate-100',
+                    ? 'border-accent/25 bg-accent/[0.08]'
+                    : 'border-transparent',
                 )}
               >
-                <span className="min-w-0 flex-1 truncate">{project.name}</span>
-                <span
+                <Link
+                  to={`/projects/${project.id}`}
+                  onClick={onNavigate}
+                  aria-label={t('sidebar.openProjectAria', { name: project.name })}
+                  title={t('sidebar.openProjectAria', { name: project.name })}
                   className={cn(
-                    'shrink-0 rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px]',
-                    active ? 'text-accent-soft' : 'text-slate-500',
+                    'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    active
+                      ? 'text-accent-soft'
+                      : 'text-slate-300 hover:bg-white/[0.035] hover:text-slate-100',
                   )}
                 >
-                  {t('common.chatCount', {
-                    count: project.conversation_count,
-                    formattedCount: formatNumber(project.conversation_count),
-                  })}
-                </span>
-              </button>
+                  <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                  <span
+                    className={cn(
+                      'shrink-0 rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px]',
+                      active ? 'text-accent-soft' : 'text-slate-500',
+                    )}
+                  >
+                    {t('common.chatCount', {
+                      count: project.conversation_count,
+                      formattedCount: formatNumber(project.conversation_count),
+                    })}
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => onSelect(project.id)}
+                  aria-pressed={active}
+                  aria-label={t('sidebar.projectFilterAria', { name: project.name })}
+                  title={t('sidebar.projectFilterTitle', { name: project.name })}
+                  className={cn(
+                    'shrink-0 rounded-md p-1.5 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    active && 'text-accent-soft',
+                  )}
+                >
+                  <FilterIcon className="h-3.5 w-3.5" />
+                </button>
+              </div>
             )
           })}
 

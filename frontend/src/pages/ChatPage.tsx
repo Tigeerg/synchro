@@ -25,6 +25,7 @@ import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
 import { useLanguage } from '../i18n/LanguageProvider'
 import { findPreset } from '../lib/conversations'
+import { nextTabAfterClose } from '../lib/chatTabs'
 import { effectiveChatProvider } from '../lib/providers'
 import { useAuth } from '../auth/AuthContext'
 import { useWorkspace } from '../workspace/WorkspaceContext'
@@ -146,6 +147,9 @@ export function ChatPage(): JSX.Element {
   }, [conversation?.id, conversation?.mode, rememberFlow])
 
   // Keep an open tab entry for the loaded chat and refresh its title/mode on rename.
+  // Deps are scalar ids plus the stable upsert callback: when the active tab is
+  // closed the whole `chatTabs` object changes identity, so depending on it would
+  // re-upsert the still-mounted conversation and resurrect the just-closed tab.
   useEffect(() => {
     if (!conversation) {
       return
@@ -155,7 +159,7 @@ export function ChatPage(): JSX.Element {
       title: conversation.title,
       mode: conversation.mode,
     })
-  }, [chatTabs, conversation])
+  }, [conversation?.id, conversation?.title, conversation?.mode, chatTabs.upsert])
 
   const handleSelectTab = useCallback(
     (id: string) => {
@@ -168,19 +172,20 @@ export function ChatPage(): JSX.Element {
 
   const handleCloseTab = useCallback(
     (id: string) => {
-      const remaining = chatTabs.tabs.filter((tab) => tab.id !== id)
+      // Pick the destination from the current list before closing so navigation
+      // targets the adjacent tab; closing an inactive tab never navigates.
+      const nextTab = nextTabAfterClose(chatTabs.tabs, id)
       chatTabs.close(id)
       if (id !== conversationId) {
         return
       }
-      const nextTab = remaining[remaining.length - 1] ?? remaining[0]
       if (nextTab) {
         navigate(`/c/${nextTab.id}`)
       } else {
         navigate('/')
       }
     },
-    [chatTabs, conversationId, navigate],
+    [chatTabs.tabs, conversationId, navigate],
   )
 
   useEffect(() => {

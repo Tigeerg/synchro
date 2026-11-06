@@ -5,8 +5,9 @@ import uuid
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_session
+from app.api.deps import get_app_settings, get_current_user, get_session
 from app.catalog.loader import load_agents, load_presets
+from app.core.config import Settings
 from app.models.user import User
 from app.schemas.projects import (
     AgentList,
@@ -80,5 +81,6 @@ async def remove_project(
     project_id: uuid.UUID,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
 ) -> None:
-    await delete_project(session, user, project_id)
+    await delete_project(session, user, project_id, settings)

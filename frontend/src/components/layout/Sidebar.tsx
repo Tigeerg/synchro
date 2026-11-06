@@ -150,19 +150,18 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
             onRetry={() => void refreshProjects()}
             onNavigate={onClose}
           />
-
-          <ConversationFilters />
         </div>
-
-        <div className="mt-3 flex items-center justify-between gap-2 px-4">
-          <h2 className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
-            {heading}
-          </h2>
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] px-4 pt-3">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h2 className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
+              {heading}
+            </h2>
+            <ConversationFilters />
+          </div>
           <span className="shrink-0 text-[11px] text-slate-500">
             {t('common.chatCount', { count: total, formattedCount: formatNumber(total) })}
           </span>
         </div>
-
         <div className="mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           <ConversationListPanel
             conversations={conversations}

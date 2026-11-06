@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.11.1"
+    version: str = "0.12.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -66,6 +66,12 @@ class Settings(BaseSettings):
     memory_summarize_after: int = 8
     memory_auto_summary: bool = True
     max_message_chars: int = 100_000
+
+    # Project workspace (files) storage.
+    workspace_dir: str = "./workspace"
+    workspace_max_file_bytes: int = 25 * 1024 * 1024  # 25 MB per file
+    workspace_max_project_bytes: int = 200 * 1024 * 1024  # 200 MB per project
+    workspace_max_files_per_project: int = 200
 
     @field_validator("cors_origins", mode="before")
     @classmethod

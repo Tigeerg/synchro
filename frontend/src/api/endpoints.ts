@@ -1,4 +1,5 @@
-import { request } from './client'
+import { authFetch, request } from './client'
+import { errorFromResponse } from './errors'
 import type {
   AgentList,
   AuthResponse,
@@ -33,6 +34,8 @@ import type {
   UpdateConversationRequest,
   UsageSummary,
   User,
+  WorkspaceFile,
+  WorkspaceFileList,
 } from './types'
 
 export interface ConversationQuery {
@@ -328,6 +331,51 @@ export const tagsApi = {
 export const usageApi = {
   summary(signal?: AbortSignal): Promise<UsageSummary> {
     return request<UsageSummary>('/usage/summary', signalInit(signal))
+  },
+}
+
+export const workspaceApi = {
+  list(projectId: string, signal?: AbortSignal): Promise<WorkspaceFileList> {
+    return request<WorkspaceFileList>(
+      `/projects/${encodeURIComponent(projectId)}/files`,
+      signalInit(signal),
+    )
+  },
+
+  async upload(projectId: string, file: File, path?: string): Promise<WorkspaceFile> {
+    // multipart/form-data: the browser sets the boundary, so we must not set Content-Type.
+    const form = new FormData()
+    form.append('file', file)
+    const folder = path?.trim()
+    if (folder) {
+      form.append('path', folder)
+    }
+    const response = await authFetch(`/projects/${encodeURIComponent(projectId)}/files`, {
+      method: 'POST',
+      body: form,
+    })
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return (await response.json()) as WorkspaceFile
+  },
+
+  async download(projectId: string, fileId: string, signal?: AbortSignal): Promise<Blob> {
+    const response = await authFetch(
+      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`,
+      signal ? { signal } : {},
+    )
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return await response.blob()
+  },
+
+  remove(projectId: string, fileId: string): Promise<void> {
+    return request<void>(
+      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`,
+      { method: 'DELETE' },
+    )
   },
 }
 

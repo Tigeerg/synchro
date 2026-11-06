@@ -68,3 +68,18 @@ export function upsertChatTab(tabs: ChatTab[], tab: ChatTabInput): ChatTab[] {
 export function closeChatTab(tabs: ChatTab[], id: string): ChatTab[] {
   return tabs.filter((entry) => entry.id !== id)
 }
+
+/**
+ * Pick the tab to open after closing `id`. Prefers the tab that took the closed
+ * one's place (the one right after it), then the one before it when it was last,
+ * then the only remaining tab. Returns null when nothing is left. Used by the
+ * chat page before closing so navigation targets a stable neighbor.
+ */
+export function nextTabAfterClose(tabs: ChatTab[], id: string): ChatTab | null {
+  const closedIndex = tabs.findIndex((tab) => tab.id === id)
+  const remaining = tabs.filter((tab) => tab.id !== id)
+  if (remaining.length === 0) {
+    return null
+  }
+  return remaining[closedIndex] ?? remaining[closedIndex - 1] ?? remaining[remaining.length - 1]
+}

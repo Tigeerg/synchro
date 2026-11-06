@@ -38,6 +38,9 @@ services:
       SYNCHRO_MEMORY_RECENT_MESSAGES: "12"
       SYNCHRO_MEMORY_SUMMARIZE_AFTER: "8"
       SYNCHRO_MEMORY_AUTO_SUMMARY: "true"
+      SYNCHRO_WORKSPACE_DIR: /data/workspace
+    volumes:
+      - workspace_data:/data/workspace
     depends_on:
       db:
         condition: service_healthy
@@ -85,3 +88,4 @@ services:
 volumes:
   db_data:
   web_assets:
+  workspace_data:

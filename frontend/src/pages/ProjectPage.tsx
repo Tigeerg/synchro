@@ -5,6 +5,7 @@ import { conversationsApi, projectsApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
 import { useShell } from '../components/layout/ShellContext'
 import { ProjectConversationsSection } from '../components/projects/ProjectConversationsSection'
+import { ProjectFilesSection } from '../components/projects/ProjectFilesSection'
 import { AddChatsToProjectDialog } from '../components/projects/AddChatsToProjectDialog'
 import { ProjectFormDialog } from '../components/projects/ProjectFormDialog'
 import { ProjectOverview } from '../components/projects/ProjectOverview'
@@ -146,6 +147,8 @@ export function ProjectPage(): JSX.Element {
             onCreate={() => void handleCreateConversation()}
             onAddExisting={() => setAddChatsOpen(true)}
           />
+
+          <ProjectFilesSection projectId={project.id} />
 
           <section className="mt-8 flex flex-col gap-3 border-t border-white/[0.06] pt-5 sm:flex-row sm:items-center sm:justify-between">
             <p className="max-w-xl text-xs leading-5 text-slate-500">{t('project.deleteHint')}</p>

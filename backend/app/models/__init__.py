@@ -13,6 +13,7 @@ from app.models.project import Project
 from app.models.provider_profile import ProviderProfile
 from app.models.tool_run import ToolRun
 from app.models.user import DeviceKey, RefreshSession, User
+from app.models.workspace import WorkspaceFile
 
 __all__ = [
     "CONVERSATION_MODE_FLOW",
@@ -29,5 +30,6 @@ __all__ = [
     "Tag",
     "ToolRun",
     "User",
+    "WorkspaceFile",
     "conversation_tags",
 ]

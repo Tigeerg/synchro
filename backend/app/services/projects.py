@@ -14,6 +14,7 @@ from app.catalog.loader import (
     get_preset,
     load_agents,
 )
+from app.core.config import Settings
 from app.models.chat import Conversation
 from app.models.project import Project
 from app.models.user import User
@@ -311,7 +312,9 @@ async def update_project(
     return await project_detail(session, project)
 
 
-async def delete_project(session: AsyncSession, user: User, project_id: uuid.UUID) -> None:
+async def delete_project(
+    session: AsyncSession, user: User, project_id: uuid.UUID, settings: Settings
+) -> None:
     project = await get_owned_project(session, user, project_id)
     await session.execute(
         update(Conversation)
@@ -320,3 +323,8 @@ async def delete_project(session: AsyncSession, user: User, project_id: uuid.UUI
     )
     await session.delete(project)
     await session.commit()
+    # Local import avoids a circular dependency: workspace.service imports
+    # get_owned_project from this module. Disk cleanup is best-effort.
+    from app.services.workspace import purge_project_dir
+
+    await purge_project_dir(settings, user.id, project.id)
