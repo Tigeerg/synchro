@@ -492,6 +492,13 @@ async def _summarize_exchange(
         logger.exception("flow promote crashed for conversation %s", conversation.id)
         return fallback
 
+    if result.finish_reason in {"length", "max_tokens"}:
+        logger.warning(
+            "flow promote: summary was truncated; using the plain fallback conversation=%s",
+            conversation.id,
+        )
+        return fallback
+
     summary = " ".join(result.text.split()).strip()
     if not summary:
         return fallback
