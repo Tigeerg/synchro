@@ -1,16 +1,19 @@
-import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, NavLink, useLocation } from 'react-router-dom'
-import { useDebouncedValue } from '../../hooks/useDebouncedValue'
+import { Link, useLocation } from 'react-router-dom'
 import { cn } from '../../lib/cn'
 import { formatNumber } from '../../lib/format'
 import { useWorkspace } from '../../workspace/WorkspaceContext'
 import { Logo } from '../brand/Logo'
 import { ConversationFilters } from '../chat/ConversationFilters'
 import { ConversationListPanel } from '../chat/ConversationListPanel'
+import { PresetStrip } from '../chat/PresetStrip'
 import { Button } from '../ui/Button'
-import { CloseIcon, FlowIcon, FolderIcon, PlusIcon, SearchIcon } from '../ui/Icons'
+import { CloseIcon } from '../ui/Icons'
 import { LanguageSwitch } from '../ui/LanguageSwitch'
+import { ProjectFilterList } from './ProjectFilterList'
+import { SidebarActions } from './SidebarActions'
+import { SidebarErrorNotice } from './SidebarErrorNotice'
+import { SidebarSearch } from './SidebarSearch'
 import { UserMenu } from './UserMenu'
 
 interface SidebarProps {
@@ -28,10 +31,20 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
     refreshConversations,
     filters,
     setFilters,
+    presets,
+    catalogLoading,
+    projects,
+    projectsLoading,
+    projectsError,
+    refreshProjects,
     startNewChat,
     creatingChat,
     createError,
     clearCreateError,
+    startPresetChat,
+    creatingPresetKey,
+    presetChatError,
+    clearPresetChatError,
     startFlow,
     startingFlow,
     flowError,
@@ -39,17 +52,26 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
     flowConversationId,
   } = useWorkspace()
   const { pathname } = useLocation()
-  const [search, setSearch] = useState(filters.q)
-  const debouncedSearch = useDebouncedValue(search, 300)
   const flowActive = Boolean(flowConversationId) && pathname === `/c/${flowConversationId}`
-  const sidebarError = createError ?? flowError
-
-  useEffect(() => {
-    setFilters({ q: debouncedSearch })
-  }, [debouncedSearch, setFilters])
+  const sidebarError = createError ?? flowError ?? presetChatError
+  const activeProject = projects.find((project) => project.id === filters.projectId) ?? null
 
   const hasActiveFilters =
-    Boolean(filters.q.trim()) || filters.pinnedOnly || filters.showArchived || Boolean(filters.tagId)
+    Boolean(filters.q.trim()) ||
+    filters.pinnedOnly ||
+    filters.showArchived ||
+    Boolean(filters.tagId) ||
+    Boolean(filters.projectId)
+
+  const heading = activeProject
+    ? t('sidebar.projectChatsHeading', { name: activeProject.name })
+    : filters.showArchived
+      ? t('sidebar.archiveHeading')
+      : t('sidebar.chatsHeading')
+
+  function toggleProject(projectId: string): void {
+    setFilters({ projectId: filters.projectId === projectId ? '' : projectId })
+  }
 
   return (
     <>
@@ -91,101 +113,59 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
         </div>
 
         <div className="space-y-3 px-3">
-          <Button
-            variant="secondary"
-            className={cn(
-              'w-full justify-start border-accent/25 bg-accent/[0.06] text-slate-100 hover:border-accent/40 hover:bg-accent/[0.12]',
-              flowActive && 'border-accent/50 bg-accent/[0.14] text-accent-soft',
-            )}
-            onClick={() => void startFlow()}
-            loading={startingFlow}
-            icon={<FlowIcon className="h-4 w-4" />}
-            aria-current={flowActive ? 'page' : undefined}
-          >
-            {t('sidebar.flow')}
-          </Button>
-
-          <Button
-            variant="primary"
-            className="w-full"
-            onClick={() => void startNewChat()}
-            loading={creatingChat}
-            icon={<PlusIcon />}
-          >
-            {t('sidebar.newChat')}
-          </Button>
-
-          <NavLink
-            to="/projects"
-            onClick={onClose}
-            className={({ isActive }) =>
-              cn(
-                'flex h-10 items-center gap-2 rounded-xl border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-                isActive
-                  ? 'border-accent/25 bg-accent/[0.08] text-accent-soft'
-                  : 'border-white/[0.07] bg-white/[0.02] text-slate-300 hover:border-white/15 hover:bg-white/[0.05] hover:text-slate-100',
-              )
-            }
-          >
-            <FolderIcon className="h-4 w-4 shrink-0" />
-            <span className="truncate">{t('sidebar.projects')}</span>
-          </NavLink>
+          <SidebarActions
+            flowActive={flowActive}
+            startingFlow={startingFlow}
+            onStartFlow={() => void startFlow()}
+            creatingChat={creatingChat}
+            onStartChat={() => void startNewChat()}
+          />
 
           {sidebarError ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-200"
-            >
-              <span className="min-w-0 flex-1">{sidebarError}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (createError) {
-                    clearCreateError()
-                  }
-                  if (flowError) {
-                    clearFlowError()
-                  }
-                }}
-                className="shrink-0 rounded p-0.5 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                aria-label={t('common.hideError')}
-              >
-                <CloseIcon className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            <SidebarErrorNotice
+              message={sidebarError}
+              onDismiss={() => {
+                if (createError) {
+                  clearCreateError()
+                }
+                if (flowError) {
+                  clearFlowError()
+                }
+                if (presetChatError) {
+                  clearPresetChatError()
+                }
+              }}
+            />
           ) : null}
 
-          <div className="relative">
-            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={t('sidebar.searchPlaceholder')}
-              aria-label={t('sidebar.searchPlaceholder')}
-              maxLength={200}
-              className="h-10 w-full rounded-xl border border-white/[0.08] bg-ink-950/60 pl-9 pr-9 text-sm text-slate-200 placeholder:text-slate-500 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
-            />
-            {search ? (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                aria-label={t('sidebar.clearSearch')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-500 hover:bg-white/5 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                <CloseIcon className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </div>
+          <PresetStrip
+            presets={presets}
+            loading={catalogLoading}
+            creatingKey={creatingPresetKey}
+            onStart={(presetKey) => void startPresetChat(presetKey)}
+          />
+
+          <ProjectFilterList
+            projects={projects}
+            loading={projectsLoading}
+            error={projectsError}
+            activeProjectId={filters.projectId}
+            onSelect={toggleProject}
+            onReset={() => setFilters({ projectId: '' })}
+            onRetry={() => void refreshProjects()}
+            onNavigate={onClose}
+          />
+
+          <SidebarSearch />
 
           <ConversationFilters />
         </div>
 
-        <div className="mt-3 flex items-center justify-between px-4">
-          <h2 className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
-            {filters.showArchived ? t('sidebar.archiveHeading') : t('sidebar.chatsHeading')}
+        <div className="mt-3 flex items-center justify-between gap-2 px-4">
+          <h2 className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
+            {heading}
           </h2>
-          <span className="text-[11px] text-slate-500">
+          <span className="shrink-0 text-[11px] text-slate-500">
             {t('common.chatCount', { count: total, formattedCount: formatNumber(total) })}
           </span>
         </div>
@@ -193,13 +173,19 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
         <div className="mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           <ConversationListPanel
             conversations={conversations}
+            presets={presets}
             loading={conversationsLoading}
             error={conversationsError}
             hasActiveFilters={hasActiveFilters}
             onRetry={() => void refreshConversations()}
             onResetFilters={() => {
-              setSearch('')
-              setFilters({ q: '', pinnedOnly: false, showArchived: false, tagId: '' })
+              setFilters({
+                q: '',
+                pinnedOnly: false,
+                showArchived: false,
+                tagId: '',
+                projectId: '',
+              })
             }}
             onNavigate={onClose}
           />

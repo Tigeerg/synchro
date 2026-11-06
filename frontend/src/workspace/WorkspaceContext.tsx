@@ -10,15 +10,27 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { conversationsApi, flowApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
-import type { Agent, Conversation, Model, Preset, ProviderProfile, Skill, Tag } from '../api/types'
+import type {
+  Agent,
+  Conversation,
+  CreateConversationRequest,
+  Model,
+  Preset,
+  Project,
+  ProviderProfile,
+  Skill,
+  Tag,
+} from '../api/types'
 import { useCatalog } from '../hooks/useCatalog'
 import { FLOW_CONVERSATION_STORAGE_KEY } from '../lib/constants'
+import { findPreset } from '../lib/conversations'
 import {
   EMPTY_FILTERS,
   useConversations,
   type ConversationFilters,
 } from '../hooks/useConversations'
 import { useModels } from '../hooks/useModels'
+import { useProjects } from '../hooks/useProjects'
 import { useProviderProfiles } from '../hooks/useProviderProfiles'
 import { useSkills } from '../hooks/useSkills'
 import { useTags } from '../hooks/useTags'
@@ -57,10 +69,18 @@ interface WorkspaceContextValue {
   skillsLoading: boolean
   skillsError: string | null
   refreshSkills: () => Promise<void>
+  projects: Project[]
+  projectsLoading: boolean
+  projectsError: string | null
+  refreshProjects: () => Promise<void>
   startNewChat: () => Promise<void>
   creatingChat: boolean
   createError: string | null
   clearCreateError: () => void
+  startPresetChat: (presetKey: string) => Promise<void>
+  creatingPresetKey: string | null
+  presetChatError: string | null
+  clearPresetChatError: () => void
   startFlow: () => Promise<void>
   startingFlow: boolean
   flowError: string | null
@@ -102,17 +122,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
   const [filters, setFiltersState] = useState<ConversationFilters>(EMPTY_FILTERS)
   const [creatingChat, setCreatingChat] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
+  const [creatingPresetKey, setCreatingPresetKey] = useState<string | null>(null)
+  const [presetChatError, setPresetChatError] = useState<string | null>(null)
   const [startingFlow, setStartingFlow] = useState(false)
   const [flowError, setFlowError] = useState<string | null>(null)
   const [flowConversationId, setFlowConversationId] = useState<string | null>(() =>
     readStoredFlowId(),
   )
   const creatingRef = useRef(false)
+  const creatingPresetRef = useRef(false)
   const startingFlowRef = useRef(false)
   const conversationsState = useConversations(filters)
   const tagsState = useTags()
   const modelsState = useModels()
   const catalogState = useCatalog()
+  const projectsState = useProjects()
   const providerProfilesState = useProviderProfiles()
   const skillsState = useSkills()
   const navigate = useNavigate()
@@ -141,6 +165,40 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       setCreatingChat(false)
     }
   }, [conversationsState, modelsState.defaultModel, navigate])
+
+  const startPresetChat = useCallback(
+    async (presetKey: string): Promise<void> => {
+      if (creatingPresetRef.current) {
+        return
+      }
+      const preset = findPreset(catalogState.presets, presetKey)
+      if (!preset) {
+        return
+      }
+      creatingPresetRef.current = true
+      setCreatingPresetKey(presetKey)
+      setPresetChatError(null)
+      try {
+        const payload: CreateConversationRequest = { preset_key: presetKey }
+        const agentKey = preset.default_agent_keys[0]
+        if (agentKey) {
+          payload.agent_key = agentKey
+        }
+        if (modelsState.defaultModel) {
+          payload.model = modelsState.defaultModel
+        }
+        const created = await conversationsApi.create(payload)
+        await conversationsState.refresh()
+        navigate(`/c/${created.id}`)
+      } catch (caught) {
+        setPresetChatError(toUserMessage(caught))
+      } finally {
+        creatingPresetRef.current = false
+        setCreatingPresetKey(null)
+      }
+    },
+    [catalogState.presets, conversationsState, modelsState.defaultModel, navigate],
+  )
 
   const rememberFlow = useCallback((id: string): void => {
     if (!id) {
@@ -204,10 +262,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       skillsLoading: skillsState.loading,
       skillsError: skillsState.error,
       refreshSkills: skillsState.refresh,
+      projects: projectsState.items,
+      projectsLoading: projectsState.loading,
+      projectsError: projectsState.error,
+      refreshProjects: projectsState.refresh,
       startNewChat,
       creatingChat,
       createError,
       clearCreateError: () => setCreateError(null),
+      startPresetChat,
+      creatingPresetKey,
+      presetChatError,
+      clearPresetChatError: () => setPresetChatError(null),
       startFlow,
       startingFlow,
       flowError,
@@ -220,15 +286,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       conversationsState,
       createError,
       creatingChat,
+      creatingPresetKey,
       filters,
       flowConversationId,
       flowError,
       modelsState,
+      presetChatError,
+      projectsState,
       providerProfilesState,
       rememberFlow,
       setFilters,
       skillsState,
       startFlow,
+      startPresetChat,
       startingFlow,
       startNewChat,
       tagsState,

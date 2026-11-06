@@ -64,6 +64,9 @@ class ConversationRead(BaseModel):
     updated_at: datetime
     project_id: uuid.UUID | None = None
     agent_key: str | None = None
+    # Stored preset of a standalone thematic chat. Project chats keep this
+    # NULL because their preset is derived from the project.
+    preset_key: str | None = None
     project_name: str | None = None
     provider_profile_id: uuid.UUID | None = None
 
@@ -74,9 +77,13 @@ class ConversationCreate(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=20_000)
     project_id: uuid.UUID | None = None
     agent_key: str | None = Field(default=None, max_length=64)
+    # Only valid without project_id: creates a standalone thematic chat.
+    preset_key: str | None = Field(default=None, max_length=64)
 
 
 class ConversationUpdate(BaseModel):
+    # preset_key is intentionally absent: Step 2.6 does not support changing
+    # the preset of an existing chat. Unknown fields are ignored by Pydantic.
     title: str | None = Field(default=None, min_length=1, max_length=200)
     model: str | None = Field(default=None, min_length=1, max_length=120)
     system_prompt: str | None = Field(default=None, max_length=20_000)

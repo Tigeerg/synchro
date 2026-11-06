@@ -184,6 +184,8 @@ type Conversation = {
   agent_key: string | null;
   project_name: string | null;
   provider_profile_id: string | null;
+  preset_key: string | null;
+  mode: "standard" | "flow";
   created_at: string;
   updated_at: string;
 };
@@ -206,6 +208,12 @@ to `false`; pass `archived=true` to see the archive. `pinned=true` filters pinne
 For a project conversation the server always composes `system_prompt` from the project
 preset and role: a client-supplied `system_prompt` is ignored on create and PATCH, and
 changing `agent_key` recomposes it.
+
+A **thematic chat** is a normal conversation without a project that supplies `preset_key`
+and an optional `agent_key`. The server composes the prompt from the preset and role, ignores
+a client `system_prompt`, and defaults the role to the preset's first default agent. Passing
+both `project_id` and `preset_key` is `422`; `agent_key` without a project or preset is `422`.
+Thematic chats are listed normally and carry `preset_key` for display.
 
 ## Messages and streaming
 

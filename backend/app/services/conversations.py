@@ -54,6 +54,9 @@ def conversation_to_read(conversation: Conversation, message_count: int) -> Conv
         updated_at=conversation.updated_at,
         project_id=conversation.project_id,
         agent_key=conversation.agent_key,
+        # Only standalone thematic chats persist preset_key. Project chats point
+        # at a project and report NULL here; their preset is derived from it.
+        preset_key=conversation.preset_key,
         project_name=project.name if project is not None else None,
         provider_profile_id=conversation.provider_profile_id,
     )
@@ -127,10 +130,14 @@ async def create_conversation(
     session: AsyncSession, settings: Settings, user: User, payload: ConversationCreate
 ) -> ConversationRead:
     project: Project | None = None
+    preset_key: str | None = None
     agent_key = payload.agent_key
     system_prompt = payload.system_prompt
     profile = None
     if payload.project_id is not None:
+        if payload.preset_key is not None:
+            # A project chat always takes its preset from the project.
+            raise ValidationError("preset_key cannot be combined with project_id")
         project = await get_owned_project(session, user, payload.project_id)
         if agent_key is None:
             agent_key = project.default_agent_key
@@ -142,8 +149,23 @@ async def create_conversation(
         # Snapshot the project's active provider into the chat. A later project
         # switch must not change how this conversation behaves.
         profile = await resolve_project_profile(session, user, project)
+    elif payload.preset_key is not None:
+        preset = get_preset(payload.preset_key)
+        if preset is None:
+            raise ValidationError(f"unknown preset key: {payload.preset_key}")
+        preset_key = preset.key
+        if agent_key is None:
+            agent_key = preset.default_agent_keys[0]
+        agent = get_agent(agent_key)
+        if agent is None:
+            raise ValidationError(f"unknown agent key: {agent_key}")
+        # A thematic chat is bound to the preset + role prompt. Any explicit
+        # agent from the catalog is allowed, including roles the preset does
+        # not list by default. A client system prompt is ignored so it cannot
+        # bypass the preset instructions.
+        system_prompt = build_system_prompt(preset, agent)
     elif agent_key is not None:
-        raise ValidationError("agent_key requires project_id")
+        raise ValidationError("agent_key requires project_id or preset_key")
 
     default_model = profile.default_model if profile is not None else settings.default_model
     model = validate_model(
@@ -159,6 +181,7 @@ async def create_conversation(
         system_prompt=system_prompt,
         project_id=project.id if project is not None else None,
         agent_key=agent_key,
+        preset_key=preset_key,
         provider_profile_id=profile.id if profile is not None else None,
     )
     session.add(conversation)
@@ -243,17 +266,34 @@ async def update_conversation(
         # Project chats are bound to the preset + role prompt; ignore attempts
         # to override it through the generic conversation API.
         data.pop("system_prompt", None)
+    elif conversation.preset_key is not None:
+        # Thematic chats are bound to their preset + role prompt too: the preset
+        # can only be changed by creating another chat in Step 2.6.
+        data.pop("system_prompt", None)
     if data.get("agent_key") is not None:
-        if conversation.project_id is None:
-            raise ValidationError("agent_key requires a project")
-        project = _conversation_project(conversation)
-        if project is None:
-            raise NotFoundError("project not found")
         agent_key = data["agent_key"].strip()
-        if agent_key not in project.agent_keys:
-            raise ValidationError(f"agent is not available in this project: {agent_key}")
-        data["agent_key"] = agent_key
-        data["system_prompt"] = compose_project_prompt(project, agent_key)
+        if conversation.project_id is not None:
+            project = _conversation_project(conversation)
+            if project is None:
+                raise NotFoundError("project not found")
+            if agent_key not in project.agent_keys:
+                raise ValidationError(f"agent is not available in this project: {agent_key}")
+            data["agent_key"] = agent_key
+            data["system_prompt"] = compose_project_prompt(project, agent_key)
+        elif conversation.preset_key is not None:
+            preset = get_preset(conversation.preset_key)
+            if preset is None:
+                raise RuntimeError(
+                    f"conversation {conversation.id} references preset "
+                    f"'{conversation.preset_key}' that is missing from the catalog"
+                )
+            agent = get_agent(agent_key)
+            if agent is None:
+                raise ValidationError(f"unknown agent key: {agent_key}")
+            data["agent_key"] = agent_key
+            data["system_prompt"] = build_system_prompt(preset, agent)
+        else:
+            raise ValidationError("agent_key requires a project or preset")
     for field, value in data.items():
         setattr(conversation, field, value)
     conversation.updated_at = datetime.now(UTC)

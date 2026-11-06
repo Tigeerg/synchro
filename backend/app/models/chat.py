@@ -67,6 +67,7 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
     )
     agent_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    preset_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     mode: Mapped[str] = mapped_column(
         String(16),
         nullable=False,

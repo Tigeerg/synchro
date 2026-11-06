@@ -2,18 +2,27 @@ import { useTranslation } from 'react-i18next'
 import { NavLink } from 'react-router-dom'
 import type { Conversation } from '../../api/types'
 import { cn } from '../../lib/cn'
+import { conversationOrigin, type ConversationOrigin } from '../../lib/conversations'
 import { messagesLabel, formatRelativeDate } from '../../lib/format'
-import { ArchiveIcon, FolderIcon, PinIcon } from '../ui/Icons'
+import { ArchiveIcon, FolderIcon, PinIcon, SparklesIcon } from '../ui/Icons'
 
 interface ConversationItemProps {
   conversation: Conversation
+  origin?: ConversationOrigin | null
   onNavigate?: () => void
 }
 
-export function ConversationItem({ conversation, onNavigate }: ConversationItemProps): JSX.Element {
+export function ConversationItem({
+  conversation,
+  origin,
+  onNavigate,
+}: ConversationItemProps): JSX.Element {
   const { t } = useTranslation()
   const visibleTags = conversation.tags.slice(0, 2)
   const hiddenTags = conversation.tags.length - visibleTags.length
+  // Callers with the preset catalog pass a resolved label; the fallback still
+  // keeps project chats and raw preset keys visible elsewhere.
+  const resolvedOrigin = origin === undefined ? conversationOrigin(conversation, []) : origin
 
   return (
     <NavLink
@@ -55,10 +64,19 @@ export function ConversationItem({ conversation, onNavigate }: ConversationItemP
             <span aria-hidden="true">·</span>
             <span className="shrink-0">{formatRelativeDate(conversation.updated_at)}</span>
           </div>
-          {conversation.project_name ? (
-            <div className="mt-1 flex items-center gap-1 text-[10px] text-accent-soft/80">
-              <FolderIcon className="h-3 w-3 shrink-0" />
-              <span className="truncate">{conversation.project_name}</span>
+          {resolvedOrigin ? (
+            <div
+              className={cn(
+                'mt-1 flex items-center gap-1 text-[10px]',
+                resolvedOrigin.kind === 'project' ? 'text-accent-soft/80' : 'text-mint/80',
+              )}
+            >
+              {resolvedOrigin.kind === 'project' ? (
+                <FolderIcon className="h-3 w-3 shrink-0" />
+              ) : (
+                <SparklesIcon className="h-3 w-3 shrink-0" />
+              )}
+              <span className="truncate">{resolvedOrigin.label}</span>
             </div>
           ) : null}
           {conversation.tags.length > 0 ? (

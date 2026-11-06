@@ -193,6 +193,7 @@ export interface Conversation {
   message_count: number
   project_id: string | null
   agent_key: string | null
+  preset_key: string | null
   project_name: string | null
   provider_profile_id: string | null
   created_at: string
@@ -226,6 +227,7 @@ export interface CreateConversationRequest {
   system_prompt?: string
   project_id?: string
   agent_key?: string
+  preset_key?: string
 }
 
 export interface UpdateConversationRequest {

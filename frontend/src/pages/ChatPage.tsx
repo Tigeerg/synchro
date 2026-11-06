@@ -20,6 +20,7 @@ import { useFlowVoice } from '../hooks/useFlowVoice'
 import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
 import { useLanguage } from '../i18n/LanguageProvider'
+import { findPreset } from '../lib/conversations'
 import { effectiveChatProvider } from '../lib/providers'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
@@ -32,6 +33,7 @@ export function ChatPage(): JSX.Element {
     models,
     modelsLoading,
     agents: catalogAgents,
+    presets,
     providerProfiles,
     refreshConversations,
     rememberFlow,
@@ -100,6 +102,10 @@ export function ChatPage(): JSX.Element {
     // Keep a legacy model selectable even if the chat's API no longer lists it.
     return [{ id: current, name: current, provider: chatProvider?.kind ?? 'mock' }, ...base]
   }, [chatProvider, conversation?.model, models])
+  const chatPreset = useMemo(
+    () => findPreset(presets, conversation?.preset_key),
+    [conversation?.preset_key, presets],
+  )
 
   const scrollKey = [
     messages.items.length,
@@ -213,6 +219,7 @@ export function ChatPage(): JSX.Element {
           models={chatModels}
           modelsLoading={chatProvider ? false : modelsLoading}
           provider={chatProvider}
+          preset={chatPreset ?? null}
           projectAgents={projectState.project?.agents ?? []}
           catalogAgents={catalogAgents}
           streaming={stream.streaming}

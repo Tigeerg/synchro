@@ -3,6 +3,7 @@ import type {
   Agent,
   Conversation,
   Model,
+  Preset,
   ProviderProfile,
   UpdateConversationRequest,
 } from '../../api/types'
@@ -19,6 +20,7 @@ import {
   TrashIcon,
 } from '../ui/Icons'
 import { ChatActionsMenu } from './ChatActionsMenu'
+import { ChatPresetBadges } from './ChatPresetBadges'
 import { ChatProjectBadges } from './ChatProjectBadges'
 import { EditableTitle } from './EditableTitle'
 import { ModelSelect } from './ModelSelect'
@@ -28,6 +30,7 @@ interface ChatHeaderProps {
   models: Model[]
   modelsLoading: boolean
   provider: ProviderProfile | null
+  preset: Preset | null
   projectAgents: Agent[]
   catalogAgents: Agent[]
   streaming: boolean
@@ -44,6 +47,7 @@ export function ChatHeader({
   models,
   modelsLoading,
   provider,
+  preset,
   projectAgents,
   catalogAgents,
   streaming,
@@ -157,6 +161,18 @@ export function ChatHeader({
                 <span className="truncate">{provider.name}</span>
               </span>
             ) : null}
+            <span className="h-4 w-px shrink-0 bg-white/10" aria-hidden="true" />
+          </>
+        ) : conversation.preset_key ? (
+          <>
+            <ChatPresetBadges
+              presetName={preset?.name ?? conversation.preset_key}
+              defaultAgentKeys={preset?.default_agent_keys ?? []}
+              agentKey={conversation.agent_key}
+              catalogAgents={catalogAgents}
+              disabled={streaming}
+              onAgentChange={(agentKey) => void onPatch({ agent_key: agentKey })}
+            />
             <span className="h-4 w-px shrink-0 bg-white/10" aria-hidden="true" />
           </>
         ) : null}

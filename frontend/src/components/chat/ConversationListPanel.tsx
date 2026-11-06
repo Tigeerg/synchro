@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
-import type { Conversation } from '../../api/types'
+import type { Conversation, Preset } from '../../api/types'
+import { conversationOrigin } from '../../lib/conversations'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { SearchIcon, SparklesIcon } from '../ui/Icons'
@@ -8,6 +9,7 @@ import { ConversationItem } from './ConversationItem'
 
 interface ConversationListPanelProps {
   conversations: Conversation[]
+  presets: Preset[]
   loading: boolean
   error: string | null
   hasActiveFilters: boolean
@@ -18,6 +20,7 @@ interface ConversationListPanelProps {
 
 export function ConversationListPanel({
   conversations,
+  presets,
   loading,
   error,
   hasActiveFilters,
@@ -76,6 +79,7 @@ export function ConversationListPanel({
             <ConversationItem
               key={conversation.id}
               conversation={conversation}
+              origin={conversationOrigin(conversation, presets)}
               onNavigate={onNavigate}
             />
           ))}

@@ -15,6 +15,7 @@ import {
   SparklesIcon,
 } from '../components/ui/Icons'
 import { ConversationItem } from '../components/chat/ConversationItem'
+import { conversationOrigin } from '../lib/conversations'
 
 const FEATURES = [
   {
@@ -36,7 +37,8 @@ const FEATURES = [
 
 export function WelcomePage(): JSX.Element {
   const { t } = useTranslation()
-  const { conversations, startNewChat, creatingChat, createError, clearCreateError } = useWorkspace()
+  const { conversations, presets, startNewChat, creatingChat, createError, clearCreateError } =
+    useWorkspace()
   const { openSidebar } = useShell()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -143,7 +145,11 @@ export function WelcomePage(): JSX.Element {
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 {recent.map((conversation) => (
-                  <ConversationItem key={conversation.id} conversation={conversation} />
+                  <ConversationItem
+                    key={conversation.id}
+                    conversation={conversation}
+                    origin={conversationOrigin(conversation, presets)}
+                  />
                 ))}
               </div>
             </section>

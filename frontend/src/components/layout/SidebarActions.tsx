@@ -1,0 +1,52 @@
+import { useTranslation } from 'react-i18next'
+import { cn } from '../../lib/cn'
+import { Button } from '../ui/Button'
+import { FlowIcon, PlusIcon } from '../ui/Icons'
+
+interface SidebarActionsProps {
+  flowActive: boolean
+  startingFlow: boolean
+  onStartFlow: () => void
+  creatingChat: boolean
+  onStartChat: () => void
+}
+
+export function SidebarActions({
+  flowActive,
+  startingFlow,
+  onStartFlow,
+  creatingChat,
+  onStartChat,
+}: SidebarActionsProps): JSX.Element {
+  const { t } = useTranslation()
+
+  return (
+    <div className="flex items-center gap-2">
+      <Button
+        variant="secondary"
+        className={cn(
+          'min-w-0 flex-1 justify-start border-accent/25 bg-accent/[0.06] text-slate-100 hover:border-accent/40 hover:bg-accent/[0.12]',
+          flowActive && 'border-accent/50 bg-accent/[0.14] text-accent-soft',
+        )}
+        onClick={onStartFlow}
+        loading={startingFlow}
+        icon={<FlowIcon className="h-4 w-4" />}
+        aria-current={flowActive ? 'page' : undefined}
+      >
+        {t('sidebar.flow')}
+      </Button>
+
+      <Button
+        variant="primary"
+        className="shrink-0 px-2.5 sm:px-3"
+        onClick={onStartChat}
+        loading={creatingChat}
+        icon={<PlusIcon className="h-4 w-4" />}
+        aria-label={t('sidebar.newChat')}
+        title={t('sidebar.newChat')}
+      >
+        <span className="hidden sm:inline">{t('sidebar.newChatShort')}</span>
+      </Button>
+    </div>
+  )
+}
