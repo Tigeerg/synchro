@@ -23,6 +23,7 @@ import {
 import { ChatActionsMenu } from './ChatActionsMenu'
 import { ChatPresetBadges } from './ChatPresetBadges'
 import { ChatProjectBadges } from './ChatProjectBadges'
+import { ChatProviderSelect } from './ChatProviderSelect'
 import { EditableTitle } from './EditableTitle'
 import { ModelSelect } from './ModelSelect'
 
@@ -31,6 +32,7 @@ interface ChatHeaderProps {
   models: Model[]
   modelsLoading: boolean
   provider: ProviderProfile | null
+  providerProfiles: ProviderProfile[]
   preset: Preset | null
   projectAgents: Agent[]
   catalogAgents: Agent[]
@@ -49,6 +51,7 @@ export function ChatHeader({
   models,
   modelsLoading,
   provider,
+  providerProfiles,
   preset,
   projectAgents,
   catalogAgents,
@@ -82,16 +85,29 @@ export function ChatHeader({
 
         <div className="flex shrink-0 items-center gap-0.5">
           {conversation.mode !== 'flow' ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onOpenProject}
-              aria-label={t('chat.projectAction')}
-              className="hidden sm:inline-flex"
-              title={t('chat.projectAction')}
-            >
-              <FolderIcon />
-            </Button>
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onOpenProject}
+                aria-label={t('chat.projectAction')}
+                title={t('chat.projectAction')}
+                className="sm:hidden"
+              >
+                <FolderIcon />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onOpenProject}
+                icon={<FolderIcon className="h-4 w-4" />}
+                aria-label={t('chat.projectAction')}
+                title={t('chat.projectAction')}
+                className="hidden px-2.5 sm:inline-flex"
+              >
+                {t('chat.projectAction')}
+              </Button>
+            </>
           ) : null}
 
           <Button
@@ -189,6 +205,20 @@ export function ChatHeader({
               catalogAgents={catalogAgents}
               disabled={streaming}
               onAgentChange={(agentKey) => void onPatch({ agent_key: agentKey })}
+            />
+            <span className="h-4 w-px shrink-0 bg-white/10" aria-hidden="true" />
+          </>
+        ) : null}
+
+        {!conversation.project_id ? (
+          <>
+            <ChatProviderSelect
+              profiles={providerProfiles}
+              value={conversation.provider_profile_id}
+              disabled={streaming}
+              onChange={(providerProfileId) =>
+                void onPatch({ provider_profile_id: providerProfileId })
+              }
             />
             <span className="h-4 w-px shrink-0 bg-white/10" aria-hidden="true" />
           </>

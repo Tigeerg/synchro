@@ -9,6 +9,15 @@ import type {
 } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatNumber } from '../../lib/format'
+import {
+  MODEL_SORT_MODES,
+  filterDiscoveredModels,
+  isSelectableModel,
+  modelCategoryKey,
+  modelSortLabelKey,
+  sortDiscoveredModels,
+  type ModelSortMode,
+} from '../../lib/modelDiscovery'
 import { formatModelProvider } from '../../lib/providers'
 import { Button } from '../ui/Button'
 import { AlertIcon } from '../ui/Icons'
@@ -28,6 +37,19 @@ interface ModelDiscoveryProps {
   onChange: (models: string[], meta: ModelSelectionMeta) => void
 }
 
+function rangeText(from: number | null | undefined, to: number | null | undefined): string | null {
+  if (from === null || from === undefined) {
+    if (to === null || to === undefined) {
+      return null
+    }
+    return formatNumber(to)
+  }
+  if (to === null || to === undefined || to === from) {
+    return formatNumber(from)
+  }
+  return `${formatNumber(from)}–${formatNumber(to)}`
+}
+
 export function ModelDiscovery({
   kind,
   baseUrl,
@@ -39,6 +61,8 @@ export function ModelDiscovery({
   const { t } = useTranslation()
   const [items, setItems] = useState<DiscoveredModel[]>([])
   const [filter, setFilter] = useState('')
+  const [showAll, setShowAll] = useState(false)
+  const [sortMode, setSortMode] = useState<ModelSortMode>('name')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -52,19 +76,25 @@ export function ModelDiscovery({
   useEffect(() => {
     setItems([])
     setFilter('')
+    setShowAll(false)
     setError(null)
     setLoaded(false)
   }, [baseUrl, apiKey, kind, profile?.id])
 
+  const visibleItems = useMemo(() => filterDiscoveredModels(items, showAll), [items, showAll])
+
   const filtered = useMemo(() => {
     const needle = filter.trim().toLowerCase()
     if (!needle) {
-      return items
+      return visibleItems
     }
-    return items.filter((item) => item.id.toLowerCase().includes(needle))
-  }, [filter, items])
+    return visibleItems.filter((item) => item.id.toLowerCase().includes(needle))
+  }, [filter, visibleItems])
+
+  const sorted = useMemo(() => sortDiscoveredModels(filtered, sortMode), [filtered, sortMode])
 
   const selected = useMemo(() => new Set(selectedModels), [selectedModels])
+  const selectableVisible = useMemo(() => visibleItems.filter(isSelectableModel), [visibleItems])
 
   if (kind !== 'openai_compatible') {
     return null
@@ -81,7 +111,12 @@ export function ModelDiscovery({
       if (item.provider) {
         providers[item.id] = item.provider
       }
-      if (item.input_price !== null && item.output_price !== null) {
+      const tokenPriced =
+        item.price_unit === 'tokens' ||
+        (item.price_unit == null &&
+          item.input_price !== null &&
+          item.output_price !== null)
+      if (tokenPriced && item.input_price !== null && item.output_price !== null) {
         prices[item.id] = [item.input_price, item.output_price]
       }
     }
@@ -90,6 +125,52 @@ export function ModelDiscovery({
 
   function changeSelection(next: string[]): void {
     onChange(next, selectionMeta(next))
+  }
+
+  function priceLabel(item: DiscoveredModel): string | null {
+    const tokenPriced =
+      item.price_unit === 'tokens' ||
+      (item.price_unit == null && (item.input_price !== null || item.output_price !== null))
+    if (tokenPriced) {
+      if (item.input_price !== null || item.output_price !== null) {
+        return t('providers.form.discoverPrice', {
+          input: item.input_price === null ? '—' : formatNumber(item.input_price),
+          output: item.output_price === null ? '—' : formatNumber(item.output_price),
+        })
+      }
+    }
+    const range = rangeText(item.price_from, item.price_to)
+    if (!range) {
+      return null
+    }
+    if (item.price_unit === 'image') {
+      return t('providers.form.discoverPriceImage', { price: range })
+    }
+    if (item.price_unit === 'second') {
+      return t('providers.form.discoverPriceSecond', { price: range })
+    }
+    if (item.price_unit === 'minute') {
+      return t('providers.form.discoverPriceMinute', { price: range })
+    }
+    if (item.price_unit === 'characters') {
+      return t('providers.form.discoverPriceCharacters', { price: range })
+    }
+    if (item.price_unit === 'request') {
+      const free = item.price_from === 0 || item.price_to === 0
+      return free
+        ? t('providers.form.discoverPriceFree')
+        : t('providers.form.discoverPriceRequest', { price: range })
+    }
+    return range
+  }
+
+  function categoryLabel(item: DiscoveredModel): string | null {
+    const key = modelCategoryKey(item)
+    if (!key) {
+      return null
+    }
+    const translated = t(key)
+    return translated === key ? (item.category ?? null) : translated
   }
 
   async function loadModels(): Promise<void> {
@@ -109,8 +190,13 @@ export function ModelDiscovery({
         : result.models.map((id) => ({
             id,
             provider: null,
+            category: 'chat',
+            selectable: true,
+            price_unit: null,
             input_price: null,
             output_price: null,
+            price_from: null,
+            price_to: null,
           }))
       setItems(discovered)
       setLoaded(true)
@@ -168,13 +254,46 @@ export function ModelDiscovery({
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
             <span>
-              {t('providers.form.discoverCount', { count: items.length })} ·{' '}
+              {t('providers.form.discoverCount', { count: visibleItems.length })} ·{' '}
               {t('providers.form.discoverSelected', { count: selectedModels.length })}
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 rounded-lg border border-white/[0.06] p-0.5">
               <button
                 type="button"
-                onClick={() => changeSelection(items.map((item) => item.id))}
+                aria-pressed={!showAll}
+                onClick={() => setShowAll(false)}
+                className={cn(
+                  'rounded-md px-2 py-1 transition-colors',
+                  !showAll ? 'bg-white/[0.08] text-slate-100' : 'text-slate-400 hover:text-slate-200',
+                )}
+              >
+                {t('providers.form.discoverOnlyChat')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={showAll}
+                onClick={() => setShowAll(true)}
+                className={cn(
+                  'rounded-md px-2 py-1 transition-colors',
+                  showAll ? 'bg-white/[0.08] text-slate-100' : 'text-slate-400 hover:text-slate-200',
+                )}
+              >
+                {t('providers.form.discoverAllModels')}
+              </button>
+            </div>
+          </div>
+
+          {!showAll ? (
+            <p className="text-[11px] leading-5 text-slate-500">
+              {t('providers.form.discoverOnlyChatHint')}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => changeSelection(selectableVisible.map((item) => item.id))}
                 className="rounded-lg px-2 py-1 text-accent-soft transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {t('providers.form.discoverSelectAll')}
@@ -187,6 +306,27 @@ export function ModelDiscovery({
                 {t('providers.form.discoverClear')}
               </button>
             </div>
+            <div className="flex items-center gap-1.5">
+              <label
+                htmlFor="model-discovery-sort"
+                className="shrink-0 text-[11px] uppercase tracking-wide text-slate-500"
+              >
+                {t('providers.form.discoverSortLabel')}
+              </label>
+              <select
+                id="model-discovery-sort"
+                value={sortMode}
+                onChange={(event) => setSortMode(event.target.value as ModelSortMode)}
+                aria-label={t('providers.form.discoverSortLabel')}
+                className="h-8 appearance-none rounded-lg border border-white/[0.07] bg-ink-850 py-0 pl-2.5 pr-7 text-xs text-slate-200 transition-colors hover:border-white/15 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
+              >
+                {MODEL_SORT_MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {t(modelSortLabelKey(mode))}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <input
@@ -198,41 +338,53 @@ export function ModelDiscovery({
             className={cn(controlClassName, 'h-9')}
           />
 
-          <div className="max-h-56 overflow-y-auto rounded-xl border border-white/[0.06] bg-ink-900/50">
-            {filtered.length === 0 ? (
+          <div className="max-h-64 overflow-y-auto rounded-xl border border-white/[0.06] bg-ink-900/50">
+            {sorted.length === 0 ? (
               <p className="px-3 py-3 text-xs text-slate-500">
                 {t('providers.form.discoverEmpty')}
               </p>
             ) : (
-              filtered.map((item) => (
-                <label
-                  key={item.id}
-                  className="flex cursor-pointer items-center gap-2.5 border-b border-white/[0.04] px-3 py-2 last:border-b-0 hover:bg-white/[0.03]"
-                >
-                  <input
-                    type="checkbox"
-                    checked={selected.has(item.id)}
-                    onChange={() => toggle(item.id)}
-                    className="h-4 w-4 shrink-0 rounded border-white/20 bg-ink-900 accent-cyan-400"
-                  />
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-slate-200" title={item.id}>
-                    {item.id}
-                  </span>
-                  {item.provider ? (
-                    <span className="shrink-0 rounded-md border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-slate-400">
-                      {formatModelProvider(item.provider)}
+              sorted.map((item) => {
+                const selectable = isSelectableModel(item)
+                const price = priceLabel(item)
+                const category = categoryLabel(item)
+                return (
+                  <label
+                    key={item.id}
+                    className={cn(
+                      'flex cursor-pointer items-center gap-2.5 border-b border-white/[0.04] px-3 py-2 last:border-b-0 hover:bg-white/[0.03]',
+                      !selectable && 'cursor-default opacity-70',
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selected.has(item.id)}
+                      disabled={!selectable}
+                      onChange={() => toggle(item.id)}
+                      className="h-4 w-4 shrink-0 rounded border-white/20 bg-ink-900 accent-cyan-400"
+                    />
+                    <span
+                      className="min-w-0 flex-1 truncate font-mono text-xs text-slate-200"
+                      title={item.id}
+                    >
+                      {item.id}
                     </span>
-                  ) : null}
-                  {item.input_price !== null && item.output_price !== null ? (
+                    {category ? (
+                      <span className="shrink-0 rounded-md border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-slate-400">
+                        {category}
+                      </span>
+                    ) : null}
+                    {item.provider ? (
+                      <span className="shrink-0 text-[10px] text-slate-400">
+                        {formatModelProvider(item.provider)}
+                      </span>
+                    ) : null}
                     <span className="shrink-0 text-[10px] text-slate-500">
-                      {t('providers.form.discoverPrice', {
-                        input: formatNumber(item.input_price),
-                        output: formatNumber(item.output_price),
-                      })}
+                      {price ?? t('providers.form.discoverNoPrice')}
                     </span>
-                  ) : null}
-                </label>
-              ))
+                  </label>
+                )
+              })
             )}
           </div>
         </div>

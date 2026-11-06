@@ -107,6 +107,9 @@
   `frontend/src/components/settings/ProviderProfileDialog.tsx` (≈336 строк) на подкомпоненты;
   добавить компонентные тесты на создание/редактирование проекта, профиль API и пагинацию.
   Сейчас проверено статически, typecheck, тестами хелперов и сборкой.
+- [ ] Разбить `frontend/src/components/settings/ModelDiscovery.tsx` (≈394 строки) на
+  подкомпоненты (список моделей, сортировка, фильтр). Чистая цена-логика уже вынесена в
+  `frontend/src/lib/modelDiscovery.ts`, роли пресета — в `frontend/src/lib/presetRoles.ts`.
 - [ ] Разбить `backend/app/services/chat.py` (≈461 строка) на провайдерный цикл и
   выполнение инструментов; добавить запись в журнал для исчерпания 5 раундов, чтобы usage
   последнего раунда не терялся.
@@ -115,3 +118,23 @@
 - [ ] Разбить `backend/app/services/flow.py` (≈500 строк) и
   `frontend/src/components/flow/PromoteToProjectDialog.tsx` (≈290 строк) на подкомпоненты;
   добавить тесты на лимиты тезисов, озвучку первого ответа и конкурентное создание Флоу.
+
+## Шаг 2 — доработки провайдеров и цен (ревью 2026-11-06)
+
+- [ ] Переписать устаревший комментарий в `backend/app/services/conversations.py`: он обещает
+  любую роль каталога в тематическом чате, а код требует `preset.default_agent_keys`.
+- [ ] Добавить `provider_profile_id` в `CreateConversationRequest` (`frontend/src/api/types.ts`):
+  POST в бэкенде поле принимает, тип отстаёт от контракта.
+- [ ] Ограничить итоговый список найденных моделей после слияния публичного каталога
+  AITunnel: `MAX_DISCOVERED_MODELS` сейчас проверяется только для ответа `/models`.
+- [ ] Селектор API в чате: показывать локализованное «недоступен» вместо UUID, если профиль
+  удалён (`frontend/src/components/chat/ChatProviderSelect.tsx`).
+- [ ] Усилить тесты PATCH провайдера чата (`backend/tests/test_provider_resolution.py`): часть
+  новых тестов зелёные и на старом коде, т.е. доказывают не поле, а глобальную проверку модели.
+- [ ] SSRF: `normalize_base_url` (`backend/app/services/provider_profiles.py`) допускает любой
+  http(s)-хост, включая localhost и 169.254.169.254; ограничить для discovery профилей.
+- [ ] Разбить `backend/app/services/provider_models.py` (≈309 строк) на каталог AITunnel и
+  разбор `/models`.
+- [ ] Убрать рассинхронизацию версии: `VERSION`, `backend/pyproject.toml`,
+  `frontend/package.json` и `Settings.version` (`backend/app/core/config.py`) поднимаются
+  вручную; читать версию из одного источника (например, из метаданных пакета).

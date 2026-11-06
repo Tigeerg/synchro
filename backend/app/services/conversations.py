@@ -23,6 +23,7 @@ from app.schemas.chat import (
 from app.services.errors import ConflictError, NotFoundError, ValidationError
 from app.services.like import contains_pattern
 from app.services.projects import get_owned_project
+from app.services.provider_profiles import find_profile
 from app.services.provider_resolution import resolve_conversation_profile, resolve_project_profile
 
 MAX_PAGE_SIZE = 100
@@ -139,6 +140,9 @@ async def create_conversation(
         if payload.preset_key is not None:
             # A project chat always takes its preset from the project.
             raise ValidationError("preset_key cannot be combined with project_id")
+        if payload.provider_profile_id is not None:
+            # A project chat always takes its provider from the project.
+            raise ValidationError("provider_profile_id cannot be combined with project_id")
         project = await get_owned_project(session, user, payload.project_id)
         if agent_key is None:
             agent_key = project.default_agent_key
@@ -157,6 +161,8 @@ async def create_conversation(
         preset_key = preset.key
         if agent_key is None:
             agent_key = preset.default_agent_keys[0]
+        if agent_key not in preset.default_agent_keys:
+            raise ValidationError(f"agent is not available in this preset: {agent_key}")
         agent = get_agent(agent_key)
         if agent is None:
             raise ValidationError(f"unknown agent key: {agent_key}")
@@ -167,6 +173,15 @@ async def create_conversation(
         system_prompt = build_system_prompt(preset, agent)
     elif agent_key is not None:
         raise ValidationError("agent_key requires project_id or preset_key")
+
+    if project is None and payload.provider_profile_id is not None:
+        # A standalone chat may pick its own API provider. Disabled or foreign
+        # profiles are refused instead of silently falling back.
+        profile = await find_profile(
+            session, user.id, payload.provider_profile_id, enabled_only=True
+        )
+        if profile is None:
+            raise ValidationError("provider profile is not available")
 
     default_model = profile.default_model if profile is not None else settings.default_model
     model = validate_model(
@@ -256,6 +271,11 @@ async def update_conversation(
 ) -> ConversationRead:
     data = payload.model_dump(exclude_unset=True)
     project_changed = "project_id" in data
+    # Entering or leaving a project re-derives the provider, so an explicit
+    # provider in the same request is ignored rather than conflicting.
+    if project_changed:
+        data.pop("provider_profile_id", None)
+    provider_changed = "provider_profile_id" in data
     new_project: Project | None = None
     new_profile = None
     if project_changed:
@@ -289,8 +309,24 @@ async def update_conversation(
             ):
                 data["model"] = new_profile.default_model
 
+    if provider_changed:
+        if conversation.project_id is not None:
+            raise ValidationError("provider cannot be changed for a project chat")
+        target_profile_id = data["provider_profile_id"]
+        if target_profile_id is None:
+            # Clearing the selection returns the chat to the global provider.
+            data["provider_profile_id"] = None
+            new_profile = None
+        else:
+            new_profile = await find_profile(session, user.id, target_profile_id, enabled_only=True)
+            if new_profile is None:
+                raise ValidationError("provider profile is not available")
+            data["provider_profile_id"] = new_profile.id
+            if "model" not in data and conversation.model not in new_profile.models:
+                data["model"] = new_profile.default_model
+
     if "model" in data and data["model"] is not None:
-        if project_changed:
+        if project_changed or provider_changed:
             allowed_models = list(new_profile.models) if new_profile is not None else None
         else:
             profile = await resolve_conversation_profile(session, conversation)
@@ -323,6 +359,8 @@ async def update_conversation(
                     f"conversation {conversation.id} references preset "
                     f"'{conversation.preset_key}' that is missing from the catalog"
                 )
+            if agent_key not in preset.default_agent_keys:
+                raise ValidationError(f"agent is not available in this preset: {agent_key}")
             agent = get_agent(agent_key)
             if agent is None:
                 raise ValidationError(f"unknown agent key: {agent_key}")

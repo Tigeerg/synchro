@@ -39,6 +39,22 @@ def json_transport(
     return httpx.MockTransport(handler)
 
 
+def aitunnel_transport(
+    *,
+    models: object,
+    catalog: object,
+    catalog_status: int = 200,
+) -> httpx.MockTransport:
+    """Serve the OpenAI-compatible /models list and the public RUB catalog."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/public/aitunnel/models":
+            return httpx.Response(catalog_status, json=catalog)
+        return httpx.Response(200, json=models)
+
+    return httpx.MockTransport(handler)
+
+
 async def run_discovery(
     app: Any,
     user_id: str,
@@ -142,6 +158,156 @@ async def test_discovery_merges_aitunnel_prices_and_providers(app, owner) -> Non
     assert "authorization" not in seen[1].headers
 
 
+async def test_discovery_labels_categories_and_per_unit_prices(app, owner) -> None:
+    catalog = {
+        "chat": {
+            "chat-a": {"provider": "openai", "prompt_cost": 10, "completion_cost": 20},
+        },
+        "images": {
+            "image-a": {
+                "provider": "openai",
+                "min_price_per_image": 1.5,
+                "max_price_per_image": 9,
+            },
+        },
+        "videos": {
+            "video-a": {
+                "provider": "google",
+                "min_price_per_second": 2,
+                "max_price_per_second": 4,
+            },
+        },
+        "transcriptions": {
+            "audio-a": {
+                "provider": "openai",
+                "min_price_per_minute": 0.5,
+                "max_price_per_minute": 1.5,
+            },
+        },
+        "speech": {"tts-a": {"provider": "openai", "symbols_cost": 3000}},
+        "moderations": {"mod-a": {"provider": "openai", "free": True}},
+    }
+    model_ids = ["chat-a", "image-a", "video-a", "audio-a", "tts-a", "mod-a"]
+    models = {"data": [{"id": model_id} for model_id in model_ids]}
+
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.aitunnel.ru/v1", api_key=API_KEY),
+        aitunnel_transport(models=models, catalog=catalog),
+    )
+    by_id = {item.id: item for item in result.items}
+
+    chat = by_id["chat-a"]
+    assert chat.category == "chat" and chat.selectable is True
+    assert chat.price_unit == "tokens"
+    assert (chat.input_price, chat.output_price) == (10, 20)
+
+    image = by_id["image-a"]
+    assert image.category == "images" and image.selectable is False
+    assert image.price_unit == "image"
+    assert (image.price_from, image.price_to) == (1.5, 9)
+    assert (image.input_price, image.output_price) == (None, None)
+
+    video = by_id["video-a"]
+    assert video.category == "videos" and video.selectable is False
+    assert video.price_unit == "second"
+    assert (video.price_from, video.price_to) == (2, 4)
+
+    audio = by_id["audio-a"]
+    assert audio.category == "transcriptions" and audio.selectable is False
+    assert audio.price_unit == "minute"
+    assert (audio.price_from, audio.price_to) == (0.5, 1.5)
+
+    speech = by_id["tts-a"]
+    assert speech.category == "speech" and speech.selectable is False
+    assert speech.price_unit == "characters"
+    assert (speech.price_from, speech.price_to) == (3000, 3000)
+
+    moderation = by_id["mod-a"]
+    assert moderation.category == "moderations" and moderation.selectable is False
+    assert moderation.price_unit == "request"
+    assert (moderation.price_from, moderation.price_to) == (0, 0)
+
+
+async def test_discovery_uses_duration_cost_when_minute_price_is_missing(app, owner) -> None:
+    catalog = {"transcriptions": {"audio-b": {"provider": "openai", "duration_cost": 0.75}}}
+    models = {"data": [{"id": "audio-b"}]}
+
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.aitunnel.ru/v1", api_key=API_KEY),
+        aitunnel_transport(models=models, catalog=catalog),
+    )
+    audio = result.items[0]
+    assert audio.price_unit == "minute"
+    assert (audio.price_from, audio.price_to) == (0.75, 0.75)
+
+
+async def test_discovery_adds_chat_models_missing_from_the_endpoint(app, owner) -> None:
+    catalog = {
+        "chat": {
+            "known-model": {"provider": "openai", "prompt_cost": 1, "completion_cost": 2},
+            "extra-model": {"provider": "meta", "prompt_cost": 5, "completion_cost": 6},
+        }
+    }
+    models = {"data": [{"id": "known-model"}]}
+
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.aitunnel.ru/v1", api_key=API_KEY),
+        aitunnel_transport(models=models, catalog=catalog),
+    )
+    assert "extra-model" in result.models
+    extra = next(item for item in result.items if item.id == "extra-model")
+    assert extra.category == "chat" and extra.selectable is True
+    assert extra.provider == "meta"
+    assert (extra.input_price, extra.output_price) == (5, 6)
+
+
+async def test_discovery_labels_unknown_models_as_preset_or_other(app, owner) -> None:
+    models = {
+        "data": [
+            {"id": "alias", "owned_by": "preset"},
+            {"id": "mystery", "owned_by": "acme"},
+        ]
+    }
+
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.aitunnel.ru/v1", api_key=API_KEY),
+        aitunnel_transport(models=models, catalog={"chat": {}}),
+    )
+    by_id = {item.id: item for item in result.items}
+
+    # AITunnel's own preset entries stay selectable and carry no catalog price.
+    assert by_id["alias"].category == "preset"
+    assert by_id["alias"].selectable is True
+    assert by_id["alias"].input_price is None
+
+    # Anything else is not a chat model we can use.
+    assert by_id["mystery"].category == "other"
+    assert by_id["mystery"].selectable is False
+
+
+async def test_discovery_falls_back_to_chat_when_public_catalog_fails(app, owner) -> None:
+    models = {"data": [{"id": "gpt-4o", "owned_by": "preset"}]}
+
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.aitunnel.ru/v1", api_key=API_KEY),
+        aitunnel_transport(models=models, catalog={}, catalog_status=500),
+    )
+    item = result.items[0]
+    assert item.category == "chat" and item.selectable is True
+    assert item.price_unit == "tokens"
+    assert (item.input_price, item.output_price) == (None, None)
+
+
 async def test_non_aitunnel_api_does_not_fetch_public_catalog(app, owner) -> None:
     seen: list[httpx.Request] = []
     transport = json_transport(
@@ -156,6 +322,9 @@ async def test_non_aitunnel_api_does_not_fetch_public_catalog(app, owner) -> Non
     )
     assert result.models == ["model-a"]
     assert result.items[0].provider == "openai"
+    assert result.items[0].category == "chat"
+    assert result.items[0].selectable is True
+    assert result.items[0].price_unit == "tokens"
     assert len(seen) == 1
 
 

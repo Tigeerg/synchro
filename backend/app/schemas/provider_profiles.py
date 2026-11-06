@@ -86,8 +86,13 @@ class ModelDiscoveryRequest(BaseModel):
 class DiscoveredModel(BaseModel):
     id: str
     provider: str | None = None
+    category: str | None = None
+    selectable: bool = True
+    price_unit: str | None = None
     input_price: float | None = None
     output_price: float | None = None
+    price_from: float | None = None
+    price_to: float | None = None
 
 
 class ModelDiscoveryResult(BaseModel):

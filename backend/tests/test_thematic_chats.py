@@ -46,20 +46,34 @@ async def test_thematic_chat_uses_preset_default_role(
     assert agent.system_prompt.strip() in conversation["system_prompt"]
 
 
-async def test_thematic_chat_allows_explicit_catalog_role(
+async def test_thematic_chat_allows_explicit_preset_role(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
-    # developer is a valid catalog role but is not a default role of
-    # personal_assistant: any catalog role is allowed in a thematic chat.
-    conversation = await create_thematic_chat(client, owner["headers"], agent_key="developer")
+    # secretary is a default role of personal_assistant, but not its first one.
+    conversation = await create_thematic_chat(client, owner["headers"], agent_key="secretary")
 
     preset = get_preset("personal_assistant")
-    agent = get_agent("developer")
+    agent = get_agent("secretary")
     assert preset is not None and agent is not None
     assert conversation["preset_key"] == "personal_assistant"
-    assert conversation["agent_key"] == "developer"
+    assert conversation["agent_key"] == "secretary"
     assert preset.instructions.strip() in conversation["system_prompt"]
     assert agent.system_prompt.strip() in conversation["system_prompt"]
+
+
+async def test_thematic_chat_rejects_role_outside_preset(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    response = await client.post(
+        "/api/v1/conversations",
+        json={
+            "model": "test-model",
+            "preset_key": "personal_assistant",
+            "agent_key": "developer",
+        },
+        headers=owner["headers"],
+    )
+    assert response.status_code == 422
 
 
 async def test_thematic_chat_rejects_unknown_preset_and_agent(
@@ -160,10 +174,17 @@ async def test_patch_thematic_role_recomputes_prompt(
 
     invalid = await client.patch(
         f"/api/v1/conversations/{conversation['id']}",
-        json={"agent_key": "ghost"},
+        json={"agent_key": "developer"},
         headers=owner["headers"],
     )
     assert invalid.status_code == 422
+
+    ghost = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"agent_key": "ghost"},
+        headers=owner["headers"],
+    )
+    assert ghost.status_code == 422
 
 
 async def test_standard_chat_is_unaffected(client: httpx.AsyncClient, owner: dict) -> None:

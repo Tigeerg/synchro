@@ -89,8 +89,13 @@ export interface ModelDiscoveryRequest {
 export interface DiscoveredModel {
   id: string
   provider: string | null
+  category?: string | null
+  selectable?: boolean
+  price_unit?: string | null
   input_price: number | null
   output_price: number | null
+  price_from?: number | null
+  price_to?: number | null
 }
 
 export interface ModelDiscoveryResult {
@@ -258,6 +263,7 @@ export interface UpdateConversationRequest {
   agent_key?: string
   pinned?: boolean
   archived?: boolean
+  provider_profile_id?: string | null
 }
 
 export interface Message {

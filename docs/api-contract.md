@@ -83,10 +83,25 @@ OpenAI-compatible API and returns model ids for the form. `api_key` may be omitt
 `profile_id` points to an owned profile with a stored key. The key is never returned or
 logged. Discovery is available for `openai_compatible` profiles.
 
-`DiscoveredModel` is `{id, provider, input_price, output_price}`. For AITunnel the public
-RUB catalog (`https://api.aitunnel.ru/public/aitunnel/models`) is merged in: prices are in
-roubles per 1M tokens. For other providers `provider` may come from `owned_by`, prices are
-`null`.
+`DiscoveredModel` is
+`{id, provider, category, selectable, price_unit, input_price, output_price, price_from, price_to}`.
+`category` is the catalog group (`chat`, `images`, `speech`, `transcriptions`, `videos`,
+`embeddings`, `rerank`, `decisions`, `moderations`, or `preset`/`other` for unknown ids).
+`selectable` is `true` for chat and `preset` models; other catalog groups and unknown
+`other` ids are not selectable. `price_unit` is one of `tokens`, `image`,
+`second`, `minute`, `characters`, `request`, or `null`. Token prices use `input_price` /
+`output_price` in roubles per 1M tokens; other units use `price_from` / `price_to` in the
+matching unit. For AITunnel the public RUB catalog
+(`https://api.aitunnel.ru/public/aitunnel/models`) is merged in: existing models get their
+category, provider and price, and missing chat models are added and priced. Ids that are not
+in the catalog are labelled from `owned_by`: `preset` stays `selectable` but unpriced, any
+other id becomes `category: "other"` with `selectable: false`. For other providers every
+model is a selectable chat model with `price_unit: "tokens"` and `null` prices. Discovery is
+best-effort for prices: a failing public catalog still returns the model list.
+
+`DiscoveredModel` also drives the model picker: the form shows all models, lists chat models
+first, disables non-chat rows and can sort by price (cheapest or most expensive; models
+without a price go last).
 
 `ProviderProfileInput` has `name`, `kind`, optional `base_url`, `api_key`, `prices`,
 `enabled`, plus required `models` and `default_model`. The full API key is never returned:
@@ -206,9 +221,9 @@ type Conversation = {
 | Method | Path | Body / query | Response |
 |---|---|---|---|
 | GET | `/conversations` | `q?, pinned?, archived?, tag_id?, model?, project_id?, limit?, offset?` | `{items: Conversation[], total: number}` |
-| POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?, preset_key?}` | `201 Conversation` |
+| POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?, preset_key?, provider_profile_id?}` | `201 Conversation` |
 | GET | `/conversations/{id}` | — | `Conversation` |
-| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?}` | `Conversation` |
+| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?}` | `Conversation` |
 | DELETE | `/conversations/{id}` | — | `204` |
 | PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
 | PUT | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
@@ -223,8 +238,10 @@ changing `agent_key` recomposes it.
 
 A **thematic chat** is a normal conversation without a project that supplies `preset_key`
 and an optional `agent_key`. The server composes the prompt from the preset and role, ignores
-a client `system_prompt`, and defaults the role to the preset's first default agent. Passing
-both `project_id` and `preset_key` is `422`; `agent_key` without a project or preset is `422`.
+a client `system_prompt`, and defaults the role to the preset's first default agent. An
+explicit role must be one of the preset's `default_agent_keys`; other catalog roles are
+rejected with `422`. Passing both `project_id` and `preset_key` is `422`; `agent_key`
+without a project or preset is `422`.
 Thematic chats are listed normally and carry `preset_key` for display. `PATCH` accepts
 `agent_key` for project and thematic chats but does not change `preset_key`; changing the
 preset of an existing chat is not supported.
@@ -234,6 +251,15 @@ Moving applies the project preset + role prompt, chooses the project's default r
 the current one is unavailable, and snapshots the project provider. Detaching clears the
 project role, preset, prompt and provider snapshot; the chat becomes standard. A Flow chat
 cannot be moved into a project.
+
+`provider_profile_id` selects the API provider of a standalone chat. It is only valid
+without `project_id`: a project chat always takes the project provider and the combination
+is `422`. On create the profile must be owned and enabled, otherwise `422`. On `PATCH` a
+non-project chat can switch to another owned, enabled profile or pass `null` to return to
+the global server provider; a project chat rejects `provider_profile_id` with `422`.
+Switching the provider resets `model` to the new profile's default when the current model is
+not part of that profile. A project change in the same request re-derives the provider and
+ignores `provider_profile_id`.
 
 ## Messages and streaming
 

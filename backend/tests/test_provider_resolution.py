@@ -479,3 +479,228 @@ async def test_conversation_read_includes_profile_id(
 
     hub_chat = await create_conversation(client, owner["headers"], model="test-model")
     assert hub_chat["provider_profile_id"] is None
+
+
+async def test_create_standalone_chat_snapshots_profile(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    profile = await create_mock_profile(
+        client,
+        owner["headers"],
+        name="Standalone",
+        models=["model-a", "model-b"],
+        default_model="model-b",
+    )
+
+    response = await client.post(
+        "/api/v1/conversations",
+        json={"provider_profile_id": profile["id"]},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["provider_profile_id"] == profile["id"]
+    assert body["project_id"] is None
+    assert body["model"] == "model-b"
+
+    listed = await client.get("/api/v1/conversations", headers=owner["headers"])
+    assert listed.json()["items"][0]["provider_profile_id"] == profile["id"]
+
+
+async def test_thematic_chat_can_select_profile(client: httpx.AsyncClient, owner: dict) -> None:
+    profile = await create_mock_profile(
+        client, owner["headers"], name="Thematic", models=["model-a"]
+    )
+
+    response = await client.post(
+        "/api/v1/conversations",
+        json={"preset_key": "personal_assistant", "provider_profile_id": profile["id"]},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["preset_key"] == "personal_assistant"
+    assert body["provider_profile_id"] == profile["id"]
+    assert body["model"] == "model-a"
+
+
+async def test_create_project_chat_rejects_profile(client: httpx.AsyncClient, owner: dict) -> None:
+    profile = await create_mock_profile(
+        client, owner["headers"], name="Standalone", models=["model-a"]
+    )
+    project = await create_project(client, owner["headers"])
+
+    response = await client.post(
+        "/api/v1/conversations",
+        json={"project_id": project["id"], "provider_profile_id": profile["id"]},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 422
+
+
+async def test_create_with_foreign_profile_is_rejected(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    other = await register_second_user(client)
+    foreign = await create_mock_profile(
+        client, other["headers"], name="Foreign", models=["foreign-model"]
+    )
+
+    response = await client.post(
+        "/api/v1/conversations",
+        json={"provider_profile_id": foreign["id"]},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 422
+
+
+async def test_create_with_disabled_profile_is_rejected(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    profile = await create_mock_profile(client, owner["headers"], name="Off", models=["model-a"])
+    disabled = await client.patch(
+        f"/api/v1/provider-profiles/{profile['id']}",
+        json={"enabled": False},
+        headers=owner["headers"],
+    )
+    assert disabled.status_code == 200
+
+    response = await client.post(
+        "/api/v1/conversations",
+        json={"provider_profile_id": profile["id"]},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 422
+
+
+async def test_patch_switches_profile_and_resets_model(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    first = await create_mock_profile(client, owner["headers"], name="First", models=["model-a"])
+    second = await create_mock_profile(
+        client, owner["headers"], name="Second", models=["model-b"], default_model="model-b"
+    )
+    conversation = await create_conversation(
+        client, owner["headers"], provider_profile_id=first["id"]
+    )
+    assert conversation["model"] == "model-a"
+
+    response = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"provider_profile_id": second["id"]},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["provider_profile_id"] == second["id"]
+    # The old model is not part of the new profile, so it falls back to the default.
+    assert body["model"] == "model-b"
+
+
+async def test_patch_rejects_model_outside_new_profile(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    first = await create_mock_profile(client, owner["headers"], name="First", models=["model-a"])
+    second = await create_mock_profile(client, owner["headers"], name="Second", models=["model-b"])
+    conversation = await create_conversation(
+        client, owner["headers"], provider_profile_id=first["id"]
+    )
+
+    response = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"provider_profile_id": second["id"], "model": "model-a"},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 409
+
+
+async def test_patch_clears_profile_to_global_provider(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    profile = await create_mock_profile(client, owner["headers"], name="Clear", models=["model-a"])
+    conversation = await create_conversation(
+        client, owner["headers"], provider_profile_id=profile["id"]
+    )
+
+    response = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"provider_profile_id": None},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["provider_profile_id"] is None
+
+
+async def test_patch_project_chat_rejects_profile(client: httpx.AsyncClient, owner: dict) -> None:
+    profile = await create_mock_profile(
+        client, owner["headers"], name="Standalone", models=["model-a"]
+    )
+    project = await create_project(client, owner["headers"])
+    conversation = await create_conversation(client, owner["headers"], project_id=project["id"])
+
+    response = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"provider_profile_id": profile["id"]},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 422
+
+
+async def test_patch_rejects_unavailable_profile(client: httpx.AsyncClient, owner: dict) -> None:
+    own = await create_mock_profile(client, owner["headers"], name="Own", models=["model-a"])
+    conversation = await create_conversation(
+        client, owner["headers"], provider_profile_id=own["id"]
+    )
+
+    other = await register_second_user(client)
+    foreign = await create_mock_profile(
+        client, other["headers"], name="Foreign", models=["foreign-model"]
+    )
+    foreign_response = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"provider_profile_id": foreign["id"]},
+        headers=owner["headers"],
+    )
+    assert foreign_response.status_code == 422
+
+    disabled = await create_mock_profile(
+        client, owner["headers"], name="Disabled", models=["model-d"]
+    )
+    turned_off = await client.patch(
+        f"/api/v1/provider-profiles/{disabled['id']}",
+        json={"enabled": False},
+        headers=owner["headers"],
+    )
+    assert turned_off.status_code == 200
+    disabled_response = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"provider_profile_id": disabled["id"]},
+        headers=owner["headers"],
+    )
+    assert disabled_response.status_code == 422
+
+
+async def test_patch_project_change_ignores_profile(client: httpx.AsyncClient, owner: dict) -> None:
+    standalone = await create_mock_profile(
+        client, owner["headers"], name="Standalone", models=["model-a"]
+    )
+    project_profile = await create_mock_profile(
+        client, owner["headers"], name="Project", models=["model-p"]
+    )
+    project = await create_project(
+        client, owner["headers"], provider_profile_id=project_profile["id"]
+    )
+    conversation = await create_conversation(
+        client, owner["headers"], provider_profile_id=standalone["id"]
+    )
+
+    response = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"project_id": project["id"], "provider_profile_id": standalone["id"]},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["project_id"] == project["id"]
+    # The project re-derives the provider; the explicit profile is ignored.
+    assert body["provider_profile_id"] == project_profile["id"]

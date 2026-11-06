@@ -79,6 +79,9 @@ class ConversationCreate(BaseModel):
     agent_key: str | None = Field(default=None, max_length=64)
     # Only valid without project_id: creates a standalone thematic chat.
     preset_key: str | None = Field(default=None, max_length=64)
+    # Only valid without project_id: a chat-level API snapshot. Project chats
+    # always inherit the project's provider.
+    provider_profile_id: uuid.UUID | None = None
 
 
 class ConversationUpdate(BaseModel):
@@ -91,6 +94,8 @@ class ConversationUpdate(BaseModel):
     pinned: bool | None = None
     archived: bool | None = None
     agent_key: str | None = Field(default=None, max_length=64)
+    # Only valid outside a project: pick or clear the chat's API provider.
+    provider_profile_id: uuid.UUID | None = None
 
     @field_validator("title")
     @classmethod

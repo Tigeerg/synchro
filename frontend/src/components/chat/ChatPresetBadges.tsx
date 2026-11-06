@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import type { Agent } from '../../api/types'
+import { presetRoleOptions } from '../../lib/presetRoles'
 import { ChevronDownIcon, SparklesIcon, UserIcon } from '../ui/Icons'
 
 interface ChatPresetBadgesProps {
@@ -21,16 +22,11 @@ export function ChatPresetBadges({
 }: ChatPresetBadgesProps): JSX.Element {
   const { t } = useTranslation()
 
-  const presetAgents = defaultAgentKeys.flatMap((key) => {
-    const agent = catalogAgents.find((item) => item.key === key)
-    return agent ? [agent] : []
-  })
-  const otherAgents = catalogAgents.filter((agent) => !defaultAgentKeys.includes(agent.key))
-  // The backend accepts any role from the catalog for a thematic chat; the
-  // preset defaults are listed first because they are the recommended roles.
-  const selectableAgents = [...presetAgents, ...otherAgents]
+  // Only roles explicitly selected for this preset are valid in a thematic chat;
+  // the backend rejects any other catalog role with 422.
+  const selectableAgents = presetRoleOptions(defaultAgentKeys, catalogAgents)
   const currentAgent =
-    catalogAgents.find((agent) => agent.key === agentKey) ?? presetAgents[0] ?? null
+    selectableAgents.find((agent) => agent.key === agentKey) ?? selectableAgents[0] ?? null
   const canSwitch = selectableAgents.length > 1 && !disabled
 
   return (
@@ -51,16 +47,11 @@ export function ChatPresetBadges({
             </label>
             <select
               id="chat-preset-agent-select"
-              value={agentKey}
+              value={currentAgent?.key ?? ''}
               onChange={(event) => onAgentChange(event.target.value)}
               disabled={disabled}
               className="h-6 max-w-[170px] appearance-none rounded-full border border-white/[0.08] bg-ink-850 py-0 pl-2 pr-6 text-[10px] text-slate-300 transition-colors hover:border-white/15 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
             >
-              {!selectableAgents.some((agent) => agent.key === agentKey) ? (
-                <option value={agentKey}>
-                  {catalogAgents.find((agent) => agent.key === agentKey)?.name ?? agentKey}
-                </option>
-              ) : null}
               {selectableAgents.map((agent) => (
                 <option key={agent.key} value={agent.key}>
                   {agent.name}

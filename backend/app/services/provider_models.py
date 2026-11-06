@@ -80,11 +80,17 @@ def _is_aitunnel(base_url: str) -> bool:
     return host == "api.aitunnel.ru" or host.endswith(".aitunnel.ru")
 
 
-def _catalog_entries(payload: object) -> dict[str, object]:
+def _catalog_index(payload: object) -> dict[str, tuple[str, dict]]:
     if not isinstance(payload, dict):
         return {}
-    chat = payload.get("chat")
-    return chat if isinstance(chat, dict) else {}
+    index: dict[str, tuple[str, dict]] = {}
+    for group, entries in payload.items():
+        if not isinstance(entries, dict):
+            continue
+        for model_id, entry in entries.items():
+            if isinstance(entry, dict):
+                index[str(model_id)] = (str(group), entry)
+    return index
 
 
 def _price(value: object) -> float | None:
@@ -96,17 +102,90 @@ def _price(value: object) -> float | None:
     return number
 
 
-def _apply_aitunnel_catalog(items: list[DiscoveredModel], payload: object) -> None:
-    catalog = _catalog_entries(payload)
-    for item in items:
-        entry = catalog.get(item.id)
-        if not isinstance(entry, dict):
-            continue
-        provider = entry.get("provider")
-        if isinstance(provider, str) and provider.strip():
-            item.provider = provider.strip()[:64]
+def _range(from_value: object, to_value: object) -> tuple[float | None, float | None]:
+    start = _price(from_value)
+    end = _price(to_value)
+    if start is None and end is not None:
+        start = end
+    if end is None and start is not None:
+        end = start
+    return start, end
+
+
+def _apply_catalog_entry(item: DiscoveredModel, group: str, entry: dict) -> None:
+    item.category = group
+    item.selectable = group == "chat"
+    provider = entry.get("provider")
+    if isinstance(provider, str) and provider.strip():
+        item.provider = provider.strip()[:64]
+
+    if group in {"chat", "embeddings", "rerank", "decisions"}:
+        item.price_unit = "tokens"
         item.input_price = _price(entry.get("prompt_cost"))
         item.output_price = _price(entry.get("completion_cost"))
+    elif group == "images":
+        item.price_unit = "image"
+        item.price_from, item.price_to = _range(
+            entry.get("min_price_per_image"), entry.get("max_price_per_image")
+        )
+    elif group == "videos":
+        item.price_unit = "second"
+        item.price_from, item.price_to = _range(
+            entry.get("min_price_per_second"), entry.get("max_price_per_second")
+        )
+    elif group == "transcriptions":
+        item.price_unit = "minute"
+        item.price_from, item.price_to = _range(
+            entry.get("min_price_per_minute"), entry.get("max_price_per_minute")
+        )
+        if item.price_from is None:
+            item.price_from = _price(entry.get("duration_cost"))
+            item.price_to = item.price_from
+    elif group == "speech":
+        item.price_unit = "characters"
+        item.price_from = _price(entry.get("symbols_cost"))
+        item.price_to = item.price_from
+    elif group == "moderations":
+        item.price_unit = "request"
+        if entry.get("free") is True:
+            item.price_from = 0
+            item.price_to = 0
+
+
+def _apply_aitunnel_catalog(items: list[DiscoveredModel], payload: object) -> None:
+    catalog = _catalog_index(payload)
+    by_id = {item.id: item for item in items}
+    for item in items:
+        entry = catalog.get(item.id)
+        if entry is not None:
+            _apply_catalog_entry(item, entry[0], entry[1])
+
+    # The public chat catalog is authoritative. Add chat models that the
+    # endpoint list omitted, so every chat model can carry its RUB price.
+    for model_id, (group, entry) in catalog.items():
+        if group != "chat" or model_id in by_id:
+            continue
+        added = DiscoveredModel(id=model_id)
+        _apply_catalog_entry(added, group, entry)
+        items.append(added)
+        by_id[model_id] = added
+
+    for item in items:
+        if item.category is None:
+            item.category = "preset" if item.provider == "preset" else "other"
+            item.selectable = item.category == "preset"
+
+
+def _mark_plain_chat_models(items: list[DiscoveredModel]) -> None:
+    """Fallback when no catalog is available: every listed model is a chat model.
+
+    Prices stay ``None``; the unit is still token-based so the picker labels the
+    rows consistently with the other OpenAI-compatible providers.
+    """
+    for item in items:
+        item.category = "chat"
+        item.selectable = True
+        item.price_unit = "tokens"
 
 
 def _discovery_error(status_code: int) -> ValidationError:
@@ -219,5 +298,12 @@ async def discover_models(
         catalog = await _fetch_aitunnel_catalog(transport)
         if catalog is not None:
             _apply_aitunnel_catalog(items, catalog)
+        else:
+            _mark_plain_chat_models(items)
+    else:
+        _mark_plain_chat_models(items)
 
-    return ModelDiscoveryResult(models=[item.id for item in items], items=items)
+    return ModelDiscoveryResult(
+        models=[item.id for item in items],
+        items=items,
+    )

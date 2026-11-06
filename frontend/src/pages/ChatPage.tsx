@@ -224,6 +224,7 @@ export function ChatPage(): JSX.Element {
           models={chatModels}
           modelsLoading={chatProvider ? false : modelsLoading}
           provider={chatProvider}
+          providerProfiles={providerProfiles}
           preset={chatPreset ?? null}
           projectAgents={projectState.project?.agents ?? []}
           catalogAgents={catalogAgents}
