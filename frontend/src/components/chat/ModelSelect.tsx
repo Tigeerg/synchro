@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import type { Model } from '../../api/types'
+import { formatModelProvider } from '../../lib/providers'
 import { ChevronDownIcon } from '../ui/Icons'
 
 interface ModelSelectProps {
@@ -40,7 +41,9 @@ export function ModelSelect({
           ) : null}
           {options.map((model) => (
             <option key={model.id} value={model.id}>
-              {model.name}
+              {model.provider
+                ? `${model.name} · ${formatModelProvider(model.provider)}`
+                : model.name}
             </option>
           ))}
         </select>

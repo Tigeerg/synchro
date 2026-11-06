@@ -14,7 +14,11 @@ from app.core.secrets import (
     decrypt_secret,
 )
 from app.models.user import User
-from app.schemas.provider_profiles import ModelDiscoveryRequest, ModelDiscoveryResult
+from app.schemas.provider_profiles import (
+    DiscoveredModel,
+    ModelDiscoveryRequest,
+    ModelDiscoveryResult,
+)
 from app.services.errors import (
     NotFoundError,
     SecretsUnavailableError,
@@ -27,9 +31,10 @@ logger = logging.getLogger(__name__)
 MAX_DISCOVERED_MODELS = 500
 MAX_DISCOVERY_BYTES = 1_000_000
 DISCOVERY_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
+AITUNNEL_PUBLIC_CATALOG = "https://api.aitunnel.ru/public/aitunnel/models"
 
 
-def _extract_model_ids(payload: object) -> list[str]:
+def _extract_model_items(payload: object) -> list[DiscoveredModel]:
     """Accept the common OpenAI-style shape and a few simple alternatives."""
     raw_items: object = payload
     if isinstance(payload, dict):
@@ -40,9 +45,10 @@ def _extract_model_ids(payload: object) -> list[str]:
         return []
 
     seen: set[str] = set()
-    models: list[str] = []
+    models: list[DiscoveredModel] = []
     for item in raw_items:
         value: str | None = None
+        provider: str | None = None
         if isinstance(item, str):
             value = item.strip()
         elif isinstance(item, dict):
@@ -51,13 +57,56 @@ def _extract_model_ids(payload: object) -> list[str]:
                 if isinstance(candidate, str) and candidate.strip():
                     value = candidate.strip()
                     break
+            for key in ("owned_by", "provider"):
+                candidate = item.get(key)
+                if isinstance(candidate, str) and candidate.strip():
+                    provider = candidate.strip()[:64]
+                    break
         if not value or len(value) > 200 or value in seen:
             continue
         seen.add(value)
-        models.append(value)
+        models.append(DiscoveredModel(id=value, provider=provider))
         if len(models) >= MAX_DISCOVERED_MODELS:
             break
-    return sorted(models, key=str.lower)
+    return sorted(models, key=lambda item: item.id.lower())
+
+
+def _extract_model_ids(payload: object) -> list[str]:
+    return [item.id for item in _extract_model_items(payload)]
+
+
+def _is_aitunnel(base_url: str) -> bool:
+    host = (urlsplit(base_url).hostname or "").lower()
+    return host == "api.aitunnel.ru" or host.endswith(".aitunnel.ru")
+
+
+def _catalog_entries(payload: object) -> dict[str, object]:
+    if not isinstance(payload, dict):
+        return {}
+    chat = payload.get("chat")
+    return chat if isinstance(chat, dict) else {}
+
+
+def _price(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if number < 0:
+        return None
+    return number
+
+
+def _apply_aitunnel_catalog(items: list[DiscoveredModel], payload: object) -> None:
+    catalog = _catalog_entries(payload)
+    for item in items:
+        entry = catalog.get(item.id)
+        if not isinstance(entry, dict):
+            continue
+        provider = entry.get("provider")
+        if isinstance(provider, str) and provider.strip():
+            item.provider = provider.strip()[:64]
+        item.input_price = _price(entry.get("prompt_cost"))
+        item.output_price = _price(entry.get("completion_cost"))
 
 
 def _discovery_error(status_code: int) -> ValidationError:
@@ -105,6 +154,21 @@ async def _fetch_models(
         raise ValidationError("API вернул не JSON. Проверьте адрес и ключ.") from exc
 
 
+async def _fetch_aitunnel_catalog(
+    transport: httpx.AsyncBaseTransport | None,
+) -> object | None:
+    try:
+        return await _fetch_models(
+            AITUNNEL_PUBLIC_CATALOG,
+            {"Accept": "application/json"},
+            transport,
+        )
+    except ValidationError:
+        # Prices are best-effort: the model picker still works without them.
+        logger.warning("AITunnel public catalog is unavailable", exc_info=True)
+        return None
+
+
 async def discover_models(
     session: AsyncSession,
     settings: Settings,
@@ -115,8 +179,9 @@ async def discover_models(
 ) -> ModelDiscoveryResult:
     """Fetch model ids from an OpenAI-compatible ``/models`` endpoint.
 
-    The key is either supplied by the form or decrypted from an owned profile.
-    It is never logged or returned.
+    For AITunnel the public RUB price catalog is merged in as well. The key is
+    either supplied by the form or decrypted from an owned profile and is never
+    logged or returned.
     """
     profile = None
     if payload.profile_id is not None:
@@ -146,7 +211,13 @@ async def discover_models(
 
     headers = {"Accept": "application/json", "Authorization": f"Bearer {api_key}"}
     data = await _fetch_models(f"{base_url}/models", headers, transport)
-    models = _extract_model_ids(data)
-    if not models:
+    items = _extract_model_items(data)
+    if not items:
         raise ValidationError("API не вернул список моделей.")
-    return ModelDiscoveryResult(models=models)
+
+    if _is_aitunnel(base_url):
+        catalog = await _fetch_aitunnel_catalog(transport)
+        if catalog is not None:
+            _apply_aitunnel_catalog(items, catalog)
+
+    return ModelDiscoveryResult(models=[item.id for item in items], items=items)

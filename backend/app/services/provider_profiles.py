@@ -35,6 +35,7 @@ def profile_to_read(profile: ProviderProfile) -> ProviderProfileRead:
         has_key=bool(profile.api_key_encrypted),
         api_key_hint=profile.api_key_hint,
         models=list(profile.models),
+        model_providers=dict(profile.model_providers or {}),
         default_model=profile.default_model,
         prices={
             model: (float(pair[0]), float(pair[1]))
@@ -54,6 +55,17 @@ def _clean_models(models: list[str]) -> list[str]:
             cleaned.append(value)
     if not cleaned:
         raise ValidationError("models must contain at least one model")
+    return cleaned
+
+
+def _clean_model_providers(raw: dict[str, str] | None, models: list[str]) -> dict[str, str]:
+    allowed = set(models)
+    cleaned: dict[str, str] = {}
+    for raw_model, raw_provider in (raw or {}).items():
+        model = str(raw_model).strip()
+        provider = str(raw_provider).strip()
+        if model in allowed and provider:
+            cleaned[model] = provider[:64]
     return cleaned
 
 
@@ -174,6 +186,7 @@ async def create_profile(
     kind = payload.kind
     base_url = normalize_base_url(kind, payload.base_url)
     models = _clean_models(payload.models)
+    model_providers = _clean_model_providers(payload.model_providers, models)
     default_model = _validate_default_model(payload.default_model, models)
     prices = _clean_prices(payload.prices)
 
@@ -201,6 +214,7 @@ async def create_profile(
         api_key_encrypted=encrypted,
         api_key_hint=hint,
         models=models,
+        model_providers=model_providers,
         default_model=default_model,
         prices=prices,
         enabled=payload.enabled,
@@ -258,6 +272,11 @@ async def update_profile(
     else:
         default_model = _validate_default_model(profile.default_model, models)
 
+    if "model_providers" in data:
+        model_providers = _clean_model_providers(data["model_providers"], models)
+    else:
+        model_providers = _clean_model_providers(profile.model_providers, models)
+
     if "prices" in data:
         prices = _clean_prices(data["prices"] or {})
     else:
@@ -290,6 +309,7 @@ async def update_profile(
     profile.api_key_encrypted = encrypted
     profile.api_key_hint = hint
     profile.models = models
+    profile.model_providers = model_providers
     profile.default_model = default_model
     profile.prices = prices
     if data.get("enabled") is not None:

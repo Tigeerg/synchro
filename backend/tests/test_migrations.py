@@ -300,3 +300,70 @@ def test_0003_backfills_owner_and_repairs_summary(tmp_path, monkeypatch) -> None
         assert empty == (None, 0)
     finally:
         get_settings.cache_clear()
+
+
+def test_0010_model_providers_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "model_providers.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    profile_id = "c" * 32
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0009_conversation_presets")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (USER_ID, "labels@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.execute(
+                "INSERT INTO provider_profiles "
+                "(id, user_id, name, kind, base_url, api_key_encrypted, api_key_hint, "
+                "models, default_model, prices, enabled) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    profile_id,
+                    USER_ID,
+                    "Primary",
+                    "openai_compatible",
+                    "https://api.aitunnel.ru/v1",
+                    "ciphertext",
+                    "1234",
+                    '["gpt-4o"]',
+                    "gpt-4o",
+                    "{}",
+                    1,
+                ),
+            )
+            connection.commit()
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(provider_profiles)")}
+            labels = connection.execute(
+                "SELECT model_providers FROM provider_profiles WHERE id = ?",
+                (profile_id,),
+            ).fetchone()[0]
+
+        assert "model_providers" in columns
+        assert labels == "{}"
+
+        command.downgrade(config, "0009_conversation_presets")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(provider_profiles)")}
+            remaining = connection.execute(
+                "SELECT models, prices FROM provider_profiles WHERE id = ?",
+                (profile_id,),
+            ).fetchone()
+
+        assert "model_providers" not in columns
+        assert remaining == ('["gpt-4o"]', "{}")
+    finally:
+        get_settings.cache_clear()

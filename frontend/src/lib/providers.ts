@@ -13,6 +13,55 @@ export function providerKindKey(kind: ProviderKind): string {
   return `providers.kinds.${kind}`
 }
 
+const MODEL_PROVIDER_LABELS: Record<string, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  google: 'Google',
+  deepseek: 'DeepSeek',
+  qwen: 'Qwen',
+  meta: 'Meta',
+  'meta-llama': 'Meta',
+  mistral: 'Mistral',
+  mistralai: 'Mistral',
+  xai: 'xAI',
+  'z-ai': 'Z.ai',
+  zhipu: 'Z.ai',
+  moonshot: 'Moonshot',
+  moonshotai: 'Moonshot',
+  cohere: 'Cohere',
+  perplexity: 'Perplexity',
+  ai21: 'AI21',
+  amazon: 'Amazon',
+  microsoft: 'Microsoft',
+  nvidia: 'NVIDIA',
+  allenai: 'AllenAI',
+  baidu: 'Baidu',
+  minimax: 'MiniMax',
+  bytedance: 'ByteDance',
+  upstage: 'Upstage',
+  reka: 'Reka',
+  liquid: 'Liquid AI',
+  nousresearch: 'Nous Research',
+  ibm: 'IBM',
+  alibaba: 'Alibaba',
+  preset: 'Preset',
+}
+
+/** Turn an API provider id such as `z-ai` into a readable label. */
+export function formatModelProvider(provider: string | null | undefined): string {
+  const key = (provider ?? '').trim().toLowerCase()
+  if (!key) {
+    return ''
+  }
+  const known = MODEL_PROVIDER_LABELS[key]
+  if (known) {
+    return known
+  }
+  return key
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
 /** Split a textarea into an ordered, duplicate-free model list. */
 export function parseModelsText(value: string): string[] {
   const seen = new Set<string>()

@@ -26,6 +26,7 @@ class ProviderProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     api_key_hint: Mapped[str | None] = mapped_column(String(8), nullable=True)
     models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    model_providers: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)
     default_model: Mapped[str] = mapped_column(String(120), nullable=False)
     prices: Mapped[dict[str, list[float]]] = mapped_column(JSON, nullable=False, default=dict)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

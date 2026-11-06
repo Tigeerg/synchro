@@ -16,6 +16,7 @@ interface ProjectConversationsSectionProps {
   createError: string | null
   onAgentKeyChange: (key: string) => void
   onCreate: () => void
+  onAddExisting: () => void
 }
 
 export function ProjectConversationsSection({
@@ -26,6 +27,7 @@ export function ProjectConversationsSection({
   createError,
   onAgentKeyChange,
   onCreate,
+  onAddExisting,
 }: ProjectConversationsSectionProps): JSX.Element {
   const { t } = useTranslation()
 
@@ -68,6 +70,9 @@ export function ProjectConversationsSection({
           icon={<PlusIcon />}
         >
           {t('project.newDialog')}
+        </Button>
+        <Button variant="secondary" onClick={onAddExisting} icon={<PlusIcon />}>
+          {t('project.addExisting')}
         </Button>
       </div>
 

@@ -60,6 +60,7 @@ type ProviderProfile = {
   has_key: boolean;
   api_key_hint: string | null;
   models: string[];
+  model_providers: Record<string, string>;
   default_model: string;
   prices: Record<string, [number, number]>;
   enabled: boolean;
@@ -75,12 +76,17 @@ type ProviderProfile = {
 | GET | `/provider-profiles/{id}` | — | `ProviderProfile` |
 | PATCH | `/provider-profiles/{id}` | `Partial<ProviderProfileInput>` | `ProviderProfile` |
 | DELETE | `/provider-profiles/{id}` | — | `204` |
-| POST | `/provider-profiles/discover-models` | `{base_url?, api_key?, profile_id?}` | `{models: string[]}` |
+| POST | `/provider-profiles/discover-models` | `{base_url?, api_key?, profile_id?}` | `{models: string[], items: DiscoveredModel[]}` |
 
 `POST /provider-profiles/discover-models` calls `{base_url}/models` of an
 OpenAI-compatible API and returns model ids for the form. `api_key` may be omitted when
 `profile_id` points to an owned profile with a stored key. The key is never returned or
 logged. Discovery is available for `openai_compatible` profiles.
+
+`DiscoveredModel` is `{id, provider, input_price, output_price}`. For AITunnel the public
+RUB catalog (`https://api.aitunnel.ru/public/aitunnel/models`) is merged in: prices are in
+roubles per 1M tokens. For other providers `provider` may come from `owned_by`, prices are
+`null`.
 
 `ProviderProfileInput` has `name`, `kind`, optional `base_url`, `api_key`, `prices`,
 `enabled`, plus required `models` and `default_model`. The full API key is never returned:
@@ -202,7 +208,7 @@ type Conversation = {
 | GET | `/conversations` | `q?, pinned?, archived?, tag_id?, model?, project_id?, limit?, offset?` | `{items: Conversation[], total: number}` |
 | POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?, preset_key?}` | `201 Conversation` |
 | GET | `/conversations/{id}` | — | `Conversation` |
-| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, agent_key?, pinned?, archived?}` | `Conversation` |
+| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?}` | `Conversation` |
 | DELETE | `/conversations/{id}` | — | `204` |
 | PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
 | PUT | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
@@ -222,6 +228,12 @@ both `project_id` and `preset_key` is `422`; `agent_key` without a project or pr
 Thematic chats are listed normally and carry `preset_key` for display. `PATCH` accepts
 `agent_key` for project and thematic chats but does not change `preset_key`; changing the
 preset of an existing chat is not supported.
+
+`PATCH` also accepts `project_id` to move a chat into a project or `null` to detach it.
+Moving applies the project preset + role prompt, chooses the project's default role when
+the current one is unavailable, and snapshots the project provider. Detaching clears the
+project role, preset, prompt and provider snapshot; the chat becomes standard. A Flow chat
+cannot be moved into a project.
 
 ## Messages and streaming
 

@@ -44,7 +44,7 @@ export function useConversationActions({
         const updated = await conversationsApi.update(conversation.id, patch)
         apply(updated)
         replaceConversation(updated)
-        if ('pinned' in patch || 'archived' in patch) {
+        if ('pinned' in patch || 'archived' in patch || 'project_id' in patch) {
           void refreshConversations()
         }
         return true

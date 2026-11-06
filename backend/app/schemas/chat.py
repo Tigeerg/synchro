@@ -87,6 +87,7 @@ class ConversationUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     model: str | None = Field(default=None, min_length=1, max_length=120)
     system_prompt: str | None = Field(default=None, max_length=20_000)
+    project_id: uuid.UUID | None = None
     pinned: bool | None = None
     archived: bool | None = None
     agent_key: str | None = Field(default=None, max_length=64)

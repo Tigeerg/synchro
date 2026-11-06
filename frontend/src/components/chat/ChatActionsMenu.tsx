@@ -1,12 +1,13 @@
 import { useTranslation } from 'react-i18next'
 import type { Conversation, UpdateConversationRequest } from '../../api/types'
 import { Menu, MenuItem } from '../ui/Menu'
-import { ArchiveIcon, MoreIcon, PinIcon, TagIcon, TrashIcon } from '../ui/Icons'
+import { ArchiveIcon, FolderIcon, MoreIcon, PinIcon, TagIcon, TrashIcon } from '../ui/Icons'
 
 interface ChatActionsMenuProps {
   conversation: Conversation
   onPatch: (patch: UpdateConversationRequest) => Promise<boolean>
   onOpenTags: () => void
+  onOpenProject: () => void
   onRequestDelete: () => void
 }
 
@@ -14,6 +15,7 @@ export function ChatActionsMenu({
   conversation,
   onPatch,
   onOpenTags,
+  onOpenProject,
   onRequestDelete,
 }: ChatActionsMenuProps): JSX.Element {
   const { t } = useTranslation()
@@ -50,6 +52,17 @@ export function ChatActionsMenu({
             >
               {t('chat.tags')}
             </MenuItem>
+            {conversation.mode !== 'flow' ? (
+              <MenuItem
+                icon={<FolderIcon />}
+                onClick={() => {
+                  close()
+                  onOpenProject()
+                }}
+              >
+                {t('chat.projectAction')}
+              </MenuItem>
+            ) : null}
             <MenuItem
               icon={<TrashIcon />}
               danger

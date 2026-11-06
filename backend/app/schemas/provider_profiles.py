@@ -21,6 +21,7 @@ class ProviderProfileRead(BaseModel):
     has_key: bool
     api_key_hint: str | None
     models: list[str]
+    model_providers: dict[str, str]
     default_model: str
     prices: PriceTable
     enabled: bool
@@ -34,6 +35,7 @@ class ProviderProfileCreate(BaseModel):
     base_url: str | None = Field(default=None, max_length=500)
     api_key: str | None = Field(default=None, max_length=4096)
     models: list[str]
+    model_providers: dict[str, str] = Field(default_factory=dict)
     default_model: str = Field(min_length=1, max_length=120)
     prices: PriceTable = Field(default_factory=dict)
     enabled: bool = True
@@ -53,6 +55,7 @@ class ProviderProfileUpdate(BaseModel):
     base_url: str | None = Field(default=None, max_length=500)
     api_key: str | None = Field(default=None, max_length=4096)
     models: list[str] | None = None
+    model_providers: dict[str, str] | None = None
     default_model: str | None = Field(default=None, min_length=1, max_length=120)
     prices: PriceTable | None = None
     enabled: bool | None = None
@@ -80,5 +83,13 @@ class ModelDiscoveryRequest(BaseModel):
     profile_id: uuid.UUID | None = None
 
 
+class DiscoveredModel(BaseModel):
+    id: str
+    provider: str | None = None
+    input_price: float | None = None
+    output_price: float | None = None
+
+
 class ModelDiscoveryResult(BaseModel):
     models: list[str]
+    items: list[DiscoveredModel] = Field(default_factory=list)

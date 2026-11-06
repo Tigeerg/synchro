@@ -107,6 +107,7 @@ async def _reload_conversation(session: AsyncSession, conversation_id: uuid.UUID
         select(Conversation)
         .where(Conversation.id == conversation_id)
         .options(selectinload(Conversation.tags), selectinload(Conversation.project))
+        .execution_options(populate_existing=True)
     )
     if conversation is None:
         raise NotFoundError("conversation not found")
@@ -249,28 +250,63 @@ async def list_conversations(
 async def update_conversation(
     session: AsyncSession,
     settings: Settings,
+    user: User,
     conversation: Conversation,
     payload: ConversationUpdate,
 ) -> ConversationRead:
     data = payload.model_dump(exclude_unset=True)
+    project_changed = "project_id" in data
+    new_project: Project | None = None
+    new_profile = None
+    if project_changed:
+        target_project_id = data.pop("project_id")
+        if target_project_id is None:
+            # Detaching returns the chat to the standard prompt and the global
+            # provider. Project-only role and preset bindings are dropped.
+            data["project_id"] = None
+            data["agent_key"] = None
+            data["preset_key"] = None
+            data["system_prompt"] = None
+            data["provider_profile_id"] = None
+        else:
+            if conversation.mode == CONVERSATION_MODE_FLOW:
+                raise ValidationError("Flow chat cannot be moved to a project")
+            new_project = await get_owned_project(session, user, target_project_id)
+            requested_agent = data.get("agent_key")
+            agent_key = requested_agent or conversation.agent_key
+            if not agent_key or agent_key not in new_project.agent_keys:
+                agent_key = new_project.default_agent_key
+            new_profile = await resolve_project_profile(session, user, new_project)
+            data["project_id"] = new_project.id
+            data["preset_key"] = None
+            data["agent_key"] = agent_key
+            data["system_prompt"] = compose_project_prompt(new_project, agent_key)
+            data["provider_profile_id"] = new_profile.id if new_profile is not None else None
+            if (
+                "model" not in data
+                and new_profile is not None
+                and conversation.model not in new_profile.models
+            ):
+                data["model"] = new_profile.default_model
+
     if "model" in data and data["model"] is not None:
-        profile = await resolve_conversation_profile(session, conversation)
-        data["model"] = validate_model(
-            settings,
-            data["model"],
-            list(profile.models) if profile is not None else None,
-        )
-    if "agent_key" in data and data["agent_key"] is None:
+        if project_changed:
+            allowed_models = list(new_profile.models) if new_profile is not None else None
+        else:
+            profile = await resolve_conversation_profile(session, conversation)
+            allowed_models = list(profile.models) if profile is not None else None
+        data["model"] = validate_model(settings, data["model"], allowed_models)
+    if not project_changed and "agent_key" in data and data["agent_key"] is None:
         data.pop("agent_key")
-    if conversation.project_id is not None:
+    if not project_changed and conversation.project_id is not None:
         # Project chats are bound to the preset + role prompt; ignore attempts
         # to override it through the generic conversation API.
         data.pop("system_prompt", None)
-    elif conversation.preset_key is not None:
+    elif not project_changed and conversation.preset_key is not None:
         # Thematic chats are bound to their preset + role prompt too: the preset
         # can only be changed by creating another chat in Step 2.6.
         data.pop("system_prompt", None)
-    if data.get("agent_key") is not None:
+    if not project_changed and data.get("agent_key") is not None:
         agent_key = data["agent_key"].strip()
         if conversation.project_id is not None:
             project = _conversation_project(conversation)

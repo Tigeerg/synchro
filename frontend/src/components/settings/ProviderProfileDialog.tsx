@@ -58,6 +58,7 @@ export function ProviderProfileDialog({
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [modelsText, setModelsText] = useState('')
+  const [modelProviders, setModelProviders] = useState<Record<string, string>>({})
   const [defaultModel, setDefaultModel] = useState('')
   const [pricesText, setPricesText] = useState('')
   const [enabled, setEnabled] = useState(true)
@@ -74,6 +75,7 @@ export function ProviderProfileDialog({
     setBaseUrl(profile?.base_url ?? '')
     setApiKey('')
     setModelsText(profile ? profile.models.join('\n') : '')
+    setModelProviders(profile?.model_providers ?? {})
     setDefaultModel(profile?.default_model ?? '')
     setPricesText(profile ? serializePrices(profile.prices) : '')
     setEnabled(profile?.enabled ?? true)
@@ -133,6 +135,7 @@ export function ProviderProfileDialog({
         kind,
         base_url: baseUrl.trim() ? baseUrl.trim() : null,
         models,
+        model_providers: modelProviders,
         default_model: effectiveDefault,
         prices: parsedPrices.prices,
         enabled,
@@ -259,8 +262,15 @@ export function ProviderProfileDialog({
           apiKey={apiKey}
           profile={profile}
           selectedModels={models}
-          onChange={(next) => {
+          onChange={(next, meta) => {
             setModelsText(next.join('\n'))
+            setModelProviders(meta.providers)
+            if (Object.keys(meta.prices).length > 0) {
+              const current = parsePricesText(pricesText)
+              setPricesText(
+                serializePrices({ ...(current.invalid ? {} : current.prices), ...meta.prices }),
+              )
+            }
             setErrors((current) => ({ ...current, models: false }))
           }}
         />

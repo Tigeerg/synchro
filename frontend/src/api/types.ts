@@ -54,6 +54,7 @@ export interface ProviderProfile {
   has_key: boolean
   api_key_hint: string | null
   models: string[]
+  model_providers: Record<string, string>
   default_model: string
   prices: Record<string, [number, number]>
   enabled: boolean
@@ -71,6 +72,7 @@ export interface ProviderProfileCreate {
   base_url?: string | null
   api_key?: string
   models: string[]
+  model_providers?: Record<string, string>
   default_model: string
   prices?: Record<string, [number, number]>
   enabled?: boolean
@@ -84,8 +86,16 @@ export interface ModelDiscoveryRequest {
   profile_id?: string
 }
 
+export interface DiscoveredModel {
+  id: string
+  provider: string | null
+  input_price: number | null
+  output_price: number | null
+}
+
 export interface ModelDiscoveryResult {
   models: string[]
+  items: DiscoveredModel[]
 }
 
 export interface Preset {
@@ -244,6 +254,7 @@ export interface UpdateConversationRequest {
   title?: string
   model?: string
   system_prompt?: string
+  project_id?: string | null
   agent_key?: string
   pinned?: boolean
   archived?: boolean

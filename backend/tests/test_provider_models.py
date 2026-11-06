@@ -82,9 +82,81 @@ async def test_discovery_sorts_dedupes_and_sends_bearer(app, owner) -> None:
     )
 
     assert result.models == ["claude-3-5-sonnet", "gpt-4o"]
+    assert [item.provider for item in result.items] == [None, None]
     assert len(seen) == 1
     assert str(seen[0].url) == "https://api.aitunnel.test/v1/models"
     assert seen[0].headers["authorization"] == f"Bearer {API_KEY}"
+
+
+async def test_discovery_merges_aitunnel_prices_and_providers(app, owner) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/public/aitunnel/models":
+            return httpx.Response(
+                200,
+                json={
+                    "chat": {
+                        "gpt-4o": {
+                            "provider": "openai",
+                            "prompt_cost": 250,
+                            "completion_cost": 2000,
+                        },
+                        "claude-sonnet": {
+                            "provider": "anthropic",
+                            "prompt_cost": 300.5,
+                            "completion_cost": 1500,
+                        },
+                    }
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "gpt-4o", "owned_by": "preset"},
+                    {"id": "claude-sonnet", "owned_by": "preset"},
+                    {"id": "custom-model", "owned_by": "preset"},
+                ]
+            },
+        )
+
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.aitunnel.ru/v1", api_key=API_KEY),
+        httpx.MockTransport(handler),
+    )
+
+    by_id = {item.id: item for item in result.items}
+    assert by_id["gpt-4o"].provider == "openai"
+    assert by_id["gpt-4o"].input_price == 250
+    assert by_id["gpt-4o"].output_price == 2000
+    assert by_id["claude-sonnet"].provider == "anthropic"
+    assert by_id["claude-sonnet"].input_price == 300.5
+    assert by_id["custom-model"].provider == "preset"
+    assert by_id["custom-model"].input_price is None
+    assert len(seen) == 2
+    assert str(seen[1].url) == "https://api.aitunnel.ru/public/aitunnel/models"
+    assert "authorization" not in seen[1].headers
+
+
+async def test_non_aitunnel_api_does_not_fetch_public_catalog(app, owner) -> None:
+    seen: list[httpx.Request] = []
+    transport = json_transport(
+        {"data": [{"id": "model-a", "owned_by": "openai"}]},
+        seen=seen,
+    )
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.example.test/v1", api_key=API_KEY),
+        transport,
+    )
+    assert result.models == ["model-a"]
+    assert result.items[0].provider == "openai"
+    assert len(seen) == 1
 
 
 def test_discovery_accepts_models_and_plain_lists() -> None:
@@ -306,3 +378,47 @@ async def test_discovery_unknown_profile_returns_404(client, owner) -> None:
         headers=owner["headers"],
     )
     assert response.status_code == 404
+
+
+async def test_profile_model_providers_round_trip_and_filtering(app, client, owner) -> None:
+    enable_secrets(app)
+    created = await client.post(
+        "/api/v1/provider-profiles",
+        json={
+            "name": "AITunnel",
+            "kind": "openai_compatible",
+            "base_url": "https://api.aitunnel.ru/v1",
+            "api_key": API_KEY,
+            "models": ["gpt-4o", "claude-sonnet"],
+            "model_providers": {
+                "gpt-4o": "openai",
+                "claude-sonnet": "anthropic",
+                "unknown": "ignored",
+            },
+            "default_model": "gpt-4o",
+        },
+        headers=owner["headers"],
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["model_providers"] == {
+        "gpt-4o": "openai",
+        "claude-sonnet": "anthropic",
+    }
+    profile_id = body["id"]
+
+    updated = await client.patch(
+        f"/api/v1/provider-profiles/{profile_id}",
+        json={"models": ["claude-sonnet"], "default_model": "claude-sonnet"},
+        headers=owner["headers"],
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["model_providers"] == {"claude-sonnet": "anthropic"}
+
+    cleared = await client.patch(
+        f"/api/v1/provider-profiles/{profile_id}",
+        json={"model_providers": {}},
+        headers=owner["headers"],
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["model_providers"] == {}

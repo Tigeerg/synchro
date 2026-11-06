@@ -13,6 +13,7 @@ import { Button } from '../ui/Button'
 import {
   ArchiveIcon,
   BookIcon,
+  FolderIcon,
   GlobeIcon,
   MenuIcon,
   PinIcon,
@@ -37,6 +38,7 @@ interface ChatHeaderProps {
   summaryOpen: boolean
   onToggleSummary: () => void
   onOpenTags: () => void
+  onOpenProject: () => void
   onOpenSidebar: () => void
   onPatch: (patch: UpdateConversationRequest) => Promise<boolean>
   onRequestDelete: () => void
@@ -54,6 +56,7 @@ export function ChatHeader({
   summaryOpen,
   onToggleSummary,
   onOpenTags,
+  onOpenProject,
   onOpenSidebar,
   onPatch,
   onRequestDelete,
@@ -78,6 +81,19 @@ export function ChatHeader({
         <EditableTitle title={conversation.title} onSave={(title) => onPatch({ title })} />
 
         <div className="flex shrink-0 items-center gap-0.5">
+          {conversation.mode !== 'flow' ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onOpenProject}
+              aria-label={t('chat.projectAction')}
+              className="hidden sm:inline-flex"
+              title={t('chat.projectAction')}
+            >
+              <FolderIcon />
+            </Button>
+          ) : null}
+
           <Button
             variant="ghost"
             size="icon"
@@ -129,6 +145,7 @@ export function ChatHeader({
             conversation={conversation}
             onPatch={onPatch}
             onOpenTags={onOpenTags}
+            onOpenProject={onOpenProject}
             onRequestDelete={onRequestDelete}
           />
         </div>

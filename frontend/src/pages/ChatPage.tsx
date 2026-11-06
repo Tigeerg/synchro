@@ -7,6 +7,7 @@ import { ChatHeader } from '../components/chat/ChatHeader'
 import { ChatErrorState, ChatLoading } from '../components/chat/ChatStates'
 import { Composer } from '../components/chat/Composer'
 import { MessageList } from '../components/chat/MessageList'
+import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
 import { SummaryPanel } from '../components/chat/SummaryPanel'
 import { FlowHeader } from '../components/flow/FlowHeader'
 import { useShell } from '../components/layout/ShellContext'
@@ -35,7 +36,9 @@ export function ChatPage(): JSX.Element {
     agents: catalogAgents,
     presets,
     providerProfiles,
+    projects,
     refreshConversations,
+    replaceConversation,
     rememberFlow,
   } = useWorkspace()
   const { language } = useLanguage()
@@ -52,6 +55,7 @@ export function ChatPage(): JSX.Element {
   const [draft, setDraft] = useState('')
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
+  const [projectOpen, setProjectOpen] = useState(false)
   const isFlow = conversation?.mode === 'flow'
   const lastAssistant = useMemo(() => {
     for (let index = messages.items.length - 1; index >= 0; index -= 1) {
@@ -92,7 +96,7 @@ export function ChatPage(): JSX.Element {
       ? chatProvider.models.map((model) => ({
           id: model,
           name: model,
-          provider: chatProvider.kind,
+          provider: chatProvider.model_providers?.[model] ?? '',
         }))
       : models
     const current = conversation?.model
@@ -122,6 +126,7 @@ export function ChatPage(): JSX.Element {
     setDraft('')
     setSummaryOpen(false)
     setTagsOpen(false)
+    setProjectOpen(false)
     scrollToBottom('auto')
     // Reset local state only when the chat changes; helpers are stable enough here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -226,6 +231,7 @@ export function ChatPage(): JSX.Element {
           summaryOpen={summaryOpen}
           onToggleSummary={() => setSummaryOpen((value) => !value)}
           onOpenTags={() => setTagsOpen(true)}
+          onOpenProject={() => setProjectOpen(true)}
           onOpenSidebar={openSidebar}
           onPatch={actions.patchConversation}
           onRequestDelete={actions.requestDelete}
@@ -304,6 +310,21 @@ export function ChatPage(): JSX.Element {
         tagsOpen={tagsOpen}
         onCloseTags={() => setTagsOpen(false)}
       />
+
+      {!isFlow ? (
+        <ProjectPickerDialog
+          open={projectOpen}
+          conversation={conversation}
+          projects={projects}
+          agents={catalogAgents}
+          onClose={() => setProjectOpen(false)}
+          onSaved={(updated) => {
+            apply(updated)
+            replaceConversation(updated)
+            void refreshConversations()
+          }}
+        />
+      ) : null}
     </div>
   )
 }

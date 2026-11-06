@@ -98,7 +98,7 @@ async def patch_conversation(
     settings: Settings = Depends(get_app_settings),
 ) -> ConversationRead:
     conversation = await get_owned_conversation(session, user, conversation_id)
-    return await update_conversation(session, settings, conversation, payload)
+    return await update_conversation(session, settings, user, conversation, payload)
 
 
 @router.delete("/{conversation_id}", status_code=204)

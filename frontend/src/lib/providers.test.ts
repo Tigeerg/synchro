@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ProviderProfile } from '../api/types'
 import {
   effectiveChatProvider,
+  formatModelProvider,
   parseModelsText,
   parsePricesText,
   selectableProviderProfiles,
@@ -17,6 +18,7 @@ function profile(id: string, enabled: boolean): ProviderProfile {
     has_key: false,
     api_key_hint: null,
     models: ['mock'],
+    model_providers: {},
     default_model: 'mock',
     prices: {},
     enabled,
@@ -99,5 +101,20 @@ describe('selectableProviderProfiles', () => {
   it('does not duplicate an enabled current profile', () => {
     const profiles = [profile('a', true), profile('b', true)]
     expect(selectableProviderProfiles(profiles, 'b').map((item) => item.id)).toEqual(['a', 'b'])
+  })
+})
+
+describe('formatModelProvider', () => {
+  it('formats known provider ids', () => {
+    expect(formatModelProvider('openai')).toBe('OpenAI')
+    expect(formatModelProvider('z-ai')).toBe('Z.ai')
+    expect(formatModelProvider('xai')).toBe('xAI')
+    expect(formatModelProvider('moonshotai')).toBe('Moonshot')
+  })
+
+  it('falls back to readable words and handles empty values', () => {
+    expect(formatModelProvider('some-provider_name')).toBe('Some Provider Name')
+    expect(formatModelProvider(null)).toBe('')
+    expect(formatModelProvider('  ')).toBe('')
   })
 })

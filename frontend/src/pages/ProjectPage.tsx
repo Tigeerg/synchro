@@ -5,6 +5,7 @@ import { conversationsApi, projectsApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
 import { useShell } from '../components/layout/ShellContext'
 import { ProjectConversationsSection } from '../components/projects/ProjectConversationsSection'
+import { AddChatsToProjectDialog } from '../components/projects/AddChatsToProjectDialog'
 import { ProjectFormDialog } from '../components/projects/ProjectFormDialog'
 import { ProjectOverview } from '../components/projects/ProjectOverview'
 import { Button } from '../components/ui/Button'
@@ -33,6 +34,7 @@ export function ProjectPage(): JSX.Element {
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
+  const [addChatsOpen, setAddChatsOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -142,6 +144,7 @@ export function ProjectPage(): JSX.Element {
             createError={createError}
             onAgentKeyChange={setAgentKey}
             onCreate={() => void handleCreateConversation()}
+            onAddExisting={() => setAddChatsOpen(true)}
           />
 
           <section className="mt-8 flex flex-col gap-3 border-t border-white/[0.06] pt-5 sm:flex-row sm:items-center sm:justify-between">
@@ -169,6 +172,19 @@ export function ProjectPage(): JSX.Element {
           apply(saved)
           void conversations.refresh()
           void refreshConversations()
+        }}
+      />
+
+      <AddChatsToProjectDialog
+        open={addChatsOpen}
+        project={project}
+        onClose={() => setAddChatsOpen(false)}
+        onAdded={() => {
+          void Promise.allSettled([
+            conversations.refresh(),
+            refreshConversations(),
+            reload(),
+          ])
         }}
       />
 
