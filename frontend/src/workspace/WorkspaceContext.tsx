@@ -10,7 +10,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { conversationsApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
-import type { Agent, Conversation, Model, Preset, Skill, Tag } from '../api/types'
+import type { Agent, Conversation, Model, Preset, ProviderProfile, Skill, Tag } from '../api/types'
 import { useCatalog } from '../hooks/useCatalog'
 import {
   EMPTY_FILTERS,
@@ -18,6 +18,7 @@ import {
   type ConversationFilters,
 } from '../hooks/useConversations'
 import { useModels } from '../hooks/useModels'
+import { useProviderProfiles } from '../hooks/useProviderProfiles'
 import { useSkills } from '../hooks/useSkills'
 import { useTags } from '../hooks/useTags'
 
@@ -47,6 +48,10 @@ interface WorkspaceContextValue {
   catalogLoading: boolean
   catalogError: string | null
   refreshCatalog: () => Promise<void>
+  providerProfiles: ProviderProfile[]
+  providerProfilesLoading: boolean
+  providerProfilesError: string | null
+  refreshProviderProfiles: () => Promise<void>
   skills: Skill[]
   skillsLoading: boolean
   skillsError: string | null
@@ -68,6 +73,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
   const tagsState = useTags()
   const modelsState = useModels()
   const catalogState = useCatalog()
+  const providerProfilesState = useProviderProfiles()
   const skillsState = useSkills()
   const navigate = useNavigate()
 
@@ -123,6 +129,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       catalogLoading: catalogState.loading,
       catalogError: catalogState.error,
       refreshCatalog: catalogState.refresh,
+      providerProfiles: providerProfilesState.items,
+      providerProfilesLoading: providerProfilesState.loading,
+      providerProfilesError: providerProfilesState.error,
+      refreshProviderProfiles: providerProfilesState.refresh,
       skills: skillsState.skills,
       skillsLoading: skillsState.loading,
       skillsError: skillsState.error,
@@ -139,6 +149,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       creatingChat,
       filters,
       modelsState,
+      providerProfilesState,
       setFilters,
       skillsState,
       startNewChat,

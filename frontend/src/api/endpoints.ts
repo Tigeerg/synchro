@@ -15,6 +15,10 @@ import type {
   ProjectDetail,
   ProjectList,
   ProjectUpdate,
+  ProviderProfile,
+  ProviderProfileCreate,
+  ProviderProfileList,
+  ProviderProfileUpdate,
   RegisterRequest,
   SkillList,
   SupportedLocale,
@@ -76,8 +80,41 @@ export const authApi = {
 }
 
 export const modelsApi = {
-  list(signal?: AbortSignal): Promise<ModelList> {
-    return request<ModelList>('/models', signalInit(signal))
+  list(providerProfileId?: string, signal?: AbortSignal): Promise<ModelList> {
+    const params = new URLSearchParams()
+    if (providerProfileId) {
+      params.set('provider_profile_id', providerProfileId)
+    }
+    const suffix = params.toString()
+    return request<ModelList>(`/models${suffix ? `?${suffix}` : ''}`, signalInit(signal))
+  },
+}
+
+export const providerProfilesApi = {
+  list(signal?: AbortSignal): Promise<ProviderProfileList> {
+    return request<ProviderProfileList>('/provider-profiles', signalInit(signal))
+  },
+
+  get(id: string, signal?: AbortSignal): Promise<ProviderProfile> {
+    return request<ProviderProfile>(
+      `/provider-profiles/${encodeURIComponent(id)}`,
+      signalInit(signal),
+    )
+  },
+
+  create(payload: ProviderProfileCreate): Promise<ProviderProfile> {
+    return request<ProviderProfile>('/provider-profiles', jsonBody(payload))
+  },
+
+  update(id: string, payload: ProviderProfileUpdate): Promise<ProviderProfile> {
+    return request<ProviderProfile>(`/provider-profiles/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  remove(id: string): Promise<void> {
+    return request<void>(`/provider-profiles/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
 }
 

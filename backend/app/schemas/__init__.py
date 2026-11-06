@@ -41,6 +41,13 @@ from app.schemas.projects import (
     ProjectRead,
     ProjectUpdate,
 )
+from app.schemas.provider_profiles import (
+    ProviderKind,
+    ProviderProfileCreate,
+    ProviderProfileList,
+    ProviderProfileRead,
+    ProviderProfileUpdate,
+)
 
 __all__ = [
     "AgentList",
@@ -68,6 +75,11 @@ __all__ = [
     "ProjectList",
     "ProjectRead",
     "ProjectUpdate",
+    "ProviderKind",
+    "ProviderProfileCreate",
+    "ProviderProfileList",
+    "ProviderProfileRead",
+    "ProviderProfileUpdate",
     "RefreshRequest",
     "RegisterRequest",
     "SearchHit",

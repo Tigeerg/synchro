@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.core.secrets import SecretDecryptionError, SecretsNotConfigured, decrypt_secret
+from app.models.chat import Conversation
+from app.models.project import Project
+from app.models.provider_profile import ProviderProfile
+from app.models.user import User
+from app.services.ai.base import ChatProvider, ProviderError
+from app.services.ai.factory import ProviderConfig, create_provider
+from app.services.errors import ServiceError
+from app.services.provider_profiles import find_profile
+
+
+class ProviderConfigurationError(ProviderError, ServiceError):
+    """A selected profile cannot be used, so silently falling back is unsafe."""
+
+    status_code = 422
+    code = "provider_configuration_error"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+@dataclass(frozen=True)
+class ResolvedProvider:
+    provider: ChatProvider
+    config: ProviderConfig | None
+    profile: ProviderProfile | None
+
+    @property
+    def allowed_models(self) -> list[str] | None:
+        return list(self.config.models) if self.config is not None else None
+
+    @property
+    def default_model(self) -> str | None:
+        return self.config.default_model if self.config is not None else None
+
+
+def _decrypted_api_key(settings: Settings, profile: ProviderProfile) -> str:
+    if not profile.api_key_encrypted:
+        return ""
+    try:
+        return decrypt_secret(profile.api_key_encrypted, settings.secrets_key)
+    except SecretsNotConfigured as exc:
+        raise ProviderConfigurationError(
+            "SYNCHRO_SECRETS_KEY is not configured; cannot decrypt the provider API key"
+        ) from exc
+    except SecretDecryptionError as exc:
+        raise ProviderConfigurationError(
+            "stored provider API key cannot be decrypted; check SYNCHRO_SECRETS_KEY"
+        ) from exc
+
+
+def provider_config_from_profile(settings: Settings, profile: ProviderProfile) -> ProviderConfig:
+    return ProviderConfig(
+        kind=profile.kind,
+        base_url=profile.base_url,
+        # A mock profile works without the master key even if a demo key was
+        # saved earlier; decryption is only needed for real providers.
+        api_key="" if profile.kind == "mock" else _decrypted_api_key(settings, profile),
+        models=list(profile.models),
+        default_model=profile.default_model,
+        prices=dict(profile.prices or {}),
+    )
+
+
+def resolve_profile_provider(settings: Settings, profile: ProviderProfile) -> ResolvedProvider:
+    config = provider_config_from_profile(settings, profile)
+    return ResolvedProvider(
+        provider=create_provider(settings, config),
+        config=config,
+        profile=profile,
+    )
+
+
+async def resolve_project_profile(
+    session: AsyncSession, user: User, project: Project
+) -> ProviderProfile | None:
+    """Return the project's enabled, owned profile, or None for the global fallback."""
+    return await find_profile(
+        session,
+        user.id,
+        project.provider_profile_id,
+        enabled_only=True,
+    )
+
+
+async def resolve_conversation_profile(
+    session: AsyncSession, conversation: Conversation
+) -> ProviderProfile | None:
+    """Conversation snapshot first, then the project profile. Disabled profiles skip."""
+    profile = await find_profile(
+        session,
+        conversation.user_id,
+        conversation.provider_profile_id,
+        enabled_only=True,
+    )
+    if profile is not None:
+        return profile
+
+    if conversation.project_id is None:
+        return None
+    project = await session.get(Project, conversation.project_id)
+    if project is None or project.user_id != conversation.user_id:
+        return None
+    return await find_profile(
+        session,
+        conversation.user_id,
+        project.provider_profile_id,
+        enabled_only=True,
+    )
+
+
+async def resolve_conversation_provider(
+    session: AsyncSession,
+    settings: Settings,
+    conversation: Conversation,
+    default_provider: ChatProvider | None = None,
+) -> ResolvedProvider:
+    """Resolve the provider for one chat request.
+
+    Order: conversation snapshot -> project profile -> global environment.
+    A configured profile that cannot be decrypted raises instead of falling back,
+    because silently using another provider would hide a broken master key.
+    """
+    profile = await resolve_conversation_profile(session, conversation)
+    if profile is not None:
+        return resolve_profile_provider(settings, profile)
+
+    provider = default_provider if default_provider is not None else create_provider(settings)
+    return ResolvedProvider(provider=provider, config=None, profile=None)

@@ -88,6 +88,13 @@ async def run_auto_summary(
     settings: Settings,
     conversation_id: uuid.UUID,
 ) -> None:
+    """Summarize using the provider already resolved for this conversation.
+
+    The streaming route resolves the conversation/profile provider and passes it
+    here; background summarization must never silently fall back to the global
+    provider for a chat that uses a stored profile.
+    """
+
     try:
         await summarize_if_needed(database, provider, settings, conversation_id)
     except Exception:

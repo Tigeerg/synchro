@@ -56,6 +56,11 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("projects.id", ondelete="SET NULL"), index=True, nullable=True
     )
+    provider_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("provider_profiles.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
     agent_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="New chat")
     model: Mapped[str] = mapped_column(String(120), nullable=False)

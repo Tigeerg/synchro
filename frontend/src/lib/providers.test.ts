@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest'
+import type { ProviderProfile } from '../api/types'
+import {
+  effectiveChatProvider,
+  parseModelsText,
+  parsePricesText,
+  selectableProviderProfiles,
+  serializePrices,
+} from './providers'
+
+function profile(id: string, enabled: boolean): ProviderProfile {
+  return {
+    id,
+    name: id,
+    kind: 'mock',
+    base_url: null,
+    has_key: false,
+    api_key_hint: null,
+    models: ['mock'],
+    default_model: 'mock',
+    prices: {},
+    enabled,
+    created_at: '',
+    updated_at: '',
+  }
+}
+
+describe('effectiveChatProvider', () => {
+  it('prefers the enabled conversation snapshot over the project provider', () => {
+    const snapshot = profile('chat-profile', true)
+    const project = profile('project-profile', true)
+    expect(effectiveChatProvider([snapshot, project], snapshot.id, project)?.id).toBe(
+      'chat-profile',
+    )
+  })
+
+  it('falls back to the project when the snapshot is disabled or missing', () => {
+    const snapshot = profile('chat-profile', false)
+    const project = profile('project-profile', true)
+    expect(effectiveChatProvider([snapshot, project], snapshot.id, project)?.id).toBe(
+      'project-profile',
+    )
+    expect(effectiveChatProvider([project], 'deleted-id', project)?.id).toBe('project-profile')
+  })
+
+  it('returns null when both are disabled, meaning the global provider', () => {
+    const project = profile('project-profile', false)
+    expect(effectiveChatProvider([project], null, project)).toBeNull()
+  })
+})
+
+describe('parseModelsText', () => {
+  it('trims lines, drops blanks and removes duplicates', () => {
+    expect(parseModelsText('model-a\n\n model-b \r\nmodel-a\n')).toEqual(['model-a', 'model-b'])
+  })
+
+  it('returns an empty list for blank input', () => {
+    expect(parseModelsText('   \n  ')).toEqual([])
+  })
+})
+
+describe('parsePricesText', () => {
+  it('parses a valid price map', () => {
+    expect(parsePricesText('{"model-a": [10, 30]}')).toEqual({
+      prices: { 'model-a': [10, 30] },
+      invalid: false,
+    })
+  })
+
+  it('treats an empty value as an empty map', () => {
+    expect(parsePricesText('  ')).toEqual({ prices: {}, invalid: false })
+  })
+
+  it('rejects malformed JSON and invalid pairs', () => {
+    expect(parsePricesText('{not json').invalid).toBe(true)
+    expect(parsePricesText('[]').invalid).toBe(true)
+    expect(parsePricesText('{"model-a": [10]}').invalid).toBe(true)
+    expect(parsePricesText('{"model-a": [-1, 2]}').invalid).toBe(true)
+    expect(parsePricesText('{"model-a": "10"}').invalid).toBe(true)
+  })
+
+  it('round-trips through serializePrices', () => {
+    const prices = { 'model-a': [10, 30] as [number, number] }
+    expect(parsePricesText(serializePrices(prices))).toEqual({ prices, invalid: false })
+  })
+})
+
+describe('selectableProviderProfiles', () => {
+  it('returns only enabled profiles when nothing is selected', () => {
+    const profiles = [profile('a', true), profile('b', false)]
+    expect(selectableProviderProfiles(profiles, null).map((item) => item.id)).toEqual(['a'])
+  })
+
+  it('keeps a disabled profile that is currently selected', () => {
+    const profiles = [profile('a', true), profile('b', false)]
+    expect(selectableProviderProfiles(profiles, 'b').map((item) => item.id)).toEqual(['a', 'b'])
+  })
+
+  it('does not duplicate an enabled current profile', () => {
+    const profiles = [profile('a', true), profile('b', true)]
+    expect(selectableProviderProfiles(profiles, 'b').map((item) => item.id)).toEqual(['a', 'b'])
+  })
+})

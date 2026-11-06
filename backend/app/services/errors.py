@@ -38,3 +38,8 @@ class ConflictError(ServiceError):
 class PayloadTooLargeError(ServiceError):
     status_code = 413
     code = "payload_too_large"
+
+
+class SecretsUnavailableError(ServiceError):
+    status_code = 503
+    code = "secrets_not_configured"

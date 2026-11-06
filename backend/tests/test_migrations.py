@@ -108,6 +108,149 @@ def test_0005_projects_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
         get_settings.cache_clear()
 
 
+def test_0007_provider_profiles_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "provider_profiles.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    profile_id = "d" * 32
+    project_id = "e" * 32
+    conversation_id = "f" * 32
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0006_tool_runs")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (USER_ID, "old@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.execute(
+                "INSERT INTO projects "
+                "(id, user_id, name, preset_key, default_agent_key, agent_keys) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (project_id, USER_ID, "Legacy", "personal_assistant", "curator", "[]"),
+            )
+            connection.execute(
+                "INSERT INTO conversations "
+                "(id, user_id, title, model, summary_through_sequence, pinned, archived) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (conversation_id, USER_ID, "Legacy chat", "test-model", 0, 0, 0),
+            )
+            connection.commit()
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("PRAGMA foreign_keys=ON")
+            tables = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
+            project_columns = {row[1] for row in connection.execute("PRAGMA table_info(projects)")}
+            conversation_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(conversations)")
+            }
+            profile_indexes = {
+                row[1] for row in connection.execute("PRAGMA index_list(provider_profiles)")
+            }
+            project_indexes = {row[1] for row in connection.execute("PRAGMA index_list(projects)")}
+            conversation_indexes = {
+                row[1] for row in connection.execute("PRAGMA index_list(conversations)")
+            }
+            project_fks = connection.execute("PRAGMA foreign_key_list(projects)").fetchall()
+            conversation_fks = connection.execute(
+                "PRAGMA foreign_key_list(conversations)"
+            ).fetchall()
+
+            connection.execute(
+                "INSERT INTO provider_profiles "
+                "(id, user_id, name, kind, base_url, api_key_encrypted, api_key_hint, "
+                "models, default_model, prices, enabled) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    profile_id,
+                    USER_ID,
+                    "Primary",
+                    "mock",
+                    None,
+                    "ciphertext",
+                    "1234",
+                    '["m1"]',
+                    "m1",
+                    "{}",
+                    1,
+                ),
+            )
+            connection.execute(
+                "UPDATE projects SET provider_profile_id = ? WHERE id = ?",
+                (profile_id, project_id),
+            )
+            connection.execute(
+                "UPDATE conversations SET provider_profile_id = ? WHERE id = ?",
+                (profile_id, conversation_id),
+            )
+            connection.commit()
+
+            linked_project = connection.execute(
+                "SELECT provider_profile_id FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()[0]
+            linked_chat = connection.execute(
+                "SELECT provider_profile_id FROM conversations WHERE id = ?",
+                (conversation_id,),
+            ).fetchone()[0]
+
+            connection.execute("DELETE FROM provider_profiles WHERE id = ?", (profile_id,))
+            connection.commit()
+            detached_project = connection.execute(
+                "SELECT provider_profile_id FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()[0]
+            detached_chat = connection.execute(
+                "SELECT provider_profile_id FROM conversations WHERE id = ?",
+                (conversation_id,),
+            ).fetchone()[0]
+
+        assert "provider_profiles" in tables
+        assert "provider_profile_id" in project_columns
+        assert "provider_profile_id" in conversation_columns
+        assert "ix_provider_profiles_user_id" in profile_indexes
+        assert "ix_projects_provider_profile_id" in project_indexes
+        assert "ix_conversations_provider_profile_id" in conversation_indexes
+        assert any(fk[2] == "provider_profiles" and fk[6] == "SET NULL" for fk in project_fks)
+        assert any(fk[2] == "provider_profiles" and fk[6] == "SET NULL" for fk in conversation_fks)
+        assert linked_project == profile_id
+        assert linked_chat == profile_id
+        assert detached_project is None
+        assert detached_chat is None
+
+        command.downgrade(config, "0006_tool_runs")
+
+        with sqlite3.connect(database_path) as connection:
+            tables = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
+            project_columns = {row[1] for row in connection.execute("PRAGMA table_info(projects)")}
+            conversation_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(conversations)")
+            }
+            remaining_projects = connection.execute("SELECT id FROM projects").fetchall()
+            remaining_chats = connection.execute("SELECT id FROM conversations").fetchall()
+
+        assert "provider_profiles" not in tables
+        assert "provider_profile_id" not in project_columns
+        assert "provider_profile_id" not in conversation_columns
+        assert remaining_projects == [(project_id,)]
+        assert remaining_chats == [(conversation_id,)]
+    finally:
+        get_settings.cache_clear()
+
+
 def test_0003_backfills_owner_and_repairs_summary(tmp_path, monkeypatch) -> None:
     database_path = tmp_path / "upgrade.db"
     monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ChatActionError } from '../components/chat/ChatActionError'
@@ -17,6 +17,7 @@ import { useConversation } from '../hooks/useConversation'
 import { useConversationActions } from '../hooks/useConversationActions'
 import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
+import { effectiveChatProvider } from '../lib/providers'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
 export function ChatPage(): JSX.Element {
@@ -24,7 +25,8 @@ export function ChatPage(): JSX.Element {
   const { conversationId } = useParams<{ conversationId: string }>()
   const navigate = useNavigate()
   const { openSidebar } = useShell()
-  const { models, modelsLoading, agents: catalogAgents, refreshConversations } = useWorkspace()
+  const { models, modelsLoading, agents: catalogAgents, providerProfiles, refreshConversations } =
+    useWorkspace()
   const { conversation, loading, error, reload, apply } = useConversation(conversationId)
   const projectState = useProject(conversation?.project_id ?? undefined)
   const messages = useMessages(conversationId)
@@ -38,6 +40,27 @@ export function ChatPage(): JSX.Element {
   const [draft, setDraft] = useState('')
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
+  const projectProvider = projectState.project?.provider ?? null
+  const chatProvider = effectiveChatProvider(
+    providerProfiles,
+    conversation?.provider_profile_id,
+    projectProvider,
+  )
+  const chatModels = useMemo(() => {
+    const base = chatProvider
+      ? chatProvider.models.map((model) => ({
+          id: model,
+          name: model,
+          provider: chatProvider.kind,
+        }))
+      : models
+    const current = conversation?.model
+    if (!current || base.some((model) => model.id === current)) {
+      return base
+    }
+    // Keep a legacy model selectable even if the chat's API no longer lists it.
+    return [{ id: current, name: current, provider: chatProvider?.kind ?? 'mock' }, ...base]
+  }, [chatProvider, conversation?.model, models])
 
   const scrollKey = [
     messages.items.length,
@@ -84,7 +107,10 @@ export function ChatPage(): JSX.Element {
     void stream.send({
       conversationId: conversation.id,
       content,
-      model: conversation.model,
+      // Let the server keep the chat's model and fall back when its provider
+      // profile was disabled or deleted. An explicit choice is already PATCHed
+      // into the conversation by the header.
+      model: '',
       sequence: lastSequence + 1,
       onSettled: refreshAfterStream,
     })
@@ -121,8 +147,9 @@ export function ChatPage(): JSX.Element {
     <div className="flex min-h-0 flex-1 flex-col">
       <ChatHeader
         conversation={conversation}
-        models={models}
-        modelsLoading={modelsLoading}
+        models={chatModels}
+        modelsLoading={chatProvider ? false : modelsLoading}
+        provider={chatProvider}
         projectAgents={projectState.project?.agents ?? []}
         catalogAgents={catalogAgents}
         streaming={stream.streaming}

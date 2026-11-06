@@ -5,6 +5,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.provider_profiles import ProviderProfileRead
+
 
 class PresetRead(BaseModel):
     key: str
@@ -36,6 +38,7 @@ class ProjectCreate(BaseModel):
     preset_key: str = Field(min_length=1, max_length=64)
     agent_keys: list[str] | None = None
     default_agent_key: str | None = Field(default=None, max_length=64)
+    provider_profile_id: uuid.UUID | None = None
 
     @field_validator("name")
     @classmethod
@@ -52,6 +55,7 @@ class ProjectUpdate(BaseModel):
     preset_key: str | None = Field(default=None, min_length=1, max_length=64)
     agent_keys: list[str] | None = None
     default_agent_key: str | None = Field(default=None, max_length=64)
+    provider_profile_id: uuid.UUID | None = None
 
     @field_validator("name")
     @classmethod
@@ -71,6 +75,7 @@ class ProjectRead(BaseModel):
     preset_key: str
     default_agent_key: str
     agent_keys: list[str]
+    provider_profile_id: uuid.UUID | None = None
     conversation_count: int
     created_at: datetime
     updated_at: datetime
@@ -79,6 +84,7 @@ class ProjectRead(BaseModel):
 class ProjectDetail(ProjectRead):
     preset: PresetRead
     agents: list[AgentRead]
+    provider: ProviderProfileRead | None = None
 
 
 class ProjectList(BaseModel):

@@ -1,0 +1,336 @@
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { providerProfilesApi } from '../../api/endpoints'
+import { toUserMessage } from '../../api/errors'
+import type {
+  ProviderKind,
+  ProviderProfile,
+  ProviderProfileCreate,
+} from '../../api/types'
+import { cn } from '../../lib/cn'
+import {
+  PROVIDER_KINDS,
+  parseModelsText,
+  parsePricesText,
+  providerKindKey,
+  serializePrices,
+} from '../../lib/providers'
+import { Button } from '../ui/Button'
+import { AlertIcon, KeyIcon } from '../ui/Icons'
+import { controlClassName, Input, Textarea } from '../ui/Input'
+import { Modal } from '../ui/Modal'
+
+interface ProviderProfileDialogProps {
+  open: boolean
+  profile: ProviderProfile | null
+  onClose: () => void
+  onSaved: () => void
+}
+
+interface FormErrors {
+  name: boolean
+  baseUrl: string | null
+  models: boolean
+  apiKey: boolean
+  prices: boolean
+}
+
+const EMPTY_ERRORS: FormErrors = {
+  name: false,
+  baseUrl: null,
+  models: false,
+  apiKey: false,
+  prices: false,
+}
+
+export function ProviderProfileDialog({
+  open,
+  profile,
+  onClose,
+  onSaved,
+}: ProviderProfileDialogProps): JSX.Element {
+  const { t } = useTranslation()
+  const formId = useId()
+  const isEdit = profile !== null
+  const [name, setName] = useState('')
+  const [kind, setKind] = useState<ProviderKind>('mock')
+  const [baseUrl, setBaseUrl] = useState('')
+  const [apiKey, setApiKey] = useState('')
+  const [modelsText, setModelsText] = useState('')
+  const [defaultModel, setDefaultModel] = useState('')
+  const [pricesText, setPricesText] = useState('')
+  const [enabled, setEnabled] = useState(true)
+  const [errors, setErrors] = useState<FormErrors>(EMPTY_ERRORS)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    setName(profile?.name ?? '')
+    setKind(profile?.kind ?? 'mock')
+    setBaseUrl(profile?.base_url ?? '')
+    setApiKey('')
+    setModelsText(profile ? profile.models.join('\n') : '')
+    setDefaultModel(profile?.default_model ?? '')
+    setPricesText(profile ? serializePrices(profile.prices) : '')
+    setEnabled(profile?.enabled ?? true)
+    setErrors(EMPTY_ERRORS)
+    setSubmitError(null)
+    setSubmitting(false)
+  }, [open, profile])
+
+  const models = useMemo(() => parseModelsText(modelsText), [modelsText])
+  const parsedPrices = useMemo(() => parsePricesText(pricesText), [pricesText])
+  const effectiveDefault = models.includes(defaultModel) ? defaultModel : models[0] ?? ''
+
+  useEffect(() => {
+    if (models.length > 0 && !models.includes(defaultModel)) {
+      setDefaultModel(models[0] ?? '')
+    }
+  }, [models, defaultModel])
+
+  function validate(): FormErrors {
+    const trimmedBase = baseUrl.trim()
+    let baseUrlError: string | null = null
+    if (kind === 'openai_compatible' && !trimmedBase) {
+      baseUrlError = t('providers.form.baseUrlRequired')
+    } else if (trimmedBase && !/^https?:\/\//i.test(trimmedBase)) {
+      baseUrlError = t('providers.form.baseUrlInvalid')
+    }
+    return {
+      name: name.trim().length === 0,
+      baseUrl: baseUrlError,
+      models: models.length === 0,
+      apiKey: kind !== 'mock' && apiKey.trim().length === 0 && !profile?.has_key,
+      prices: parsedPrices.invalid,
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    if (submitting) {
+      return
+    }
+    const nextErrors = validate()
+    setErrors(nextErrors)
+    setSubmitError(null)
+    if (
+      nextErrors.name ||
+      nextErrors.baseUrl ||
+      nextErrors.models ||
+      nextErrors.apiKey ||
+      nextErrors.prices
+    ) {
+      return
+    }
+    setSubmitting(true)
+    try {
+      const payload: ProviderProfileCreate = {
+        name: name.trim(),
+        kind,
+        base_url: baseUrl.trim() ? baseUrl.trim() : null,
+        models,
+        default_model: effectiveDefault,
+        prices: parsedPrices.prices,
+        enabled,
+      }
+      if (apiKey.trim()) {
+        payload.api_key = apiKey.trim()
+      }
+      if (profile) {
+        await providerProfilesApi.update(profile.id, payload)
+      } else {
+        await providerProfilesApi.create(payload)
+      }
+      onSaved()
+      onClose()
+    } catch (caught) {
+      setSubmitError(toUserMessage(caught))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => {
+        if (!submitting) {
+          onClose()
+        }
+      }}
+      title={isEdit ? t('providers.form.editTitle') : t('providers.form.createTitle')}
+      description={
+        isEdit ? t('providers.form.editDescription') : t('providers.form.createDescription')
+      }
+      size="lg"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={submitting}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" form={formId} variant="primary" loading={submitting}>
+            {isEdit ? t('providers.form.submitEdit') : t('providers.form.submitCreate')}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
+        <div className="flex items-start gap-2 rounded-xl border border-accent/15 bg-accent/[0.05] px-3 py-2.5">
+          <KeyIcon className="mt-0.5 h-4 w-4 shrink-0 text-accent-soft" />
+          <p className="text-xs leading-5 text-slate-400">{t('providers.keySecurity')}</p>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input
+            label={t('providers.form.nameLabel')}
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value)
+              setErrors((current) => ({ ...current, name: false }))
+            }}
+            placeholder={t('providers.form.namePlaceholder')}
+            maxLength={120}
+            autoComplete="off"
+            error={errors.name ? t('providers.form.nameRequired') : null}
+          />
+
+          <div className="space-y-1.5">
+            <label htmlFor={`${formId}-kind`} className="block text-sm font-medium text-slate-200">
+              {t('providers.form.kindLabel')}
+            </label>
+            <select
+              id={`${formId}-kind`}
+              value={kind}
+              onChange={(event) => {
+                setKind(event.target.value as ProviderKind)
+                setErrors((current) => ({ ...current, baseUrl: null, apiKey: false }))
+              }}
+              className={cn(controlClassName, 'h-11 py-0')}
+            >
+              {PROVIDER_KINDS.map((value) => (
+                <option key={value} value={value}>
+                  {t(providerKindKey(value))}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <Input
+          label={t('providers.form.baseUrlLabel')}
+          value={baseUrl}
+          onChange={(event) => {
+            setBaseUrl(event.target.value)
+            setErrors((current) => ({ ...current, baseUrl: null }))
+          }}
+          placeholder={t('providers.form.baseUrlPlaceholder')}
+          hint={t('providers.form.baseUrlHint')}
+          error={errors.baseUrl}
+          inputMode="url"
+          maxLength={500}
+          autoComplete="off"
+        />
+
+        <Input
+          label={t('providers.form.apiKeyLabel')}
+          type="password"
+          value={apiKey}
+          onChange={(event) => {
+            setApiKey(event.target.value)
+            setErrors((current) => ({ ...current, apiKey: false }))
+          }}
+          placeholder={
+            isEdit
+              ? t('providers.form.apiKeyEditPlaceholder')
+              : t('providers.form.apiKeyCreatePlaceholder')
+          }
+          hint={t('providers.form.apiKeyHint')}
+          error={errors.apiKey ? t('providers.form.apiKeyRequired') : null}
+          autoComplete="new-password"
+        />
+
+        <Textarea
+          label={t('providers.form.modelsLabel')}
+          value={modelsText}
+          onChange={(event) => {
+            setModelsText(event.target.value)
+            setErrors((current) => ({ ...current, models: false }))
+          }}
+          placeholder={t('providers.form.modelsPlaceholder')}
+          hint={t('providers.form.modelsHint')}
+          error={errors.models ? t('providers.form.modelsRequired') : null}
+          rows={4}
+          spellCheck={false}
+        />
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor={`${formId}-default-model`}
+            className="block text-sm font-medium text-slate-200"
+          >
+            {t('providers.form.defaultModelLabel')}
+          </label>
+          <select
+            id={`${formId}-default-model`}
+            value={effectiveDefault}
+            onChange={(event) => setDefaultModel(event.target.value)}
+            className={cn(controlClassName, 'h-11 py-0')}
+            disabled={models.length === 0}
+          >
+            {models.length === 0 ? (
+              <option value="">{t('providers.form.defaultModelEmpty')}</option>
+            ) : null}
+            {models.map((model) => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-slate-500">{t('providers.form.defaultModelHint')}</p>
+        </div>
+
+        <Textarea
+          label={t('providers.form.pricesLabel')}
+          value={pricesText}
+          onChange={(event) => {
+            setPricesText(event.target.value)
+            setErrors((current) => ({ ...current, prices: false }))
+          }}
+          placeholder={t('providers.form.pricesPlaceholder')}
+          hint={t('providers.form.pricesHint')}
+          error={errors.prices ? t('providers.form.pricesInvalid') : null}
+          rows={3}
+          spellCheck={false}
+        />
+
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-white/[0.06] bg-ink-950/40 px-3 py-2.5">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(event) => setEnabled(event.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-white/20 bg-ink-900 accent-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm text-slate-200">{t('providers.form.enabledLabel')}</span>
+            <span className="mt-0.5 block text-xs leading-5 text-slate-500">
+              {t('providers.form.enabledHint')}
+            </span>
+          </span>
+        </label>
+
+        {submitError ? (
+          <p
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+          >
+            <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{submitError}</span>
+          </p>
+        ) : null}
+      </form>
+    </Modal>
+  )
+}

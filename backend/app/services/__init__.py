@@ -27,6 +27,7 @@ from app.services.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
+    SecretsUnavailableError,
     ServiceError,
     ValidationError,
 )
@@ -39,6 +40,13 @@ from app.services.projects import (
     list_projects,
     update_project,
 )
+from app.services.provider_profiles import (
+    create_profile,
+    delete_profile,
+    list_profiles,
+    read_profile,
+    update_profile,
+)
 from app.services.search import search_messages
 from app.services.usage import usage_summary
 
@@ -49,14 +57,17 @@ __all__ = [
     "ForbiddenError",
     "NotFoundError",
     "PreparedChat",
+    "SecretsUnavailableError",
     "ServiceError",
     "ValidationError",
     "attach_tag",
     "create_conversation",
     "create_device",
+    "create_profile",
     "create_project",
     "create_tag",
     "delete_conversation",
+    "delete_profile",
     "delete_project",
     "delete_tag",
     "detach_tag",
@@ -66,12 +77,14 @@ __all__ = [
     "list_conversations",
     "list_devices",
     "list_messages",
+    "list_profiles",
     "list_projects",
     "list_tags",
     "login_user",
     "logout_user",
     "prepare_chat",
     "read_conversation",
+    "read_profile",
     "refresh_tokens",
     "register_user",
     "revoke_device",
@@ -80,6 +93,7 @@ __all__ = [
     "stream_reply",
     "total_message_count",
     "update_conversation",
+    "update_profile",
     "update_project",
     "update_tag",
     "usage_summary",

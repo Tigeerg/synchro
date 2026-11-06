@@ -8,7 +8,7 @@ from app.services.ai.base import (
     ToolCall,
     ToolSpec,
 )
-from app.services.ai.factory import create_provider
+from app.services.ai.factory import ProviderConfig, create_provider
 from app.services.ai.gemini_direct import GeminiDirectProvider
 from app.services.ai.mock import MockProvider
 from app.services.ai.openai_compatible import OpenAICompatibleProvider
@@ -20,6 +20,7 @@ __all__ = [
     "MockProvider",
     "OpenAICompatibleProvider",
     "ProviderChunk",
+    "ProviderConfig",
     "ProviderError",
     "ProviderMessage",
     "ProviderResult",

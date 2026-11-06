@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import JSON, Boolean, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
+
+class ProviderProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """An encrypted, user-owned API provider configuration.
+
+    The API key is stored as Fernet ciphertext and is never returned by the API.
+    ``api_key_hint`` is the only key material shown to the owner.
+    """
+
+    __tablename__ = "provider_profiles"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    api_key_hint: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    default_model: Mapped[str] = mapped_column(String(120), nullable=False)
+    prices: Mapped[dict[str, list[float]]] = mapped_column(JSON, nullable=False, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_provider_profiles_user_name"),)

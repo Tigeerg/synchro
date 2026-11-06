@@ -1,0 +1,310 @@
+from __future__ import annotations
+
+import math
+import uuid
+from datetime import UTC, datetime
+from urllib.parse import urlsplit
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.core.secrets import SecretsNotConfigured, encrypt_secret, secret_hint
+from app.models.provider_profile import ProviderProfile
+from app.models.user import User
+from app.schemas.provider_profiles import (
+    ProviderProfileCreate,
+    ProviderProfileRead,
+    ProviderProfileUpdate,
+)
+from app.services.errors import (
+    ConflictError,
+    NotFoundError,
+    SecretsUnavailableError,
+    ValidationError,
+)
+
+
+def profile_to_read(profile: ProviderProfile) -> ProviderProfileRead:
+    return ProviderProfileRead(
+        id=profile.id,
+        name=profile.name,
+        kind=profile.kind,
+        base_url=profile.base_url,
+        has_key=bool(profile.api_key_encrypted),
+        api_key_hint=profile.api_key_hint,
+        models=list(profile.models),
+        default_model=profile.default_model,
+        prices={
+            model: (float(pair[0]), float(pair[1]))
+            for model, pair in (profile.prices or {}).items()
+        },
+        enabled=profile.enabled,
+        created_at=profile.created_at,
+        updated_at=profile.updated_at,
+    )
+
+
+def _clean_models(models: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    for raw in models:
+        value = raw.strip()
+        if value and value not in cleaned:
+            cleaned.append(value)
+    if not cleaned:
+        raise ValidationError("models must contain at least one model")
+    return cleaned
+
+
+def _clean_prices(prices: dict[str, tuple[float, float]]) -> dict[str, list[float]]:
+    cleaned: dict[str, list[float]] = {}
+    for raw_model, pair in prices.items():
+        model = str(raw_model).strip()
+        if not model:
+            raise ValidationError("price model id cannot be empty")
+        try:
+            input_price = float(pair[0])
+            output_price = float(pair[1])
+        except (TypeError, ValueError, IndexError) as exc:
+            raise ValidationError(
+                "prices must map a model to [input, output] in RUB per 1M tokens"
+            ) from exc
+        if not (math.isfinite(input_price) and math.isfinite(output_price)):
+            raise ValidationError("prices must be finite numbers")
+        if input_price < 0 or output_price < 0:
+            raise ValidationError("prices cannot be negative")
+        cleaned[model] = [input_price, output_price]
+    return cleaned
+
+
+def _normalize_base_url(kind: str, base_url: str | None) -> str | None:
+    value = (base_url or "").strip()
+    if kind == "mock":
+        return None
+    if value:
+        parts = urlsplit(value)
+        if parts.scheme not in {"http", "https"} or not parts.netloc:
+            raise ValidationError("base_url must be a valid http(s) URL with a host")
+    value = value.rstrip("/")
+    if kind == "openai_compatible" and not value:
+        raise ValidationError("base_url is required for openai_compatible")
+    return value or None
+
+
+def _validate_default_model(default_model: str, models: list[str]) -> str:
+    value = default_model.strip()
+    if not value:
+        raise ValidationError("default_model is required")
+    if value not in models:
+        raise ValidationError(f"default_model must be one of the configured models: {value}")
+    return value
+
+
+def _encrypt_api_key(settings: Settings, value: str) -> str:
+    try:
+        return encrypt_secret(value, settings.secrets_key)
+    except SecretsNotConfigured as exc:
+        raise SecretsUnavailableError(str(exc)) from exc
+
+
+async def find_profile(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    profile_id: uuid.UUID | None,
+    *,
+    enabled_only: bool = False,
+) -> ProviderProfile | None:
+    if profile_id is None:
+        return None
+    conditions = [ProviderProfile.id == profile_id, ProviderProfile.user_id == user_id]
+    if enabled_only:
+        conditions.append(ProviderProfile.enabled.is_(True))
+    return await session.scalar(select(ProviderProfile).where(*conditions))
+
+
+async def get_owned_profile(
+    session: AsyncSession, user: User, profile_id: uuid.UUID
+) -> ProviderProfile:
+    profile = await find_profile(session, user.id, profile_id)
+    if profile is None:
+        raise NotFoundError("provider profile not found")
+    return profile
+
+
+async def _ensure_name_available(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    name: str,
+    *,
+    exclude_id: uuid.UUID | None = None,
+) -> None:
+    conditions = [ProviderProfile.user_id == user_id, ProviderProfile.name == name]
+    if exclude_id is not None:
+        conditions.append(ProviderProfile.id != exclude_id)
+    existing = await session.scalar(select(ProviderProfile.id).where(*conditions))
+    if existing is not None:
+        raise ConflictError("provider profile name already exists")
+
+
+async def list_profiles(session: AsyncSession, user: User) -> list[ProviderProfileRead]:
+    profiles = await session.scalars(
+        select(ProviderProfile)
+        .where(ProviderProfile.user_id == user.id)
+        .order_by(ProviderProfile.created_at.asc(), ProviderProfile.name.asc())
+    )
+    return [profile_to_read(profile) for profile in profiles]
+
+
+async def read_profile(
+    session: AsyncSession, user: User, profile_id: uuid.UUID
+) -> ProviderProfileRead:
+    return profile_to_read(await get_owned_profile(session, user, profile_id))
+
+
+async def create_profile(
+    session: AsyncSession,
+    settings: Settings,
+    user: User,
+    payload: ProviderProfileCreate,
+) -> ProviderProfileRead:
+    name = payload.name.strip()
+    await _ensure_name_available(session, user.id, name)
+
+    kind = payload.kind
+    base_url = _normalize_base_url(kind, payload.base_url)
+    models = _clean_models(payload.models)
+    default_model = _validate_default_model(payload.default_model, models)
+    prices = _clean_prices(payload.prices)
+
+    api_key = (payload.api_key or "").strip()
+    encrypted: str | None = None
+    hint: str | None = None
+    if kind != "mock" and not api_key:
+        raise ValidationError("api_key is required for this provider kind")
+    if api_key:
+        try:
+            encrypted = _encrypt_api_key(settings, api_key)
+            hint = secret_hint(api_key)
+        except SecretsUnavailableError:
+            if kind != "mock":
+                raise
+            # A mock profile never needs a key; without a master key just drop it.
+            encrypted = None
+            hint = None
+
+    profile = ProviderProfile(
+        user_id=user.id,
+        name=name,
+        kind=kind,
+        base_url=base_url,
+        api_key_encrypted=encrypted,
+        api_key_hint=hint,
+        models=models,
+        default_model=default_model,
+        prices=prices,
+        enabled=payload.enabled,
+    )
+    session.add(profile)
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise ConflictError("provider profile name already exists") from exc
+    await session.refresh(profile)
+    return profile_to_read(profile)
+
+
+async def update_profile(
+    session: AsyncSession,
+    settings: Settings,
+    user: User,
+    profile_id: uuid.UUID,
+    payload: ProviderProfileUpdate,
+) -> ProviderProfileRead:
+    profile = await get_owned_profile(session, user, profile_id)
+    data = payload.model_dump(exclude_unset=True)
+
+    if "name" in data:
+        if data["name"] is None:
+            raise ValidationError("name cannot be null")
+        name = data["name"]
+        if name != profile.name:
+            await _ensure_name_available(session, user.id, name, exclude_id=profile.id)
+    else:
+        name = profile.name
+
+    if "kind" in data:
+        if data["kind"] is None:
+            raise ValidationError("kind cannot be null")
+        kind = data["kind"]
+    else:
+        kind = profile.kind
+
+    base_source = data["base_url"] if "base_url" in data else profile.base_url
+    base_url = _normalize_base_url(kind, base_source)
+
+    if "models" in data:
+        if data["models"] is None:
+            raise ValidationError("models cannot be null")
+        models = _clean_models(data["models"])
+    else:
+        models = list(profile.models)
+
+    if "default_model" in data:
+        if data["default_model"] is None:
+            raise ValidationError("default_model cannot be null")
+        default_model = _validate_default_model(data["default_model"], models)
+    else:
+        default_model = _validate_default_model(profile.default_model, models)
+
+    if "prices" in data:
+        prices = _clean_prices(data["prices"] or {})
+    else:
+        prices = dict(profile.prices or {})
+
+    encrypted = profile.api_key_encrypted
+    hint = profile.api_key_hint
+    if "api_key" in data:
+        api_key = (data["api_key"] or "").strip()
+        if api_key:
+            try:
+                encrypted = _encrypt_api_key(settings, api_key)
+                hint = secret_hint(api_key)
+            except SecretsUnavailableError:
+                if kind != "mock":
+                    raise
+                encrypted = None
+                hint = None
+        elif kind != "mock":
+            raise ValidationError("api_key cannot be cleared for this provider kind")
+        else:
+            encrypted = None
+            hint = None
+    elif kind != "mock" and not encrypted:
+        raise ValidationError("api_key is required for this provider kind")
+
+    profile.name = name
+    profile.kind = kind
+    profile.base_url = base_url
+    profile.api_key_encrypted = encrypted
+    profile.api_key_hint = hint
+    profile.models = models
+    profile.default_model = default_model
+    profile.prices = prices
+    if data.get("enabled") is not None:
+        profile.enabled = bool(data["enabled"])
+    profile.updated_at = datetime.now(UTC)
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise ConflictError("provider profile name already exists") from exc
+    await session.refresh(profile)
+    return profile_to_read(profile)
+
+
+async def delete_profile(session: AsyncSession, user: User, profile_id: uuid.UUID) -> None:
+    profile = await get_owned_profile(session, user, profile_id)
+    await session.delete(profile)
+    await session.commit()

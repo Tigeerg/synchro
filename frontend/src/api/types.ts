@@ -32,6 +32,8 @@ export interface RegisterRequest {
   locale?: SupportedLocale
 }
 
+export type ProviderKind = 'mock' | 'openai_compatible' | 'gemini_direct' | 'anthropic_direct'
+
 export interface Model {
   id: string
   name: string
@@ -40,9 +42,41 @@ export interface Model {
 
 export interface ModelList {
   default_model: string
-  provider: 'mock' | 'openai_compatible' | 'gemini_direct' | 'anthropic_direct' | string
+  provider: ProviderKind
   models: Model[]
 }
+
+export interface ProviderProfile {
+  id: string
+  name: string
+  kind: ProviderKind
+  base_url: string | null
+  has_key: boolean
+  api_key_hint: string | null
+  models: string[]
+  default_model: string
+  prices: Record<string, [number, number]>
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface ProviderProfileList {
+  items: ProviderProfile[]
+}
+
+export interface ProviderProfileCreate {
+  name: string
+  kind: ProviderKind
+  base_url?: string | null
+  api_key?: string
+  models: string[]
+  default_model: string
+  prices?: Record<string, [number, number]>
+  enabled?: boolean
+}
+
+export type ProviderProfileUpdate = Partial<ProviderProfileCreate>
 
 export interface Preset {
   key: string
@@ -107,6 +141,7 @@ export interface Project {
   preset_key: string
   default_agent_key: string
   agent_keys: string[]
+  provider_profile_id: string | null
   conversation_count: number
   created_at: string
   updated_at: string
@@ -115,6 +150,7 @@ export interface Project {
 export interface ProjectDetail extends Project {
   preset: Preset
   agents: Agent[]
+  provider: ProviderProfile | null
 }
 
 export interface ProjectList {
@@ -127,6 +163,7 @@ export interface ProjectCreate {
   preset_key: string
   agent_keys?: string[]
   default_agent_key?: string
+  provider_profile_id?: string | null
 }
 
 export type ProjectUpdate = Partial<ProjectCreate>
@@ -154,6 +191,7 @@ export interface Conversation {
   project_id: string | null
   agent_key: string | null
   project_name: string | null
+  provider_profile_id: string | null
   created_at: string
   updated_at: string
 }

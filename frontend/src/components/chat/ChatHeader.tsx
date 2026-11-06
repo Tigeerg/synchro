@@ -1,10 +1,18 @@
 import { useTranslation } from 'react-i18next'
-import type { Agent, Conversation, Model, UpdateConversationRequest } from '../../api/types'
+import type {
+  Agent,
+  Conversation,
+  Model,
+  ProviderProfile,
+  UpdateConversationRequest,
+} from '../../api/types'
 import { cn } from '../../lib/cn'
+import { providerKindKey } from '../../lib/providers'
 import { Button } from '../ui/Button'
 import {
   ArchiveIcon,
   BookIcon,
+  GlobeIcon,
   MenuIcon,
   PinIcon,
   TagIcon,
@@ -19,6 +27,7 @@ interface ChatHeaderProps {
   conversation: Conversation
   models: Model[]
   modelsLoading: boolean
+  provider: ProviderProfile | null
   projectAgents: Agent[]
   catalogAgents: Agent[]
   streaming: boolean
@@ -34,6 +43,7 @@ export function ChatHeader({
   conversation,
   models,
   modelsLoading,
+  provider,
   projectAgents,
   catalogAgents,
   streaming,
@@ -121,17 +131,32 @@ export function ChatHeader({
       </div>
 
       <div className="flex items-center gap-2 overflow-x-auto px-3 pb-2 no-scrollbar sm:px-5">
-        {conversation.project_id && conversation.project_name ? (
+        {conversation.project_id ? (
           <>
-            <ChatProjectBadges
-              projectId={conversation.project_id}
-              projectName={conversation.project_name}
-              agentKey={conversation.agent_key}
-              agents={projectAgents}
-              catalogAgents={catalogAgents}
-              disabled={streaming}
-              onAgentChange={(agentKey) => void onPatch({ agent_key: agentKey })}
-            />
+            {conversation.project_name ? (
+              <ChatProjectBadges
+                projectId={conversation.project_id}
+                projectName={conversation.project_name}
+                agentKey={conversation.agent_key}
+                agents={projectAgents}
+                catalogAgents={catalogAgents}
+                disabled={streaming}
+                onAgentChange={(agentKey) => void onPatch({ agent_key: agentKey })}
+              />
+            ) : null}
+            {provider ? (
+              <span
+                className="inline-flex max-w-[160px] shrink-0 items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-300"
+                aria-label={t('chat.providerAria', { name: provider.name })}
+                title={t('chat.providerTitle', {
+                  name: provider.name,
+                  kind: t(providerKindKey(provider.kind)),
+                })}
+              >
+                <GlobeIcon className="h-3 w-3 shrink-0" />
+                <span className="truncate">{provider.name}</span>
+              </span>
+            ) : null}
             <span className="h-4 w-px shrink-0 bg-white/10" aria-hidden="true" />
           </>
         ) : null}

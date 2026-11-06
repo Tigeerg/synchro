@@ -1,19 +1,26 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import type { Agent, Preset, Project } from '../../api/types'
+import type { Agent, Preset, Project, ProviderProfile } from '../../api/types'
 import { formatNumber } from '../../lib/format'
-import { FolderIcon } from '../ui/Icons'
+import { FolderIcon, GlobeIcon } from '../ui/Icons'
 import { AgentChips } from './AgentChips'
 
 interface ProjectCardProps {
   project: Project
   presets: Preset[]
   agents: Agent[]
+  providerProfiles: ProviderProfile[]
 }
 
-export function ProjectCard({ project, presets, agents }: ProjectCardProps): JSX.Element {
+export function ProjectCard({
+  project,
+  presets,
+  agents,
+  providerProfiles,
+}: ProjectCardProps): JSX.Element {
   const { t } = useTranslation()
   const preset = presets.find((item) => item.key === project.preset_key)
+  const provider = providerProfiles.find((item) => item.id === project.provider_profile_id)
 
   return (
     <Link
@@ -29,6 +36,10 @@ export function ProjectCard({ project, presets, agents }: ProjectCardProps): JSX
           <h2 className="truncate text-sm font-semibold text-slate-100">{project.name}</h2>
           <p className="mt-0.5 truncate text-[11px] text-slate-500">
             {preset?.name ?? project.preset_key}
+          </p>
+          <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-slate-400">
+            <GlobeIcon className="h-3 w-3 shrink-0" />
+            <span className="truncate">{provider?.name ?? t('project.apiDefault')}</span>
           </p>
         </div>
         <span className="shrink-0 rounded-lg bg-white/[0.04] px-2 py-1 text-[10px] text-slate-400">

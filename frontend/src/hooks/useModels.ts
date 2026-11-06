@@ -23,7 +23,7 @@ export function useModels(): ModelsState {
     setLoading(true)
     setError(null)
     try {
-      const data = await modelsApi.list(signal)
+      const data = await modelsApi.list(undefined, signal)
       setModels(data.models)
       setDefaultModel(data.default_model)
       setProvider(data.provider)

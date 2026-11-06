@@ -7,6 +7,7 @@ from app.api.routes import (
     health,
     models,
     projects,
+    provider_profiles,
     search,
     skills,
     tags,
@@ -20,6 +21,7 @@ api_router.include_router(auth.router)
 api_router.include_router(models.router)
 api_router.include_router(conversations.router)
 api_router.include_router(projects.router)
+api_router.include_router(provider_profiles.router)
 api_router.include_router(tags.router)
 api_router.include_router(search.router)
 api_router.include_router(usage.router)

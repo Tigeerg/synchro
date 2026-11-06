@@ -23,6 +23,11 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     preset_key: Mapped[str] = mapped_column(String(64), nullable=False)
     default_agent_key: Mapped[str] = mapped_column(String(64), nullable=False)
     agent_keys: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    provider_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("provider_profiles.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
 
     conversations: Mapped[list[Conversation]] = relationship(
         back_populates="project",

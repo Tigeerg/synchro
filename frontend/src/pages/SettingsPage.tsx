@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { API_BASE_URL } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { DeviceKeys } from '../components/settings/DeviceKeys'
+import { ProviderProfilesSection } from '../components/settings/ProviderProfilesSection'
 import { UsagePanel } from '../components/settings/UsagePanel'
 import { useShell } from '../components/layout/ShellContext'
 import { Button } from '../components/ui/Button'
@@ -68,6 +69,7 @@ export function SettingsPage(): JSX.Element {
           </div>
 
           <UsagePanel />
+          <ProviderProfilesSection />
           <DeviceKeys />
 
           <section

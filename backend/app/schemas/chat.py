@@ -64,6 +64,7 @@ class ConversationRead(BaseModel):
     project_id: uuid.UUID | None = None
     agent_key: str | None = None
     project_name: str | None = None
+    provider_profile_id: uuid.UUID | None = None
 
 
 class ConversationCreate(BaseModel):

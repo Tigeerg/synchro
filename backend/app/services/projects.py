@@ -25,7 +25,9 @@ from app.schemas.projects import (
     ProjectRead,
     ProjectUpdate,
 )
+from app.schemas.provider_profiles import ProviderProfileRead
 from app.services.errors import NotFoundError, ValidationError
+from app.services.provider_profiles import find_profile, get_owned_profile, profile_to_read
 
 
 def preset_to_read(preset: Preset) -> PresetRead:
@@ -99,6 +101,7 @@ def project_to_read(project: Project, conversation_count: int) -> ProjectRead:
         preset_key=project.preset_key,
         default_agent_key=project.default_agent_key,
         agent_keys=list(project.agent_keys),
+        provider_profile_id=project.provider_profile_id,
         conversation_count=conversation_count,
         created_at=project.created_at,
         updated_at=project.updated_at,
@@ -126,7 +129,11 @@ async def get_owned_project(session: AsyncSession, user: User, project_id: uuid.
     return project
 
 
-def _detail(project: Project, conversation_count: int) -> ProjectDetail:
+def _detail(
+    project: Project,
+    conversation_count: int,
+    provider: ProviderProfileRead | None,
+) -> ProjectDetail:
     preset = get_preset(project.preset_key)
     if preset is None:
         raise RuntimeError(
@@ -145,11 +152,14 @@ def _detail(project: Project, conversation_count: int) -> ProjectDetail:
         **project_to_read(project, conversation_count).model_dump(),
         preset=preset_to_read(preset),
         agents=agents,
+        provider=provider,
     )
 
 
 async def project_detail(session: AsyncSession, project: Project) -> ProjectDetail:
-    return _detail(project, await _conversation_count(session, project.id))
+    profile = await find_profile(session, project.user_id, project.provider_profile_id)
+    provider = profile_to_read(profile) if profile is not None else None
+    return _detail(project, await _conversation_count(session, project.id), provider)
 
 
 async def create_project(
@@ -160,6 +170,10 @@ async def create_project(
         raise ValidationError(f"unknown preset key: {payload.preset_key}")
 
     keys, default = _resolve_agent_keys(preset, payload.agent_keys, payload.default_agent_key)
+    if payload.provider_profile_id is not None:
+        profile = await get_owned_profile(session, user, payload.provider_profile_id)
+        if not profile.enabled:
+            raise ValidationError("provider profile is disabled")
     project = Project(
         user_id=user.id,
         name=payload.name.strip(),
@@ -167,6 +181,7 @@ async def create_project(
         preset_key=preset.key,
         default_agent_key=default,
         agent_keys=keys,
+        provider_profile_id=payload.provider_profile_id,
     )
     session.add(project)
     await session.commit()
@@ -211,6 +226,18 @@ async def update_project(
         project.name = data["name"].strip()
     if "description" in data:
         project.description = data["description"]
+    if "provider_profile_id" in data:
+        provider_profile_id = data["provider_profile_id"]
+        if provider_profile_id is not None:
+            profile = await get_owned_profile(session, user, provider_profile_id)
+            # Keep an already attached disabled profile editable, but never
+            # attach a different disabled one.
+            if not profile.enabled and provider_profile_id != project.provider_profile_id:
+                raise ValidationError("provider profile is disabled")
+        # Changing the provider intentionally leaves existing conversations alone:
+        # each chat keeps the profile snapshot it was created with, while new chats
+        # pick up the project's current profile.
+        project.provider_profile_id = provider_profile_id
 
     preset_changed = data.get("preset_key") is not None and data["preset_key"] != project.preset_key
     preset = get_preset(project.preset_key)

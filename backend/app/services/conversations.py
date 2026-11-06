@@ -23,6 +23,7 @@ from app.schemas.chat import (
 from app.services.errors import ConflictError, NotFoundError, ValidationError
 from app.services.like import contains_pattern
 from app.services.projects import get_owned_project
+from app.services.provider_resolution import resolve_conversation_profile, resolve_project_profile
 
 MAX_PAGE_SIZE = 100
 
@@ -53,6 +54,7 @@ def conversation_to_read(conversation: Conversation, message_count: int) -> Conv
         project_id=conversation.project_id,
         agent_key=conversation.agent_key,
         project_name=project.name if project is not None else None,
+        provider_profile_id=conversation.provider_profile_id,
     )
 
 
@@ -72,8 +74,13 @@ def compose_project_prompt(project: Project, agent_key: str) -> str:
     return build_system_prompt(preset, agent)
 
 
-def validate_model(settings: Settings, model: str) -> str:
-    if model not in settings.model_list:
+def validate_model(
+    settings: Settings,
+    model: str,
+    allowed_models: list[str] | None = None,
+) -> str:
+    candidates = settings.model_list if allowed_models is None else allowed_models
+    if model not in candidates:
         raise ConflictError(f"model is not available: {model}")
     return model
 
@@ -118,11 +125,10 @@ async def read_conversation(session: AsyncSession, conversation: Conversation) -
 async def create_conversation(
     session: AsyncSession, settings: Settings, user: User, payload: ConversationCreate
 ) -> ConversationRead:
-    model = validate_model(settings, payload.model or settings.default_model)
-
     project: Project | None = None
     agent_key = payload.agent_key
     system_prompt = payload.system_prompt
+    profile = None
     if payload.project_id is not None:
         project = await get_owned_project(session, user, payload.project_id)
         if agent_key is None:
@@ -132,8 +138,18 @@ async def create_conversation(
         # Project chats always run on the preset + role prompt. A custom
         # system prompt would silently bypass the project rules.
         system_prompt = compose_project_prompt(project, agent_key)
+        # Snapshot the project's active provider into the chat. A later project
+        # switch must not change how this conversation behaves.
+        profile = await resolve_project_profile(session, user, project)
     elif agent_key is not None:
         raise ValidationError("agent_key requires project_id")
+
+    default_model = profile.default_model if profile is not None else settings.default_model
+    model = validate_model(
+        settings,
+        payload.model or default_model,
+        list(profile.models) if profile is not None else None,
+    )
 
     conversation = Conversation(
         user_id=user.id,
@@ -142,6 +158,7 @@ async def create_conversation(
         system_prompt=system_prompt,
         project_id=project.id if project is not None else None,
         agent_key=agent_key,
+        provider_profile_id=profile.id if profile is not None else None,
     )
     session.add(conversation)
     await session.commit()
@@ -209,7 +226,12 @@ async def update_conversation(
 ) -> ConversationRead:
     data = payload.model_dump(exclude_unset=True)
     if "model" in data and data["model"] is not None:
-        data["model"] = validate_model(settings, data["model"])
+        profile = await resolve_conversation_profile(session, conversation)
+        data["model"] = validate_model(
+            settings,
+            data["model"],
+            list(profile.models) if profile is not None else None,
+        )
     if "agent_key" in data and data["agent_key"] is None:
         data.pop("agent_key")
     if conversation.project_id is not None:

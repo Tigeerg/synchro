@@ -26,7 +26,7 @@ export function ProjectPage(): JSX.Element {
   const { t } = useTranslation()
   const { projectId } = useParams<{ projectId: string }>()
   const navigate = useNavigate()
-  const { defaultModel, refreshConversations, presets, agents } = useWorkspace()
+  const { defaultModel, refreshConversations, presets, agents, providerProfiles } = useWorkspace()
   const { project, loading, error, reload, apply } = useProject(projectId)
   const conversations = useConversations({ ...EMPTY_FILTERS, projectId: projectId ?? '' })
   const [agentKey, setAgentKey] = useState('')
@@ -50,8 +50,9 @@ export function ProjectPage(): JSX.Element {
     setCreating(true)
     setCreateError(null)
     try {
+      const model = project.provider?.enabled ? project.provider.default_model : defaultModel
       const created = await conversationsApi.create({
-        ...(defaultModel ? { model: defaultModel } : {}),
+        ...(model ? { model } : {}),
         project_id: project.id,
         ...(agentKey ? { agent_key: agentKey } : {}),
       })
@@ -161,6 +162,7 @@ export function ProjectPage(): JSX.Element {
         open={editOpen}
         presets={presets}
         agents={agents}
+        providerProfiles={providerProfiles}
         project={project}
         onClose={() => setEditOpen(false)}
         onSaved={(saved) => {

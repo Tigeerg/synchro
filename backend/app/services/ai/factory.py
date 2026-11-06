@@ -1,14 +1,77 @@
 from __future__ import annotations
 
-from app.core.config import Settings
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from app.core.config import DEFAULT_AI_BASE_URLS, Settings
 from app.services.ai.anthropic_direct import AnthropicDirectProvider
-from app.services.ai.base import ChatProvider
+from app.services.ai.base import ChatProvider, ProviderError
 from app.services.ai.gemini_direct import GeminiDirectProvider
 from app.services.ai.mock import MockProvider
 from app.services.ai.openai_compatible import OpenAICompatibleProvider
 
 
-def create_provider(settings: Settings) -> ChatProvider:
+@dataclass(frozen=True)
+class ProviderConfig:
+    """Provider settings resolved from a stored profile instead of the environment."""
+
+    kind: str
+    base_url: str | None
+    api_key: str | None
+    models: Sequence[str]
+    default_model: str
+    prices: Mapping[str, Sequence[float]]
+
+
+def _resolved_base_url(kind: str, base_url: str | None) -> str:
+    value = (base_url or "").strip().rstrip("/")
+    if value:
+        return value
+    default = DEFAULT_AI_BASE_URLS.get(kind, "")
+    if not default:
+        raise ProviderError("AI provider base URL is not configured")
+    return default
+
+
+def _from_config(settings: Settings, config: ProviderConfig) -> ChatProvider:
+    if config.kind == "mock":
+        return MockProvider()
+    if config.kind == "openai_compatible":
+        return OpenAICompatibleProvider(
+            api_key=config.api_key,
+            base_url=_resolved_base_url(config.kind, config.base_url),
+            timeout_seconds=settings.ai_request_timeout_seconds,
+            max_output_tokens=settings.ai_max_output_tokens,
+            prices=config.prices,
+        )
+    if config.kind == "gemini_direct":
+        return GeminiDirectProvider(
+            api_key=config.api_key,
+            base_url=_resolved_base_url(config.kind, config.base_url),
+            timeout_seconds=settings.ai_request_timeout_seconds,
+            max_output_tokens=settings.ai_max_output_tokens,
+            prices=config.prices,
+        )
+    if config.kind == "anthropic_direct":
+        return AnthropicDirectProvider(
+            api_key=config.api_key,
+            base_url=_resolved_base_url(config.kind, config.base_url),
+            timeout_seconds=settings.ai_request_timeout_seconds,
+            max_output_tokens=settings.ai_max_output_tokens,
+            prices=config.prices,
+        )
+    raise ProviderError(f"unsupported AI provider kind: {config.kind}")
+
+
+def create_provider(settings: Settings, config: ProviderConfig | None = None) -> ChatProvider:
+    """Build a provider from the environment, or from a stored profile config.
+
+    ``config=None`` keeps the original environment-driven behaviour exactly.
+    """
+
+    if config is not None:
+        return _from_config(settings, config)
+
     if settings.ai_provider == "openai_compatible":
         return OpenAICompatibleProvider(
             api_key=settings.ai_api_key_value,

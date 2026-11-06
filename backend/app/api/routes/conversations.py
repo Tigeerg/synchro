@@ -36,6 +36,7 @@ from app.services.conversations import (
 )
 from app.services.memory import run_auto_summary
 from app.services.messages import list_messages
+from app.services.provider_resolution import resolve_conversation_provider
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -171,10 +172,18 @@ async def stream_message(
     provider: ChatProvider = Depends(get_provider),
 ) -> StreamingResponse:
     conversation = await get_owned_conversation(session, user, conversation_id)
-    prepared = await prepare_chat(session, settings, conversation, payload)
+    resolved = await resolve_conversation_provider(session, settings, conversation, provider)
+    prepared = await prepare_chat(
+        session,
+        settings,
+        conversation,
+        payload,
+        allowed_models=resolved.allowed_models,
+        default_model=resolved.default_model,
+    )
 
     async def event_stream():
-        async for event in stream_reply(session, provider, conversation, prepared, user):
+        async for event in stream_reply(session, resolved.provider, conversation, prepared, user):
             if await request.is_disconnected():
                 break
             data = json.dumps(event.data, ensure_ascii=False)
@@ -185,7 +194,7 @@ async def stream_message(
         background = BackgroundTask(
             run_auto_summary,
             request.app.state.db,
-            provider,
+            resolved.provider,
             settings,
             conversation.id,
         )

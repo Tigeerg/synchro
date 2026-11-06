@@ -2,9 +2,10 @@ import { useTranslation } from 'react-i18next'
 import type { ProjectDetail } from '../../api/types'
 import { formatNumber } from '../../lib/format'
 import { resolveProjectSkills } from '../../lib/skills'
+import { providerKindKey } from '../../lib/providers'
 import { useWorkspace } from '../../workspace/WorkspaceContext'
 import { Button } from '../ui/Button'
-import { BookIcon, PencilIcon } from '../ui/Icons'
+import { BookIcon, GlobeIcon, PencilIcon } from '../ui/Icons'
 import { AgentChips } from './AgentChips'
 
 interface ProjectOverviewProps {
@@ -54,7 +55,7 @@ export function ProjectOverview({ project, onEdit }: ProjectOverviewProps): JSX.
         ) : null}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <section
           aria-labelledby="project-preset-title"
           className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5"
@@ -82,6 +83,26 @@ export function ProjectOverview({ project, onEdit }: ProjectOverviewProps): JSX.
             agents={project.agents}
             defaultKey={project.default_agent_key}
           />
+        </section>
+
+        <section
+          aria-labelledby="project-api-title"
+          className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5"
+        >
+          <div className="flex items-center gap-2">
+            <GlobeIcon className="h-4 w-4 text-accent-soft" />
+            <h2 id="project-api-title" className="text-sm font-semibold text-slate-100">
+              {t('project.apiTitle')}
+            </h2>
+          </div>
+          <p className="mt-3 text-sm font-medium text-slate-200">
+            {project.provider?.name ?? t('project.apiDefault')}
+          </p>
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            {project.provider
+              ? t(providerKindKey(project.provider.kind))
+              : t('project.apiDefaultHint')}
+          </p>
         </section>
       </div>
 

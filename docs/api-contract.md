@@ -43,7 +43,49 @@ registration returns `403`.
 
 ## Models
 
-`GET /models` → `{ default_model: string; provider: "mock" | "openai_compatible" | "gemini_direct" | "anthropic_direct"; models: Model[] }`
+`GET /models?provider_profile_id=<uuid>` → `{ default_model: string; provider: "mock" | "openai_compatible" | "gemini_direct" | "anthropic_direct"; models: Model[] }`
+
+Without `provider_profile_id` the server default provider is returned. With an owned profile
+id, the profile's models/default model are returned.
+
+## Provider profiles
+
+```ts
+type ProviderKind = "mock" | "openai_compatible" | "gemini_direct" | "anthropic_direct";
+type ProviderProfile = {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  base_url: string | null;
+  has_key: boolean;
+  api_key_hint: string | null;
+  models: string[];
+  default_model: string;
+  prices: Record<string, [number, number]>;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+};
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/provider-profiles` | — | `{items: ProviderProfile[]}` |
+| POST | `/provider-profiles` | `ProviderProfileInput` | `201 ProviderProfile` |
+| GET | `/provider-profiles/{id}` | — | `ProviderProfile` |
+| PATCH | `/provider-profiles/{id}` | `Partial<ProviderProfileInput>` | `ProviderProfile` |
+| DELETE | `/provider-profiles/{id}` | — | `204` |
+
+`ProviderProfileInput` has `name`, `kind`, optional `base_url`, `api_key`, `prices`,
+`enabled`, plus required `models` and `default_model`. The full API key is never returned:
+only `has_key` and `api_key_hint`. Omitted `api_key` on PATCH keeps the stored key; a
+non-empty value replaces it; an empty value clears it for `mock` only.
+
+`base_url` is required for `openai_compatible` and must be `http(s)`. Models are unique and
+must contain `default_model`. Deleting a profile clears `provider_profile_id` on projects and
+conversations; they fall back to the project/global provider.
+
+## Projects
 
 `provider` — вид провайдера, а не название компании. Новые прямые адаптеры добавляют
 значения в этот список без изменения остальных полей.
@@ -88,17 +130,23 @@ type Project = {
   preset_key: string;
   default_agent_key: string;
   agent_keys: string[];
+  provider_profile_id: string | null;
   conversation_count: number;
   created_at: string;
   updated_at: string;
 };
-type ProjectDetail = Project & { preset: Preset; agents: Agent[] };
+type ProjectDetail = Project & {
+  preset: Preset;
+  agents: Agent[];
+  provider: ProviderProfile | null;
+};
 type ProjectCreate = {
   name: string;
   description?: string | null;
   preset_key: string;
   agent_keys?: string[];
   default_agent_key?: string;
+  provider_profile_id?: string | null;
 };
 ```
 
@@ -135,6 +183,7 @@ type Conversation = {
   project_id: string | null;
   agent_key: string | null;
   project_name: string | null;
+  provider_profile_id: string | null;
   created_at: string;
   updated_at: string;
 };

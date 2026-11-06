@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.4.0"
+    version: str = "0.5.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     access_token_minutes: int = 30
     refresh_token_days: int = 30
     allow_registration: bool = False
+    # Master key for encrypting provider API keys at rest. Optional so a demo
+    # deployment can still run with the mock provider; endpoints that need to
+    # store or read a real key return a clear error when it is missing.
+    secrets_key: SecretStr | None = None
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )

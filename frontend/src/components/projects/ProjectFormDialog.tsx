@@ -2,9 +2,17 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { projectsApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
-import type { Agent, Preset, ProjectCreate, ProjectDetail, ProjectUpdate } from '../../api/types'
+import type {
+  Agent,
+  Preset,
+  ProjectCreate,
+  ProjectDetail,
+  ProjectUpdate,
+  ProviderProfile,
+} from '../../api/types'
 import { cn } from '../../lib/cn'
 import { presetAgentSelection } from '../../lib/projects'
+import { selectableProviderProfiles } from '../../lib/providers'
 import { Button } from '../ui/Button'
 import { controlClassName, Input, Textarea } from '../ui/Input'
 import { Modal } from '../ui/Modal'
@@ -14,6 +22,7 @@ interface ProjectFormDialogProps {
   open: boolean
   presets: Preset[]
   agents: Agent[]
+  providerProfiles: ProviderProfile[]
   project?: ProjectDetail | null
   onClose: () => void
   onSaved: (project: ProjectDetail) => void
@@ -23,6 +32,7 @@ export function ProjectFormDialog({
   open,
   presets,
   agents,
+  providerProfiles,
   project = null,
   onClose,
   onSaved,
@@ -35,6 +45,7 @@ export function ProjectFormDialog({
   const [presetKey, setPresetKey] = useState('')
   const [selectedAgentKeys, setSelectedAgentKeys] = useState<string[]>([])
   const [defaultAgentKey, setDefaultAgentKey] = useState('')
+  const [providerProfileId, setProviderProfileId] = useState('')
   const [nameError, setNameError] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -50,6 +61,7 @@ export function ProjectFormDialog({
       setPresetKey(project.preset_key)
       setSelectedAgentKeys(project.agent_keys)
       setDefaultAgentKey(project.default_agent_key)
+      setProviderProfileId(project.provider_profile_id ?? '')
     } else {
       const preset = presets[0]
       const selection = presetAgentSelection(preset)
@@ -58,6 +70,7 @@ export function ProjectFormDialog({
       setPresetKey(preset?.key ?? '')
       setSelectedAgentKeys(selection.agentKeys)
       setDefaultAgentKey(selection.defaultAgentKey)
+      setProviderProfileId('')
     }
     setNameError(false)
     setFormError(null)
@@ -111,6 +124,7 @@ export function ProjectFormDialog({
       preset_key: presetKey,
       agent_keys: selectedAgentKeys,
       default_agent_key: defaultAgentKey || selectedAgentKeys[0],
+      provider_profile_id: providerProfileId || null,
     }
     try {
       const saved = project
@@ -127,6 +141,16 @@ export function ProjectFormDialog({
 
   const canSubmit =
     !submitting && name.trim().length > 0 && Boolean(presetKey) && selectedAgentKeys.length > 0
+  const selectableProviders = selectableProviderProfiles(
+    providerProfiles,
+    project?.provider_profile_id,
+  )
+  const providerOptions =
+    providerProfileId &&
+    !selectableProviders.some((profile) => profile.id === providerProfileId) &&
+    project?.provider
+      ? [...selectableProviders, project.provider]
+      : selectableProviders
 
   return (
     <Modal
@@ -196,6 +220,31 @@ export function ProjectFormDialog({
             ))}
           </select>
           <p className="text-xs text-slate-500">{t('projects.create.presetHint')}</p>
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor={`${formId}-provider`}
+            className="block text-sm font-medium text-slate-200"
+          >
+            {t('projects.create.providerLabel')}
+          </label>
+          <select
+            id={`${formId}-provider`}
+            value={providerProfileId}
+            onChange={(event) => setProviderProfileId(event.target.value)}
+            className={cn(controlClassName, 'h-11 py-0')}
+          >
+            <option value="">{t('projects.create.providerDefault')}</option>
+            {providerOptions.map((profile) => (
+              <option key={profile.id} value={profile.id}>
+                {profile.enabled
+                  ? profile.name
+                  : `${profile.name} (${t('providers.disabled')})`}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-slate-500">{t('projects.create.providerHint')}</p>
         </div>
 
         <ProjectAgentPicker

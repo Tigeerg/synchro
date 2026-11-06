@@ -66,12 +66,22 @@ async def prepare_chat(
     settings: Settings,
     conversation: Conversation,
     payload: ChatRequest,
+    *,
+    allowed_models: list[str] | None = None,
+    default_model: str | None = None,
 ) -> PreparedChat:
     if len(payload.content) > settings.max_message_chars:
         raise PayloadTooLargeError(
             f"message is longer than {settings.max_message_chars} characters"
         )
-    model = validate_model(settings, payload.model or conversation.model)
+    requested = payload.model or conversation.model
+    if payload.model is None:
+        candidates = settings.model_list if allowed_models is None else allowed_models
+        if requested not in candidates:
+            # The conversation may reference a profile that was disabled or
+            # deleted; fall back to that scope's default instead of failing.
+            requested = default_model or (candidates[0] if candidates else requested)
+    model = validate_model(settings, requested, allowed_models)
     if conversation.model != model:
         conversation.model = model
 

@@ -17,7 +17,14 @@ export function ProjectsPage(): JSX.Element {
   const navigate = useNavigate()
   const { openSidebar } = useShell()
   const { items, loading, error, refresh } = useProjects()
-  const { presets, agents, catalogLoading, catalogError, refreshCatalog } = useWorkspace()
+  const {
+    presets,
+    agents,
+    providerProfiles,
+    catalogLoading,
+    catalogError,
+    refreshCatalog,
+  } = useWorkspace()
   const [createOpen, setCreateOpen] = useState(false)
 
   const canCreate = presets.length > 0 && agents.length > 0 && !catalogLoading
@@ -141,6 +148,7 @@ export function ProjectsPage(): JSX.Element {
                       project={project}
                       presets={presets}
                       agents={agents}
+                      providerProfiles={providerProfiles}
                     />
                   ))}
                 </div>
@@ -159,6 +167,7 @@ export function ProjectsPage(): JSX.Element {
         open={createOpen}
         presets={presets}
         agents={agents}
+        providerProfiles={providerProfiles}
         onClose={() => setCreateOpen(false)}
         onSaved={handleCreated}
       />

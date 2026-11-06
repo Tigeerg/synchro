@@ -1,0 +1,124 @@
+import type { ProviderKind, ProviderProfile } from '../api/types'
+
+export const PROVIDER_KINDS: ProviderKind[] = [
+  'mock',
+  'openai_compatible',
+  'gemini_direct',
+  'anthropic_direct',
+]
+
+export type PricePair = [number, number]
+
+export function providerKindKey(kind: ProviderKind): string {
+  return `providers.kinds.${kind}`
+}
+
+/** Split a textarea into an ordered, duplicate-free model list. */
+export function parseModelsText(value: string): string[] {
+  const seen = new Set<string>()
+  const models: string[] = []
+  for (const line of value.split(/\r?\n/)) {
+    const model = line.trim()
+    if (!model || seen.has(model)) {
+      continue
+    }
+    seen.add(model)
+    models.push(model)
+  }
+  return models
+}
+
+export function isPricePair(value: unknown): value is PricePair {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    value.every(
+      (item) => typeof item === 'number' && Number.isFinite(item) && item >= 0,
+    )
+  )
+}
+
+export interface ParsedPrices {
+  prices: Record<string, PricePair>
+  invalid: boolean
+}
+
+/**
+ * Parse the optional prices textarea. The accepted shape is
+ * `{"model-id": [input, output]}` in roubles per 1M tokens.
+ */
+export function parsePricesText(value: string): ParsedPrices {
+  const trimmed = value.trim()
+  if (!trimmed) {
+    return { prices: {}, invalid: false }
+  }
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return { prices: {}, invalid: true }
+  }
+
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return { prices: {}, invalid: true }
+  }
+
+  const prices: Record<string, PricePair> = {}
+  for (const [key, pair] of Object.entries(parsed)) {
+    if (!key.trim() || !isPricePair(pair)) {
+      return { prices: {}, invalid: true }
+    }
+    prices[key] = [pair[0], pair[1]]
+  }
+  return { prices, invalid: false }
+}
+
+export function serializePrices(prices: Record<string, PricePair>): string {
+  if (Object.keys(prices).length === 0) {
+    return ''
+  }
+  return JSON.stringify(prices, null, 2)
+}
+
+/**
+ * The provider a chat actually runs on: its own snapshot first, then the
+ * project's current provider, then the global server default (null). Disabled
+ * or deleted profiles are skipped, matching the backend resolution order.
+ */
+export function effectiveChatProvider(
+  profiles: ProviderProfile[],
+  conversationProfileId: string | null | undefined,
+  projectProvider: ProviderProfile | null | undefined,
+): ProviderProfile | null {
+  if (conversationProfileId) {
+    const snapshot = profiles.find((profile) => profile.id === conversationProfileId)
+    if (snapshot?.enabled) {
+      return snapshot
+    }
+  }
+  if (projectProvider?.enabled) {
+    return projectProvider
+  }
+  return null
+}
+
+/**
+ * Profiles available for selection in a project. Enabled profiles come first;
+ * on edit the already selected profile stays visible even if it was disabled,
+ * so saving an unrelated field does not silently reset it.
+ */
+export function selectableProviderProfiles(
+  profiles: ProviderProfile[],
+  currentId: string | null | undefined,
+): ProviderProfile[] {
+  const enabled = profiles.filter((profile) => profile.enabled)
+  if (!currentId) {
+    return enabled
+  }
+  const current = profiles.find((profile) => profile.id === currentId)
+  if (current && !current.enabled) {
+    return [...enabled, current]
+  }
+  return enabled
+}
