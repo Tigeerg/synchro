@@ -70,3 +70,15 @@ class ProviderProfileUpdate(BaseModel):
 
 class ProviderProfileList(BaseModel):
     items: list[ProviderProfileRead]
+
+
+class ModelDiscoveryRequest(BaseModel):
+    """Input for fetching the model catalog of an OpenAI-compatible endpoint."""
+
+    base_url: str | None = Field(default=None, max_length=500)
+    api_key: str | None = Field(default=None, max_length=4096)
+    profile_id: uuid.UUID | None = None
+
+
+class ModelDiscoveryResult(BaseModel):
+    models: list[str]

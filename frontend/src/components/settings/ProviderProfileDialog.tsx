@@ -19,6 +19,7 @@ import { Button } from '../ui/Button'
 import { AlertIcon, KeyIcon } from '../ui/Icons'
 import { controlClassName, Input, Textarea } from '../ui/Input'
 import { Modal } from '../ui/Modal'
+import { ModelDiscovery } from './ModelDiscovery'
 
 interface ProviderProfileDialogProps {
   open: boolean
@@ -250,6 +251,18 @@ export function ProviderProfileDialog({
           hint={t('providers.form.apiKeyHint')}
           error={errors.apiKey ? t('providers.form.apiKeyRequired') : null}
           autoComplete="new-password"
+        />
+
+        <ModelDiscovery
+          kind={kind}
+          baseUrl={baseUrl}
+          apiKey={apiKey}
+          profile={profile}
+          selectedModels={models}
+          onChange={(next) => {
+            setModelsText(next.join('\n'))
+            setErrors((current) => ({ ...current, models: false }))
+          }}
         />
 
         <Textarea

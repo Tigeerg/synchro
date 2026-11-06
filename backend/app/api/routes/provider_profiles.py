@@ -9,11 +9,14 @@ from app.api.deps import get_app_settings, get_current_user, get_session
 from app.core.config import Settings
 from app.models.user import User
 from app.schemas.provider_profiles import (
+    ModelDiscoveryRequest,
+    ModelDiscoveryResult,
     ProviderProfileCreate,
     ProviderProfileList,
     ProviderProfileRead,
     ProviderProfileUpdate,
 )
+from app.services.provider_models import discover_models
 from app.services.provider_profiles import (
     create_profile,
     delete_profile,
@@ -41,6 +44,16 @@ async def post_provider_profile(
     settings: Settings = Depends(get_app_settings),
 ) -> ProviderProfileRead:
     return await create_profile(session, settings, user, payload)
+
+
+@router.post("/discover-models", response_model=ModelDiscoveryResult)
+async def post_discover_models(
+    payload: ModelDiscoveryRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> ModelDiscoveryResult:
+    return await discover_models(session, settings, user, payload)
 
 
 @router.get("/{profile_id}", response_model=ProviderProfileRead)

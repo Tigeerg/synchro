@@ -10,6 +10,8 @@ import type {
   FlowNoteList,
   LoginRequest,
   MessageList,
+  ModelDiscoveryRequest,
+  ModelDiscoveryResult,
   ModelList,
   PresetList,
   ProjectCreate,
@@ -106,6 +108,13 @@ export const providerProfilesApi = {
 
   create(payload: ProviderProfileCreate): Promise<ProviderProfile> {
     return request<ProviderProfile>('/provider-profiles', jsonBody(payload))
+  },
+
+  discoverModels(payload: ModelDiscoveryRequest): Promise<ModelDiscoveryResult> {
+    return request<ModelDiscoveryResult>(
+      '/provider-profiles/discover-models',
+      jsonBody(payload),
+    )
   },
 
   update(id: string, payload: ProviderProfileUpdate): Promise<ProviderProfile> {

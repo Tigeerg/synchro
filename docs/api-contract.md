@@ -75,6 +75,12 @@ type ProviderProfile = {
 | GET | `/provider-profiles/{id}` | — | `ProviderProfile` |
 | PATCH | `/provider-profiles/{id}` | `Partial<ProviderProfileInput>` | `ProviderProfile` |
 | DELETE | `/provider-profiles/{id}` | — | `204` |
+| POST | `/provider-profiles/discover-models` | `{base_url?, api_key?, profile_id?}` | `{models: string[]}` |
+
+`POST /provider-profiles/discover-models` calls `{base_url}/models` of an
+OpenAI-compatible API and returns model ids for the form. `api_key` may be omitted when
+`profile_id` points to an owned profile with a stored key. The key is never returned or
+logged. Discovery is available for `openai_compatible` profiles.
 
 `ProviderProfileInput` has `name`, `kind`, optional `base_url`, `api_key`, `prices`,
 `enabled`, plus required `models` and `default_model`. The full API key is never returned:

@@ -78,7 +78,7 @@ def _clean_prices(prices: dict[str, tuple[float, float]]) -> dict[str, list[floa
     return cleaned
 
 
-def _normalize_base_url(kind: str, base_url: str | None) -> str | None:
+def normalize_base_url(kind: str, base_url: str | None) -> str | None:
     value = (base_url or "").strip()
     if kind == "mock":
         return None
@@ -172,7 +172,7 @@ async def create_profile(
     await _ensure_name_available(session, user.id, name)
 
     kind = payload.kind
-    base_url = _normalize_base_url(kind, payload.base_url)
+    base_url = normalize_base_url(kind, payload.base_url)
     models = _clean_models(payload.models)
     default_model = _validate_default_model(payload.default_model, models)
     prices = _clean_prices(payload.prices)
@@ -242,7 +242,7 @@ async def update_profile(
         kind = profile.kind
 
     base_source = data["base_url"] if "base_url" in data else profile.base_url
-    base_url = _normalize_base_url(kind, base_source)
+    base_url = normalize_base_url(kind, base_source)
 
     if "models" in data:
         if data["models"] is None:

@@ -78,6 +78,16 @@ export interface ProviderProfileCreate {
 
 export type ProviderProfileUpdate = Partial<ProviderProfileCreate>
 
+export interface ModelDiscoveryRequest {
+  base_url?: string | null
+  api_key?: string
+  profile_id?: string
+}
+
+export interface ModelDiscoveryResult {
+  models: string[]
+}
+
 export interface Preset {
   key: string
   name: string
