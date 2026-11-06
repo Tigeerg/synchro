@@ -52,7 +52,7 @@ export function FlowHeader({
       : t('flow.voice.enable')
 
   return (
-    <header className="shrink-0 border-b border-white/[0.06] bg-ink-900/55 backdrop-blur-xl">
+    <header className="shrink-0 border-b border-white/[0.14] bg-ink-900/55 backdrop-blur-xl">
       <div className="flex items-center gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-4">
         <Button
           variant="ghost"
@@ -70,7 +70,7 @@ export function FlowHeader({
           </span>
           <div className="min-w-0">
             <h1 className="truncate text-sm font-semibold text-slate-50">{t('flow.title')}</h1>
-            <p className="hidden truncate text-[11px] text-slate-500 sm:block">{t('flow.subtitle')}</p>
+            <p className="hidden truncate text-[11px] text-slate-400 sm:block">{t('flow.subtitle')}</p>
           </div>
         </div>
 

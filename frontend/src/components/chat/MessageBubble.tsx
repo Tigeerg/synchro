@@ -32,7 +32,7 @@ export const MessageBubble = memo(function MessageBubble({
               {message.content}
             </p>
           </div>
-          <div className="mt-1 flex items-center justify-end gap-2 pr-1 text-[10px] text-slate-500">
+          <div className="mt-1 flex items-center justify-end gap-2 pr-1 text-[10px] text-slate-400">
             {pending ? (
               <span>{t('chat.sending')}</span>
             ) : (
@@ -50,10 +50,10 @@ export const MessageBubble = memo(function MessageBubble({
         <SparklesIcon className="h-4 w-4" />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.025] px-4 py-3">
+        <div className="rounded-2xl rounded-tl-md border border-white/[0.14] bg-white/[0.06] px-4 py-3">
           <Markdown content={message.content} />
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[10px] text-slate-500">
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[10px] text-slate-400">
           {message.model ? <span>{message.model}</span> : null}
           {hasUsage ? (
             <>

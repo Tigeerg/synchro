@@ -64,7 +64,7 @@ export function PresetSection({
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500 transition-colors hover:bg-white/[0.03] hover:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         <ChevronDownIcon
           className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-180')}
@@ -95,7 +95,7 @@ export function PresetSection({
                     'flex w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed',
                     busy
                       ? 'border-accent/45 bg-accent/[0.14] text-accent-soft'
-                      : 'border-transparent text-slate-300 hover:border-white/[0.06] hover:bg-white/[0.035] hover:text-slate-100',
+                      : 'border-transparent text-slate-300 hover:border-white/[0.14] hover:bg-white/[0.07] hover:text-slate-100',
                     disabled && !busy && 'opacity-50',
                   )}
                 >

@@ -16,7 +16,7 @@ const variantClasses: Record<ButtonVariant, string> = {
   primary:
     'bg-gradient-to-r from-accent to-mint text-ink-950 shadow-[0_10px_30px_-14px_rgba(34,211,238,0.65)] hover:brightness-110 active:brightness-95',
   secondary:
-    'border border-white/10 bg-white/[0.04] text-slate-100 hover:border-white/20 hover:bg-white/[0.08]',
+    'border border-white/10 bg-white/[0.08] text-slate-100 hover:border-white/20 hover:bg-white/[0.12]',
   ghost: 'text-slate-300 hover:bg-white/[0.06] hover:text-slate-100',
   danger:
     'border border-red-500/25 bg-red-500/10 text-red-200 hover:border-red-500/40 hover:bg-red-500/20',

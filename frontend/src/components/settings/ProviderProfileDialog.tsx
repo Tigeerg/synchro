@@ -312,7 +312,7 @@ export function ProviderProfileDialog({
               </option>
             ))}
           </select>
-          <p className="text-xs text-slate-500">{t('providers.form.defaultModelHint')}</p>
+          <p className="text-xs text-slate-400">{t('providers.form.defaultModelHint')}</p>
         </div>
 
         <Textarea
@@ -329,7 +329,7 @@ export function ProviderProfileDialog({
           spellCheck={false}
         />
 
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-white/[0.06] bg-ink-950/40 px-3 py-2.5">
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-white/[0.14] bg-ink-950/40 px-3 py-2.5">
           <input
             type="checkbox"
             checked={enabled}
@@ -338,7 +338,7 @@ export function ProviderProfileDialog({
           />
           <span className="min-w-0">
             <span className="block text-sm text-slate-200">{t('providers.form.enabledLabel')}</span>
-            <span className="mt-0.5 block text-xs leading-5 text-slate-500">
+            <span className="mt-0.5 block text-xs leading-5 text-slate-400">
               {t('providers.form.enabledHint')}
             </span>
           </span>

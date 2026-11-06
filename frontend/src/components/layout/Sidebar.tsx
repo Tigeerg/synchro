@@ -76,7 +76,7 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
       <aside
         aria-label={t('sidebar.label')}
         className={cn(
-          'fixed inset-y-0 left-0 z-40 w-[87vw] max-w-[330px] flex-col border-r border-white/[0.06] bg-ink-900/95 backdrop-blur-xl',
+          'fixed inset-y-0 left-0 z-40 w-[87vw] max-w-[330px] flex-col border-r border-white/[0.14] bg-ink-900/95 backdrop-blur-xl',
           'lg:static lg:z-auto lg:w-[310px] lg:max-w-none lg:bg-ink-900/55',
           open ? 'flex' : 'hidden lg:flex',
         )}
@@ -149,14 +149,14 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
             userId={userId}
           />
 
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-white/[0.14] pt-2">
             <div className="flex min-w-0 items-center gap-1.5">
-              <h2 className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
+              <h2 className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">
                 {heading}
               </h2>
               <ConversationFilters />
             </div>
-            <span className="shrink-0 text-[11px] text-slate-500">
+            <span className="shrink-0 text-[11px] text-slate-400">
               {t('common.chatCount', { count: total, formattedCount: formatNumber(total) })}
             </span>
           </div>
@@ -182,7 +182,7 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
           </div>
         </div>
 
-        <div className="border-t border-white/[0.06] p-2">
+        <div className="border-t border-white/[0.14] p-2">
           <div className="safe-bottom">
             <UserMenu />
           </div>

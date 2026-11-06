@@ -86,12 +86,12 @@ export function DeviceKeys(): JSX.Element {
   }
 
   return (
-    <section aria-labelledby="devices-title" className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5">
+    <section aria-labelledby="devices-title" className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5">
       <div>
         <h2 id="devices-title" className="text-sm font-semibold text-slate-100">
           {t('devices.title')}
         </h2>
-        <p className="mt-1 text-xs leading-5 text-slate-500">{t('devices.description')}</p>
+        <p className="mt-1 text-xs leading-5 text-slate-400">{t('devices.description')}</p>
       </div>
 
       {error ? (
@@ -139,12 +139,12 @@ export function DeviceKeys(): JSX.Element {
             <Spinner size="sm" /> {t('devices.loading')}
           </div>
         ) : devices.length === 0 ? (
-          <div className="flex items-center gap-2 rounded-xl border border-dashed border-white/10 px-3 py-4 text-sm text-slate-500">
+          <div className="flex items-center gap-2 rounded-xl border border-dashed border-white/10 px-3 py-4 text-sm text-slate-400">
             <KeyIcon className="h-4 w-4" />
             {t('devices.empty')}
           </div>
         ) : (
-          <ul className="divide-y divide-white/[0.05] rounded-xl border border-white/[0.06]">
+          <ul className="divide-y divide-white/[0.05] rounded-xl border border-white/[0.14]">
             {devices.map((device) => (
               <DeviceRow key={device.id} device={device} onRevoke={setRevokeTarget} />
             ))}

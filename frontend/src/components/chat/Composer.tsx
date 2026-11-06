@@ -63,7 +63,7 @@ export function Composer({
   }
 
   return (
-    <div className="border-t border-white/[0.06] bg-gradient-to-t from-ink-950 via-ink-950/95 to-ink-950/70">
+    <div className="border-t border-white/[0.14] bg-gradient-to-t from-ink-950 via-ink-950/95 to-ink-950/70">
       <form
         className="mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6"
         onSubmit={(event) => {
@@ -81,7 +81,7 @@ export function Composer({
             {micError}
           </p>
         ) : null}
-        <div className="rounded-2xl border border-white/[0.09] bg-ink-900/90 p-1.5 shadow-[0_18px_50px_-30px_rgba(0,0,0,0.9)] transition-colors focus-within:border-accent/40">
+        <div className="rounded-2xl border border-white/[0.14] bg-ink-900/90 p-1.5 shadow-[0_18px_50px_-30px_rgba(0,0,0,0.9)] transition-colors focus-within:border-accent/40">
           <label htmlFor="composer" className="sr-only">
             {t('composer.label')}
           </label>
@@ -97,7 +97,7 @@ export function Composer({
             placeholder={
               streaming ? t('composer.streamingPlaceholder') : t('composer.placeholder')
             }
-            className="max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-6 text-slate-100 placeholder:text-slate-500 focus:outline-none disabled:cursor-not-allowed"
+            className="max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-6 text-slate-100 placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
           />
           <div className="flex items-center justify-between gap-2 px-1 pb-0.5">
             <div className="flex min-w-0 items-center gap-1">
@@ -118,14 +118,14 @@ export function Composer({
                   <MicIcon className={cn('h-4 w-4', listening && 'animate-pulse')} />
                 </Button>
               ) : null}
-              <p className="hidden px-2 text-[11px] text-slate-500 sm:block" aria-live="polite">
+              <p className="hidden px-2 text-[11px] text-slate-400 sm:block" aria-live="polite">
                 {listening
                   ? t('flow.voice.listening')
                   : streaming
                     ? t('composer.typing')
                     : t('composer.hint')}
               </p>
-              <p className="px-2 text-[11px] text-slate-500 sm:hidden" aria-live="polite">
+              <p className="px-2 text-[11px] text-slate-400 sm:hidden" aria-live="polite">
                 {listening
                   ? t('flow.voice.listeningShort')
                   : streaming

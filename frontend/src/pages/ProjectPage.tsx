@@ -150,8 +150,8 @@ export function ProjectPage(): JSX.Element {
 
           <ProjectFilesSection projectId={project.id} />
 
-          <section className="mt-8 flex flex-col gap-3 border-t border-white/[0.06] pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <p className="max-w-xl text-xs leading-5 text-slate-500">{t('project.deleteHint')}</p>
+          <section className="mt-8 flex flex-col gap-3 border-t border-white/[0.14] pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="max-w-xl text-xs leading-5 text-slate-400">{t('project.deleteHint')}</p>
             <Button
               variant="danger"
               size="sm"
@@ -210,7 +210,7 @@ function ProjectFrame({ children }: { children: ReactNode }): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-2.5 sm:px-5">
+      <header className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2.5 sm:px-5">
         <Button
           variant="ghost"
           size="icon"

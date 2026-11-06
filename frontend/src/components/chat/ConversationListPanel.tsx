@@ -51,7 +51,7 @@ export function ConversationListPanel({
       {loading && conversations.length === 0 ? (
         <div className="space-y-1.5 px-1" aria-label={t('common.loadingChats')}>
           {Array.from({ length: 5 }, (_, index) => (
-            <div key={index} className="rounded-xl bg-white/[0.025] px-3 py-3">
+            <div key={index} className="rounded-xl bg-white/[0.06] px-3 py-3">
               <div className="h-3 w-3/4 animate-pulse rounded bg-white/10" />
               <div className="mt-2 h-2.5 w-1/2 animate-pulse rounded bg-white/[0.06]" />
             </div>

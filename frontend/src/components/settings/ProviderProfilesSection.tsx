@@ -57,7 +57,7 @@ export function ProviderProfilesSection(): JSX.Element {
   return (
     <section
       aria-labelledby="providers-title"
-      className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5"
+      className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2">
@@ -66,7 +66,7 @@ export function ProviderProfilesSection(): JSX.Element {
             <h2 id="providers-title" className="text-sm font-semibold text-slate-100">
               {t('providers.title')}
             </h2>
-            <p className="mt-1 text-xs leading-5 text-slate-500">{t('providers.description')}</p>
+            <p className="mt-1 text-xs leading-5 text-slate-400">{t('providers.description')}</p>
           </div>
         </div>
         <Button
@@ -79,7 +79,7 @@ export function ProviderProfilesSection(): JSX.Element {
         </Button>
       </div>
 
-      <p className="mt-3 rounded-xl border border-white/[0.06] bg-ink-950/40 px-3 py-2.5 text-xs leading-5 text-slate-500">
+      <p className="mt-3 rounded-xl border border-white/[0.14] bg-ink-950/40 px-3 py-2.5 text-xs leading-5 text-slate-400">
         {t('providers.keySecurity')}
       </p>
 

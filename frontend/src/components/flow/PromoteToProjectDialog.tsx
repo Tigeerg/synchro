@@ -200,7 +200,7 @@ export function PromoteToProjectDialog({
         ) : null}
 
         {emptyProjects ? (
-          <div className="space-y-3 rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-5 text-center">
+          <div className="space-y-3 rounded-xl border border-white/[0.14] bg-white/[0.05] px-4 py-5 text-center">
             <p className="text-sm font-medium text-slate-200">{t('flow.promoteEmptyTitle')}</p>
             <p className="text-sm leading-6 text-slate-400">{t('flow.promoteEmpty')}</p>
             <Button
@@ -272,7 +272,7 @@ export function PromoteToProjectDialog({
             ) : detail && detail.agents.length === 0 ? (
               <p className="text-xs text-amber-200">{t('flow.promoteNoRoles')}</p>
             ) : (
-              <p className="text-xs text-slate-500">{t('flow.promoteRoleHint')}</p>
+              <p className="text-xs text-slate-400">{t('flow.promoteRoleHint')}</p>
             )}
           </div>
         ) : null}

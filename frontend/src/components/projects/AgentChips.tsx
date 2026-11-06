@@ -37,7 +37,7 @@ export function AgentChips({
               'inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px]',
               isDefault
                 ? 'border-accent/25 bg-accent/10 text-accent-soft'
-                : 'border-white/[0.06] bg-white/[0.03] text-slate-300',
+                : 'border-white/[0.14] bg-white/[0.06] text-slate-300',
             )}
           >
             <span className="truncate">{agentName(agents, key)}</span>
@@ -50,7 +50,7 @@ export function AgentChips({
         )
       })}
       {hiddenCount > 0 ? (
-        <span className="text-[10px] text-slate-500">+{hiddenCount}</span>
+        <span className="text-[10px] text-slate-400">+{hiddenCount}</span>
       ) : null}
     </div>
   )

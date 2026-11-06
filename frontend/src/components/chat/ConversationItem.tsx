@@ -33,7 +33,7 @@ export function ConversationItem({
           'block rounded-xl border px-3 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
           isActive
             ? 'border-accent/25 bg-accent/[0.08]'
-            : 'border-transparent hover:border-white/[0.06] hover:bg-white/[0.035]',
+            : 'border-transparent hover:border-white/[0.14] hover:bg-white/[0.07]',
           conversation.archived && !isActive && 'opacity-70',
         )
       }
@@ -52,12 +52,12 @@ export function ConversationItem({
             ) : null}
             {conversation.archived ? (
               <ArchiveIcon
-                className="h-3.5 w-3.5 shrink-0 text-slate-500"
+                className="h-3.5 w-3.5 shrink-0 text-slate-400"
                 aria-label={t('chat.archivedBadge')}
               />
             ) : null}
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
             <span className="truncate">{conversation.model}</span>
             <span aria-hidden="true">·</span>
             <span className="shrink-0">{messagesLabel(conversation.message_count)}</span>
@@ -95,7 +95,7 @@ export function ConversationItem({
                 </span>
               ))}
               {hiddenTags > 0 ? (
-                <span className="text-[10px] text-slate-500">+{hiddenTags}</span>
+                <span className="text-[10px] text-slate-400">+{hiddenTags}</span>
               ) : null}
             </div>
           ) : null}

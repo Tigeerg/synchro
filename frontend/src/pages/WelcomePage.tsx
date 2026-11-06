@@ -57,7 +57,7 @@ export function WelcomePage(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-2.5 sm:px-5">
+      <header className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2.5 sm:px-5">
         <Button
           variant="ghost"
           size="icon"
@@ -122,7 +122,7 @@ export function WelcomePage(): JSX.Element {
             {FEATURES.map((feature) => (
               <div
                 key={feature.titleKey}
-                className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5"
+                className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5"
               >
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-accent/15 bg-accent/[0.07] text-accent-soft">
                   {feature.icon}
@@ -141,7 +141,7 @@ export function WelcomePage(): JSX.Element {
                 <h2 id="recent-chats" className="text-sm font-medium text-slate-200">
                   {t('welcome.recentChats')}
                 </h2>
-                <ArchiveIcon className="h-3.5 w-3.5 text-slate-500" />
+                <ArchiveIcon className="h-3.5 w-3.5 text-slate-400" />
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 {recent.map((conversation) => (
@@ -154,7 +154,7 @@ export function WelcomePage(): JSX.Element {
               </div>
             </section>
           ) : (
-            <p className="mt-12 text-center text-sm text-slate-500">{t('welcome.emptyHistory')}</p>
+            <p className="mt-12 text-center text-sm text-slate-400">{t('welcome.emptyHistory')}</p>
           )}
         </div>
       </div>

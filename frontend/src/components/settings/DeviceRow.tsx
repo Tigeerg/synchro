@@ -22,12 +22,12 @@ export function DeviceRow({ device, onRevoke }: DeviceRowProps): JSX.Element {
 
   return (
     <li className="flex items-center gap-3 px-3 py-3">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.07] bg-white/[0.03] text-slate-400">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.14] bg-white/[0.06] text-slate-400">
         <KeyIcon className="h-4 w-4" />
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-slate-200">{device.name}</p>
-        <p className="mt-0.5 truncate text-[11px] text-slate-500">{meta}</p>
+        <p className="mt-0.5 truncate text-[11px] text-slate-400">{meta}</p>
       </div>
       <Button
         variant="ghost"

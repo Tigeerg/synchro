@@ -40,7 +40,7 @@ export function SettingsPage(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-2.5 sm:px-5">
+      <header className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2.5 sm:px-5">
         <Button
           variant="ghost"
           size="icon"
@@ -64,7 +64,7 @@ export function SettingsPage(): JSX.Element {
         <div className="mx-auto w-full max-w-3xl space-y-4 px-3 py-5 sm:px-6 sm:py-8">
           <div>
             <h2 className="text-lg font-semibold text-slate-50">{t('settings.accountTitle')}</h2>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-slate-400">
               {user?.display_name || t('common.owner')} · {user?.email}
             </p>
           </div>
@@ -76,7 +76,7 @@ export function SettingsPage(): JSX.Element {
 
           <section
             aria-labelledby="language-title"
-            className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5"
+            className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5"
           >
             <div className="flex items-center gap-2">
               <GlobeIcon className="h-4 w-4 text-accent-soft" />
@@ -84,7 +84,7 @@ export function SettingsPage(): JSX.Element {
                 {t('settings.languageTitle')}
               </h2>
             </div>
-            <p className="mt-2 text-xs leading-5 text-slate-500">
+            <p className="mt-2 text-xs leading-5 text-slate-400">
               {t('settings.languageDescription')}
             </p>
             <div
@@ -104,7 +104,7 @@ export function SettingsPage(): JSX.Element {
                       'flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                       active
                         ? 'border-accent/30 bg-accent/[0.08] text-slate-100'
-                        : 'border-white/[0.07] bg-white/[0.02] text-slate-300 hover:border-white/15 hover:bg-white/[0.04]',
+                        : 'border-white/[0.14] bg-white/[0.05] text-slate-300 hover:border-white/15 hover:bg-white/[0.08]',
                     )}
                   >
                     <span>{t(`languages.${value}`)}</span>
@@ -117,7 +117,7 @@ export function SettingsPage(): JSX.Element {
 
           <section
             aria-labelledby="about-title"
-            className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5"
+            className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5"
           >
             <div className="flex items-center gap-2">
               <SparklesIcon className="h-4 w-4 text-accent-soft" />
@@ -127,15 +127,15 @@ export function SettingsPage(): JSX.Element {
             </div>
             <dl className="mt-4 space-y-2.5 text-sm">
               <div className="flex items-center justify-between gap-4">
-                <dt className="text-slate-500">{t('settings.version')}</dt>
+                <dt className="text-slate-400">{t('settings.version')}</dt>
                 <dd className="font-mono text-xs text-slate-200">{__APP_VERSION__}</dd>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <dt className="text-slate-500">{t('settings.api')}</dt>
+                <dt className="text-slate-400">{t('settings.api')}</dt>
                 <dd className="truncate font-mono text-xs text-slate-300">{API_BASE_URL}</dd>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <dt className="text-slate-500">{t('settings.provider')}</dt>
+                <dt className="text-slate-400">{t('settings.provider')}</dt>
                 <dd className="text-xs text-slate-300">
                   {provider === 'mock'
                     ? t('settings.providerMock')
@@ -149,7 +149,7 @@ export function SettingsPage(): JSX.Element {
                 </dd>
               </div>
             </dl>
-            <p className="mt-4 rounded-xl border border-white/[0.06] bg-ink-950/40 px-3 py-2.5 text-xs leading-5 text-slate-500">
+            <p className="mt-4 rounded-xl border border-white/[0.14] bg-ink-950/40 px-3 py-2.5 text-xs leading-5 text-slate-400">
               {t('settings.installHint')}
             </p>
           </section>

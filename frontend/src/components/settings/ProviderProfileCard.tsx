@@ -24,7 +24,7 @@ export function ProviderProfileCard({
       : t('providers.keySet')
 
   return (
-    <li className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
+    <li className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-4">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-accent/15 bg-accent/[0.07] text-accent-soft">
           <KeyIcon className="h-4 w-4" />
@@ -37,13 +37,13 @@ export function ProviderProfileCard({
                 'rounded-full border px-2 py-0.5 text-[10px]',
                 profile.enabled
                   ? 'border-emerald-400/20 bg-emerald-400/10 text-emerald-200'
-                  : 'border-white/10 bg-white/[0.04] text-slate-400',
+                  : 'border-white/10 bg-white/[0.08] text-slate-400',
               )}
             >
               {profile.enabled ? t('providers.enabled') : t('providers.disabled')}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">{t(providerKindKey(profile.kind))}</p>
+          <p className="mt-0.5 text-xs text-slate-400">{t(providerKindKey(profile.kind))}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Button
@@ -70,11 +70,11 @@ export function ProviderProfileCard({
 
       <dl className="mt-3 space-y-1.5 text-xs text-slate-400">
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <dt className="text-slate-500">{t('providers.keyLabel')}:</dt>
+          <dt className="text-slate-400">{t('providers.keyLabel')}:</dt>
           <dd className="font-mono text-[11px] text-slate-300">{keyLabel}</dd>
         </div>
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <dt className="text-slate-500">{t('providers.defaultModel')}:</dt>
+          <dt className="text-slate-400">{t('providers.defaultModel')}:</dt>
           <dd className="truncate font-mono text-[11px] text-slate-300">
             {profile.default_model}
           </dd>
@@ -82,7 +82,7 @@ export function ProviderProfileCard({
       </dl>
 
       <div className="mt-3">
-        <p className="text-[11px] uppercase tracking-wide text-slate-500">
+        <p className="text-[11px] uppercase tracking-wide text-slate-400">
           {t('providers.modelsLabel')}
         </p>
         {profile.models.length > 0 ? (
@@ -90,20 +90,20 @@ export function ProviderProfileCard({
             {profile.models.slice(0, 4).map((model) => (
               <li
                 key={model}
-                className="max-w-full truncate rounded-md border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                className="max-w-full truncate rounded-md border border-white/[0.14] bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
                 title={model}
               >
                 {model}
               </li>
             ))}
             {profile.models.length > 4 ? (
-              <li className="rounded-md border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-slate-400">
+              <li className="rounded-md border border-white/[0.14] bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400">
                 +{profile.models.length - 4}
               </li>
             ) : null}
           </ul>
         ) : (
-          <p className="mt-1 text-xs text-slate-500">{t('providers.noModels')}</p>
+          <p className="mt-1 text-xs text-slate-400">{t('providers.noModels')}</p>
         )}
       </div>
     </li>

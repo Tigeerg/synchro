@@ -161,15 +161,15 @@ export function AddChatsToProjectDialog({
             <span>{loadError}</span>
           </p>
         ) : loaded && filtered.length === 0 ? (
-          <p className="rounded-xl border border-white/[0.06] bg-ink-950/40 px-3 py-2.5 text-sm text-slate-400">
+          <p className="rounded-xl border border-white/[0.14] bg-ink-950/40 px-3 py-2.5 text-sm text-slate-400">
             {chats.length === 0 ? t('project.addChatsNone') : t('project.addChatsEmpty')}
           </p>
         ) : (
-          <div className="max-h-80 overflow-y-auto rounded-xl border border-white/[0.06] bg-ink-900/50">
+          <div className="max-h-80 overflow-y-auto rounded-xl border border-white/[0.14] bg-ink-900/50">
             {filtered.map((chat) => (
               <label
                 key={chat.id}
-                className="flex cursor-pointer items-start gap-2.5 border-b border-white/[0.04] px-3 py-2.5 last:border-b-0 hover:bg-white/[0.03]"
+                className="flex cursor-pointer items-start gap-2.5 border-b border-white/[0.10] px-3 py-2.5 last:border-b-0 hover:bg-white/[0.06]"
               >
                 <input
                   type="checkbox"
@@ -179,7 +179,7 @@ export function AddChatsToProjectDialog({
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-slate-200">{chat.title}</span>
-                  <span className="mt-0.5 block text-[11px] text-slate-500">
+                  <span className="mt-0.5 block text-[11px] text-slate-400">
                     {chat.project_name
                       ? t('project.addChatsFrom', { name: chat.project_name })
                       : t('project.addChatsStandalone')}

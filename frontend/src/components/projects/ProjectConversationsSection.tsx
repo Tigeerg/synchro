@@ -37,7 +37,7 @@ export function ProjectConversationsSection({
         <h2 id="project-conversations-title" className="text-sm font-semibold text-slate-100">
           {t('project.conversationsTitle')}
         </h2>
-        <span className="text-[11px] text-slate-500">
+        <span className="text-[11px] text-slate-400">
           {t('common.chatCount', {
             count: conversations.total,
             formattedCount: formatNumber(conversations.total),
@@ -47,7 +47,7 @@ export function ProjectConversationsSection({
 
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="space-y-1.5 sm:w-64">
-          <label htmlFor="project-agent-select" className="block text-xs text-slate-500">
+          <label htmlFor="project-agent-select" className="block text-xs text-slate-400">
             {t('project.agentLabel')}
           </label>
           <select

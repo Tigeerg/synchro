@@ -55,7 +55,7 @@ export function ProjectFilesSection({ projectId }: { projectId: string }): JSX.E
             {t('project.files.title')}
           </h2>
           {limits ? (
-            <span className="text-[11px] text-slate-500">
+            <span className="text-[11px] text-slate-400">
               {t('project.files.storageUsed', {
                 used: formatFileSize(usedBytes),
                 total: formatFileSize(limits.max_project_bytes),
@@ -63,7 +63,7 @@ export function ProjectFilesSection({ projectId }: { projectId: string }): JSX.E
             </span>
           ) : null}
         </div>
-        <span className="text-[11px] text-slate-500">
+        <span className="text-[11px] text-slate-400">
           {t('project.files.count', {
             count: total,
             formattedCount: formatNumber(total),

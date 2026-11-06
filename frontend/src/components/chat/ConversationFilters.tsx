@@ -8,7 +8,7 @@ const toggleClasses = (active: boolean) =>
     'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
     active
       ? 'border-accent/30 bg-accent/10 text-accent-soft'
-      : 'border-white/[0.07] bg-white/[0.02] text-slate-400 hover:text-slate-200',
+      : 'border-white/[0.14] bg-white/[0.05] text-slate-400 hover:text-slate-200',
   )
 
 export function ConversationFilters(): JSX.Element {

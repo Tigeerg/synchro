@@ -42,17 +42,17 @@ function ProjectRow({ project, onNavigate, userId }: ProjectRowProps): JSX.Eleme
           aria-controls={panelId}
           aria-label={t('sidebar.projectExpandAria', { name: project.name })}
           onClick={() => setOpen((value) => !value)}
-          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent hover:bg-white/[0.035]"
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent hover:bg-white/[0.07]"
         >
           <ChevronDownIcon
             className={cn(
-              'h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform',
+              'h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform',
               open && 'rotate-180',
             )}
           />
-          <FolderIcon className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+          <FolderIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
           <span className="min-w-0 flex-1 truncate text-slate-300">{project.name}</span>
-          <span className="shrink-0 rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-slate-500">
+          <span className="shrink-0 rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-slate-400">
             {t('common.chatCount', {
               count: project.conversation_count,
               formattedCount: formatNumber(project.conversation_count),
@@ -64,7 +64,7 @@ function ProjectRow({ project, onNavigate, userId }: ProjectRowProps): JSX.Eleme
           onClick={onNavigate}
           aria-label={t('sidebar.openProjectAria', { name: project.name })}
           title={t('sidebar.openProjectAria', { name: project.name })}
-          className="shrink-0 rounded-md p-1.5 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="shrink-0 rounded-md p-1.5 text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <ArrowUpRightIcon className="h-3.5 w-3.5" />
         </Link>
@@ -75,7 +75,7 @@ function ProjectRow({ project, onNavigate, userId }: ProjectRowProps): JSX.Eleme
           {showSkeleton ? (
             <div className="space-y-1 pl-6 pr-1" aria-hidden="true">
               {Array.from({ length: 2 }, (_, index) => (
-                <div key={index} className="h-8 animate-pulse rounded-lg bg-white/[0.03]" />
+                <div key={index} className="h-8 animate-pulse rounded-lg bg-white/[0.06]" />
               ))}
             </div>
           ) : chats.error && chats.items.length === 0 ? (
@@ -93,7 +93,7 @@ function ProjectRow({ project, onNavigate, userId }: ProjectRowProps): JSX.Eleme
               </button>
             </div>
           ) : chats.items.length === 0 ? (
-            <p className="px-3 py-2 pl-6 text-[11px] text-slate-500">{t('sidebar.projectNoChats')}</p>
+            <p className="px-3 py-2 pl-6 text-[11px] text-slate-400">{t('sidebar.projectNoChats')}</p>
           ) : (
             <>
               <nav
@@ -147,7 +147,7 @@ export function ProjectAccordionList({
   return (
     <section aria-label={t('sidebar.projectsHeading')} className="space-y-1">
       <div className="flex items-center justify-between gap-2 px-1">
-        <h2 className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
+        <h2 className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">
           {t('sidebar.projectsHeading')}
         </h2>
         <Link
@@ -155,7 +155,7 @@ export function ProjectAccordionList({
           onClick={onNavigate}
           aria-label={t('sidebar.manageProjects')}
           title={t('sidebar.manageProjects')}
-          className="shrink-0 rounded-md p-1 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="shrink-0 rounded-md p-1 text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <SettingsIcon className="h-3.5 w-3.5" />
         </Link>
@@ -164,7 +164,7 @@ export function ProjectAccordionList({
       {showSkeleton ? (
         <div className="space-y-1 px-1" aria-hidden="true">
           {Array.from({ length: 3 }, (_, index) => (
-            <div key={index} className="h-7 animate-pulse rounded-lg bg-white/[0.04]" />
+            <div key={index} className="h-7 animate-pulse rounded-lg bg-white/[0.08]" />
           ))}
         </div>
       ) : error && projects.length === 0 ? (
@@ -192,7 +192,7 @@ export function ProjectAccordionList({
             />
           ))}
           {projects.length === 0 ? (
-            <p className="px-3 py-2 text-[11px] text-slate-500">{t('sidebar.noProjects')}</p>
+            <p className="px-3 py-2 text-[11px] text-slate-400">{t('sidebar.noProjects')}</p>
           ) : null}
         </div>
       )}

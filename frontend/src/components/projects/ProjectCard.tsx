@@ -26,7 +26,7 @@ export function ProjectCard({
     <Link
       to={`/projects/${project.id}`}
       aria-label={t('projects.openAria', { name: project.name })}
-      className="group flex min-h-40 flex-col rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4 transition-colors hover:border-accent/25 hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:p-5"
+      className="group flex min-h-40 flex-col rounded-2xl border border-white/[0.14] bg-white/[0.05] p-4 transition-colors hover:border-accent/25 hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:p-5"
     >
       <div className="flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-accent/15 bg-accent/[0.07] text-accent-soft">
@@ -34,15 +34,15 @@ export function ProjectCard({
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold text-slate-100">{project.name}</h2>
-          <p className="mt-0.5 truncate text-[11px] text-slate-500">
+          <p className="mt-0.5 truncate text-[11px] text-slate-400">
             {preset?.name ?? project.preset_key}
           </p>
-          <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-slate-400">
+          <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400">
             <GlobeIcon className="h-3 w-3 shrink-0" />
             <span className="truncate">{provider?.name ?? t('project.apiDefault')}</span>
           </p>
         </div>
-        <span className="shrink-0 rounded-lg bg-white/[0.04] px-2 py-1 text-[10px] text-slate-400">
+        <span className="shrink-0 rounded-lg bg-white/[0.08] px-2 py-1 text-[10px] text-slate-400">
           {t('common.chatCount', {
             count: project.conversation_count,
             formattedCount: formatNumber(project.conversation_count),

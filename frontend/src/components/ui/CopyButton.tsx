@@ -58,7 +58,7 @@ export function CopyButton({
       type="button"
       onClick={() => void handleCopy()}
       className={cn(
-        'inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm text-slate-200 transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+        'inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.08] px-3 text-sm text-slate-200 transition-colors hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
         !showLabel && 'w-9 px-0',
         className,
       )}

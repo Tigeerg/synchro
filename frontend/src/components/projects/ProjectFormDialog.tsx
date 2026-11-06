@@ -219,7 +219,7 @@ export function ProjectFormDialog({
               </option>
             ))}
           </select>
-          <p className="text-xs text-slate-500">{t('projects.create.presetHint')}</p>
+          <p className="text-xs text-slate-400">{t('projects.create.presetHint')}</p>
         </div>
 
         <div className="space-y-1.5">
@@ -244,7 +244,7 @@ export function ProjectFormDialog({
               </option>
             ))}
           </select>
-          <p className="text-xs text-slate-500">{t('projects.create.providerHint')}</p>
+          <p className="text-xs text-slate-400">{t('projects.create.providerHint')}</p>
         </div>
 
         <ProjectAgentPicker

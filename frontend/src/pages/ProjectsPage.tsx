@@ -36,7 +36,7 @@ export function ProjectsPage(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-2.5 sm:px-5">
+      <header className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2.5 sm:px-5">
         <Button
           variant="ghost"
           size="icon"
@@ -90,7 +90,7 @@ export function ProjectsPage(): JSX.Element {
                 {Array.from({ length: 3 }, (_, index) => (
                   <div
                     key={index}
-                    className="min-h-40 animate-pulse rounded-2xl border border-white/[0.05] bg-white/[0.02] p-5"
+                    className="min-h-40 animate-pulse rounded-2xl border border-white/[0.05] bg-white/[0.05] p-5"
                   >
                     <div className="h-4 w-1/2 rounded bg-white/10" />
                     <div className="mt-3 h-3 w-3/4 rounded bg-white/[0.06]" />

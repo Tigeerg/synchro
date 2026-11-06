@@ -73,7 +73,7 @@ export function ChatHeader({
   const hiddenTags = conversation.tags.length - visibleTags.length
 
   return (
-    <header className="shrink-0 border-b border-white/[0.06] bg-ink-900/55 backdrop-blur-xl">
+    <header className="shrink-0 border-b border-white/[0.14] bg-ink-900/55 backdrop-blur-xl">
       <div className="flex items-center gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-4">
         <Button
           variant="ghost"
@@ -187,7 +187,7 @@ export function ChatHeader({
             ) : null}
             {provider ? (
               <span
-                className="inline-flex max-w-[160px] shrink-0 items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-300"
+                className="inline-flex max-w-[160px] shrink-0 items-center gap-1 rounded-full border border-white/[0.16] bg-white/[0.06] px-2 py-0.5 text-[10px] text-slate-300"
                 aria-label={t('chat.providerAria', { name: provider.name })}
                 title={t('chat.providerTitle', {
                   name: provider.name,
@@ -247,21 +247,21 @@ export function ChatHeader({
         >
           {t('chat.tags')}
           {conversation.tags.length > 0 ? (
-            <span className="text-slate-500">{conversation.tags.length}</span>
+            <span className="text-slate-400">{conversation.tags.length}</span>
           ) : null}
         </Button>
 
         {visibleTags.map((tag) => (
           <span
             key={tag.id}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-slate-300"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.14] bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-300"
             title={tag.name}
           >
             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: tag.color }} />
             {tag.name}
           </span>
         ))}
-        {hiddenTags > 0 ? <span className="text-[10px] text-slate-500">+{hiddenTags}</span> : null}
+        {hiddenTags > 0 ? <span className="text-[10px] text-slate-400">+{hiddenTags}</span> : null}
 
         {conversation.archived ? (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/20 bg-amber-400/10 px-2 py-0.5 text-[10px] text-amber-200">

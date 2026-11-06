@@ -52,7 +52,7 @@ export function ChatProjectBadges({
               value={agentKey}
               onChange={(event) => onAgentChange(event.target.value)}
               disabled={disabled}
-              className="h-6 max-w-[170px] appearance-none rounded-full border border-white/[0.08] bg-ink-850 py-0 pl-2 pr-6 text-[10px] text-slate-300 transition-colors hover:border-white/15 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
+              className="h-6 max-w-[170px] appearance-none rounded-full border border-white/[0.16] bg-ink-850 py-0 pl-2 pr-6 text-[10px] text-slate-300 transition-colors hover:border-white/15 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
             >
               {!hasCurrentOption && agentKey ? (
                 <option value={agentKey}>{agentName(catalogAgents, agentKey)}</option>
@@ -63,11 +63,11 @@ export function ChatProjectBadges({
                 </option>
               ))}
             </select>
-            <ChevronDownIcon className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-500" />
+            <ChevronDownIcon className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400" />
           </div>
         ) : (
           <span
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-300"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.16] bg-white/[0.06] px-2 py-0.5 text-[10px] text-slate-300"
             title={currentAgent?.description ?? agentName(catalogAgents, agentKey)}
           >
             <UserIcon className="h-3 w-3" />

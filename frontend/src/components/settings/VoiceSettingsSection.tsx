@@ -48,19 +48,19 @@ export function VoiceSettingsSection(): JSX.Element {
   return (
     <section
       aria-labelledby="voice-title"
-      className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5"
+      className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5"
     >
       <div className="flex items-center gap-2">
         {synthesis.supported ? (
           <SpeakerIcon className="h-4 w-4 text-accent-soft" />
         ) : (
-          <SpeakerOffIcon className="h-4 w-4 text-slate-500" />
+          <SpeakerOffIcon className="h-4 w-4 text-slate-400" />
         )}
         <h2 id="voice-title" className="text-sm font-semibold text-slate-100">
           {t('settings.voiceTitle')}
         </h2>
       </div>
-      <p className="mt-2 text-xs leading-5 text-slate-500">{t('settings.voiceDescription')}</p>
+      <p className="mt-2 text-xs leading-5 text-slate-400">{t('settings.voiceDescription')}</p>
 
       {!synthesis.supported ? (
         <p className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2.5 text-xs leading-5 text-amber-100">
@@ -80,7 +80,7 @@ export function VoiceSettingsSection(): JSX.Element {
               value={selectedVoiceURI}
               disabled={languageVoices.length === 0}
               onChange={(event) => update({ voiceURI: event.target.value || null })}
-              className="mt-1.5 w-full rounded-xl border border-white/[0.08] bg-ink-950/70 px-3 py-2 text-sm text-slate-100 outline-none transition-colors focus:border-accent/40 focus:ring-2 focus:ring-accent/30 disabled:opacity-60"
+              className="mt-1.5 w-full rounded-xl border border-white/[0.16] bg-ink-950/70 px-3 py-2 text-sm text-slate-100 outline-none transition-colors focus:border-accent/40 focus:ring-2 focus:ring-accent/30 disabled:opacity-60"
             >
               <option value="">{t('settings.voiceAuto')}</option>
               {languageVoices.map((voice) => (
@@ -89,7 +89,7 @@ export function VoiceSettingsSection(): JSX.Element {
                 </option>
               ))}
             </select>
-            <p className="mt-1.5 text-[11px] text-slate-500">
+            <p className="mt-1.5 text-[11px] text-slate-400">
               {languageVoices.length === 0
                 ? t('settings.voiceNoVoices')
                 : automaticVoice
@@ -148,7 +148,7 @@ export function VoiceSettingsSection(): JSX.Element {
             >
               {synthesis.speaking ? t('settings.voiceStop') : t('settings.voiceTest')}
             </Button>
-            <span className="text-[11px] text-slate-500">{t('settings.voiceHint')}</span>
+            <span className="text-[11px] text-slate-400">{t('settings.voiceHint')}</span>
           </div>
         </div>
       )}

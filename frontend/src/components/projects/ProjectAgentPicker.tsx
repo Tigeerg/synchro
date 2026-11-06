@@ -29,8 +29,8 @@ export function ProjectAgentPicker({
         <legend className="text-sm font-medium text-slate-200">
           {t('projects.create.agentsLabel')}
         </legend>
-        <p className="text-xs text-slate-500">{t('projects.create.agentsHint')}</p>
-        <div className="grid max-h-52 gap-1.5 overflow-y-auto rounded-xl border border-white/[0.06] bg-ink-950/40 p-2 sm:grid-cols-2">
+        <p className="text-xs text-slate-400">{t('projects.create.agentsHint')}</p>
+        <div className="grid max-h-52 gap-1.5 overflow-y-auto rounded-xl border border-white/[0.14] bg-ink-950/40 p-2 sm:grid-cols-2">
           {agents.map((agent) => {
             const checked = selectedAgentKeys.includes(agent.key)
             return (
@@ -73,7 +73,7 @@ export function ProjectAgentPicker({
             </option>
           ))}
         </select>
-        <p className="text-xs text-slate-500">{t('projects.create.defaultAgentHint')}</p>
+        <p className="text-xs text-slate-400">{t('projects.create.defaultAgentHint')}</p>
       </div>
     </>
   )

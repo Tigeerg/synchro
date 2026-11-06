@@ -216,13 +216,13 @@ export function ModelDiscovery({
   }
 
   return (
-    <div className="space-y-2 rounded-xl border border-white/[0.07] bg-ink-950/40 p-3">
+    <div className="space-y-2 rounded-xl border border-white/[0.14] bg-ink-950/40 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium text-slate-200">
             {t('providers.form.discoverTitle')}
           </p>
-          <p className="mt-0.5 text-xs leading-5 text-slate-500">
+          <p className="mt-0.5 text-xs leading-5 text-slate-400">
             {canLoad
               ? t('providers.form.discoverHint')
               : t('providers.form.discoverNeedsCredentials')}
@@ -257,14 +257,14 @@ export function ModelDiscovery({
               {t('providers.form.discoverCount', { count: visibleItems.length })} ·{' '}
               {t('providers.form.discoverSelected', { count: selectedModels.length })}
             </span>
-            <div className="flex items-center gap-1 rounded-lg border border-white/[0.06] p-0.5">
+            <div className="flex items-center gap-1 rounded-lg border border-white/[0.14] p-0.5">
               <button
                 type="button"
                 aria-pressed={!showAll}
                 onClick={() => setShowAll(false)}
                 className={cn(
                   'rounded-md px-2 py-1 transition-colors',
-                  !showAll ? 'bg-white/[0.08] text-slate-100' : 'text-slate-400 hover:text-slate-200',
+                  !showAll ? 'bg-white/[0.12] text-slate-100' : 'text-slate-400 hover:text-slate-200',
                 )}
               >
                 {t('providers.form.discoverOnlyChat')}
@@ -275,7 +275,7 @@ export function ModelDiscovery({
                 onClick={() => setShowAll(true)}
                 className={cn(
                   'rounded-md px-2 py-1 transition-colors',
-                  showAll ? 'bg-white/[0.08] text-slate-100' : 'text-slate-400 hover:text-slate-200',
+                  showAll ? 'bg-white/[0.12] text-slate-100' : 'text-slate-400 hover:text-slate-200',
                 )}
               >
                 {t('providers.form.discoverAllModels')}
@@ -284,7 +284,7 @@ export function ModelDiscovery({
           </div>
 
           {!showAll ? (
-            <p className="text-[11px] leading-5 text-slate-500">
+            <p className="text-[11px] leading-5 text-slate-400">
               {t('providers.form.discoverOnlyChatHint')}
             </p>
           ) : null}
@@ -309,7 +309,7 @@ export function ModelDiscovery({
             <div className="flex items-center gap-1.5">
               <label
                 htmlFor="model-discovery-sort"
-                className="shrink-0 text-[11px] uppercase tracking-wide text-slate-500"
+                className="shrink-0 text-[11px] uppercase tracking-wide text-slate-400"
               >
                 {t('providers.form.discoverSortLabel')}
               </label>
@@ -318,7 +318,7 @@ export function ModelDiscovery({
                 value={sortMode}
                 onChange={(event) => setSortMode(event.target.value as ModelSortMode)}
                 aria-label={t('providers.form.discoverSortLabel')}
-                className="h-8 appearance-none rounded-lg border border-white/[0.07] bg-ink-850 py-0 pl-2.5 pr-7 text-xs text-slate-200 transition-colors hover:border-white/15 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
+                className="h-8 appearance-none rounded-lg border border-white/[0.14] bg-ink-850 py-0 pl-2.5 pr-7 text-xs text-slate-200 transition-colors hover:border-white/15 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
               >
                 {MODEL_SORT_MODES.map((mode) => (
                   <option key={mode} value={mode}>
@@ -338,9 +338,9 @@ export function ModelDiscovery({
             className={cn(controlClassName, 'h-9')}
           />
 
-          <div className="max-h-64 overflow-y-auto rounded-xl border border-white/[0.06] bg-ink-900/50">
+          <div className="max-h-64 overflow-y-auto rounded-xl border border-white/[0.14] bg-ink-900/50">
             {sorted.length === 0 ? (
-              <p className="px-3 py-3 text-xs text-slate-500">
+              <p className="px-3 py-3 text-xs text-slate-400">
                 {t('providers.form.discoverEmpty')}
               </p>
             ) : (
@@ -352,7 +352,7 @@ export function ModelDiscovery({
                   <label
                     key={item.id}
                     className={cn(
-                      'flex cursor-pointer items-center gap-2.5 border-b border-white/[0.04] px-3 py-2 last:border-b-0 hover:bg-white/[0.03]',
+                      'flex cursor-pointer items-center gap-2.5 border-b border-white/[0.10] px-3 py-2 last:border-b-0 hover:bg-white/[0.06]',
                       !selectable && 'cursor-default opacity-70',
                     )}
                   >
@@ -370,7 +370,7 @@ export function ModelDiscovery({
                       {item.id}
                     </span>
                     {category ? (
-                      <span className="shrink-0 rounded-md border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-slate-400">
+                      <span className="shrink-0 rounded-md border border-white/[0.14] bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400">
                         {category}
                       </span>
                     ) : null}
@@ -379,7 +379,7 @@ export function ModelDiscovery({
                         {formatModelProvider(item.provider)}
                       </span>
                     ) : null}
-                    <span className="shrink-0 text-[10px] text-slate-500">
+                    <span className="shrink-0 text-[10px] text-slate-400">
                       {price ?? t('providers.form.discoverNoPrice')}
                     </span>
                   </label>

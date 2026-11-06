@@ -89,7 +89,7 @@ export function EditableTitle({ title, onSave }: EditableTitleProps): JSX.Elemen
         <span className="truncate text-base font-semibold text-slate-100 sm:text-lg">
           {title || t('common.untitled')}
         </span>
-        <PencilIcon className="h-3.5 w-3.5 shrink-0 text-slate-500 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+        <PencilIcon className="h-3.5 w-3.5 shrink-0 text-slate-400 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
       </button>
     </h1>
   )

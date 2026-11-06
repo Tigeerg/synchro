@@ -75,7 +75,7 @@ export function FlowNotesPanel({
             {notes.items.map((note) => (
               <li
                 key={note.id}
-                className="flex items-start gap-2 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2.5"
+                className="flex items-start gap-2 rounded-xl border border-white/[0.14] bg-white/[0.05] px-3 py-2.5"
               >
                 <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-6 text-slate-200">
                   {note.content}
@@ -88,7 +88,7 @@ export function FlowNotesPanel({
                   disabled={notes.removingId !== null}
                   aria-label={t('flow.noteDeleteAria')}
                   title={t('flow.noteDelete')}
-                  className="h-7 w-7 shrink-0 text-slate-500 hover:bg-red-500/10 hover:text-red-300"
+                  className="h-7 w-7 shrink-0 text-slate-400 hover:bg-red-500/10 hover:text-red-300"
                 >
                   {notes.removingId === note.id ? null : <TrashIcon className="h-3.5 w-3.5" />}
                 </Button>

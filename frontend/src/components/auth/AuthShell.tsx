@@ -34,7 +34,7 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
         aria-hidden="true"
       />
 
-      <div className="relative hidden w-1/2 flex-col justify-between border-r border-white/[0.06] bg-white/[0.015] p-10 lg:flex xl:p-14">
+      <div className="relative hidden w-1/2 flex-col justify-between border-r border-white/[0.14] bg-white/[0.06] p-10 lg:flex xl:p-14">
         <Logo />
         <div className="max-w-lg">
           <h1 className="text-balance text-4xl font-semibold leading-tight tracking-tight text-slate-50 xl:text-5xl">
@@ -50,7 +50,7 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
             ))}
           </ul>
         </div>
-        <p className="text-xs text-slate-600">{t('auth.privacy')}</p>
+        <p className="text-xs text-slate-400">{t('auth.privacy')}</p>
       </div>
 
       <div className="relative flex min-h-[100dvh] w-full flex-col justify-center px-4 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(2.5rem,env(safe-area-inset-top))] sm:px-8 lg:w-1/2">
@@ -58,12 +58,12 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
           <Logo />
         </div>
         <div className="mx-auto w-full max-w-[420px] animate-fade-up">
-          <div className="rounded-3xl border border-white/[0.08] bg-ink-900/70 p-6 shadow-panel backdrop-blur-xl sm:p-8">
+          <div className="rounded-3xl border border-white/[0.16] bg-ink-900/70 p-6 shadow-panel backdrop-blur-xl sm:p-8">
             <h2 className="text-2xl font-semibold tracking-tight text-slate-50">{title}</h2>
             <p className="mt-2 text-sm leading-6 text-slate-400">{subtitle}</p>
             <div className="mt-6">{children}</div>
           </div>
-          <div className="mt-5 text-center text-sm text-slate-500">{footer}</div>
+          <div className="mt-5 text-center text-sm text-slate-400">{footer}</div>
         </div>
       </div>
     </div>

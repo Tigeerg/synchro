@@ -58,7 +58,7 @@ export function WorkspaceFileUploadForm({
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
       <label
-        className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm font-medium text-slate-100 transition-colors hover:border-white/20 hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.08] px-3 text-sm font-medium text-slate-100 transition-colors hover:border-white/20 hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-50"
         aria-disabled={busy}
       >
         <input
@@ -76,7 +76,7 @@ export function WorkspaceFileUploadForm({
         {t('project.files.upload')}
       </label>
       <div className="flex-1 space-y-1.5 sm:max-w-xs">
-        <label htmlFor="project-file-folder" className="block text-xs text-slate-500">
+        <label htmlFor="project-file-folder" className="block text-xs text-slate-400">
           {t('project.files.folderLabel')}
         </label>
         <input
@@ -89,7 +89,7 @@ export function WorkspaceFileUploadForm({
             setFormError(null)
           }}
           placeholder={t('project.files.folderPlaceholder')}
-          className="h-10 w-full rounded-xl border border-white/10 bg-ink-900/80 px-3 text-sm text-slate-100 placeholder:text-slate-600 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50"
+          className="h-10 w-full rounded-xl border border-white/10 bg-ink-900/80 px-3 text-sm text-slate-100 placeholder:text-slate-400 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50"
         />
       </div>
       <Button

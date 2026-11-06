@@ -33,9 +33,9 @@ export function UserMenu(): JSX.Element {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium text-slate-200">{displayName}</span>
-            <span className="block truncate text-[11px] text-slate-500">{email}</span>
+            <span className="block truncate text-[11px] text-slate-400">{email}</span>
           </span>
-          <MoreIcon className="h-4 w-4 shrink-0 text-slate-500" />
+          <MoreIcon className="h-4 w-4 shrink-0 text-slate-400" />
         </>
       }
       panelClassName="w-60"
@@ -43,7 +43,7 @@ export function UserMenu(): JSX.Element {
       {(close) => (
         <>
           <div className="px-3 py-2">
-            <p className="truncate text-xs text-slate-500">{t('userMenu.signedInAs')}</p>
+            <p className="truncate text-xs text-slate-400">{t('userMenu.signedInAs')}</p>
             <p className="truncate text-sm text-slate-200">{email}</p>
           </div>
           <div className="my-1 border-t border-white/5" />
@@ -58,7 +58,7 @@ export function UserMenu(): JSX.Element {
           </MenuItem>
           <div className="my-1 border-t border-white/5" />
           <div className="px-3 py-1.5">
-            <p className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-slate-500">
+            <p className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-slate-400">
               <GlobeIcon className="h-3.5 w-3.5" />
               {t('userMenu.languageHeading')}
             </p>

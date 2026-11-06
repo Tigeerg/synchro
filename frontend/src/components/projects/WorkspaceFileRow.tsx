@@ -24,7 +24,7 @@ export function WorkspaceFileRow({
 
   return (
     <li
-      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-white/[0.05] px-3 py-2"
       aria-label={t('project.files.fileAria', {
         name: file.name,
         size: formatFileSize(file.size_bytes),
@@ -34,7 +34,7 @@ export function WorkspaceFileRow({
         <p className="truncate text-sm text-slate-200" title={file.path}>
           {file.name}
         </p>
-        <p className="text-[11px] text-slate-500">
+        <p className="text-[11px] text-slate-400">
           {formatFileSize(file.size_bytes)} · {formatRelativeDate(file.created_at)}
         </p>
       </div>
