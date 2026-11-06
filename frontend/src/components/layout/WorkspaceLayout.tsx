@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation } from 'react-router-dom'
+import { Spinner } from '../ui/Spinner'
 import { ShellContext } from './ShellContext'
 import { Sidebar } from './Sidebar'
 import { OfflineBanner } from './OfflineBanner'
@@ -50,7 +51,15 @@ export function WorkspaceLayout(): JSX.Element {
           className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pt-[env(safe-area-inset-top)]"
         >
           <OfflineBanner />
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center py-16">
+                <Spinner size="lg" label={t('common.loading')} />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </ShellContext.Provider>

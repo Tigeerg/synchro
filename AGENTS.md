@@ -22,6 +22,7 @@
 - [docs/step-2.6-design.md](docs/step-2.6-design.md) — контракт Шага 2.6: плоский сайдбар,
   пресеты, проекты-фильтры и тематические чаты.
 - [docs/design-system.md](docs/design-system.md) — темы, светлая палитра и доступность.
+- [docs/performance.md](docs/performance.md) — измерения, узкие места и план ускорения.
 
 ## Процесс работы (`docs/process/`)
 

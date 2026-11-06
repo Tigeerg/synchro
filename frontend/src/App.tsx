@@ -1,15 +1,29 @@
+import { lazy } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { PublicOnly } from './auth/PublicOnly'
 import { RequireAuth } from './auth/RequireAuth'
 import { WorkspaceLayout } from './components/layout/WorkspaceLayout'
-import { ChatPage } from './pages/ChatPage'
 import { LoginPage } from './pages/LoginPage'
-import { ProjectPage } from './pages/ProjectPage'
-import { ProjectsPage } from './pages/ProjectsPage'
 import { RegisterPage } from './pages/RegisterPage'
-import { SettingsPage } from './pages/SettingsPage'
-import { WelcomePage } from './pages/WelcomePage'
 import { WorkspaceProvider } from './workspace/WorkspaceContext'
+
+// Heavy screens are split into their own chunks. The login flow stays eager so
+// the first screen never waits for the chat, projects or settings code.
+const ChatPage = lazy(() =>
+  import('./pages/ChatPage').then((module) => ({ default: module.ChatPage })),
+)
+const ProjectPage = lazy(() =>
+  import('./pages/ProjectPage').then((module) => ({ default: module.ProjectPage })),
+)
+const ProjectsPage = lazy(() =>
+  import('./pages/ProjectsPage').then((module) => ({ default: module.ProjectsPage })),
+)
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })),
+)
+const WelcomePage = lazy(() =>
+  import('./pages/WelcomePage').then((module) => ({ default: module.WelcomePage })),
+)
 
 export function App(): JSX.Element {
   return (

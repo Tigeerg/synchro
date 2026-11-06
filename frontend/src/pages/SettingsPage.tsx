@@ -6,6 +6,7 @@ import { useAuth } from '../auth/AuthContext'
 import { DeviceKeys } from '../components/settings/DeviceKeys'
 import { ProviderProfilesSection } from '../components/settings/ProviderProfilesSection'
 import { UsagePanel } from '../components/settings/UsagePanel'
+import { VoiceSettingsSection } from '../components/settings/VoiceSettingsSection'
 import { useShell } from '../components/layout/ShellContext'
 import { Button } from '../components/ui/Button'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
@@ -71,6 +72,7 @@ export function SettingsPage(): JSX.Element {
           <UsagePanel />
           <ProviderProfilesSection />
           <DeviceKeys />
+          <VoiceSettingsSection />
 
           <section
             aria-labelledby="language-title"

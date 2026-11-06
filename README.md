@@ -107,6 +107,7 @@ npm.cmd run build
 - `docs/step-2.5-design.md` — режим «Флоу» (Шаг 2.5).
 - `docs/step-2.6-design.md` — навигация и тематические чаты (Шаг 2.6).
 - `docs/design-system.md` — темы, светлая палитра и доступность.
+- `docs/performance.md` — измерения, узкие места и план ускорения.
 
 Для ИИ (процесс):
 - `docs/process/workflow.md` — роли, ворота G0–G7, форматы передач.

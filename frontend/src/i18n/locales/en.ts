@@ -403,6 +403,20 @@ export const en: TranslationCatalog = {
     languageDescription:
       'Choose the language Synchro uses. Your choice is saved on this device.',
     languageGroup: 'Interface language selection',
+    voiceTitle: 'Speech voice',
+    voiceDescription:
+      'Choose the voice, speed and pitch. Settings are saved on this device and apply to Flow replies.',
+    voiceUnsupported: 'This browser does not support speech synthesis. Try Chrome or Edge.',
+    voiceAuto: 'Automatic (best available)',
+    voiceLabel: 'Voice',
+    voiceRate: 'Speed',
+    voicePitch: 'Pitch',
+    voiceTest: 'Preview',
+    voiceStop: 'Stop',
+    voiceSample: 'Hi! This is how Flow replies will sound.',
+    voiceActive: 'Will use: {{name}}',
+    voiceNoVoices: 'No system voices found for this language yet.',
+    voiceHint: 'Cloud and neural voices sound best when available.',
   },
   providers: {
     title: 'API and providers',

@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Message } from '../../api/types'
 import { cn } from '../../lib/cn'
@@ -10,7 +11,10 @@ interface MessageBubbleProps {
   pending?: boolean
 }
 
-export function MessageBubble({ message, pending = false }: MessageBubbleProps): JSX.Element {
+export const MessageBubble = memo(function MessageBubble({
+  message,
+  pending = false,
+}: MessageBubbleProps): JSX.Element {
   const { t } = useTranslation()
   const isUser = message.role === 'user'
   const totalTokens = message.input_tokens + message.output_tokens
@@ -69,4 +73,4 @@ export function MessageBubble({ message, pending = false }: MessageBubbleProps):
       </div>
     </article>
   )
-}
+})

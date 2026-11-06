@@ -1,0 +1,157 @@
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useAppLanguage } from '../../i18n/useAppLanguage'
+import { speechLocale } from '../../lib/speech'
+import {
+  MAX_VOICE_PITCH,
+  MAX_VOICE_RATE,
+  MIN_VOICE_PITCH,
+  MIN_VOICE_RATE,
+  normalizeVoiceSettings,
+  pickBestVoice,
+  readVoiceSettings,
+  voiceMatchesLanguage,
+  writeVoiceSettings,
+  type VoiceSettings,
+} from '../../lib/voiceSettings'
+import { useSpeechSynthesis } from '../../hooks/useSpeechSynthesis'
+import { Button } from '../ui/Button'
+import { SpeakerIcon, SpeakerOffIcon } from '../ui/Icons'
+
+export function VoiceSettingsSection(): JSX.Element {
+  const { t } = useTranslation()
+  const { language } = useAppLanguage()
+  const locale = speechLocale(language)
+  const synthesis = useSpeechSynthesis(locale)
+  const [settings, setSettings] = useState<VoiceSettings>(() => readVoiceSettings())
+
+  const languageVoices = useMemo(
+    () => synthesis.voices.filter((voice) => voiceMatchesLanguage(voice, locale)),
+    [locale, synthesis.voices],
+  )
+  const automaticVoice = useMemo(
+    () => pickBestVoice(synthesis.voices, locale, settings.voiceURI),
+    [locale, settings.voiceURI, synthesis.voices],
+  )
+  const selectedVoiceURI = languageVoices.some(
+    (voice) => voice.voiceURI === settings.voiceURI,
+  )
+    ? (settings.voiceURI ?? '')
+    : ''
+
+  function update(patch: Partial<VoiceSettings>): void {
+    const next = normalizeVoiceSettings({ ...settings, ...patch })
+    setSettings(next)
+    writeVoiceSettings(next)
+  }
+
+  return (
+    <section
+      aria-labelledby="voice-title"
+      className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5"
+    >
+      <div className="flex items-center gap-2">
+        {synthesis.supported ? (
+          <SpeakerIcon className="h-4 w-4 text-accent-soft" />
+        ) : (
+          <SpeakerOffIcon className="h-4 w-4 text-slate-500" />
+        )}
+        <h2 id="voice-title" className="text-sm font-semibold text-slate-100">
+          {t('settings.voiceTitle')}
+        </h2>
+      </div>
+      <p className="mt-2 text-xs leading-5 text-slate-500">{t('settings.voiceDescription')}</p>
+
+      {!synthesis.supported ? (
+        <p className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2.5 text-xs leading-5 text-amber-100">
+          {t('settings.voiceUnsupported')}
+        </p>
+      ) : (
+        <div className="mt-4 space-y-4">
+          <div>
+            <label
+              htmlFor="voice-select"
+              className="text-xs font-medium text-slate-400"
+            >
+              {t('settings.voiceLabel')}
+            </label>
+            <select
+              id="voice-select"
+              value={selectedVoiceURI}
+              disabled={languageVoices.length === 0}
+              onChange={(event) => update({ voiceURI: event.target.value || null })}
+              className="mt-1.5 w-full rounded-xl border border-white/[0.08] bg-ink-950/70 px-3 py-2 text-sm text-slate-100 outline-none transition-colors focus:border-accent/40 focus:ring-2 focus:ring-accent/30 disabled:opacity-60"
+            >
+              <option value="">{t('settings.voiceAuto')}</option>
+              {languageVoices.map((voice) => (
+                <option key={voice.voiceURI} value={voice.voiceURI}>
+                  {voice.name} ({voice.lang})
+                </option>
+              ))}
+            </select>
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              {languageVoices.length === 0
+                ? t('settings.voiceNoVoices')
+                : automaticVoice
+                  ? t('settings.voiceActive', { name: automaticVoice.name })
+                  : null}
+            </p>
+          </div>
+
+          <label className="block">
+            <span className="flex items-center justify-between text-xs font-medium text-slate-400">
+              <span>{t('settings.voiceRate')}</span>
+              <span className="font-mono text-[11px] text-slate-300">
+                {settings.rate.toFixed(2)}×
+              </span>
+            </span>
+            <input
+              type="range"
+              min={MIN_VOICE_RATE}
+              max={MAX_VOICE_RATE}
+              step={0.05}
+              value={settings.rate}
+              onChange={(event) => update({ rate: Number(event.target.value) })}
+              className="mt-2 w-full accent-accent"
+            />
+          </label>
+
+          <label className="block">
+            <span className="flex items-center justify-between text-xs font-medium text-slate-400">
+              <span>{t('settings.voicePitch')}</span>
+              <span className="font-mono text-[11px] text-slate-300">
+                {settings.pitch.toFixed(2)}
+              </span>
+            </span>
+            <input
+              type="range"
+              min={MIN_VOICE_PITCH}
+              max={MAX_VOICE_PITCH}
+              step={0.05}
+              value={settings.pitch}
+              onChange={(event) => update({ pitch: Number(event.target.value) })}
+              className="mt-2 w-full accent-accent"
+            />
+          </label>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                if (synthesis.speaking) {
+                  synthesis.stop()
+                  return
+                }
+                synthesis.speak(t('settings.voiceSample'))
+              }}
+            >
+              {synthesis.speaking ? t('settings.voiceStop') : t('settings.voiceTest')}
+            </Button>
+            <span className="text-[11px] text-slate-500">{t('settings.voiceHint')}</span>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}

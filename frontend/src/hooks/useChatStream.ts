@@ -48,25 +48,37 @@ function wait(milliseconds: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds))
 }
 
+const STREAM_RENDER_INTERVAL_MS = 50
+
 export function useChatStream(): ChatStreamState {
   const [state, setState] = useState<InternalState>(INITIAL_STATE)
   const controllerRef = useRef<AbortController | null>(null)
   const runIdRef = useRef(0)
+  const flushTimerRef = useRef<number | null>(null)
+
+  const cancelFlush = useCallback((): void => {
+    if (flushTimerRef.current !== null) {
+      window.clearTimeout(flushTimerRef.current)
+      flushTimerRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     return () => {
       runIdRef.current += 1
       controllerRef.current?.abort()
       controllerRef.current = null
+      cancelFlush()
     }
-  }, [])
+  }, [cancelFlush])
 
   const reset = useCallback((): void => {
     runIdRef.current += 1
     controllerRef.current?.abort()
     controllerRef.current = null
+    cancelFlush()
     setState(INITIAL_STATE)
-  }, [])
+  }, [cancelFlush])
 
   const stop = useCallback((): void => {
     controllerRef.current?.abort()
@@ -107,6 +119,31 @@ export function useChatStream(): ChatStreamState {
     let streamError: string | null = null
     let wasStopped = false
 
+    const flushText = (): void => {
+      cancelFlush()
+      if (runIdRef.current !== runId) {
+        return
+      }
+      setState((current) =>
+        current.text === accumulated ? current : { ...current, text: accumulated },
+      )
+    }
+
+    const scheduleTextFlush = (): void => {
+      if (flushTimerRef.current !== null) {
+        return
+      }
+      flushTimerRef.current = window.setTimeout(() => {
+        flushTimerRef.current = null
+        if (runIdRef.current !== runId) {
+          return
+        }
+        setState((current) =>
+          current.text === accumulated ? current : { ...current, text: accumulated },
+        )
+      }, STREAM_RENDER_INTERVAL_MS)
+    }
+
     try {
       const result = await streamChatMessage(
         input.conversationId,
@@ -131,7 +168,7 @@ export function useChatStream(): ChatStreamState {
           onDelta: (text) => {
             accumulated += text
             if (runIdRef.current === runId) {
-              setState((current) => ({ ...current, text: accumulated }))
+              scheduleTextFlush()
             }
           },
           onTool: (event) => {
@@ -141,9 +178,11 @@ export function useChatStream(): ChatStreamState {
           },
           onDone: () => {
             completed = true
+            flushText()
           },
           onError: (error) => {
             streamError = error.message
+            flushText()
             if (runIdRef.current === runId) {
               setState((current) => ({
                 ...current,
@@ -180,6 +219,7 @@ export function useChatStream(): ChatStreamState {
         streaming: false,
         ...(wasStopped ? { stopped: true } : {}),
       }))
+      flushText()
       controllerRef.current = null
 
       if (wasStopped) {
@@ -205,7 +245,7 @@ export function useChatStream(): ChatStreamState {
         }))
       }
     }
-  }, [])
+  }, [cancelFlush])
 
   return { ...state, send, stop, reset }
 }

@@ -1,5 +1,8 @@
+import { memo } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+
+const REMARK_PLUGINS = [remarkGfm]
 
 const components: Components = {
   a({ node, ...props }) {
@@ -8,12 +11,12 @@ const components: Components = {
   },
 }
 
-export function Markdown({ content }: { content: string }): JSX.Element {
+export const Markdown = memo(function Markdown({ content }: { content: string }): JSX.Element {
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
         {content}
       </ReactMarkdown>
     </div>
   )
-}
+})
