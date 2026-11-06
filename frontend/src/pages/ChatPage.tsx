@@ -4,7 +4,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ChatActionError } from '../components/chat/ChatActionError'
 import { ChatDialogs } from '../components/chat/ChatDialogs'
 import { ChatHeader } from '../components/chat/ChatHeader'
-import { ChatErrorState, ChatLoading } from '../components/chat/ChatStates'
+import { ChatErrorState, ChatSkeleton } from '../components/chat/ChatStates'
 import { ChatTabs } from '../components/chat/ChatTabs'
 import { Composer } from '../components/chat/Composer'
 import { MessageList } from '../components/chat/MessageList'
@@ -18,6 +18,7 @@ import { useChatStream } from '../hooks/useChatStream'
 import { useChatTabs } from '../hooks/useChatTabs'
 import { useConversation } from '../hooks/useConversation'
 import { useConversationActions } from '../hooks/useConversationActions'
+import { useConversationCache } from '../hooks/useConversationCache'
 import { useConversationUsage } from '../hooks/useConversationUsage'
 import { useFlowActions } from '../hooks/useFlowActions'
 import { useFlowVoice } from '../hooks/useFlowVoice'
@@ -48,11 +49,15 @@ export function ChatPage(): JSX.Element {
     rememberFlow,
   } = useWorkspace()
   const { language } = useLanguage()
-  const { conversation, loading, error, reload, apply } = useConversation(conversationId)
+  const conversationCache = useConversationCache(user?.id ?? null)
+  const { conversation, loading, error, reload, apply } = useConversation(
+    conversationId,
+    conversationCache,
+  )
   const chatTabs = useChatTabs(user?.id ?? null)
   const usage = useConversationUsage(conversationId, conversation?.message_count)
   const projectState = useProject(conversation?.project_id ?? undefined)
-  const messages = useMessages(conversationId)
+  const messages = useMessages(conversationId, conversationCache)
   const stream = useChatStream()
   const actions = useConversationActions({
     conversation,
@@ -236,18 +241,28 @@ export function ChatPage(): JSX.Element {
     return <Navigate to="/" replace />
   }
 
-  if (loading && !conversation) {
-    return <ChatLoading onOpenSidebar={openSidebar} />
-  }
-
   if (!conversation) {
+    // Keep the tab bar mounted while a not-yet-cached chat loads or fails so
+    // switching tabs never blanks the layout with a full-screen spinner.
     return (
-      <ChatErrorState
-        message={error ?? t('chat.notFound')}
-        onRetry={() => void reload()}
-        onBack={() => navigate('/')}
-        onOpenSidebar={openSidebar}
-      />
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ChatTabs
+          tabs={chatTabs.tabs}
+          activeId={conversationId}
+          onSelect={handleSelectTab}
+          onClose={handleCloseTab}
+        />
+        {loading ? (
+          <ChatSkeleton onOpenSidebar={openSidebar} />
+        ) : (
+          <ChatErrorState
+            message={error ?? t('chat.notFound')}
+            onRetry={() => void reload()}
+            onBack={() => navigate('/')}
+            onOpenSidebar={openSidebar}
+          />
+        )}
+      </div>
     )
   }
 

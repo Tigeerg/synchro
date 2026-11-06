@@ -1,8 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
+import { useAuth } from '../../auth/AuthContext'
 import { cn } from '../../lib/cn'
-import { formatNumber } from '../../lib/format'
 import { useWorkspace } from '../../workspace/WorkspaceContext'
+import { formatNumber } from '../../lib/format'
 import { Logo } from '../brand/Logo'
 import { ConversationFilters } from '../chat/ConversationFilters'
 import { ConversationListPanel } from '../chat/ConversationListPanel'
@@ -10,7 +11,7 @@ import { Button } from '../ui/Button'
 import { CloseIcon } from '../ui/Icons'
 import { LanguageSwitch } from '../ui/LanguageSwitch'
 import { PresetSection } from './PresetSection'
-import { ProjectFilterList } from './ProjectFilterList'
+import { ProjectAccordionList } from './ProjectAccordionList'
 import { SidebarActions } from './SidebarActions'
 import { SidebarErrorNotice } from './SidebarErrorNotice'
 import { SidebarSearch } from './SidebarSearch'
@@ -23,6 +24,8 @@ interface SidebarProps {
 
 export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
   const { t } = useTranslation()
+  const { user } = useAuth()
+  const userId = user?.id ?? null
   const {
     conversations,
     total,
@@ -54,24 +57,11 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
   const { pathname } = useLocation()
   const flowActive = Boolean(flowConversationId) && pathname === `/c/${flowConversationId}`
   const sidebarError = createError ?? flowError ?? presetChatError
-  const activeProject = projects.find((project) => project.id === filters.projectId) ?? null
 
   const hasActiveFilters =
-    Boolean(filters.q.trim()) ||
-    filters.pinnedOnly ||
-    filters.showArchived ||
-    Boolean(filters.tagId) ||
-    Boolean(filters.projectId)
+    Boolean(filters.q.trim()) || filters.pinnedOnly || filters.showArchived || Boolean(filters.tagId)
 
-  const heading = activeProject
-    ? t('sidebar.projectChatsHeading', { name: activeProject.name })
-    : filters.showArchived
-      ? t('sidebar.archiveHeading')
-      : t('sidebar.chatsHeading')
-
-  function toggleProject(projectId: string): void {
-    setFilters({ projectId: filters.projectId === projectId ? '' : projectId })
-  }
+  const heading = filters.showArchived ? t('sidebar.archiveHeading') : t('sidebar.chatsHeading')
 
   return (
     <>
@@ -121,6 +111,14 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
             onStartChat={() => void startNewChat()}
           />
 
+          <PresetSection
+            presets={presets}
+            loading={catalogLoading}
+            creatingKey={creatingPresetKey}
+            onStart={(presetKey) => void startPresetChat(presetKey)}
+            userId={userId}
+          />
+
           {sidebarError ? (
             <SidebarErrorNotice
               message={sidebarError}
@@ -139,58 +137,53 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
           ) : null}
 
           <SidebarSearch />
+        </div>
 
-          <ProjectFilterList
+        <div className="mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          <ProjectAccordionList
             projects={projects}
             loading={projectsLoading}
             error={projectsError}
-            activeProjectId={filters.projectId}
-            onSelect={toggleProject}
-            onReset={() => setFilters({ projectId: '' })}
             onRetry={() => void refreshProjects()}
             onNavigate={onClose}
+            userId={userId}
           />
-        </div>
-        <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] px-4 pt-3">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <h2 className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
-              {heading}
-            </h2>
-            <ConversationFilters />
+
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <h2 className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
+                {heading}
+              </h2>
+              <ConversationFilters />
+            </div>
+            <span className="shrink-0 text-[11px] text-slate-500">
+              {t('common.chatCount', { count: total, formattedCount: formatNumber(total) })}
+            </span>
           </div>
-          <span className="shrink-0 text-[11px] text-slate-500">
-            {t('common.chatCount', { count: total, formattedCount: formatNumber(total) })}
-          </span>
-        </div>
-        <div className="mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-          <ConversationListPanel
-            conversations={conversations}
-            presets={presets}
-            loading={conversationsLoading}
-            error={conversationsError}
-            hasActiveFilters={hasActiveFilters}
-            onRetry={() => void refreshConversations()}
-            onResetFilters={() => {
-              setFilters({
-                q: '',
-                pinnedOnly: false,
-                showArchived: false,
-                tagId: '',
-                projectId: '',
-              })
-            }}
-            onNavigate={onClose}
-          />
+
+          <div className="mt-1">
+            <ConversationListPanel
+              conversations={conversations}
+              presets={presets}
+              loading={conversationsLoading}
+              error={conversationsError}
+              hasActiveFilters={hasActiveFilters}
+              onRetry={() => void refreshConversations()}
+              onResetFilters={() => {
+                setFilters({
+                  q: '',
+                  pinnedOnly: false,
+                  showArchived: false,
+                  tagId: '',
+                })
+              }}
+              onNavigate={onClose}
+            />
+          </div>
         </div>
 
         <div className="border-t border-white/[0.06] p-2">
-          <PresetSection
-            presets={presets}
-            loading={catalogLoading}
-            creatingKey={creatingPresetKey}
-            onStart={(presetKey) => void startPresetChat(presetKey)}
-          />
-          <div className="safe-bottom pt-1">
+          <div className="safe-bottom">
             <UserMenu />
           </div>
         </div>

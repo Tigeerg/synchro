@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { conversationsApi } from '../api/endpoints'
 import { isAbortError, toUserMessage } from '../api/errors'
 import type { Message } from '../api/types'
+import type { ConversationCacheApi } from './useConversationCache'
 
 const PAGE_SIZE = 50
 
@@ -15,10 +16,12 @@ export interface MessagesState {
   loadOlder: () => Promise<void>
 }
 
-export function useMessages(id: string | undefined): MessagesState {
-  const [items, setItems] = useState<Message[]>([])
-  const [hasMore, setHasMore] = useState(false)
-  const [loading, setLoading] = useState(Boolean(id))
+export function useMessages(id: string | undefined, cache: ConversationCacheApi): MessagesState {
+  const [items, setItems] = useState<Message[]>(() =>
+    id ? (cache.getEntry(id)?.messages ?? []) : [],
+  )
+  const [hasMore, setHasMore] = useState<boolean>(() => (id ? cache.getEntry(id)?.hasMore ?? false : false))
+  const [loading, setLoading] = useState<boolean>(() => Boolean(id && !cache.getEntry(id)))
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const requestIdRef = useRef(0)
@@ -43,6 +46,7 @@ export function useMessages(id: string | undefined): MessagesState {
         if (requestIdRef.current === requestId && currentIdRef.current === id) {
           setItems(data.items)
           setHasMore(data.has_more)
+          cache.putMessages(id, data.items, data.has_more)
         }
       } catch (caught) {
         if (isAbortError(caught)) {
@@ -57,16 +61,30 @@ export function useMessages(id: string | undefined): MessagesState {
         }
       }
     },
-    [id],
+    [cache, id],
   )
 
   useEffect(() => {
     const controller = new AbortController()
-    setItems([])
-    setHasMore(false)
+    // Show the cached first page instantly when an open tab is re-selected;
+    // the reload below quietly refreshes it in the background.
+    const cached = id ? cache.getEntry(id) : undefined
+    if (id && cached) {
+      setItems(cached.messages)
+      setHasMore(cached.hasMore)
+      setLoading(false)
+    } else if (!id) {
+      setItems([])
+      setHasMore(false)
+      setLoading(false)
+    } else {
+      setItems([])
+      setHasMore(false)
+      setLoading(true)
+    }
     void reload(controller.signal)
     return () => controller.abort()
-  }, [reload])
+  }, [cache, id, reload])
 
   const loadOlder = useCallback(async (): Promise<void> => {
     const first = items[0]

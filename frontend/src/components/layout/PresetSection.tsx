@@ -1,7 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Preset } from '../../api/types'
 import { cn } from '../../lib/cn'
+import {
+  presetSectionStorageKey,
+  readPresetSectionOpen,
+  writePresetSectionOpen,
+} from '../../lib/presetSidebar'
 import { ChevronDownIcon, SparklesIcon } from '../ui/Icons'
 import { Spinner } from '../ui/Spinner'
 
@@ -10,21 +15,43 @@ interface PresetSectionProps {
   loading: boolean
   creatingKey: string | null
   onStart: (presetKey: string) => void
+  userId: string | null
 }
 
+const DEFAULT_OPEN = true
+
 /**
- * Collapsible preset picker parked below the chat list and above the user menu
- * so it no longer interrupts the sidebar's primary order.
+ * Collapsible preset picker parked right under the main actions so its options
+ * are visible at a glance. Its open/closed state is remembered per user (and
+ * defaults to open) and the rows are kept compact to save sidebar space.
  */
 export function PresetSection({
   presets,
   loading,
   creatingKey,
   onStart,
+  userId,
 }: PresetSectionProps): JSX.Element {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
+  const storageKey = presetSectionStorageKey(userId)
+  const [open, setOpen] = useState(() =>
+    readPresetSectionOpen(storageKey, DEFAULT_OPEN),
+  )
   const visible = !loading || presets.length > 0
+
+  // Re-read the user's preference when the account changes (login, logout, switch).
+  const previousUserRef = useRef(userId)
+  useEffect(() => {
+    if (previousUserRef.current === userId) {
+      return
+    }
+    previousUserRef.current = userId
+    setOpen(readPresetSectionOpen(storageKey, DEFAULT_OPEN))
+  }, [storageKey, userId])
+
+  useEffect(() => {
+    writePresetSectionOpen(storageKey, open)
+  }, [open, storageKey])
 
   if (!visible) {
     return <div role="presentation" />
@@ -46,7 +73,7 @@ export function PresetSection({
       </button>
 
       {open ? (
-        <div className="mt-1 max-h-40 space-y-1 overflow-y-auto pl-4 pr-1">
+        <div className="mt-1 max-h-36 space-y-0.5 overflow-y-auto pl-3 pr-1">
           {loading && presets.length === 0 ? (
             <div className="flex justify-center py-1" aria-hidden="true">
               <Spinner size="sm" />
@@ -65,7 +92,7 @@ export function PresetSection({
                   aria-label={t('sidebar.presetChatAria', { name: preset.name })}
                   title={preset.description || preset.name}
                   className={cn(
-                    'flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed',
+                    'flex w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed',
                     busy
                       ? 'border-accent/45 bg-accent/[0.14] text-accent-soft'
                       : 'border-transparent text-slate-300 hover:border-white/[0.06] hover:bg-white/[0.035] hover:text-slate-100',

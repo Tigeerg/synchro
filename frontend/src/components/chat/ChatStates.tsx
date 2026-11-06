@@ -1,14 +1,19 @@
 import { useTranslation } from 'react-i18next'
+import { cn } from '../../lib/cn'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { AlertIcon, MenuIcon } from '../ui/Icons'
-import { Spinner } from '../ui/Spinner'
 
-interface ChatLoadingProps {
+interface ChatSkeletonProps {
   onOpenSidebar: () => void
 }
 
-export function ChatLoading({ onOpenSidebar }: ChatLoadingProps): JSX.Element {
+/**
+ * Compact loading state shown while a chat that is not yet cached loads. It
+ * keeps the tab bar and sidebar mounted (no full-screen spinner) so switching
+ * chats never blank the whole page.
+ */
+export function ChatSkeleton({ onOpenSidebar }: ChatSkeletonProps): JSX.Element {
   const { t } = useTranslation()
 
   return (
@@ -22,10 +27,24 @@ export function ChatLoading({ onOpenSidebar }: ChatLoadingProps): JSX.Element {
         >
           <MenuIcon />
         </Button>
+        <div className="h-4 w-40 animate-pulse rounded bg-white/10" aria-hidden="true" />
       </div>
-      <div className="flex flex-1 items-center justify-center gap-3 text-sm text-slate-400">
-        <Spinner size="sm" />
-        {t('chat.loading')}
+      <div
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
+        aria-busy="true"
+        aria-label={t('chat.loading')}
+      >
+        <div className="space-y-3">
+          {Array.from({ length: 6 }, (_, index) => (
+            <div
+              key={index}
+              className={cn(
+                'h-10 animate-pulse rounded-xl bg-white/[0.04]',
+                index % 2 === 1 ? 'ml-auto w-3/4' : 'w-2/3',
+              )}
+            />
+          ))}
+        </div>
       </div>
     </div>
   )
