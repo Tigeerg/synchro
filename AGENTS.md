@@ -24,7 +24,7 @@
 - [docs/step-2.7-design.md](docs/step-2.7-design.md) — контракт Шага 2.7.1: файлы проекта
   и проводник.
 - [docs/step-2.12-design.md](docs/step-2.12-design.md) — черновик Шага 2.12: голосовое
-  устройство (Яндекс Станция Мини 2), контракт ещё не заморожен.
+  устройство (Яндекс Станция Лайт 2 с часами), контракт ещё не заморожен.
 - [docs/design-system.md](docs/design-system.md) — темы, светлая палитра и доступность.
 - [docs/performance.md](docs/performance.md) — измерения, узкие места и план ускорения.
 - [docs/business-model.md](docs/business-model.md) — сегменты, себестоимость, тарифы,
