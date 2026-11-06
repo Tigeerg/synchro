@@ -193,6 +193,45 @@ current `preset_key` in PATCH is a no-op for the role set. A real preset change 
 `agent_keys` resets roles to the new preset defaults, recomposes prompts of all project
 conversations and reassigns chats whose role left the project to the default role.
 
+## Project workspace files
+
+```ts
+type WorkspaceFile = {
+  id: string;
+  path: string;
+  name: string;
+  mime: string;
+  size_bytes: number;
+  created_at: string;
+  updated_at: string;
+};
+
+type WorkspaceFileList = {
+  items: WorkspaceFile[];
+  total: number;
+  used_bytes: number;
+  limits: {
+    max_file_bytes: number;
+    max_project_bytes: number;
+    max_files: number;
+  };
+};
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/projects/{id}/files` | — | `WorkspaceFileList` |
+| POST | `/projects/{id}/files` | multipart `file`, optional `path` | `201 WorkspaceFile` |
+| GET | `/projects/{id}/files/{file_id}` | — | binary attachment |
+| DELETE | `/projects/{id}/files/{file_id}` | — | `204` |
+
+All routes are owner-scoped; a foreign project or file is `404`. `path` is a normalised
+relative path with `/` separators, no leading slash, no `..`, no empty segments, at most 500
+characters. A duplicate path in one project is `409`. Uploading beyond the per-file or
+per-project limit is `413`; an invalid path is `422`. Downloads are always returned as
+`Content-Disposition: attachment` with `X-Content-Type-Options: nosniff`, so HTML and SVG
+are never rendered inline. See `docs/step-2.7-design.md` for storage and quota details.
+
 ## Conversations
 
 ```ts
