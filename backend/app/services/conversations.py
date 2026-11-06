@@ -217,6 +217,7 @@ async def list_conversations(
     tag_id: uuid.UUID | None = None,
     model: str | None = None,
     project_id: uuid.UUID | None = None,
+    unassigned: bool = False,
     include_flow: bool = False,
     limit: int = 50,
     offset: int = 0,
@@ -236,6 +237,8 @@ async def list_conversations(
         conditions.append(Conversation.tags.any(Tag.id == tag_id))
     if project_id is not None:
         conditions.append(Conversation.project_id == project_id)
+    if unassigned:
+        conditions.append(Conversation.project_id.is_(None))
     cleaned_query = (query or "").strip()
     if cleaned_query:
         pattern = contains_pattern(cleaned_query)

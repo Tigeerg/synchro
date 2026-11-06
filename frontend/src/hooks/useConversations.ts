@@ -21,6 +21,15 @@ export const EMPTY_FILTERS: ConversationFilters = {
   projectId: '',
 }
 
+/**
+ * The default chat list shows only chats without a project. When a project
+ * filter or the archive is active we list that scope instead, so the server
+ * is told not to restrict to unassigned chats.
+ */
+function unassignedOnly(filters: ConversationFilters): boolean {
+  return filters.projectId === '' && !filters.showArchived
+}
+
 export interface ConversationsState {
   items: Conversation[]
   total: number
@@ -57,6 +66,7 @@ export function useConversations(filters: ConversationFilters): ConversationsSta
             archived: filters.showArchived,
             tagId: filters.tagId || undefined,
             projectId: filters.projectId || undefined,
+            unassigned: unassignedOnly(filters),
             limit: PAGE_SIZE,
           },
           signal,
@@ -95,6 +105,7 @@ export function useConversations(filters: ConversationFilters): ConversationsSta
         archived: filters.showArchived,
         tagId: filters.tagId || undefined,
         projectId: filters.projectId || undefined,
+        unassigned: unassignedOnly(filters),
         limit: PAGE_SIZE,
         offset: items.length,
       })

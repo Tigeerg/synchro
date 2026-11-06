@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import uuid
+from decimal import Decimal
+
+import httpx
+
+from app.models.chat import Message, MessageRole
+from tests.conftest import register_second_user
+from tests.test_conversation_projects import create_chat
+
+
+async def add_message(
+    app,
+    conversation_id: str,
+    *,
+    sequence: int,
+    input_tokens: int,
+    output_tokens: int,
+    cost_rub: str,
+) -> None:
+    async with app.state.db.session_factory() as session:
+        session.add(
+            Message(
+                conversation_id=uuid.UUID(conversation_id),
+                sequence=sequence,
+                role=MessageRole.user,
+                content="x",
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cost_rub=Decimal(cost_rub),
+            )
+        )
+        await session.commit()
+
+
+async def test_conversation_usage_sums_messages_and_summary(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    from sqlalchemy import select
+
+    from app.models.chat import Conversation
+
+    chat = await create_chat(client, owner["headers"])
+    await add_message(
+        app, chat["id"], sequence=1, input_tokens=100, output_tokens=20, cost_rub="0.5"
+    )
+    await add_message(
+        app, chat["id"], sequence=2, input_tokens=300, output_tokens=40, cost_rub="1.25"
+    )
+    # memory summary usage stored on the conversation
+    async with app.state.db.session_factory() as session:
+        conv = await session.scalar(
+            select(Conversation).where(Conversation.id == uuid.UUID(chat["id"]))
+        )
+        assert conv is not None
+        conv.summary_input_tokens = 10
+        conv.summary_output_tokens = 5
+        conv.summary_cost_rub = Decimal("0.05")
+        await session.commit()
+
+    response = await client.get(
+        f"/api/v1/conversations/{chat['id']}/usage", headers=owner["headers"]
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body == {
+        "input_tokens": 410,  # 100 + 300 + 10
+        "output_tokens": 65,  # 20 + 40 + 5
+        "cost_rub": 1.8,  # 0.5 + 1.25 + 0.05
+        "messages": 2,
+    }
+
+
+async def test_conversation_usage_empty_chat_returns_zeroes(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    chat = await create_chat(client, owner["headers"])
+
+    response = await client.get(
+        f"/api/v1/conversations/{chat['id']}/usage", headers=owner["headers"]
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cost_rub": 0.0,
+        "messages": 0,
+    }
+
+
+async def test_conversation_usage_foreign_chat_returns_404(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    second = await register_second_user(client)
+    foreign = await create_chat(client, second["headers"])
+
+    response = await client.get(
+        f"/api/v1/conversations/{foreign['id']}/usage", headers=owner["headers"]
+    )
+
+    assert response.status_code == 404
+
+
+async def test_conversation_usage_missing_chat_returns_404(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    response = await client.get(
+        "/api/v1/conversations/00000000-0000-0000-0000-000000000000/usage",
+        headers=owner["headers"],
+    )
+    assert response.status_code == 404
+
+
+async def test_conversation_usage_unauthenticated_returns_401(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    chat = await create_chat(client, owner["headers"])
+
+    response = await client.get(f"/api/v1/conversations/{chat['id']}/usage")
+
+    assert response.status_code == 401
+
+
+# --- unassigned filter -----------------------------------------------------
+
+
+async def test_unassigned_returns_only_chats_without_project(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    # one chat is assigned to a project, the other stays unassigned
+    standalone = await create_chat(client, owner["headers"])
+    await create_chat(client, owner["headers"])
+    from tests.test_projects import create_project
+
+    project = await create_project(client, owner["headers"])
+    assigned = await client.patch(
+        f"/api/v1/conversations/{standalone['id']}",
+        json={"project_id": project["id"]},
+        headers=owner["headers"],
+    )
+    assert assigned.status_code == 200, assigned.text
+
+    response = await client.get("/api/v1/conversations?unassigned=true", headers=owner["headers"])
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total"] == len(body["items"])
+    assert len(body["items"]) == 1
+    assert body["items"][0]["id"] != standalone["id"]
+    assert all(item["project_id"] is None for item in body["items"])
+
+
+async def test_unassigned_with_empty_result_is_empty_list(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    response = await client.get("/api/v1/conversations?unassigned=true", headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total"] == 0
+    assert body["items"] == []
+
+
+async def test_unassigned_with_project_id_returns_422(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    from tests.test_projects import create_project
+
+    project = await create_project(client, owner["headers"])
+
+    response = await client.get(
+        f"/api/v1/conversations?unassigned=true&project_id={project['id']}",
+        headers=owner["headers"],
+    )
+
+    assert response.status_code == 422

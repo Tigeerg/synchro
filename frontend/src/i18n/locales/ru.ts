@@ -296,6 +296,10 @@ export const ru = {
     draft: 'Черновик ответа',
     loadingHistory: 'Загружаем историю',
     tokensCount: '{{count}} ток.',
+    usageCompact: '{{tokens}} ток. · {{cost}}',
+    usageDetail: '{{input}} вход / {{output}} выход · {{cost}}',
+    usageAria: 'Расход чата: {{value}}',
+    closeTabAria: 'Закрыть вкладку чата «{{title}}»',
   },
   flow: {
     title: 'Флоу',

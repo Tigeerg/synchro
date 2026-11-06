@@ -5,6 +5,7 @@ import { ChatActionError } from '../components/chat/ChatActionError'
 import { ChatDialogs } from '../components/chat/ChatDialogs'
 import { ChatHeader } from '../components/chat/ChatHeader'
 import { ChatErrorState, ChatLoading } from '../components/chat/ChatStates'
+import { ChatTabs } from '../components/chat/ChatTabs'
 import { Composer } from '../components/chat/Composer'
 import { MessageList } from '../components/chat/MessageList'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
@@ -14,8 +15,10 @@ import { useShell } from '../components/layout/ShellContext'
 import { ArrowDownIcon } from '../components/ui/Icons'
 import { useAutoScroll } from '../hooks/useAutoScroll'
 import { useChatStream } from '../hooks/useChatStream'
+import { useChatTabs } from '../hooks/useChatTabs'
 import { useConversation } from '../hooks/useConversation'
 import { useConversationActions } from '../hooks/useConversationActions'
+import { useConversationUsage } from '../hooks/useConversationUsage'
 import { useFlowActions } from '../hooks/useFlowActions'
 import { useFlowVoice } from '../hooks/useFlowVoice'
 import { useMessages } from '../hooks/useMessages'
@@ -23,6 +26,7 @@ import { useProject } from '../hooks/useProject'
 import { useLanguage } from '../i18n/LanguageProvider'
 import { findPreset } from '../lib/conversations'
 import { effectiveChatProvider } from '../lib/providers'
+import { useAuth } from '../auth/AuthContext'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
 export function ChatPage(): JSX.Element {
@@ -30,6 +34,7 @@ export function ChatPage(): JSX.Element {
   const { conversationId } = useParams<{ conversationId: string }>()
   const navigate = useNavigate()
   const { openSidebar } = useShell()
+  const { user } = useAuth()
   const {
     models,
     modelsLoading,
@@ -43,6 +48,8 @@ export function ChatPage(): JSX.Element {
   } = useWorkspace()
   const { language } = useLanguage()
   const { conversation, loading, error, reload, apply } = useConversation(conversationId)
+  const chatTabs = useChatTabs(user?.id ?? null)
+  const usage = useConversationUsage(conversationId, conversation?.message_count)
   const projectState = useProject(conversation?.project_id ?? undefined)
   const messages = useMessages(conversationId)
   const stream = useChatStream()
@@ -138,6 +145,44 @@ export function ChatPage(): JSX.Element {
     }
   }, [conversation?.id, conversation?.mode, rememberFlow])
 
+  // Keep an open tab entry for the loaded chat and refresh its title/mode on rename.
+  useEffect(() => {
+    if (!conversation) {
+      return
+    }
+    chatTabs.upsert({
+      id: conversation.id,
+      title: conversation.title,
+      mode: conversation.mode,
+    })
+  }, [chatTabs, conversation])
+
+  const handleSelectTab = useCallback(
+    (id: string) => {
+      if (id !== conversationId) {
+        navigate(`/c/${id}`)
+      }
+    },
+    [conversationId, navigate],
+  )
+
+  const handleCloseTab = useCallback(
+    (id: string) => {
+      const remaining = chatTabs.tabs.filter((tab) => tab.id !== id)
+      chatTabs.close(id)
+      if (id !== conversationId) {
+        return
+      }
+      const nextTab = remaining[remaining.length - 1] ?? remaining[0]
+      if (nextTab) {
+        navigate(`/c/${nextTab.id}`)
+      } else {
+        navigate('/')
+      }
+    },
+    [chatTabs, conversationId, navigate],
+  )
+
   useEffect(() => {
     if (summaryOpen) {
       scrollToBottom('auto')
@@ -203,8 +248,21 @@ export function ChatPage(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {isFlow ? (
-        <FlowHeader
+      <ChatTabs
+        tabs={chatTabs.tabs}
+        activeId={conversationId}
+        onSelect={handleSelectTab}
+        onClose={handleCloseTab}
+      />
+      <div
+        id="chat-panel"
+        role="tabpanel"
+        aria-label={conversation.title || t('common.untitled')}
+        tabIndex={-1}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        {isFlow ? (
+          <FlowHeader
           conversation={conversation}
           streaming={stream.streaming}
           notesOpen={flow.notesOpen}
@@ -229,6 +287,7 @@ export function ChatPage(): JSX.Element {
           projectAgents={projectState.project?.agents ?? []}
           catalogAgents={catalogAgents}
           streaming={stream.streaming}
+          usage={usage.usage}
           summaryOpen={summaryOpen}
           onToggleSummary={() => setSummaryOpen((value) => !value)}
           onOpenTags={() => setTagsOpen(true)}
@@ -326,6 +385,7 @@ export function ChatPage(): JSX.Element {
           }}
         />
       ) : null}
+      </div>
     </div>
   )
 }

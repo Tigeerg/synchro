@@ -220,9 +220,10 @@ type Conversation = {
 
 | Method | Path | Body / query | Response |
 |---|---|---|---|
-| GET | `/conversations` | `q?, pinned?, archived?, tag_id?, model?, project_id?, limit?, offset?` | `{items: Conversation[], total: number}` |
+| GET | `/conversations` | `q?, pinned?, archived?, tag_id?, model?, project_id?, unassigned?, limit?, offset?` | `{items: Conversation[], total: number}` |
 | POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?, preset_key?, provider_profile_id?}` | `201 Conversation` |
 | GET | `/conversations/{id}` | — | `Conversation` |
+| GET | `/conversations/{id}/usage` | — | `UsageRead` |
 | PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?}` | `Conversation` |
 | DELETE | `/conversations/{id}` | — | `204` |
 | PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
@@ -231,6 +232,8 @@ type Conversation = {
 
 `q` searches the title and message text (case-insensitive substring). `archived` defaults
 to `false`; pass `archived=true` to see the archive. `pinned=true` filters pinned only.
+`unassigned=true` returns only chats without a project; combining it with `project_id` is
+`422`.
 
 For a project conversation the server always composes `system_prompt` from the project
 preset and role: a client-supplied `system_prompt` is ignored on create and PATCH, and
@@ -260,6 +263,11 @@ the global server provider; a project chat rejects `provider_profile_id` with `4
 Switching the provider resets `model` to the new profile's default when the current model is
 not part of that profile. A project change in the same request re-derives the provider and
 ignores `provider_profile_id`.
+
+`GET /conversations/{id}/usage` returns `UsageRead`
+`{input_tokens, output_tokens, cost_rub, messages}` for one chat, including its memory-summary
+tokens. It is owner-scoped: a foreign or missing chat returns `404`. A chat without messages
+returns zeros.
 
 ## Messages and streaming
 

@@ -6,10 +6,10 @@ import { useWorkspace } from '../../workspace/WorkspaceContext'
 import { Logo } from '../brand/Logo'
 import { ConversationFilters } from '../chat/ConversationFilters'
 import { ConversationListPanel } from '../chat/ConversationListPanel'
-import { PresetStrip } from '../chat/PresetStrip'
 import { Button } from '../ui/Button'
 import { CloseIcon } from '../ui/Icons'
 import { LanguageSwitch } from '../ui/LanguageSwitch'
+import { PresetSection } from './PresetSection'
 import { ProjectFilterList } from './ProjectFilterList'
 import { SidebarActions } from './SidebarActions'
 import { SidebarErrorNotice } from './SidebarErrorNotice'
@@ -138,12 +138,7 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
             />
           ) : null}
 
-          <PresetStrip
-            presets={presets}
-            loading={catalogLoading}
-            creatingKey={creatingPresetKey}
-            onStart={(presetKey) => void startPresetChat(presetKey)}
-          />
+          <SidebarSearch />
 
           <ProjectFilterList
             projects={projects}
@@ -155,8 +150,6 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
             onRetry={() => void refreshProjects()}
             onNavigate={onClose}
           />
-
-          <SidebarSearch />
 
           <ConversationFilters />
         </div>
@@ -191,8 +184,16 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
           />
         </div>
 
-        <div className="safe-bottom border-t border-white/[0.06] p-2">
-          <UserMenu />
+        <div className="border-t border-white/[0.06] p-2">
+          <PresetSection
+            presets={presets}
+            loading={catalogLoading}
+            creatingKey={creatingPresetKey}
+            onStart={(presetKey) => void startPresetChat(presetKey)}
+          />
+          <div className="safe-bottom pt-1">
+            <UserMenu />
+          </div>
         </div>
       </aside>
     </>

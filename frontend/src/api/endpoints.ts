@@ -4,6 +4,7 @@ import type {
   AuthResponse,
   Conversation,
   ConversationList,
+  ConversationUsage,
   CreateConversationRequest,
   DeviceCreated,
   DeviceList,
@@ -41,6 +42,7 @@ export interface ConversationQuery {
   tagId?: string
   model?: string
   projectId?: string
+  unassigned?: boolean
   limit?: number
   offset?: number
 }
@@ -191,6 +193,9 @@ export const conversationsApi = {
     if (query.projectId) {
       params.set('project_id', query.projectId)
     }
+    if (query.unassigned) {
+      params.set('unassigned', 'true')
+    }
     if (typeof query.limit === 'number') {
       params.set('limit', String(query.limit))
     }
@@ -203,6 +208,13 @@ export const conversationsApi = {
 
   get(id: string, signal?: AbortSignal): Promise<Conversation> {
     return request<Conversation>(`/conversations/${encodeURIComponent(id)}`, signalInit(signal))
+  },
+
+  usage(id: string, signal?: AbortSignal): Promise<ConversationUsage> {
+    return request<ConversationUsage>(
+      `/conversations/${encodeURIComponent(id)}/usage`,
+      signalInit(signal),
+    )
   },
 
   create(payload: CreateConversationRequest): Promise<Conversation> {

@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import type {
   Agent,
   Conversation,
+  ConversationUsage,
   Model,
   Preset,
   ProviderProfile,
@@ -9,6 +10,7 @@ import type {
 } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { providerKindKey } from '../../lib/providers'
+import { usageCompactLabel, usageDetailLabel } from '../../lib/usage'
 import { Button } from '../ui/Button'
 import {
   ArchiveIcon,
@@ -37,6 +39,7 @@ interface ChatHeaderProps {
   projectAgents: Agent[]
   catalogAgents: Agent[]
   streaming: boolean
+  usage: ConversationUsage | null
   summaryOpen: boolean
   onToggleSummary: () => void
   onOpenTags: () => void
@@ -56,6 +59,7 @@ export function ChatHeader({
   projectAgents,
   catalogAgents,
   streaming,
+  usage,
   summaryOpen,
   onToggleSummary,
   onOpenTags,
@@ -271,8 +275,22 @@ export function ChatHeader({
             {t('chat.pinnedBadge')}
           </span>
         ) : null}
+        {usage ? (
+          <span
+            className="inline-flex shrink-0 items-center whitespace-nowrap text-[11px] text-slate-400"
+            title={usageDetailLabel(usage)}
+            aria-label={t('chat.usageAria', { value: usageCompactLabel(usage) })}
+          >
+            {usageCompactLabel(usage)}
+          </span>
+        ) : null}
         {streaming ? (
-          <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-[11px] text-accent-soft">
+          <span
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1.5 text-[11px] text-accent-soft',
+              !usage && 'ml-auto',
+            )}
+          >
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
             {t('chat.replying')}
           </span>

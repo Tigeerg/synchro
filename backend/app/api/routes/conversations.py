@@ -20,6 +20,7 @@ from app.schemas.chat import (
     ConversationUpdate,
     MessageList,
     SummaryUpdate,
+    UsageRead,
 )
 from app.services.ai.base import ChatProvider
 from app.services.chat import prepare_chat, stream_reply
@@ -34,9 +35,11 @@ from app.services.conversations import (
     set_summary,
     update_conversation,
 )
+from app.services.errors import ValidationError
 from app.services.flow import run_post_chat_tasks
 from app.services.messages import list_messages
 from app.services.provider_resolution import resolve_conversation_provider
+from app.services.usage import conversation_usage
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -49,11 +52,14 @@ async def get_conversations(
     tag_id: uuid.UUID | None = Query(default=None),
     model: str | None = Query(default=None, max_length=120),
     project_id: uuid.UUID | None = Query(default=None),
+    unassigned: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> ConversationList:
+    if unassigned and project_id is not None:
+        raise ValidationError("project_id cannot be combined with unassigned=true")
     items, total = await list_conversations(
         session,
         user,
@@ -63,10 +69,21 @@ async def get_conversations(
         tag_id=tag_id,
         model=model,
         project_id=project_id,
+        unassigned=unassigned,
         limit=limit,
         offset=offset,
     )
     return ConversationList(items=items, total=total)
+
+
+@router.get("/{conversation_id}/usage", response_model=UsageRead)
+async def get_conversation_usage(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> UsageRead:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    return await conversation_usage(session, conversation)
 
 
 @router.post("", response_model=ConversationRead, status_code=201)

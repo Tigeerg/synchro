@@ -304,6 +304,13 @@ export interface UsageSummary {
   messages: number
 }
 
+export interface ConversationUsage {
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+  messages: number
+}
+
 export interface Device {
   id: string
   name: string

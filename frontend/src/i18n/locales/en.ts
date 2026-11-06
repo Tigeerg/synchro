@@ -301,6 +301,10 @@ export const en: TranslationCatalog = {
     draft: 'Draft response',
     loadingHistory: 'Loading history',
     tokensCount: '{{count}} tok.',
+    usageCompact: '{{tokens}} tok. · {{cost}}',
+    usageDetail: '{{input}} in / {{output}} out · {{cost}}',
+    usageAria: 'Chat usage: {{value}}',
+    closeTabAria: 'Close chat tab “{{title}}”',
   },
   flow: {
     title: 'Flow',
