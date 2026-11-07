@@ -86,3 +86,28 @@ export function filterDiscoveredModels(
 ): DiscoveredModel[] {
   return showAll ? items : items.filter(isSelectableModel)
 }
+
+/** Round to at most two decimals and strip trailing zeros. */
+function formatPriceValue(value: number): string {
+  const rounded = Math.round(value * 100) / 100
+  return rounded.toFixed(2).replace(/\.?0+$/, '')
+}
+
+/**
+ * Render a profile model price as `input/output ₽` for the chat model
+ * picker. A missing side is shown as an em dash; when neither price is
+ * present the function returns null so the caller adds no suffix.
+ */
+export function formatModelPrice(
+  input?: number | null,
+  output?: number | null,
+): string | null {
+  const hasInput = typeof input === 'number' && Number.isFinite(input)
+  const hasOutput = typeof output === 'number' && Number.isFinite(output)
+  if (!hasInput && !hasOutput) {
+    return null
+  }
+  const left = hasInput ? formatPriceValue(input as number) : '—'
+  const right = hasOutput ? formatPriceValue(output as number) : '—'
+  return `${left}/${right} ₽`
+}

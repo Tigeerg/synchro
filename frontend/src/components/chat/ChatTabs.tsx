@@ -40,7 +40,7 @@ export function ChatTabs({ tabs, activeId, onSelect, onClose }: ChatTabsProps): 
       role="tablist"
       aria-orientation="horizontal"
       aria-label={t('sidebar.chatsHeading')}
-      className="no-scrollbar flex shrink-0 items-end gap-0.5 overflow-x-auto border-b border-white/[0.14] bg-ink-900/40 px-2 pt-1"
+      className="no-scrollbar hidden shrink-0 items-end gap-0.5 overflow-x-auto border-b border-white/[0.14] bg-ink-900/40 px-2 pt-1 sm:flex"
     >
       {tabs.map((tab) => {
         const active = tab.id === activeId

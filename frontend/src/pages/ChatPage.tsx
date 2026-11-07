@@ -5,11 +5,11 @@ import { ChatActionError } from '../components/chat/ChatActionError'
 import { ChatDialogs } from '../components/chat/ChatDialogs'
 import { ChatHeader } from '../components/chat/ChatHeader'
 import { ChatErrorState, ChatSkeleton } from '../components/chat/ChatStates'
+import { ChatSettingsModal } from '../components/chat/ChatSettingsModal'
 import { ChatTabs } from '../components/chat/ChatTabs'
 import { Composer } from '../components/chat/Composer'
 import { MessageList } from '../components/chat/MessageList'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
-import { SummaryPanel } from '../components/chat/SummaryPanel'
 import { FlowHeader } from '../components/flow/FlowHeader'
 import { useShell } from '../components/layout/ShellContext'
 import { ArrowDownIcon } from '../components/ui/Icons'
@@ -27,6 +27,7 @@ import { useProject } from '../hooks/useProject'
 import { useLanguage } from '../i18n/LanguageProvider'
 import { findPreset } from '../lib/conversations'
 import { nextTabAfterClose } from '../lib/chatTabs'
+import { persistAutoScroll, readAutoScroll } from '../lib/chatPrefs'
 import { effectiveChatProvider } from '../lib/providers'
 import { useAuth } from '../auth/AuthContext'
 import { useWorkspace } from '../workspace/WorkspaceContext'
@@ -66,9 +67,11 @@ export function ChatPage(): JSX.Element {
   })
   const scrollRef = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState('')
-  const [summaryOpen, setSummaryOpen] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
   const [projectOpen, setProjectOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const autoScrollUserId = user?.id ?? null
+  const [autoScroll, setAutoScroll] = useState<boolean>(() => readAutoScroll(autoScrollUserId))
   const isFlow = conversation?.mode === 'flow'
   const lastAssistant = useMemo(() => {
     for (let index = messages.items.length - 1; index >= 0; index -= 1) {
@@ -106,18 +109,32 @@ export function ChatPage(): JSX.Element {
   )
   const chatModels = useMemo(() => {
     const base = chatProvider
-      ? chatProvider.models.map((model) => ({
-          id: model,
-          name: model,
-          provider: chatProvider.model_providers?.[model] ?? '',
-        }))
+      ? chatProvider.models.map((model) => {
+          const prices = chatProvider.prices?.[model]
+          return {
+            id: model,
+            name: model,
+            provider: chatProvider.model_providers?.[model] ?? '',
+            input_price: prices?.[0] ?? null,
+            output_price: prices?.[1] ?? null,
+          }
+        })
       : models
     const current = conversation?.model
     if (!current || base.some((model) => model.id === current)) {
       return base
     }
     // Keep a legacy model selectable even if the chat's API no longer lists it.
-    return [{ id: current, name: current, provider: chatProvider?.kind ?? 'mock' }, ...base]
+    return [
+      {
+        id: current,
+        name: current,
+        provider: chatProvider?.kind ?? 'mock',
+        input_price: null,
+        output_price: null,
+      },
+      ...base,
+    ]
   }, [chatProvider, conversation?.model, models])
   const chatPreset = useMemo(
     () => findPreset(presets, conversation?.preset_key),
@@ -131,15 +148,28 @@ export function ChatPage(): JSX.Element {
     stream.text.length,
     stream.streaming ? 1 : 0,
   ].join(':')
-  const { atBottom, scrollToBottom } = useAutoScroll(scrollRef, scrollKey)
+  const { atBottom, scrollToBottom, scrollOnce } = useAutoScroll(scrollRef, scrollKey, autoScroll)
+
+  // Re-read the preference when the active user changes, then keep it persisted.
+  useEffect(() => {
+    setAutoScroll(readAutoScroll(autoScrollUserId))
+  }, [autoScrollUserId])
+
+  const handleSetAutoScroll = useCallback(
+    (value: boolean): void => {
+      setAutoScroll(value)
+      persistAutoScroll(autoScrollUserId, value)
+    },
+    [autoScrollUserId],
+  )
 
   useEffect(() => {
     stream.reset()
     actions.clearActionError()
     setDraft('')
-    setSummaryOpen(false)
     setTagsOpen(false)
     setProjectOpen(false)
+    setSettingsOpen(false)
     scrollToBottom('auto')
     // Reset local state only when the chat changes; helpers are stable enough here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -194,10 +224,10 @@ export function ChatPage(): JSX.Element {
   )
 
   useEffect(() => {
-    if (summaryOpen) {
-      scrollToBottom('auto')
+    if (conversation?.mode === 'flow') {
+      rememberFlow(conversation.id)
     }
-  }, [summaryOpen, scrollToBottom])
+  }, [conversation?.id, conversation?.mode, rememberFlow])
 
   const refreshAfterStream = useCallback(async (): Promise<void> => {
     await Promise.allSettled([reload(), messages.reload(), refreshConversations()])
@@ -215,7 +245,11 @@ export function ChatPage(): JSX.Element {
     voice.stopRecognition()
     setDraft('')
     actions.clearActionError()
-    scrollToBottom()
+    if (autoScroll) {
+      scrollToBottom()
+    } else {
+      scrollOnce()
+    }
     void stream.send({
       conversationId: conversation.id,
       content,
@@ -228,10 +262,12 @@ export function ChatPage(): JSX.Element {
     })
   }, [
     actions,
+    autoScroll,
     conversation,
     draft,
     messages.items,
     refreshAfterStream,
+    scrollOnce,
     scrollToBottom,
     stream,
     voice.stopRecognition,
@@ -299,19 +335,8 @@ export function ChatPage(): JSX.Element {
       ) : (
         <ChatHeader
           conversation={conversation}
-          models={chatModels}
-          modelsLoading={chatProvider ? false : modelsLoading}
-          provider={chatProvider}
-          providerProfiles={providerProfiles}
-          preset={chatPreset ?? null}
-          projectAgents={projectState.project?.agents ?? []}
-          catalogAgents={catalogAgents}
-          streaming={stream.streaming}
-          usage={usage.usage}
-          summaryOpen={summaryOpen}
-          onToggleSummary={() => setSummaryOpen((value) => !value)}
-          onOpenTags={() => setTagsOpen(true)}
           onOpenProject={() => setProjectOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
           onOpenSidebar={openSidebar}
           onPatch={actions.patchConversation}
           onRequestDelete={actions.requestDelete}
@@ -326,10 +351,6 @@ export function ChatPage(): JSX.Element {
             flow.clearError()
           }}
         />
-      ) : null}
-
-      {!isFlow ? (
-        <SummaryPanel summary={conversation.summary} open={summaryOpen} onSave={actions.saveSummary} />
       ) : null}
 
       <div className="relative min-h-0 flex-1">
@@ -402,6 +423,31 @@ export function ChatPage(): JSX.Element {
             apply(updated)
             replaceConversation(updated)
             void refreshConversations()
+          }}
+        />
+      ) : null}
+
+      {!isFlow ? (
+        <ChatSettingsModal
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          conversation={conversation}
+          models={chatModels}
+          modelsLoading={chatProvider ? false : modelsLoading}
+          provider={chatProvider}
+          providerProfiles={providerProfiles}
+          preset={chatPreset ?? null}
+          projectAgents={projectState.project?.agents ?? []}
+          catalogAgents={catalogAgents}
+          streaming={stream.streaming}
+          usage={usage.usage}
+          autoScroll={autoScroll}
+          onAutoScroll={handleSetAutoScroll}
+          onPatch={actions.patchConversation}
+          onSaveSummary={actions.saveSummary}
+          onEditTags={() => {
+            setSettingsOpen(false)
+            setTagsOpen(true)
           }}
         />
       ) : null}

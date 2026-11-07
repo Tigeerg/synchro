@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DiscoveredModel } from '../api/types'
 import {
   filterDiscoveredModels,
+  formatModelPrice,
   isSelectableModel,
   modelCategoryKey,
   modelPriceValue,
@@ -72,6 +73,31 @@ describe('modelPriceValue', () => {
 
   it('returns null when no price is known', () => {
     expect(modelPriceValue(model({ id: 'a' }))).toBeNull()
+  })
+})
+
+describe('formatModelPrice', () => {
+  it('formats both input and output prices as a slash pair', () => {
+    expect(formatModelPrice(12, 34)).toBe('12/34 ₽')
+  })
+
+  it('rounds fractional prices and strips trailing zeros', () => {
+    expect(formatModelPrice(2.5, 1.25)).toBe('2.5/1.25 ₽')
+    expect(formatModelPrice(3, 0)).toBe('3/0 ₽')
+  })
+
+  it('shows an em dash for a missing side', () => {
+    expect(formatModelPrice(12, null)).toBe('12/— ₽')
+    expect(formatModelPrice(null, 34)).toBe('—/34 ₽')
+  })
+
+  it('returns null when no price is known', () => {
+    expect(formatModelPrice(null, null)).toBeNull()
+    expect(formatModelPrice(undefined, undefined)).toBeNull()
+  })
+
+  it('treats non-finite values as missing', () => {
+    expect(formatModelPrice(Number.POSITIVE_INFINITY, 1)).toBe('—/1 ₽')
   })
 })
 

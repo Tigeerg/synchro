@@ -38,6 +38,10 @@ export interface Model {
   id: string
   name: string
   provider: string
+  /** Input price in ₽ per 1M tokens when known for this profile model. */
+  input_price?: number | null
+  /** Output price in ₽ per 1M tokens when known for this profile model. */
+  output_price?: number | null
 }
 
 export interface ModelList {
