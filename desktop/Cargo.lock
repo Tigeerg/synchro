@@ -4561,8 +4561,18 @@ dependencies = [
 name = "synchro-desktop"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "slint",
  "slint-build",
+]
+
+[[package]]
+name = "synchro-lsp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -33,6 +33,14 @@ struct Args {
     /// Human-readable device name.
     #[arg(long, env = "SYNCHRO_DEVICE_NAME", default_value = "desktop")]
     name: String,
+
+    /// Where the agent writes its status JSON (read by the desktop window).
+    #[arg(long, env = "SYNCHRO_AGENT_STATUS_FILE")]
+    status_file: Option<std::path::PathBuf>,
+
+    /// A file whose presence asks the agent to stop all tasks ("стоп-кран").
+    #[arg(long, env = "SYNCHRO_AGENT_STOP_FILE")]
+    stop_file: Option<std::path::PathBuf>,
 }
 
 #[tokio::main]
@@ -45,10 +53,20 @@ async fn main() -> Result<()> {
         .init();
 
     let args = Args::parse();
+    let state_dir = state_dir();
+    let status_file = args
+        .status_file
+        .clone()
+        .unwrap_or_else(|| state_dir.join("agent-status.json"));
+    let stop_file = args
+        .stop_file
+        .clone()
+        .unwrap_or_else(|| state_dir.join("agent-stop.flag"));
+    let _ = std::fs::create_dir_all(&state_dir);
     let mut backoff = Duration::from_secs(1);
 
     loop {
-        match run_session(&args).await {
+        match run_session(&args, &status_file, &stop_file).await {
             Ok(()) => {
                 info!("connection closed by server; reconnecting");
                 backoff = Duration::from_secs(1);
@@ -57,12 +75,43 @@ async fn main() -> Result<()> {
                 warn!(%error, "connection failed; retrying");
             }
         }
+        write_status(&status_file, "disconnected", "Нет соединения с сервером");
         tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(MAX_BACKOFF);
     }
 }
 
-async fn run_session(args: &Args) -> Result<()> {
+fn state_dir() -> std::path::PathBuf {
+    if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
+        return std::path::PathBuf::from(dir).join("Synchro");
+    }
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        return std::path::PathBuf::from(dir).join("synchro");
+    }
+    std::env::temp_dir().join("synchro")
+}
+
+fn write_status(path: &std::path::Path, state: &str, detail: &str) {
+    let payload = json!({
+        "state": state,
+        "detail": detail,
+        "updated_at": now_millis(),
+        "protocol_version": PROTOCOL_VERSION,
+    });
+    if let Err(error) = std::fs::write(path, payload.to_string()) {
+        warn!(%error, "failed to write agent status");
+    }
+}
+
+fn stop_requested(path: &std::path::Path) -> bool {
+    path.exists()
+}
+
+async fn run_session(
+    args: &Args,
+    status_file: &std::path::Path,
+    stop_file: &std::path::Path,
+) -> Result<()> {
     info!(server = %args.server, "connecting");
     let (socket, _response) = connect_async(&args.server).await?;
     let (mut write, mut read) = socket.split();
@@ -74,13 +123,23 @@ async fn run_session(args: &Args) -> Result<()> {
         "name": args.name,
     });
     write.send(Message::Text(hello.to_string())).await?;
+    write_status(status_file, "connected", "Подключено к серверу");
     info!("hello sent");
 
     let mut ticker = interval(PING_INTERVAL);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut stop_ticker = interval(Duration::from_secs(1));
+    stop_ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
     loop {
         tokio::select! {
+            _ = stop_ticker.tick() => {
+                if stop_requested(stop_file) {
+                    let _ = std::fs::remove_file(stop_file);
+                    write_status(status_file, "stopped", "Все задачи остановлены (стоп-кран)");
+                    info!("stop flag detected; stopping tasks");
+                }
+            }
             _ = ticker.tick() => {
                 let ping = json!({"type": "ping", "ts": now_millis()});
                 write.send(Message::Text(ping.to_string())).await?;
