@@ -11,7 +11,7 @@ from app.core.config import Settings
 from app.core.security import decode_token
 from app.models.user import User
 from app.services.ai.base import ChatProvider
-from app.services.errors import AuthenticationError
+from app.services.errors import AuthenticationError, ForbiddenError
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -46,6 +46,12 @@ async def get_current_user(
         raise AuthenticationError("invalid access token")
     if user.refresh_version != claims.refresh_version:
         raise AuthenticationError("access token has been revoked")
+    return user
+
+
+async def get_owner_user(user: User = Depends(get_current_user)) -> User:
+    if not user.is_owner:
+        raise ForbiddenError("owner access required")
     return user
 
 

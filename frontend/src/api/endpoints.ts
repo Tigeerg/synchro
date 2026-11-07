@@ -2,6 +2,7 @@ import { authFetch, publicRequest, request } from './client'
 import { errorFromResponse } from './errors'
 import type {
   AgentList,
+  AnalyticsResponse,
   AuthResponse,
   Conversation,
   ConversationList,
@@ -417,5 +418,11 @@ export const devicesApi = {
 
   revoke(id: string): Promise<void> {
     return request<void>(`/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+}
+
+export const adminApi = {
+  analytics(days: number, signal?: AbortSignal): Promise<AnalyticsResponse> {
+    return request<AnalyticsResponse>(`/admin/analytics?days=${days}`, signalInit(signal))
   },
 }

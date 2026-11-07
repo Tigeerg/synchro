@@ -6,6 +6,8 @@ export interface User {
   display_name: string
   locale: SupportedLocale
   created_at: string
+  /** Platform owner flag: only the owner can open the analytics screen. */
+  is_owner: boolean
 }
 
 export interface Tokens {
@@ -416,4 +418,76 @@ export interface WorkspaceFileList {
   total: number
   used_bytes: number
   limits: WorkspaceFileLimits
+}
+
+export interface AnalyticsPeriod {
+  days: number
+  from: string
+  to: string
+}
+
+export interface AnalyticsTotals {
+  users: number
+  conversations: number
+  messages: number
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+}
+
+export interface AnalyticsUser {
+  user_id: string
+  email: string
+  display_name: string
+  conversations: number
+  messages: number
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+  last_activity: string | null
+}
+
+export interface AnalyticsProject {
+  project_id: string | null
+  name: string
+  preset_key: string | null
+  conversations: number
+  messages: number
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+}
+
+export interface AnalyticsPreset {
+  preset_key: string
+  conversations: number
+  messages: number
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+  avg_cost_per_message: number
+}
+
+export interface AnalyticsModel {
+  model: string
+  messages: number
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+}
+
+export interface AnalyticsDaily {
+  date: string
+  messages: number
+  cost_rub: number
+}
+
+export interface AnalyticsResponse {
+  period: AnalyticsPeriod
+  totals: AnalyticsTotals
+  users: AnalyticsUser[]
+  projects: AnalyticsProject[]
+  presets: AnalyticsPreset[]
+  models: AnalyticsModel[]
+  daily: AnalyticsDaily[]
 }

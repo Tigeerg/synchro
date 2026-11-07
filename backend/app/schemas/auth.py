@@ -19,6 +19,7 @@ class UserRead(ORMModel):
     display_name: str
     locale: SupportedLocale
     created_at: datetime
+    is_owner: bool
 
 
 class LocaleUpdate(BaseModel):

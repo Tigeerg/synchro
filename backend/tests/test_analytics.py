@@ -1,0 +1,246 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import httpx
+
+from app.models.chat import Message, MessageRole
+from tests.conftest import register_second_user
+from tests.test_conversation_projects import create_chat
+from tests.test_projects import create_project, create_project_conversation
+
+
+async def add_message(
+    app,
+    conversation_id: str,
+    sequence: int,
+    input_tokens: int,
+    output_tokens: int,
+    cost_rub: str,
+    *,
+    model: str | None = "test-model",
+    content: str = "x",
+) -> None:
+    async with app.state.db.session_factory() as session:
+        session.add(
+            Message(
+                conversation_id=uuid.UUID(conversation_id),
+                sequence=sequence,
+                role=MessageRole.user,
+                content=content,
+                model=model,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cost_rub=Decimal(cost_rub),
+            )
+        )
+        await session.commit()
+
+
+async def set_summary(
+    app,
+    conversation_id: str,
+    *,
+    input_tokens: int,
+    output_tokens: int,
+    cost_rub: str,
+) -> None:
+    from sqlalchemy import select
+
+    from app.models.chat import Conversation
+
+    async with app.state.db.session_factory() as session:
+        conv = await session.scalar(
+            select(Conversation).where(Conversation.id == uuid.UUID(conversation_id))
+        )
+        assert conv is not None
+        conv.summary_input_tokens = input_tokens
+        conv.summary_output_tokens = output_tokens
+        conv.summary_cost_rub = Decimal(cost_rub)
+        await session.commit()
+
+
+async def test_unauthenticated_gets_401(client: httpx.AsyncClient, owner: dict) -> None:
+    response = await client.get("/api/v1/admin/analytics")
+    assert response.status_code == 401
+
+
+async def test_non_owner_gets_403(client: httpx.AsyncClient, owner: dict) -> None:
+    second = await register_second_user(client)
+    response = await client.get("/api/v1/admin/analytics", headers=second["headers"])
+    assert response.status_code == 403
+
+
+async def test_owner_sees_all_users_and_totals_converge(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    second = await register_second_user(client)
+
+    chat1 = await create_chat(client, owner["headers"])
+    await add_message(app, chat1["id"], 1, 100, 20, "0.5")
+    await add_message(app, chat1["id"], 2, 300, 40, "1.25")
+    await add_message(app, chat1["id"], 3, 0, 100, "2.0", model="test-model-2")
+    await set_summary(app, chat1["id"], input_tokens=10, output_tokens=5, cost_rub="0.05")
+
+    chat2 = await create_chat(client, second["headers"])
+    await add_message(app, chat2["id"], 1, 50, 10, "0.4")
+    await set_summary(app, chat2["id"], input_tokens=5, output_tokens=2, cost_rub="0.03")
+
+    response = await client.get("/api/v1/admin/analytics", headers=owner["headers"])
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["totals"] == {
+        "users": 2,
+        "conversations": 2,
+        "messages": 4,
+        "input_tokens": 465,
+        "output_tokens": 177,
+        "cost_rub": 4.23,
+    }
+
+    users = {u["email"]: u for u in body["users"]}
+    assert set(users) == {"owner@example.com", "second@example.com"}
+    assert users["owner@example.com"]["messages"] == 3
+    assert users["owner@example.com"]["input_tokens"] == 410
+    assert users["owner@example.com"]["output_tokens"] == 165
+    assert users["owner@example.com"]["cost_rub"] == 3.8
+    assert users["owner@example.com"]["conversations"] == 1
+    assert users["second@example.com"]["messages"] == 1
+    assert users["second@example.com"]["input_tokens"] == 55
+    assert users["second@example.com"]["cost_rub"] == 0.43
+
+
+async def test_empty_period_returns_zeroes(client: httpx.AsyncClient, owner: dict) -> None:
+    response = await client.get("/api/v1/admin/analytics", headers=owner["headers"])
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["totals"] == {
+        "users": 0,
+        "conversations": 0,
+        "messages": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cost_rub": 0.0,
+    }
+    assert body["users"] == []
+    assert body["projects"] == []
+    assert body["presets"] == []
+    assert body["models"] == []
+    assert body["daily"] == []
+
+
+async def test_days_bounds_validation(client: httpx.AsyncClient, owner: dict) -> None:
+    for days in (0, -1, 366, 1000):
+        response = await client.get(
+            f"/api/v1/admin/analytics?days={days}", headers=owner["headers"]
+        )
+        assert response.status_code == 422, response.text
+
+    for days in (1, 30, 365):
+        response = await client.get(
+            f"/api/v1/admin/analytics?days={days}", headers=owner["headers"]
+        )
+        assert response.status_code == 200, response.text
+
+
+async def test_breakdown_projects_presets_models_days(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    project = await create_project(
+        client, owner["headers"], name="Alpha", preset_key="personal_assistant"
+    )
+    pchat = await create_project_conversation(client, owner["headers"], project["id"])
+    await add_message(app, pchat["id"], 1, 10, 5, "0.2", model="test-model")
+
+    thematic = await client.post(
+        "/api/v1/conversations",
+        json={"preset_key": "software_development", "model": "test-model"},
+        headers=owner["headers"],
+    )
+    assert thematic.status_code == 201, thematic.text
+    tchat = thematic.json()
+    await add_message(app, tchat["id"], 1, 100, 50, "1.0", model=None)
+    await add_message(app, tchat["id"], 2, 20, 10, "0.3", model=None)
+
+    response = await client.get("/api/v1/admin/analytics", headers=owner["headers"])
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["totals"] == {
+        "users": 1,
+        "conversations": 2,
+        "messages": 3,
+        "input_tokens": 130,
+        "output_tokens": 65,
+        "cost_rub": 1.5,
+    }
+
+    # projects: sorted by cost desc; the null-project row first
+    assert [p["project_id"] for p in body["projects"]] == [None, project["id"]]
+    alpha = body["projects"][1]
+    assert alpha["name"] == "Alpha"
+    assert alpha["preset_key"] == "personal_assistant"
+    assert alpha["messages"] == 1
+    assert alpha["cost_rub"] == 0.2
+
+    # presets: sorted by cost desc
+    assert [p["preset_key"] for p in body["presets"]] == [
+        "software_development",
+        "personal_assistant",
+    ]
+    sd = body["presets"][0]
+    assert sd["messages"] == 2
+    assert sd["cost_rub"] == 1.3
+    assert sd["avg_cost_per_message"] == 0.65
+    assert body["presets"][1]["avg_cost_per_message"] == 0.2
+
+    # models: only messages; null model -> "unknown"; sorted by cost desc
+    assert [m["model"] for m in body["models"]] == ["unknown", "test-model"]
+    assert body["models"][0]["messages"] == 2
+    assert body["models"][0]["cost_rub"] == 1.3
+    assert body["models"][1]["messages"] == 1
+
+    # daily: only messages, today
+    today = datetime.now(UTC).date().isoformat()
+    assert [d["date"] for d in body["daily"]] == [today]
+    assert body["daily"][0] == {"date": today, "messages": 3, "cost_rub": 1.5}
+
+
+async def test_summary_counts_in_totals_but_not_models_and_content_not_leaked(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    chat = await create_chat(client, owner["headers"])
+    await add_message(
+        app,
+        chat["id"],
+        1,
+        10,
+        5,
+        "0.1",
+        content="private secret needle content",
+    )
+    await set_summary(app, chat["id"], input_tokens=1000, output_tokens=500, cost_rub="9.9")
+
+    response = await client.get("/api/v1/admin/analytics", headers=owner["headers"])
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    # summary is added to totals
+    assert body["totals"]["input_tokens"] == 1010
+    assert body["totals"]["output_tokens"] == 505
+    assert body["totals"]["cost_rub"] == 10.0
+    # summary is NOT attributed to models
+    assert body["models"][0]["input_tokens"] == 10
+    assert body["models"][0]["cost_rub"] == 0.1
+    # daily reflects only messages
+    assert sum(d["messages"] for d in body["daily"]) == 1
+    assert sum(d["cost_rub"] for d in body["daily"]) == 0.1
+    # summary IS in presets and users totals
+    assert body["presets"][0]["cost_rub"] == 10.0
+    assert body["users"][0]["cost_rub"] == 10.0
+    # message content never appears in the response
+    assert "private secret needle content" not in response.text

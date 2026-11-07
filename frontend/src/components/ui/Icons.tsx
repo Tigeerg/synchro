@@ -93,6 +93,15 @@ export function MenuIcon(props: IconProps): JSX.Element {
   )
 }
 
+export function ChartIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M3 3v18h18" />
+      <path d="M7 15l3-4 3 2 4-6" />
+    </IconBase>
+  )
+}
+
 export function CloseIcon(props: IconProps): JSX.Element {
   return (
     <IconBase {...props}>
