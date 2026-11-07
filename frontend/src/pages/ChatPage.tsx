@@ -234,7 +234,7 @@ export function ChatPage(): JSX.Element {
   }, [messages.reload, refreshConversations, reload])
 
   const handleSend = useCallback((): void => {
-    if (!conversation || stream.streaming) {
+    if (!conversation) {
       return
     }
     const content = draft.trim()
@@ -396,6 +396,8 @@ export function ChatPage(): JSX.Element {
         onSend={handleSend}
         onStop={stream.stop}
         streaming={stream.streaming}
+        queue={stream.queue}
+        onCancelQueueItem={stream.cancelQueueItem}
         micVisible={isFlow}
         micSupported={voice.recognitionSupported}
         listening={voice.listening}

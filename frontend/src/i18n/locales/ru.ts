@@ -463,6 +463,10 @@ export const ru = {
     stop: 'Стоп',
     stopAria: 'Остановить генерацию',
     sendAria: 'Отправить сообщение',
+    queueCount: 'Очередь: {{count}}',
+    queueSending: 'Отправляется…',
+    queueCancel: 'Отменить сообщение из очереди',
+    queuePreview: 'В очереди задерживается',
   },
   filters: {
     pinned: 'Закреплённые',

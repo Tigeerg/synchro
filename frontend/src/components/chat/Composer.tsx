@@ -1,9 +1,11 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { QueuedMessage } from '../../hooks/useChatStream'
 import { cn } from '../../lib/cn'
 import { MAX_MESSAGE_LENGTH } from '../../lib/constants'
 import { Button } from '../ui/Button'
 import { MicIcon, SendIcon, StopIcon } from '../ui/Icons'
+import { QueueChips } from './QueueChips'
 
 interface ComposerProps {
   value: string
@@ -17,6 +19,8 @@ interface ComposerProps {
   listening?: boolean
   micError?: string | null
   onToggleMic?: () => void
+  queue?: QueuedMessage[]
+  onCancelQueueItem?: (id: string) => void
 }
 
 const MAX_TEXTAREA_HEIGHT = 200
@@ -33,15 +37,22 @@ export function Composer({
   listening = false,
   micError = null,
   onToggleMic,
+  queue = [],
+  onCancelQueueItem,
 }: ComposerProps): JSX.Element {
   const { t } = useTranslation()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const canSend = Boolean(value.trim()) && !streaming && !disabled
+  const canSend = Boolean(value.trim()) && !disabled && !listening
   const micLabel = !micSupported
     ? t('flow.voice.micUnsupported')
     : listening
       ? t('flow.voice.micStop')
       : t('flow.voice.micStart')
+  const placeholder = streaming
+    ? queue.length > 0
+      ? t('composer.queueCount', { count: queue.length })
+      : t('composer.streamingPlaceholder')
+    : t('composer.placeholder')
 
   useEffect(() => {
     const textarea = textareaRef.current
@@ -93,10 +104,8 @@ export function Composer({
             onKeyDown={handleKeyDown}
             rows={1}
             maxLength={MAX_MESSAGE_LENGTH}
-            disabled={streaming || disabled}
-            placeholder={
-              streaming ? t('composer.streamingPlaceholder') : t('composer.placeholder')
-            }
+            disabled={disabled}
+            placeholder={placeholder}
             className="max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-6 text-slate-100 placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
           />
           <div className="flex items-center justify-between gap-2 px-1 pb-0.5">
@@ -133,30 +142,41 @@ export function Composer({
                     : ''}
               </p>
             </div>
-            {streaming ? (
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={onStop}
-                icon={<StopIcon className="h-3.5 w-3.5" />}
-                aria-label={t('composer.stopAria')}
-                className="rounded-xl"
-              >
-                {t('composer.stop')}
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                disabled={!canSend}
-                aria-label={t('composer.sendAria')}
-                className="h-9 w-9 rounded-xl p-0"
-              >
-                <SendIcon className="h-4 w-4" />
-              </Button>
-            )}
+            <div className="relative flex shrink-0 items-center gap-1.5">
+              {queue.length > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-none text-ink-950"
+                >
+                  {queue.length}
+                </span>
+              ) : null}
+              {streaming ? (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={onStop}
+                  icon={<StopIcon className="h-3.5 w-3.5" />}
+                  aria-label={t('composer.stopAria')}
+                  className="rounded-xl"
+                >
+                  {t('composer.stop')}
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={!canSend}
+                  aria-label={t('composer.sendAria')}
+                  className="h-9 w-9 rounded-xl p-0"
+                >
+                  <SendIcon className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
           </div>
+          <QueueChips queue={queue} onCancel={onCancelQueueItem ?? (() => {})} />
         </div>
       </form>
     </div>

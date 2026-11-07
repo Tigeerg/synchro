@@ -465,6 +465,10 @@ export const en: TranslationCatalog = {
     stop: 'Stop',
     stopAria: 'Stop generation',
     sendAria: 'Send message',
+    queueCount: 'Queued: {{count}}',
+    queueSending: 'Sending…',
+    queueCancel: 'Cancel queued message',
+    queuePreview: 'Queued behind',
   },
   filters: {
     pinned: 'Pinned',

@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { fireEvent, render } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import i18n from '../../i18n'
+import type { QueuedMessage } from '../../hooks/useChatStream'
+import { Composer } from './Composer'
+
+function queue(contents: string[]): QueuedMessage[] {
+  return contents.map((content, index) => ({ id: `q-${index}`, content, sequence: index + 12 }))
+}
+
+describe('Composer send queue', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('allows sending while streaming when the queue is present', () => {
+    const onSend = vi.fn()
+    const { getByRole } = render(
+      <Composer
+        value="hello during stream"
+        onChange={() => {}}
+        onSend={onSend}
+        onStop={() => {}}
+        streaming
+      />,
+    )
+
+    const textarea = getByRole('textbox')
+    expect((textarea as HTMLTextAreaElement).disabled).toBe(false)
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    expect(onSend).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the textarea enabled during streaming and only disabled by the disabled prop', () => {
+    const { getByRole, rerender } = render(
+      <Composer
+        value="hi"
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming
+        disabled={false}
+      />,
+    )
+    const textarea = getByRole('textbox')
+    expect((textarea as HTMLTextAreaElement).disabled).toBe(false)
+
+    rerender(
+      <Composer
+        value="hi"
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming
+        disabled
+      />,
+    )
+    expect((getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(true)
+  })
+
+  it('renders the queue count badge and the queue chips', () => {
+    const onCancel = vi.fn()
+    const { getByText, getAllByRole } = render(
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming
+        queue={queue(['first queued', 'second queued'])}
+        onCancelQueueItem={onCancel}
+      />,
+    )
+
+    // Badge "N" next to the action button.
+    expect(getByText('2')).toBeDefined()
+    // Queue row with a localized count header and the FIFO first item as "sending".
+    expect(getByText('Queued: 2')).toBeDefined()
+    expect(getByText('Sending…')).toBeDefined()
+    // The remaining chip shows its truncated preview and a cancel button.
+    expect(getByText('second queued')).toBeDefined()
+    const cancelButtons = getAllByRole('button', { name: 'Cancel queued message' })
+    expect(cancelButtons).toHaveLength(1)
+
+    fireEvent.click(cancelButtons[0] as HTMLButtonElement)
+    expect(onCancel).toHaveBeenCalledWith('q-1')
+  })
+})
