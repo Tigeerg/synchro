@@ -140,6 +140,8 @@ export const en: TranslationCatalog = {
     clearSearch: 'Clear search',
     archiveHeading: 'Archive',
     chatsHeading: 'Chats',
+    collapseAria: 'Collapse chat panel',
+    expandAria: 'Expand chat panel',
   },
   userMenu: {
     label: 'User menu',

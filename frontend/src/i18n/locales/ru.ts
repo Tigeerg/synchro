@@ -138,6 +138,8 @@ export const ru = {
     clearSearch: 'Очистить поиск',
     archiveHeading: 'Архив',
     chatsHeading: 'Чаты',
+    collapseAria: 'Свернуть панель чатов',
+    expandAria: 'Развернуть панель чатов',
   },
   userMenu: {
     label: 'Меню пользователя',

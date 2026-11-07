@@ -2,6 +2,8 @@ import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Spinner } from '../ui/Spinner'
+import { useAuth } from '../../auth/AuthContext'
+import { useSidebarCollapsed } from '../../hooks/useSidebarCollapsed'
 import { ShellContext } from './ShellContext'
 import { Sidebar } from './Sidebar'
 import { OfflineBanner } from './OfflineBanner'
@@ -10,6 +12,9 @@ export function WorkspaceLayout(): JSX.Element {
   const { t } = useTranslation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const location = useLocation()
+  const { user } = useAuth()
+  const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebarCollapsed } =
+    useSidebarCollapsed(user?.id ?? null)
 
   useEffect(() => {
     setSidebarOpen(false)
@@ -45,7 +50,12 @@ export function WorkspaceLayout(): JSX.Element {
         >
           {t('common.skipToContent')}
         </a>
-        <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+        <Sidebar
+          open={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={toggleSidebarCollapsed}
+        />
         <main
           id="main-content"
           className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pt-[env(safe-area-inset-top)]"

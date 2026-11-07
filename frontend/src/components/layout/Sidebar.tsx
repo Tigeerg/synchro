@@ -13,6 +13,7 @@ import { LanguageSwitch } from '../ui/LanguageSwitch'
 import { PresetSection } from './PresetSection'
 import { ProjectAccordionList } from './ProjectAccordionList'
 import { SidebarActions } from './SidebarActions'
+import { SidebarCollapsedRail, SidebarCollapseButton } from './SidebarCollapse'
 import { SidebarErrorNotice } from './SidebarErrorNotice'
 import { SidebarSearch } from './SidebarSearch'
 import { UserMenu } from './UserMenu'
@@ -20,9 +21,12 @@ import { UserMenu } from './UserMenu'
 interface SidebarProps {
   open: boolean
   onClose: () => void
+  /** Desktop collapse state; the mobile drawer always shows the full panel. */
+  collapsed: boolean
+  onToggleCollapse: () => void
 }
 
-export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
+export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarProps): JSX.Element {
   const { t } = useTranslation()
   const { user } = useAuth()
   const userId = user?.id ?? null
@@ -76,12 +80,20 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
       <aside
         aria-label={t('sidebar.label')}
         className={cn(
-          'fixed inset-y-0 left-0 z-40 w-[87vw] max-w-[330px] flex-col border-r border-line bg-surface/95 backdrop-blur-xl',
-          'lg:static lg:z-auto lg:w-[310px] lg:max-w-none lg:bg-surface/55',
+          'fixed inset-y-0 left-0 z-40 flex-col border-r border-line bg-surface/95 backdrop-blur-xl',
+          'lg:static lg:z-auto lg:max-w-none lg:bg-surface/55',
+          collapsed ? 'lg:w-14' : 'lg:w-[310px]',
           open ? 'flex' : 'hidden lg:flex',
         )}
       >
-        <div className="safe-top flex items-center gap-2 px-4 pb-3 pt-3">
+        {collapsed ? <SidebarCollapsedRail onExpand={onToggleCollapse} /> : null}
+
+        <div
+          className={cn(
+            'safe-top flex items-center gap-2 px-4 pb-3 pt-3',
+            collapsed && 'lg:hidden',
+          )}
+        >
           <Link
             to="/"
             onClick={onClose}
@@ -90,6 +102,7 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
           >
             <Logo compact />
           </Link>
+          <SidebarCollapseButton onToggle={onToggleCollapse} />
           <LanguageSwitch className="shrink-0" />
           <Button
             variant="ghost"
@@ -102,7 +115,7 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
           </Button>
         </div>
 
-        <div className="space-y-3 px-3">
+        <div className={cn('space-y-3 px-3', collapsed && 'lg:hidden')}>
           <SidebarActions
             flowActive={flowActive}
             startingFlow={startingFlow}
@@ -139,7 +152,7 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
           <SidebarSearch />
         </div>
 
-        <div className="mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <div className={cn('mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-2', collapsed && 'lg:hidden')}>
           <ProjectAccordionList
             projects={projects}
             loading={projectsLoading}
@@ -182,7 +195,7 @@ export function Sidebar({ open, onClose }: SidebarProps): JSX.Element {
           </div>
         </div>
 
-        <div className="border-t border-line p-2">
+        <div className={cn('border-t border-line p-2', collapsed && 'lg:hidden')}>
           <div className="safe-bottom">
             <UserMenu />
           </div>
