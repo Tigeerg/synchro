@@ -98,7 +98,7 @@ export function AdminAnalyticsPage(): JSX.Element {
     setError(null)
 
     adminApi
-      .analytics(days)
+      .analytics({ days })
       .then((result) => {
         if (!cancelled) {
           setData(result)
@@ -139,11 +139,11 @@ export function AdminAnalyticsPage(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2.5 sm:px-5">
+      <header className="flex items-center gap-1.5 border-b border-white/[0.14] px-3 py-2.5 sm:gap-2 sm:px-5">
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden"
+          className="shrink-0 lg:hidden"
           onClick={openSidebar}
           aria-label={t('common.openChats')}
         >
@@ -151,12 +151,12 @@ export function AdminAnalyticsPage(): JSX.Element {
         </Button>
         <Link
           to="/"
-          className="inline-flex h-9 items-center gap-1 rounded-xl px-2 text-sm text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl px-2 text-sm text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <ChevronLeftIcon className="h-4 w-4" />
-          {t('analytics.backToChats')}
+          <ChevronLeftIcon className="h-4 w-4 shrink-0" />
+          <span className="whitespace-nowrap">{t('analytics.backToChats')}</span>
         </Link>
-        <h1 className="text-base font-semibold text-slate-100">{t('analytics.title')}</h1>
+        <h1 className="min-w-0 truncate text-base font-semibold text-slate-100">{t('analytics.title')}</h1>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto">

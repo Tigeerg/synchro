@@ -282,6 +282,46 @@ async def test_preset_none_default_and_project_fallback(
     assert presets["personal_assistant"]["cost_rub"] == 0.2
 
 
+async def test_hours_bounds_validation(client: httpx.AsyncClient, owner: dict) -> None:
+    for hours in (0, -1, 169, 1000):
+        response = await client.get(
+            f"/api/v1/admin/analytics?hours={hours}", headers=owner["headers"]
+        )
+        assert response.status_code == 422, (hours, response.text)
+
+    for hours in (1, 24, 168):
+        response = await client.get(
+            f"/api/v1/admin/analytics?hours={hours}", headers=owner["headers"]
+        )
+        assert response.status_code == 200, (hours, response.text)
+
+
+async def test_days_mode_period_has_no_hours(client: httpx.AsyncClient, owner: dict) -> None:
+    response = await client.get("/api/v1/admin/analytics", headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    assert response.json()["period"]["hours"] is None
+
+
+async def test_hours_period_sets_from_and_days(app, owner: dict) -> None:
+    from datetime import timedelta
+
+    from app.services.analytics import get_analytics
+
+    now = datetime.now(UTC)
+
+    async with app.state.db.session_factory() as session:
+        res = await get_analytics(session, hours=1, now=now)
+    assert res.period.from_ == now - timedelta(hours=1)
+    assert res.period.hours == 1
+    assert res.period.days == 1  # ceil(1/24)
+
+    async with app.state.db.session_factory() as session:
+        res = await get_analytics(session, hours=168, now=now)
+    assert res.period.from_ == now - timedelta(hours=168)
+    assert res.period.hours == 168
+    assert res.period.days == 7  # ceil(168/24)
+
+
 def test_group_by_compiles_under_postgresql_and_uses_plain_columns() -> None:
     """Regression guard for the prod PostgreSQL failure: GROUP BY must reference
     plain columns (or func.date), never a coalesce/literal expression, so the

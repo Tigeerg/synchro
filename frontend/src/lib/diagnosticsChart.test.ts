@@ -6,13 +6,20 @@ import {
   chartY,
   computePeaks,
   formatChartAxisTime,
+  formatLoadPercent,
+  formatTooltipTime,
   formatValueLabel,
   HISTORY_HOURS,
+  loadPercent,
+  loadPercentDomain,
   maxContainerCpu,
+  nearestIndexFromFraction,
   percentValue,
   periodLabelKey,
   pointsForHours,
   resolveDomain,
+  selectTickIndices,
+  targetTicksForHours,
 } from './diagnosticsChart'
 
 const T = '2026-01-01T00:00:00.000Z'
@@ -166,5 +173,79 @@ describe('formatChartAxisTime', () => {
   it('shows a short date for the 7-day period', () => {
     const label = formatChartAxisTime('2026-01-01T00:00:00.000Z', 168, 'en')
     expect(label).toMatch(/\d\d[/.]\d\d/)
+  })
+})
+
+describe('formatTooltipTime', () => {
+  it('shows a clock time for short periods', () => {
+    expect(formatTooltipTime('2026-01-01T13:05:00', 24, 'en')).toMatch(/13:05/)
+  })
+
+  it('shows a full date for the 7-day period', () => {
+    const label = formatTooltipTime('2026-01-01T00:00:00.000Z', 168, 'en')
+    expect(label).toMatch(/2026/)
+    expect(label).not.toMatch(/13:05/)
+  })
+})
+
+describe('nearestIndexFromFraction', () => {
+  it('snaps a fraction to the nearest sample index', () => {
+    expect(nearestIndexFromFraction(0, 5)).toBe(0)
+    expect(nearestIndexFromFraction(0.5, 5)).toBe(2)
+    expect(nearestIndexFromFraction(0.9, 5)).toBe(4)
+  })
+
+  it('clamps out-of-range fractions', () => {
+    expect(nearestIndexFromFraction(-0.2, 5)).toBe(0)
+    expect(nearestIndexFromFraction(1.5, 5)).toBe(4)
+  })
+
+  it('returns null for an empty series', () => {
+    expect(nearestIndexFromFraction(0.5, 0)).toBeNull()
+  })
+})
+
+describe('axis tick selection', () => {
+  it('selects a sparse set of evenly spaced indices', () => {
+    expect(selectTickIndices(60, 5)).toEqual([0, 12, 24, 36, 48, 59])
+  })
+
+  it('never produces a dense comb when there are few points', () => {
+    const small = selectTickIndices(4, 8)
+    expect(small.length).toBeLessThanOrEqual(4)
+    expect(small).toContain(0)
+    expect(small).toContain(3)
+  })
+
+  it('returns just the sample index for a single point', () => {
+    expect(selectTickIndices(1, 5)).toEqual([0])
+  })
+
+  it('targets a sane number of labels per period', () => {
+    expect(targetTicksForHours(1)).toBe(5)
+    expect(targetTicksForHours(6)).toBe(7)
+    expect(targetTicksForHours(24)).toBe(8)
+    expect(targetTicksForHours(168)).toBe(7)
+  })
+})
+
+describe('load percentages', () => {
+  it('converts a load average to a share of CPU capacity', () => {
+    expect(loadPercent(4, 4)).toBe(100)
+    expect(loadPercent(2, 4)).toBe(50)
+    expect(loadPercent(8, 4)).toBe(200)
+  })
+
+  it('returns 0 when the CPU count is unknown', () => {
+    expect(loadPercent(2, 0)).toBe(0)
+  })
+
+  it('formats the three load averages as percentages', () => {
+    expect(formatLoadPercent([2, 4, 6], 4, 'en')).toBe('50% / 100% / 150%')
+  })
+
+  it('keeps the load domain at least 100% and grows with the peak', () => {
+    expect(loadPercentDomain([sample({})])).toBe(100)
+    expect(loadPercentDomain([sample({ load1: 6 })])).toBe(150)
   })
 })

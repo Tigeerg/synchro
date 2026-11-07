@@ -17,6 +17,7 @@ from app.catalog.loader import (
 from app.core.config import Settings
 from app.models.chat import Conversation
 from app.models.project import Project
+from app.models.provider_profile import ProviderProfile
 from app.models.user import User
 from app.schemas.projects import (
     AgentRead,
@@ -94,6 +95,42 @@ def _resolve_agent_keys(
     return keys, default
 
 
+def _resolve_allowed_models(profile: ProviderProfile | None, settings: Settings) -> list[str]:
+    # Without a chosen provider the project falls back to the global model list.
+    return list(profile.models) if profile is not None else settings.model_list
+
+
+def _validate_agent_models(
+    agent_models: dict[str, str],
+    agent_keys: list[str],
+    allowed_models: list[str],
+) -> dict[str, str]:
+    """Strict validation used for explicit agent_models payloads (create/update)."""
+    keys = set(agent_keys)
+    allowed = set(allowed_models)
+    cleaned: dict[str, str] = {}
+    for key, model in agent_models.items():
+        if key not in keys:
+            raise ValidationError(
+                f"agent_models references agent that is not in this project: {key}"
+            )
+        if model not in allowed:
+            raise ValidationError(f"model is not available for role '{key}': {model}")
+        cleaned[key] = model
+    return cleaned
+
+
+def _filter_agent_models(
+    agent_models: dict[str, str],
+    agent_keys: list[str],
+    allowed_models: list[str],
+) -> dict[str, str]:
+    """Silently drop entries that are no longer valid after a preset/role/provider change."""
+    keys = set(agent_keys)
+    allowed = set(allowed_models)
+    return {key: model for key, model in agent_models.items() if key in keys and model in allowed}
+
+
 def project_to_read(project: Project, conversation_count: int) -> ProjectRead:
     return ProjectRead(
         id=project.id,
@@ -103,6 +140,7 @@ def project_to_read(project: Project, conversation_count: int) -> ProjectRead:
         default_agent_key=project.default_agent_key,
         agent_keys=list(project.agent_keys),
         provider_profile_id=project.provider_profile_id,
+        agent_models=dict(project.agent_models or {}),
         conversation_count=conversation_count,
         created_at=project.created_at,
         updated_at=project.updated_at,
@@ -164,17 +202,20 @@ async def project_detail(session: AsyncSession, project: Project) -> ProjectDeta
 
 
 async def create_project(
-    session: AsyncSession, user: User, payload: ProjectCreate
+    session: AsyncSession, user: User, payload: ProjectCreate, settings: Settings
 ) -> ProjectDetail:
     preset = get_preset(payload.preset_key)
     if preset is None:
         raise ValidationError(f"unknown preset key: {payload.preset_key}")
 
     keys, default = _resolve_agent_keys(preset, payload.agent_keys, payload.default_agent_key)
+    profile: ProviderProfile | None = None
     if payload.provider_profile_id is not None:
         profile = await get_owned_profile(session, user, payload.provider_profile_id)
         if not profile.enabled:
             raise ValidationError("provider profile is disabled")
+    allowed_models = _resolve_allowed_models(profile, settings)
+    agent_models = _validate_agent_models(payload.agent_models, keys, allowed_models)
     project = Project(
         user_id=user.id,
         name=payload.name.strip(),
@@ -182,6 +223,7 @@ async def create_project(
         preset_key=preset.key,
         default_agent_key=default,
         agent_keys=keys,
+        agent_models=agent_models,
         provider_profile_id=payload.provider_profile_id,
     )
     session.add(project)
@@ -219,6 +261,7 @@ async def update_project(
     user: User,
     project_id: uuid.UUID,
     payload: ProjectUpdate,
+    settings: Settings,
 ) -> ProjectDetail:
     project = await get_owned_project(session, user, project_id)
     data = payload.model_dump(exclude_unset=True)
@@ -281,9 +324,37 @@ async def update_project(
     project.agent_keys = keys
     project.default_agent_key = default
 
+    # agent_models keys must stay inside agent_keys and models within the chosen
+    # provider (or the global list when no provider is selected). An explicit
+    # payload is validated strictly; a preset/roles/provider change re-filters
+    # stale entries silently.
+    provider_change = (
+        data.get("agent_keys") is not None or preset_changed or "provider_profile_id" in data
+    )
+    if not provider_change and "agent_models" not in data:
+        pass
+    else:
+        profile = await find_profile(session, user.id, project.provider_profile_id)
+        allowed_models = _resolve_allowed_models(profile, settings)
+        if "agent_models" in data:
+            project.agent_models = _validate_agent_models(
+                data["agent_models"], keys, allowed_models
+            )
+        else:
+            project.agent_models = _filter_agent_models(
+                dict(project.agent_models or {}), keys, allowed_models
+            )
+
     # A preset or role-set change must not leave existing project chats on a
     # stale prompt or on a role the project no longer offers.
     if preset_changed or data.get("agent_keys") is not None:
+        # Model fallback when a chat is reassigned to another role: the role's
+        # override wins; otherwise fall back to the project provider default.
+        project_profile = await find_profile(session, user.id, project.provider_profile_id)
+        model_allowed = _resolve_allowed_models(project_profile, settings)
+        model_fallback = (
+            project_profile.default_model if project_profile is not None else settings.default_model
+        )
         conversations = list(
             await session.scalars(
                 select(Conversation).where(
@@ -303,8 +374,13 @@ async def update_project(
                     f"project {project.id} references agent '{agent_key}' "
                     "that is missing from the catalog"
                 )
+            # A reassigned chat also re-derives its model so it does not keep
+            # the model of the role it no longer holds.
+            role_model = dict(project.agent_models or {}).get(agent_key)
+            candidate = role_model or model_fallback
             conversation.agent_key = agent_key
             conversation.system_prompt = build_system_prompt(preset, agent)
+            conversation.model = candidate if candidate in model_allowed else model_fallback
 
     project.updated_at = datetime.now(UTC)
     await session.commit()

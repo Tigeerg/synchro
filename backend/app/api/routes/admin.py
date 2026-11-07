@@ -22,10 +22,11 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 @router.get("/analytics", response_model=AnalyticsResponse)
 async def get_admin_analytics(
     days: int = Query(30, ge=1, le=365),
+    hours: int | None = Query(default=None, ge=1, le=168),
     user: User = Depends(get_owner_user),
     session: AsyncSession = Depends(get_session),
 ) -> AnalyticsResponse:
-    return await get_analytics(session, days)
+    return await get_analytics(session, days, hours)
 
 
 @router.get("/diagnostics", response_model=DiagnosticsSnapshot)

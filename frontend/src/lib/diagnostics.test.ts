@@ -8,7 +8,6 @@ import {
   formatUpdatedAgo,
   formatUptime,
   isDiagnosticsStale,
-  loadHintText,
   LOG_SERVICES,
   updatedAgeSeconds,
   validLogService,
@@ -157,14 +156,5 @@ describe('formatUpdatedAgo', () => {
 
   it('clamps negative values to zero', () => {
     expect(formatUpdatedAgo(-3, 'en')).toBe('Updated 0 seconds ago')
-  })
-})
-
-describe('loadHintText', () => {
-  it('explains full load in terms of the vCPU count', () => {
-    expect(loadHintText(4, 'ru')).toContain('4 vCPU')
-    expect(loadHintText(4, 'ru')).toContain('полная загрузка')
-    expect(loadHintText(2, 'en')).toContain('2 vCPU')
-    expect(loadHintText(2, 'en')).toContain('full load')
   })
 })

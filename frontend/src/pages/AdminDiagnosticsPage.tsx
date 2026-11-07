@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { adminApi } from '../api/endpoints'
 import { normalizeError, toUserMessage } from '../api/errors'
 import type {
+  AnalyticsUser,
   DiagnosticsHistory,
   DiagnosticsLogService,
   DiagnosticsSnapshot,
@@ -24,15 +25,19 @@ import {
   formatUpdatedAgo,
   formatUptime,
   isDiagnosticsStale,
-  loadHintText,
   LOG_SERVICES,
   updatedAgeSeconds,
 } from '../lib/diagnostics'
 import { cn } from '../lib/cn'
-import { formatDateTime } from '../lib/format'
+import { formatDateTime, formatNumber } from '../lib/format'
+import { ClientsSection } from '../components/diagnostics/ClientsSection'
+import { formatLoadPercent, periodLabelKey } from '../lib/diagnosticsChart'
+import { nearestAnalyticsDays } from '../lib/analytics'
 
 const LOG_LINES = 200
 const REFRESH_PERIOD_MS = 30_000
+const LOG_RETRY_DELAY_MS = 2500
+const LOG_FETCH_TIMEOUT_MS = 15_000
 
 function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
@@ -93,6 +98,13 @@ export function AdminDiagnosticsPage(): JSX.Element {
   const [logText, setLogText] = useState<string | null>(null)
   const [logLoading, setLogLoading] = useState(false)
   const [logError, setLogError] = useState<string | null>(null)
+  const [logEmpty, setLogEmpty] = useState(false)
+
+  const [clients, setClients] = useState<AnalyticsUser[] | null>(null)
+  const [clientsLoading, setClientsLoading] = useState(true)
+  const [clientsError, setClientsError] = useState<string | null>(null)
+  const [clientsFallback, setClientsFallback] = useState(false)
+  const [clientsFallbackDays, setClientsFallbackDays] = useState<number | null>(null)
 
   const [downloading, setDownloading] = useState(false)
   const [bundleError, setBundleError] = useState<string | null>(null)
@@ -100,6 +112,9 @@ export function AdminDiagnosticsPage(): JSX.Element {
   const [autoOn, setAutoOn] = useState(true)
   const fetchInFlightRef = useRef(false)
   const historyInFlightRef = useRef(false)
+  const logRequestIdRef = useRef(0)
+  const logInFlightRef = useRef(false)
+  const requestLogsRef = useRef<() => void>(() => undefined)
   const lastSnapshotAtRef = useRef(0)
 
   const isOwner = canSeeOwnerDiagnostics(user)
@@ -141,17 +156,95 @@ export function AdminDiagnosticsPage(): JSX.Element {
     }
   }
 
-  function fetchLogs(nextService: DiagnosticsLogService): void {
+  function fetchLogs(
+    nextService: DiagnosticsLogService,
+    mode: 'initial' | 'retry' = 'initial',
+  ): void {
+    if (logInFlightRef.current) {
+      return
+    }
+    const requestId = ++logRequestIdRef.current
+    logInFlightRef.current = true
     setLogLoading(true)
     setLogError(null)
+    if (mode === 'initial') {
+      setLogEmpty(false)
+    }
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), LOG_FETCH_TIMEOUT_MS)
     adminApi
-      .diagnosticsLogs(nextService, LOG_LINES)
-      .then((result) => setLogText(result.text))
-      .catch((reason: unknown) => {
-        setLogError(toUserMessage(reason))
-        setLogText(null)
+      .diagnosticsLogs(nextService, LOG_LINES, controller.signal)
+      .then((result) => {
+        if (logRequestIdRef.current !== requestId) {
+          return
+        }
+        setLogText(result.text)
+        setLogEmpty(result.text.trim().length === 0)
       })
-      .finally(() => setLogLoading(false))
+      .catch((reason: unknown) => {
+        if (logRequestIdRef.current !== requestId) {
+          return
+        }
+        const normalized = normalizeError(reason)
+        const notReady = normalized.status === 404
+        if (mode === 'initial' && notReady) {
+          // The log file does not exist yet: retry once shortly after.
+          setLogText(null)
+          setLogEmpty(true)
+          window.setTimeout(() => {
+            if (logRequestIdRef.current === requestId) {
+              fetchLogs(nextService, 'retry')
+            }
+          }, LOG_RETRY_DELAY_MS)
+        } else {
+          setLogText(null)
+          if (notReady) {
+            setLogEmpty(true)
+            setLogError(null)
+          } else {
+            // Timeout, network or server error — show the real failure.
+            setLogEmpty(false)
+            setLogError(toUserMessage(reason))
+          }
+        }
+      })
+      .finally(() => {
+        window.clearTimeout(timeout)
+        if (logRequestIdRef.current === requestId) {
+          setLogLoading(false)
+        }
+        logInFlightRef.current = false
+      })
+    requestLogsRef.current = () => fetchLogs(nextService)
+  }
+
+  async function fetchClients(hours: HistoryPeriodHours): Promise<void> {
+    setClientsLoading(true)
+    setClientsError(null)
+    try {
+      const result = await adminApi.analytics({ hours })
+      setClients(result.users)
+      setClientsFallback(false)
+      setClientsFallbackDays(null)
+    } catch (reason: unknown) {
+      const normalized = normalizeError(reason)
+      if (normalized.status === 400 || normalized.status === 422) {
+        // The backend does not support the `hours` param yet: fall back to days.
+        const days = nearestAnalyticsDays(hours)
+        try {
+          const result = await adminApi.analytics({ days })
+          setClients(result.users)
+          setClientsFallback(true)
+          setClientsFallbackDays(days)
+        } catch (reason2: unknown) {
+          setClientsError(toUserMessage(reason2))
+        }
+      } else {
+        setClientsError(toUserMessage(reason))
+      }
+    } finally {
+      setClientsLoading(false)
+    }
   }
 
   useEffect(() => {
@@ -179,6 +272,7 @@ export function AdminDiagnosticsPage(): JSX.Element {
       ) {
         void fetchSnapshot()
         void fetchHistory(period)
+        requestLogsRef.current()
       }
     }
     const intervalId = window.setInterval(maybeRefresh, REFRESH_PERIOD_MS)
@@ -195,6 +289,12 @@ export function AdminDiagnosticsPage(): JSX.Element {
   useEffect(() => {
     if (isOwner) {
       void fetchHistory(period)
+    }
+  }, [period, isOwner])
+
+  useEffect(() => {
+    if (isOwner) {
+      void fetchClients(period)
     }
   }, [period, isOwner])
 
@@ -244,11 +344,11 @@ export function AdminDiagnosticsPage(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2.5 sm:px-5">
+      <header className="flex items-center gap-1.5 border-b border-white/[0.14] px-3 py-2.5 sm:gap-2 sm:px-5">
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden"
+          className="shrink-0 lg:hidden"
           onClick={openSidebar}
           aria-label={t('common.openChats')}
         >
@@ -256,13 +356,64 @@ export function AdminDiagnosticsPage(): JSX.Element {
         </Button>
         <Link
           to="/"
-          className="inline-flex h-9 items-center gap-1 rounded-xl px-2 text-sm text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl px-2 text-sm text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <ChevronLeftIcon className="h-4 w-4" />
-          {t('diagnostics.backToChats')}
+          <ChevronLeftIcon className="h-4 w-4 shrink-0" />
+          <span className="whitespace-nowrap">{t('diagnostics.backToChats')}</span>
         </Link>
-        <h1 className="text-base font-semibold text-slate-100">{t('diagnostics.title')}</h1>
+        <h1 className="min-w-0 truncate text-base font-semibold text-slate-100">{t('diagnostics.title')}</h1>
       </header>
+
+      <div
+        role="toolbar"
+        aria-label={t('diagnostics.title')}
+        className="flex flex-wrap items-center gap-2 border-b border-white/[0.14] bg-white/[0.02] px-3 py-2 sm:px-5"
+      >
+        <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.14] bg-white/[0.05] px-2 py-1">
+          <span
+            aria-live="polite"
+            className={cn('text-xs', autoOn ? 'text-accent-soft' : 'text-slate-500')}
+          >
+            {autoOn ? t('diagnostics.autoRefreshOn') : t('diagnostics.autoRefreshOff')}
+          </span>
+          <button
+            type="button"
+            aria-pressed={autoOn}
+            onClick={() => setAutoOn((value) => !value)}
+            className="rounded-lg px-2 py-0.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {autoOn ? t('diagnostics.autoPause') : t('diagnostics.autoResume')}
+          </button>
+        </div>
+        <span role="status" aria-live="polite" className="hidden min-w-0 text-xs text-slate-400 sm:inline">
+          {updatedSeconds != null ? formatUpdatedAgo(updatedSeconds) : t('diagnostics.notUpdatedYet')}
+        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleRefresh}
+            aria-label={t('diagnostics.refresh')}
+            title={t('diagnostics.refresh')}
+          >
+            <RefreshIcon className="h-4 w-4" />
+            <span className="hidden sm:inline">{t('diagnostics.refresh')}</span>
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            loading={downloading}
+            icon={<span aria-hidden="true">↓</span>}
+            onClick={() => void handleDownload()}
+            aria-label={downloading ? t('diagnostics.downloading') : t('diagnostics.downloadPackage')}
+            title={downloading ? t('diagnostics.downloading') : t('diagnostics.downloadPackage')}
+          >
+            <span className="hidden sm:inline">
+              {downloading ? t('diagnostics.downloading') : t('diagnostics.downloadPackage')}
+            </span>
+          </Button>
+        </div>
+      </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-4xl space-y-4 px-3 py-5 sm:px-6 sm:py-8">
@@ -274,43 +425,7 @@ export function AdminDiagnosticsPage(): JSX.Element {
                 <p className="mt-1 text-sm text-slate-400">{t('diagnostics.description')}</p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <div className="flex items-center gap-1.5 rounded-xl border border-white/[0.14] bg-white/[0.05] px-2 py-1">
-                <span
-                  aria-live="polite"
-                  className={cn('text-xs', autoOn ? 'text-accent-soft' : 'text-slate-500')}
-                >
-                  {autoOn ? t('diagnostics.autoRefreshOn') : t('diagnostics.autoRefreshOff')}
-                </span>
-                <button
-                  type="button"
-                  aria-pressed={autoOn}
-                  onClick={() => setAutoOn((value) => !value)}
-                  className="rounded-lg px-2 py-0.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                  {autoOn ? t('diagnostics.autoPause') : t('diagnostics.autoResume')}
-                </button>
-              </div>
-              <span role="status" aria-live="polite" className="min-w-0 text-xs text-slate-400">
-                {updatedSeconds != null
-                  ? formatUpdatedAgo(updatedSeconds)
-                  : t('diagnostics.notUpdatedYet')}
-              </span>
-              <Button variant="secondary" size="sm" onClick={handleRefresh}>
-                <RefreshIcon className="h-4 w-4" />
-                {t('diagnostics.refresh')}
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                loading={downloading}
-                icon={<span aria-hidden="true">↓</span>}
-                onClick={() => void handleDownload()}
-              >
-                {downloading ? t('diagnostics.downloading') : t('diagnostics.downloadPackage')}
-              </Button>
             </div>
-          </div>
 
           {stale ? (
             <div
@@ -347,8 +462,8 @@ export function AdminDiagnosticsPage(): JSX.Element {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
                 <MetricCard
                   label={t('diagnostics.cardLoad')}
-                  value={formatLoadAverage(snap.host.load)}
-                  hint={loadHintText(snap.host.cpu_count)}
+                  value={formatLoadPercent(snap.host.load, snap.host.cpu_count)}
+                  hint={`${formatLoadAverage(snap.host.load)} · ${t('diagnostics.loadCap', { cpu: formatNumber(snap.host.cpu_count) })}`}
                 />
                 <MetricCard
                   label={t('diagnostics.cardMemory')}
@@ -432,37 +547,74 @@ export function AdminDiagnosticsPage(): JSX.Element {
               <section aria-labelledby="diagnostics-logs" className="rounded-2xl border border-white/[0.14] bg-white/[0.05]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3">
                   <h3 id="diagnostics-logs" className="text-sm font-semibold text-slate-100">{t('diagnostics.logsTitle')}</h3>
-                  <div
-                    role="tablist"
-                    aria-label={t('diagnostics.logsTitle')}
-                    className="flex rounded-xl border border-white/[0.14] p-0.5"
-                  >
-                    {LOG_SERVICES.map((value) => {
-                      const active = value === service
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => setService(value)}
-                          className={cn(
-                            'rounded-[10px] px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-                            active ? 'bg-accent/[0.14] text-slate-50' : 'text-slate-400 hover:text-slate-200',
-                          )}
-                        >
-                          {t(`diagnostics.service${cap(value)}`)}
-                        </button>
-                      )
-                    })}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => requestLogsRef.current()}
+                      aria-label={t('diagnostics.logsReload')}
+                      title={t('diagnostics.logsReload')}
+                    >
+                      <RefreshIcon className="h-4 w-4" />
+                      <span className="hidden sm:inline">{t('diagnostics.logsReload')}</span>
+                    </Button>
+                    <div
+                      role="tablist"
+                      aria-label={t('diagnostics.logsTitle')}
+                      className="flex rounded-xl border border-white/[0.14] p-0.5"
+                    >
+                      {LOG_SERVICES.map((value) => {
+                        const active = value === service
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() => setService(value)}
+                            className={cn(
+                              'rounded-[10px] px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                              active ? 'bg-accent/[0.14] text-slate-50' : 'text-slate-400 hover:text-slate-200',
+                            )}
+                          >
+                            {t(`diagnostics.service${cap(value)}`)}
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
                 </div>
                 {logLoading ? (
                   <p className="px-4 py-5 text-sm text-slate-400">{t('diagnostics.logsLoading')}</p>
                 ) : logError ? (
-                  <p role="alert" className="px-4 py-5 text-sm text-red-200">
-                    {t('diagnostics.logsError')}: {logError}
-                  </p>
+                  <div role="alert" className="px-4 py-5">
+                    <p className="text-sm text-red-200">
+                      {t('diagnostics.logsError')}: {logError}
+                    </p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="mt-3"
+                      onClick={() => requestLogsRef.current()}
+                      aria-label={t('diagnostics.logsReload')}
+                    >
+                      <RefreshIcon className="h-4 w-4" />
+                      {t('diagnostics.logsReload')}
+                    </Button>
+                  </div>
+                ) : logEmpty && !logLoading ? (
+                  <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+                    <p className="text-sm text-slate-400">{t('diagnostics.logsNotCollected')}</p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => requestLogsRef.current()}
+                      aria-label={t('diagnostics.logsReload')}
+                    >
+                      <RefreshIcon className="h-4 w-4" />
+                      {t('diagnostics.logsReload')}
+                    </Button>
+                  </div>
                 ) : logText ? (
                   <pre className="max-h-80 overflow-auto whitespace-pre break-normal px-4 py-3 font-mono text-xs leading-relaxed text-slate-300">
                     {logText}
@@ -483,6 +635,15 @@ export function AdminDiagnosticsPage(): JSX.Element {
             period={period}
             onPeriodChange={setPeriod}
             snapshot={snap}
+          />
+
+          <ClientsSection
+            users={clients ?? []}
+            loading={clientsLoading}
+            error={clientsError}
+            periodLabel={t(periodLabelKey(period))}
+            fallbackUsed={clientsFallback}
+            fallbackDays={clientsFallbackDays}
           />
         </div>
       </div>

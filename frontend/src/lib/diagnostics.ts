@@ -115,12 +115,3 @@ export function formatUpdatedAgo(seconds: number, locale?: string): string {
     lng: language,
   })
 }
-
-/** Load-card explanation using the host's logical CPU count. */
-export function loadHintText(cpu: number, locale?: string): string {
-  const language = resolveLanguage(locale)
-  return i18n.t('diagnostics.loadHint', {
-    cpu: formatNumber(cpu, language),
-    lng: language,
-  })
-}

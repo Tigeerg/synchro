@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class AnalyticsPeriod(BaseModel):
     days: int
+    hours: int | None = None
     from_: datetime = Field(alias="from")
     to: datetime
 

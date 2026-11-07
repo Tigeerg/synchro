@@ -89,6 +89,15 @@ export function chartX(index: number, count: number, width: number): number {
   return (index / (count - 1)) * width
 }
 
+/** Nearest sample index for a horizontal fraction (0..1) across n samples. */
+export function nearestIndexFromFraction(fraction: number, count: number): number | null {
+  if (count <= 0) {
+    return null
+  }
+  const clamped = Math.min(1, Math.max(0, fraction))
+  return Math.round(clamped * (count - 1))
+}
+
 /**
  * SVG polyline string for a value series. Values are normalized to the used
  * domain and mapped onto the view-box so the chart scales responsively.
@@ -163,4 +172,91 @@ export function formatChartAxisTime(value: string, hours: number, locale?: strin
     minute: '2-digit',
     hour12: false,
   }).format(date)
+}
+
+/** Tooltip time for a hovered point: clock time, or a fuller date for 7 days. */
+export function formatTooltipTime(value: string, hours: number, locale?: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return ''
+  }
+  const language = resolveLanguage(locale)
+  if (hours >= 168) {
+    return new Intl.DateTimeFormat(intlLocale(language), {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(date)
+  }
+  return new Intl.DateTimeFormat(intlLocale(language), {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date)
+}
+
+/** Target number of x-axis tick labels per period (kept sparse, not a comb). */
+export function targetTicksForHours(hours: number): number {
+  if (hours <= 1) return 5
+  if (hours <= 6) return 7
+  if (hours <= 24) return 8
+  return 7
+}
+
+/**
+ * Evenly selected sample indices to label on the x-axis. Scales down when the
+ * history has very few points so labels never crowd the chart.
+ */
+export function selectTickIndices(count: number, targetTicks: number): number[] {
+  if (count <= 0) {
+    return []
+  }
+  if (count === 1) {
+    return [0]
+  }
+  const step = Math.max(1, Math.ceil(count / targetTicks))
+  const indices: number[] = []
+  for (let i = 0; i < count; i += step) {
+    indices.push(i)
+  }
+  if (indices[indices.length - 1] !== count - 1 && (count - 1) % step !== 0) {
+    indices.push(count - 1)
+  }
+  return indices
+}
+
+/** Load as a percentage of CPU capacity: load / cpu_count * 100. */
+export function loadPercent(load: number, cpuCount: number): number {
+  if (!(cpuCount > 0)) {
+    return 0
+  }
+  const safeLoad = Number.isFinite(load) ? load : 0
+  return (safeLoad / cpuCount) * 100
+}
+
+/** All three load averages rendered as percentages joined by " / ". */
+export function formatLoadPercent(
+  load: readonly [number, number, number],
+  cpuCount: number,
+  locale?: string,
+): string {
+  const language = resolveLanguage(locale)
+  return load.map((value) => formatValueLabel(loadPercent(value, cpuCount), 'percent', language)).join(' / ')
+}
+
+/**
+ * Vertical domain for the load chart in percent: at least 100 so the capacity
+ * line is meaningful, growing to the peak when the load averages exceed 100%.
+ */
+export function loadPercentDomain(samples: readonly DiagnosticsSample[]): number {
+  let peak = 0
+  for (const sample of samples) {
+    peak = Math.max(
+      peak,
+      loadPercent(sample.load1, sample.cpu_count),
+      loadPercent(sample.load5, sample.cpu_count),
+      loadPercent(sample.load15, sample.cpu_count),
+    )
+  }
+  return Math.max(100, peak)
 }

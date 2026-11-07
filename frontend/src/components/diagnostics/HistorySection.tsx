@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import type { DiagnosticsHistory, DiagnosticsSample, DiagnosticsSnapshot } from '../../api/types'
-import { formatLoadAverage } from '../../lib/diagnostics'
+import { formatNumber } from '../../lib/format'
 import {
-  formatChartAxisTime,
   formatValueLabel,
   HISTORY_HOURS,
+  loadPercent,
+  loadPercentDomain,
   maxContainerCpu,
   percentValue,
   periodLabelKey,
@@ -17,14 +18,14 @@ import { TrendChart, type TrendLine } from './TrendChart'
 interface HistoryCardProps {
   title: string
   domain: ChartDomain
+  domainMax?: number
   lines: readonly TrendLine[]
   samples: readonly DiagnosticsSample[]
-  xStart: string
-  xEnd: string
+  periodHours: number
   summary: string
 }
 
-function HistoryCard({ title, domain, lines, samples, xStart, xEnd, summary }: HistoryCardProps): JSX.Element {
+function HistoryCard({ title, domain, domainMax, lines, samples, periodHours, summary }: HistoryCardProps): JSX.Element {
   return (
     <div className="rounded-2xl border border-white/[0.1] bg-white/[0.04] p-4">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -35,9 +36,9 @@ function HistoryCard({ title, domain, lines, samples, xStart, xEnd, summary }: H
         samples={samples}
         lines={lines}
         domain={domain}
+        domainMax={domainMax}
+        periodHours={periodHours}
         ariaLabel={`${title} — ${summary}`}
-        xStart={xStart}
-        xEnd={xEnd}
       />
     </div>
   )
@@ -65,13 +66,15 @@ export function HistorySection({
   const samples = history?.samples ?? []
   const peaks = history?.peaks
   const hasData = history != null && samples.length > 0
-  const xStart = samples.length > 0 ? formatChartAxisTime(samples[0]?.t ?? '', period) : ''
-  const xEnd =
-    samples.length > 0 ? formatChartAxisTime(samples[samples.length - 1]?.t ?? '', period) : ''
+  const hostCpu = snapshot ? snapshot.host.cpu_count : 0
 
   const dash = '—'
-  const loadCur = snapshot ? formatLoadAverage(snapshot.host.load) : dash
-  const loadPeak = peaks ? formatValueLabel(Math.max(peaks.load1, peaks.load5, peaks.load15), 'load') : dash
+  const loadCurPct = snapshot
+    ? formatValueLabel(loadPercent(Math.max(...snapshot.host.load), snapshot.host.cpu_count), 'percent')
+    : dash
+  const loadPeak = peaks
+    ? formatValueLabel(loadPercent(Math.max(peaks.load1, peaks.load5, peaks.load15), hostCpu), 'percent')
+    : dash
   const memCur = snapshot
     ? formatValueLabel(percentValue(snapshot.host.memory.used_bytes, snapshot.host.memory.total_bytes), 'percent')
     : dash
@@ -90,9 +93,9 @@ export function HistorySection({
   const rose = '#fb7185'
 
   const loadLines: readonly TrendLine[] = [
-    { key: 'load1', color: accent, getValue: (s) => s.load1 },
-    { key: 'load5', color: mint, getValue: (s) => s.load5 },
-    { key: 'load15', color: violet, getValue: (s) => s.load15 },
+    { key: 'load1', color: accent, getValue: (s) => loadPercent(s.load1, s.cpu_count) },
+    { key: 'load5', color: mint, getValue: (s) => loadPercent(s.load5, s.cpu_count) },
+    { key: 'load15', color: violet, getValue: (s) => loadPercent(s.load15, s.cpu_count) },
   ]
   const memoryLines: readonly TrendLine[] = [
     { key: 'memory', color: accent, getValue: (s) => s.memory_percent },
@@ -149,23 +152,23 @@ export function HistorySection({
         ) : !hasData ? (
           <p className="text-sm text-slate-400">{t('diagHist.empty')}</p>
         ) : (
+          <>
           <div className="grid gap-4 md:grid-cols-2">
             <HistoryCard
               title={t('diagHist.cardLoad')}
-              domain="load"
+              domain="percent"
+              domainMax={loadPercentDomain(samples)}
               lines={loadLines}
               samples={samples}
-              xStart={xStart}
-              xEnd={xEnd}
-              summary={t('diagHist.currentPeak', { cur: loadCur, peak: loadPeak })}
+              periodHours={period}
+              summary={t('diagHist.currentPeak', { cur: loadCurPct, peak: loadPeak })}
             />
             <HistoryCard
               title={t('diagHist.cardMemory')}
               domain="percent"
               lines={memoryLines}
               samples={samples}
-              xStart={xStart}
-              xEnd={xEnd}
+              periodHours={period}
               summary={t('diagHist.currentPeak', { cur: memCur, peak: memPeak })}
             />
             <HistoryCard
@@ -173,8 +176,7 @@ export function HistorySection({
               domain="percent"
               lines={diskLines}
               samples={samples}
-              xStart={xStart}
-              xEnd={xEnd}
+              periodHours={period}
               summary={t('diagHist.currentPeak', { cur: diskCur, peak: diskPeak })}
             />
             <HistoryCard
@@ -182,11 +184,16 @@ export function HistorySection({
               domain="percent"
               lines={cpuLines}
               samples={samples}
-              xStart={xStart}
-              xEnd={xEnd}
+              periodHours={period}
               summary={t('diagHist.currentPeak', { cur: cpuCur, peak: cpuPeak })}
             />
           </div>
+          {hostCpu > 0 ? (
+            <p className="mt-3 text-[11px] text-slate-500">
+              {t('diagHist.cpuCapacity', { cpu: formatNumber(hostCpu) })}
+            </p>
+          ) : null}
+          </>
         )}
       </div>
     </section>

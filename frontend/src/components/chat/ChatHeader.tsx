@@ -30,7 +30,7 @@ export function ChatHeader({
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden"
+          className="shrink-0 lg:hidden"
           onClick={onOpenSidebar}
           aria-label={t('common.openChats')}
         >
@@ -39,10 +39,11 @@ export function ChatHeader({
 
         <EditableTitle title={conversation.title} onSave={(title) => onPatch({ title })} />
 
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <Button
             variant="ghost"
             size="icon"
+            className="shrink-0"
             onClick={onOpenSettings}
             aria-label={t('chat.settingsAria')}
             aria-haspopup="dialog"

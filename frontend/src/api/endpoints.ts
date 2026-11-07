@@ -449,8 +449,18 @@ export const devicesApi = {
 }
 
 export const adminApi = {
-  analytics(days: number, signal?: AbortSignal): Promise<AnalyticsResponse> {
-    return request<AnalyticsResponse>(`/admin/analytics?days=${days}`, signalInit(signal))
+  analytics(
+    params: { days?: number; hours?: number } | number,
+    signal?: AbortSignal,
+  ): Promise<AnalyticsResponse> {
+    const query = typeof params === 'number' ? { days: params } : params
+    const qs = new URLSearchParams()
+    if (query.hours != null) {
+      qs.set('hours', String(query.hours))
+    } else if (query.days != null) {
+      qs.set('days', String(query.days))
+    }
+    return request<AnalyticsResponse>(`/admin/analytics?${qs.toString()}`, signalInit(signal))
   },
 
   diagnostics(signal?: AbortSignal): Promise<DiagnosticsSnapshot> {

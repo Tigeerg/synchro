@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import Select, func, select
@@ -141,10 +142,18 @@ def _analytics_statements(from_date: datetime) -> dict[str, Select]:
 
 
 async def get_analytics(
-    session: AsyncSession, days: int, now: datetime | None = None
+    session: AsyncSession,
+    days: int = 30,
+    hours: int | None = None,
+    now: datetime | None = None,
 ) -> AnalyticsResponse:
     now = now or datetime.now(UTC)
-    from_date = now - timedelta(days=days)
+    if hours is not None:
+        from_date = now - timedelta(hours=hours)
+        period_days = math.ceil(hours / 24)
+    else:
+        from_date = now - timedelta(days=days)
+        period_days = days
 
     statements = _analytics_statements(from_date)
     execs = {key: session.execute(stmt) for key, stmt in statements.items()}
@@ -364,7 +373,7 @@ async def get_analytics(
     )
 
     return AnalyticsResponse(
-        period=AnalyticsPeriod(days=days, from_=from_date, to=now),
+        period=AnalyticsPeriod(days=period_days, hours=hours, from_=from_date, to=now),
         totals=totals,
         users=user_list,
         projects=project_list,

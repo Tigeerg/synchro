@@ -184,9 +184,10 @@ async def create_conversation(
             raise ValidationError("provider profile is not available")
 
     default_model = profile.default_model if profile is not None else settings.default_model
+    role_model = dict(project.agent_models or {}).get(agent_key) if project is not None else None
     model = validate_model(
         settings,
-        payload.model or default_model,
+        payload.model or role_model or default_model,
         list(profile.models) if profile is not None else None,
     )
 
@@ -305,12 +306,12 @@ async def update_conversation(
             data["agent_key"] = agent_key
             data["system_prompt"] = compose_project_prompt(new_project, agent_key)
             data["provider_profile_id"] = new_profile.id if new_profile is not None else None
-            if (
-                "model" not in data
-                and new_profile is not None
-                and conversation.model not in new_profile.models
-            ):
-                data["model"] = new_profile.default_model
+            if "model" not in data:
+                role_model = dict(new_project.agent_models or {}).get(agent_key)
+                if role_model is not None:
+                    data["model"] = role_model
+                elif new_profile is not None and conversation.model not in new_profile.models:
+                    data["model"] = new_profile.default_model
 
     if provider_changed:
         if conversation.project_id is not None:
@@ -353,8 +354,24 @@ async def update_conversation(
                 raise NotFoundError("project not found")
             if agent_key not in project.agent_keys:
                 raise ValidationError(f"agent is not available in this project: {agent_key}")
+            # Switching roles also re-derives the chat model from the project's
+            # per-role override (or the project provider/global default) unless
+            # the caller pinned a model explicitly.
+            model_override = None
+            if "model" not in data and agent_key != conversation.agent_key:
+                role_model = dict(project.agent_models or {}).get(agent_key)
+                project_profile = await resolve_project_profile(session, user, project)
+                allowed = list(project_profile.models) if project_profile is not None else None
+                project_default = (
+                    project_profile.default_model
+                    if project_profile is not None
+                    else settings.default_model
+                )
+                model_override = validate_model(settings, role_model or project_default, allowed)
             data["agent_key"] = agent_key
             data["system_prompt"] = compose_project_prompt(project, agent_key)
+            if model_override is not None:
+                data["model"] = model_override
         elif conversation.preset_key is not None:
             preset = get_preset(conversation.preset_key)
             if preset is None:

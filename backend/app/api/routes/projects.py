@@ -53,8 +53,9 @@ async def post_project(
     payload: ProjectCreate,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
 ) -> ProjectDetail:
-    return await create_project(session, user, payload)
+    return await create_project(session, user, payload, settings)
 
 
 @router.get("/projects/{project_id}", response_model=ProjectDetail)
@@ -72,8 +73,9 @@ async def patch_project(
     payload: ProjectUpdate,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
 ) -> ProjectDetail:
-    return await update_project(session, user, project_id, payload)
+    return await update_project(session, user, project_id, payload, settings)
 
 
 @router.delete("/projects/{project_id}", status_code=204)

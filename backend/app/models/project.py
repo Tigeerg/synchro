@@ -23,6 +23,9 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     preset_key: Mapped[str] = mapped_column(String(64), nullable=False)
     default_agent_key: Mapped[str] = mapped_column(String(64), nullable=False)
     agent_keys: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    # Role -> model id overrides. Keys must be in agent_keys; values must be one
+    # of the project provider's models (or the global list when no provider).
+    agent_models: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)
     provider_profile_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("provider_profiles.id", ondelete="SET NULL"),
         index=True,

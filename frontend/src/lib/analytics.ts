@@ -1,5 +1,6 @@
 import { resolveLanguage } from '../i18n'
 import type { SupportedLanguage } from '../i18n/language'
+import type { AnalyticsUser } from '../api/types'
 
 const INTL_LOCALES: Record<SupportedLanguage, string> = {
   ru: 'ru-RU',
@@ -59,4 +60,34 @@ export function formatTokens(value: number, locale?: string): string {
 export function userName(email: string, displayName: string): string {
   const name = displayName?.trim()
   return name ? name : email
+}
+
+/**
+ * Clients ordered by AI spend (cost, then tokens, then name) — the sort used
+ * for the diagnostics "clients" table.
+ */
+export function sortClientsByCost(items: readonly AnalyticsUser[]): AnalyticsUser[] {
+  return [...items].sort((a, b) => {
+    const costA = Number.isFinite(a.cost_rub) ? a.cost_rub : 0
+    const costB = Number.isFinite(b.cost_rub) ? b.cost_rub : 0
+    if (costB !== costA) {
+      return costB - costA
+    }
+    const tokensA = sumTokens(a.input_tokens, a.output_tokens)
+    const tokensB = sumTokens(b.input_tokens, b.output_tokens)
+    if (tokensB !== tokensA) {
+      return tokensB - tokensA
+    }
+    return userName(a.email, a.display_name).localeCompare(userName(b.email, b.display_name))
+  })
+}
+
+/** Nearest whole-day analytics window for a diagnostics period in hours. */
+export function nearestAnalyticsDays(hours: number): number {
+  return hours >= 168 ? 7 : 1
+}
+
+/** Top consumers by spend, limited to the given count (default 5). */
+export function topClients(items: readonly AnalyticsUser[], limit = 5): AnalyticsUser[] {
+  return sortClientsByCost(items).slice(0, limit)
 }
