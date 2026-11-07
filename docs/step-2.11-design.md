@@ -98,3 +98,52 @@ type DiagnosticsSnapshot = {
 - Секреты в логах и пакете отсутствуют.
 - Снимок обновляется раз в минуту; при устаревании это видно.
 - Проверки зелёные, ревью и безопасность пройдены.
+
+## 10. История метрик и графики
+
+Host-скрипт дополнительно дописывает `history.jsonl`: одна строка в минуту с компактным
+сэмплом. Хранится 7 дней, старые строки обрезаются.
+
+```ts
+type DiagnosticsSample = {
+  t: string;
+  load1: number;
+  load5: number;
+  load15: number;
+  cpu_count: number;
+  memory_percent: number;
+  swap_percent: number;
+  disk_percent: number;
+  container_cpu_max: number;
+};
+
+type DiagnosticsPeaks = {
+  load1: number;
+  load5: number;
+  load15: number;
+  memory_percent: number;
+  disk_percent: number;
+  container_cpu_max: number;
+};
+
+type DiagnosticsHistory = {
+  hours: number;
+  points: number;
+  samples: DiagnosticsSample[];
+  peaks: DiagnosticsPeaks;
+};
+```
+
+`GET /admin/diagnostics/history?hours=24&points=240` (owner-only):
+- `hours` 1..168, `points` 10..1000, иначе `422`.
+- Пики считаются по сырым сэмплам периода, затем ряд прореживается до `points`
+  (максимум по бакету, чтобы не терять всплески).
+- Пустая история — пустые `samples`, нулевые пики.
+
+Фронтенд:
+- переключатель периода 1 ч / 6 ч / 24 ч / 7 дней;
+- графики: load 1/5/15, память и swap, диск, максимальный CPU контейнера;
+- на карточке — текущее значение и пик за период;
+- SVG без новых библиотек, мобильная вёрстка, `aria`;
+- автообновление вместе со страницей (30 с) без наложения запросов.
+

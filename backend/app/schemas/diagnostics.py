@@ -20,6 +20,7 @@ class DiagnosticsDisk(BaseModel):
 
 class DiagnosticsHost(BaseModel):
     uptime_seconds: float
+    cpu_count: int
     load: list[float]
     memory: DiagnosticsMemory
     disk: DiagnosticsDisk
@@ -52,6 +53,34 @@ class DiagnosticsSnapshot(BaseModel):
     containers: list[DiagnosticsContainer]
     app: DiagnosticsApp
     db: DiagnosticsDb
+
+
+class DiagnosticsSample(BaseModel):
+    t: str
+    load1: float
+    load5: float
+    load15: float
+    cpu_count: int
+    memory_percent: float
+    swap_percent: float
+    disk_percent: float
+    container_cpu_max: float
+
+
+class DiagnosticsPeaks(BaseModel):
+    load1: float
+    load5: float
+    load15: float
+    memory_percent: float
+    disk_percent: float
+    container_cpu_max: float
+
+
+class DiagnosticsHistory(BaseModel):
+    hours: int
+    points: int
+    samples: list[DiagnosticsSample]
+    peaks: DiagnosticsPeaks
 
 
 class DiagnosticsLogs(BaseModel):

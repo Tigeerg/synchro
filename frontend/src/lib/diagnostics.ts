@@ -1,4 +1,4 @@
-import { resolveLanguage } from '../i18n'
+import i18n, { resolveLanguage } from '../i18n'
 import type { SupportedLanguage } from '../i18n/language'
 import type { DiagnosticsLogService, DiagnosticsSnapshot } from '../api/types'
 import { formatNumber } from './format'
@@ -94,4 +94,33 @@ export function formatUptime(seconds: number): string {
 /** The three load averages joined as "0.5 / 0.7 / 0.9". */
 export function formatLoadAverage(load: readonly [number, number, number], locale?: string): string {
   return load.map((value) => formatNumber(value, locale)).join(' / ')
+}
+
+/** Whole seconds between a snapshot's collected_at and now (never negative). */
+export function updatedAgeSeconds(collectedAt: string, now: number): number {
+  const date = Date.parse(collectedAt)
+  if (Number.isNaN(date)) {
+    return 0
+  }
+  return Math.max(0, Math.floor((now - date) / 1000))
+}
+
+/** Localized "Updated N seconds ago" for the given age in seconds. */
+export function formatUpdatedAgo(seconds: number, locale?: string): string {
+  const safe = Math.max(0, Math.floor(seconds))
+  const language = resolveLanguage(locale)
+  return i18n.t('diagnostics.updatedAgo', {
+    count: safe,
+    formattedCount: formatNumber(safe, language),
+    lng: language,
+  })
+}
+
+/** Load-card explanation using the host's logical CPU count. */
+export function loadHintText(cpu: number, locale?: string): string {
+  const language = resolveLanguage(locale)
+  return i18n.t('diagnostics.loadHint', {
+    cpu: formatNumber(cpu, language),
+    lng: language,
+  })
 }

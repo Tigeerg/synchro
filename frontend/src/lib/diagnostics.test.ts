@@ -5,9 +5,12 @@ import {
   formatBytes,
   formatLoadAverage,
   formatPercent,
+  formatUpdatedAgo,
   formatUptime,
   isDiagnosticsStale,
+  loadHintText,
   LOG_SERVICES,
+  updatedAgeSeconds,
   validLogService,
 } from './diagnostics'
 
@@ -121,5 +124,47 @@ describe('isDiagnosticsStale', () => {
 
   it('is false for a recent snapshot', () => {
     expect(isDiagnosticsStale(fresh, Date.now())).toBe(false)
+  })
+})
+
+describe('updatedAgeSeconds', () => {
+  const collected = new Date(Date.UTC(2026, 0, 1, 0, 0, 0)).getTime()
+
+  it('returns whole seconds since collected_at', () => {
+    expect(updatedAgeSeconds('2026-01-01T00:00:00.000Z', collected + 10_500)).toBe(10)
+  })
+
+  it('never returns a negative age for future timestamps', () => {
+    expect(updatedAgeSeconds('2026-01-01T00:00:00.000Z', collected - 5000)).toBe(0)
+  })
+
+  it('returns 0 for an unparsable timestamp', () => {
+    expect(updatedAgeSeconds('not-a-date', Date.now())).toBe(0)
+  })
+})
+
+describe('formatUpdatedAgo', () => {
+  it('pluralizes seconds in Russian', () => {
+    expect(formatUpdatedAgo(1, 'ru')).toBe('Обновлено 1 секунду назад')
+    expect(formatUpdatedAgo(3, 'ru')).toBe('Обновлено 3 секунды назад')
+    expect(formatUpdatedAgo(5, 'ru')).toBe('Обновлено 5 секунд назад')
+  })
+
+  it('pluralizes seconds in English', () => {
+    expect(formatUpdatedAgo(1, 'en')).toBe('Updated 1 second ago')
+    expect(formatUpdatedAgo(5, 'en')).toBe('Updated 5 seconds ago')
+  })
+
+  it('clamps negative values to zero', () => {
+    expect(formatUpdatedAgo(-3, 'en')).toBe('Updated 0 seconds ago')
+  })
+})
+
+describe('loadHintText', () => {
+  it('explains full load in terms of the vCPU count', () => {
+    expect(loadHintText(4, 'ru')).toContain('4 vCPU')
+    expect(loadHintText(4, 'ru')).toContain('полная загрузка')
+    expect(loadHintText(2, 'en')).toContain('2 vCPU')
+    expect(loadHintText(2, 'en')).toContain('full load')
   })
 })

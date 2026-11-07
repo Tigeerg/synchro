@@ -88,6 +88,11 @@ def collect_host() -> dict:
     uptime_txt = _proc("/proc/uptime").split()
     uptime = float(uptime_txt[0]) if uptime_txt else 0.0
 
+    cpu_count = os.cpu_count()
+    if not cpu_count:
+        nproc = run(["nproc"]).strip()
+        cpu_count = int(nproc) if nproc.isdigit() else 1
+
     load_fields = _proc("/proc/loadavg").split()
     load = [float(x) if x else 0.0 for x in load_fields[:3]] or [0.0, 0.0, 0.0]
 
@@ -117,6 +122,7 @@ def collect_host() -> dict:
 
     return {
         "uptime_seconds": round(uptime, 1),
+        "cpu_count": cpu_count,
         "load": load,
         "memory": memory,
         "disk": disk,
@@ -242,6 +248,66 @@ def stats_json(host: dict, containers: list, app: dict, db: dict) -> dict:
     }
 
 
+def _pct(used: float, total: float) -> float:
+    return round(used / total * 100, 1) if total else 0.0
+
+
+def append_history(root: Path, host: dict, containers: list) -> None:
+    """Append one compact per-minute sample to history.jsonl, pruning to 7 days.
+
+    Best-effort: a failure here must never break stats.json or the log files,
+    so every syscall is guarded and the function cannot raise.
+    """
+    try:
+        history_path = root / "history.jsonl"
+        now = datetime.now(UTC)
+        memory = host.get("memory") or {}
+        disk = host.get("disk") or {}
+        disk_percent = float(disk.get("use_percent") or 0) or _pct(
+            float(disk.get("used_bytes") or 0), float(disk.get("total_bytes") or 0)
+        )
+        cpu_values = [float(c.get("cpu_percent") or 0) for c in containers]
+        sample = {
+            "t": now.isoformat().replace("+00:00", "Z"),
+            "load1": host["load"][0],
+            "load5": host["load"][1],
+            "load15": host["load"][2],
+            "cpu_count": host["cpu_count"],
+            "memory_percent": _pct(
+                float(memory.get("used_bytes") or 0), float(memory.get("total_bytes") or 0)
+            ),
+            "swap_percent": _pct(
+                float(memory.get("swap_used_bytes") or 0),
+                float(memory.get("swap_total_bytes") or 0),
+            ),
+            "disk_percent": disk_percent,
+            "container_cpu_max": round(max(cpu_values), 1) if cpu_values else 0.0,
+        }
+        lines: list[str] = []
+        if history_path.is_file():
+            cutoff = now.timestamp() - RETENTION_DAYS * 24 * 3600
+            for raw_line in history_path.read_text(encoding="utf-8").splitlines():
+                try:
+                    t = _parse_ts(raw_line)
+                except (ValueError, KeyError, json.JSONDecodeError):
+                    continue
+                if t >= cutoff:
+                    lines.append(raw_line)
+        lines.append(json.dumps(sample, separators=(",", ":")))
+        atomic_write(history_path, "\n".join(lines) + "\n")
+    except Exception:  # pragma: no cover - history must never break the snapshot
+        return
+
+
+def _parse_ts(raw_line: str) -> int:
+    parsed = json.loads(raw_line)
+    iso = str(parsed["t"]).replace("Z", "+00:00")
+    dt = datetime.fromisoformat(iso)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.timestamp()
+
+
 def rotate(logs_dir: Path) -> None:
     """Roll current logs into logs/previous/ and drop entries older than 7 days."""
     previous = logs_dir / "previous"
@@ -278,20 +344,21 @@ def main() -> int:
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     try:
+        # Rotate the previous run's logs FIRST so the fresh ones written below
+        # stay in logs/ for the UI tabs; only the old ones move to previous/.
+        rotate(logs_dir)
         host = collect_host()
         containers = collect_containers()
         app = collect_app(str(cwd))
         db = collect_db()
         data = stats_json(host, containers, app, db)
         atomic_write(root / "stats.json", json.dumps(data, indent=2, ensure_ascii=False))
+        # Per-minute metrics history for graphs; best-effort, never breaks the run.
+        append_history(root, host, containers)
 
-        # Rotate the previous run's logs before writing fresh ones.
-        for service in LOG_SERVICES + (CADDY_UNIT,):
-            (logs_dir / f"{service}.log").unlink(missing_ok=True)
         logs = collect_logs(str(cwd))
         for service, content in logs.items():
             atomic_write(logs_dir / f"{service}.log", redact(content))
-        rotate(logs_dir)
     except Exception:  # pragma: no cover - the cron caller must not accumulate failures
         return 1
     return 0

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import re
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -9,7 +10,12 @@ from pathlib import Path
 
 from pydantic import ValidationError as PydanticValidationError
 
-from app.schemas.diagnostics import DiagnosticsSnapshot
+from app.schemas.diagnostics import (
+    DiagnosticsHistory,
+    DiagnosticsPeaks,
+    DiagnosticsSample,
+    DiagnosticsSnapshot,
+)
 from app.services.errors import NotFoundError, ValidationError
 
 # Allowed log services. Kept in an explicit tuple so no user-supplied path ever
@@ -164,3 +170,69 @@ def build_bundle(diagnostics_dir: str, stale_seconds: int) -> tuple[bytes, str]:
 
     archive_name = datetime.now(UTC).strftime("synchro-diagnostics-%Y%m%d-%H%M%S.zip")
     return buffer.getvalue(), archive_name
+
+
+_HISTORY_FILENAME = "history.jsonl"
+# Same metric set as DiagnosticsPeaks; used for both peak detection and the
+# per-bucket "severity" used when downsampling so spikes are not averaged away.
+_PEAK_KEYS = ("load1", "load5", "load15", "memory_percent", "disk_percent", "container_cpu_max")
+
+
+def _zero_peaks() -> DiagnosticsPeaks:
+    return DiagnosticsPeaks(
+        load1=0.0,
+        load5=0.0,
+        load15=0.0,
+        memory_percent=0.0,
+        disk_percent=0.0,
+        container_cpu_max=0.0,
+    )
+
+
+def build_history(diagnostics_dir: str, hours: int, points: int) -> DiagnosticsHistory:
+    """Read history.jsonl and return peaks + series downsampled to points.
+
+    Broken/empty history degrades to empty samples and zero peaks instead of
+    raising, so the owner sees a working page rather than a 500. Only the fixed
+    history.jsonl is read; no user-supplied path reaches the filesystem.
+    """
+    root = _resolve_diagnostics_dir(diagnostics_dir)
+    history = root / _HISTORY_FILENAME
+    now = datetime.now(UTC)
+    samples: list[DiagnosticsSample] = []
+    if history.is_file():
+        try:
+            raw_lines = history.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            raw_lines = []
+        cutoff = now - timedelta(hours=hours)
+        for line in raw_lines:
+            try:
+                data = json.loads(line)
+                if not isinstance(data, dict):
+                    continue
+                t = _parse_iso(str(data.get("t", "")))
+                sample = DiagnosticsSample.model_validate({**data, "t": t.isoformat()})
+            except (json.JSONDecodeError, ValueError, TypeError, KeyError, PydanticValidationError):
+                continue
+            if t >= cutoff:
+                samples.append(sample)
+
+    if not samples:
+        return DiagnosticsHistory(hours=hours, points=points, samples=[], peaks=_zero_peaks())
+
+    raw = [s.model_dump() for s in samples]
+    peaks = DiagnosticsPeaks(**{key: max(float(d[key]) for d in raw) for key in _PEAK_KEYS})
+
+    # Downsample to at most `points`, taking the bucket maximum so bursts survive.
+    if len(samples) <= points:
+        kept = samples
+    else:
+        bucket = math.ceil(len(samples) / points)
+
+        def severity(sample: DiagnosticsSample) -> float:
+            return max(float(getattr(sample, key)) for key in _PEAK_KEYS)
+
+        kept = [max(samples[i : i + bucket], key=severity) for i in range(0, len(samples), bucket)]
+
+    return DiagnosticsHistory(hours=hours, points=points, samples=kept, peaks=peaks)

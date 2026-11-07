@@ -1,26 +1,38 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { adminApi } from '../api/endpoints'
 import { normalizeError, toUserMessage } from '../api/errors'
-import type { DiagnosticsLogService, DiagnosticsSnapshot } from '../api/types'
+import type {
+  DiagnosticsHistory,
+  DiagnosticsLogService,
+  DiagnosticsSnapshot,
+} from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useShell } from '../components/layout/ShellContext'
 import { Button } from '../components/ui/Button'
+import { shouldAutoRefresh } from '../lib/autoRefresh'
+import { HistorySection } from '../components/diagnostics/HistorySection'
+import type { HistoryPeriodHours } from '../lib/diagnosticsChart'
+import { pointsForHours } from '../lib/diagnosticsChart'
 import { ActivityIcon, AlertIcon, ChevronLeftIcon, MenuIcon, RefreshIcon } from '../components/ui/Icons'
 import {
   canSeeOwnerDiagnostics,
   formatBytes,
   formatLoadAverage,
   formatPercent,
+  formatUpdatedAgo,
   formatUptime,
   isDiagnosticsStale,
+  loadHintText,
   LOG_SERVICES,
+  updatedAgeSeconds,
 } from '../lib/diagnostics'
 import { cn } from '../lib/cn'
 import { formatDateTime } from '../lib/format'
 
 const LOG_LINES = 200
+const REFRESH_PERIOD_MS = 30_000
 
 function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
@@ -72,6 +84,11 @@ export function AdminDiagnosticsPage(): JSX.Element {
   const [snapLoading, setSnapLoading] = useState(true)
   const [snapError, setSnapError] = useState<string | null>(null)
 
+  const [history, setHistory] = useState<DiagnosticsHistory | null>(null)
+  const [histLoading, setHistLoading] = useState(true)
+  const [histError, setHistError] = useState<string | null>(null)
+  const [period, setPeriod] = useState<HistoryPeriodHours>(24)
+
   const [service, setService] = useState<DiagnosticsLogService>('backend')
   const [logText, setLogText] = useState<string | null>(null)
   const [logLoading, setLogLoading] = useState(false)
@@ -80,18 +97,47 @@ export function AdminDiagnosticsPage(): JSX.Element {
   const [downloading, setDownloading] = useState(false)
   const [bundleError, setBundleError] = useState<string | null>(null)
 
+  const [autoOn, setAutoOn] = useState(true)
+  const fetchInFlightRef = useRef(false)
+  const historyInFlightRef = useRef(false)
+  const lastSnapshotAtRef = useRef(0)
+
   const isOwner = canSeeOwnerDiagnostics(user)
 
   async function fetchSnapshot(): Promise<void> {
+    if (fetchInFlightRef.current) {
+      return
+    }
+    fetchInFlightRef.current = true
     setSnapLoading(true)
     setSnapError(null)
     try {
       setSnap(await adminApi.diagnostics())
+      lastSnapshotAtRef.current = Date.now()
     } catch (reason: unknown) {
       const normalized = normalizeError(reason)
       setSnapError(normalized.status === 403 ? t('diagnostics.noAccessText') : toUserMessage(reason))
     } finally {
+      fetchInFlightRef.current = false
       setSnapLoading(false)
+    }
+  }
+
+  async function fetchHistory(hours: HistoryPeriodHours): Promise<void> {
+    if (historyInFlightRef.current) {
+      return
+    }
+    historyInFlightRef.current = true
+    setHistLoading(true)
+    setHistError(null)
+    setHistory(null)
+    try {
+      setHistory(await adminApi.diagnosticsHistory(hours, pointsForHours(hours)))
+    } catch (reason: unknown) {
+      setHistError(toUserMessage(reason))
+    } finally {
+      historyInFlightRef.current = false
+      setHistLoading(false)
     }
   }
 
@@ -117,6 +163,42 @@ export function AdminDiagnosticsPage(): JSX.Element {
   }, [isOwner])
 
   useEffect(() => {
+    if (!isOwner) {
+      return
+    }
+    const maybeRefresh = (): void => {
+      if (
+        shouldAutoRefresh({
+          running: autoOn,
+          visible: document.visibilityState === 'visible',
+          inFlight: fetchInFlightRef.current,
+          lastRunAt: lastSnapshotAtRef.current,
+          now: Date.now(),
+          periodMs: REFRESH_PERIOD_MS,
+        })
+      ) {
+        void fetchSnapshot()
+        void fetchHistory(period)
+      }
+    }
+    const intervalId = window.setInterval(maybeRefresh, REFRESH_PERIOD_MS)
+    document.addEventListener('visibilitychange', maybeRefresh)
+    return () => {
+      window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', maybeRefresh)
+    }
+    // Re-register when the user pauses/resumes or changes the period; refs keep
+    // fetch state stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOn, isOwner, period])
+
+  useEffect(() => {
+    if (isOwner) {
+      void fetchHistory(period)
+    }
+  }, [period, isOwner])
+
+  useEffect(() => {
     if (isOwner) {
       fetchLogs(service)
     }
@@ -139,6 +221,7 @@ export function AdminDiagnosticsPage(): JSX.Element {
   }
 
   const stale = snap ? isDiagnosticsStale(snap, Date.now()) : false
+  const updatedSeconds = snap ? updatedAgeSeconds(snap.collected_at, Date.now()) : null
 
   function handleRefresh(): void {
     void fetchSnapshot()
@@ -191,7 +274,28 @@ export function AdminDiagnosticsPage(): JSX.Element {
                 <p className="mt-1 text-sm text-slate-400">{t('diagnostics.description')}</p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <div className="flex items-center gap-1.5 rounded-xl border border-white/[0.14] bg-white/[0.05] px-2 py-1">
+                <span
+                  aria-live="polite"
+                  className={cn('text-xs', autoOn ? 'text-accent-soft' : 'text-slate-500')}
+                >
+                  {autoOn ? t('diagnostics.autoRefreshOn') : t('diagnostics.autoRefreshOff')}
+                </span>
+                <button
+                  type="button"
+                  aria-pressed={autoOn}
+                  onClick={() => setAutoOn((value) => !value)}
+                  className="rounded-lg px-2 py-0.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  {autoOn ? t('diagnostics.autoPause') : t('diagnostics.autoResume')}
+                </button>
+              </div>
+              <span role="status" aria-live="polite" className="min-w-0 text-xs text-slate-400">
+                {updatedSeconds != null
+                  ? formatUpdatedAgo(updatedSeconds)
+                  : t('diagnostics.notUpdatedYet')}
+              </span>
               <Button variant="secondary" size="sm" onClick={handleRefresh}>
                 <RefreshIcon className="h-4 w-4" />
                 {t('diagnostics.refresh')}
@@ -244,7 +348,7 @@ export function AdminDiagnosticsPage(): JSX.Element {
                 <MetricCard
                   label={t('diagnostics.cardLoad')}
                   value={formatLoadAverage(snap.host.load)}
-                  hint={formatDateTime(snap.collected_at)}
+                  hint={loadHintText(snap.host.cpu_count)}
                 />
                 <MetricCard
                   label={t('diagnostics.cardMemory')}
@@ -371,6 +475,15 @@ export function AdminDiagnosticsPage(): JSX.Element {
           ) : (
             <p className="py-8 text-center text-sm text-slate-400">{t('diagnostics.loading')}</p>
           )}
+
+          <HistorySection
+            history={history}
+            loading={histLoading}
+            error={histError}
+            period={period}
+            onPeriodChange={setPeriod}
+            snapshot={snap}
+          />
         </div>
       </div>
     </div>

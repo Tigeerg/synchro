@@ -244,3 +244,63 @@ async def test_summary_counts_in_totals_but_not_models_and_content_not_leaked(
     assert body["users"][0]["cost_rub"] == 10.0
     # message content never appears in the response
     assert "private secret needle content" not in response.text
+
+
+async def test_null_model_maps_to_unknown(client: httpx.AsyncClient, owner: dict, app) -> None:
+    chat = await create_chat(client, owner["headers"])
+    await add_message(app, chat["id"], 1, 10, 5, "0.1", model=None)
+
+    response = await client.get("/api/v1/admin/analytics", headers=owner["headers"])
+
+    assert response.status_code == 200, response.text
+    models = response.json()["models"]
+    assert [m["model"] for m in models] == ["unknown"]
+    assert models[0]["messages"] == 1
+    assert models[0]["cost_rub"] == 0.1
+
+
+async def test_preset_none_default_and_project_fallback(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    chat = await create_chat(client, owner["headers"])
+    await add_message(app, chat["id"], 1, 10, 5, "0.1")
+
+    project = await create_project(
+        client, owner["headers"], name="Beta", preset_key="personal_assistant"
+    )
+    pchat = await create_project_conversation(client, owner["headers"], project["id"])
+    await add_message(app, pchat["id"], 1, 10, 5, "0.2")
+
+    response = await client.get("/api/v1/admin/analytics", headers=owner["headers"])
+
+    assert response.status_code == 200, response.text
+    presets = {p["preset_key"]: p for p in response.json()["presets"]}
+    assert set(presets) == {"none", "personal_assistant"}
+    assert presets["none"]["messages"] == 1
+    assert presets["none"]["cost_rub"] == 0.1
+    assert presets["personal_assistant"]["messages"] == 1
+    assert presets["personal_assistant"]["cost_rub"] == 0.2
+
+
+def test_group_by_compiles_under_postgresql_and_uses_plain_columns() -> None:
+    """Regression guard for the prod PostgreSQL failure: GROUP BY must reference
+    plain columns (or func.date), never a coalesce/literal expression, so the
+    SELECT/GROUP BY match under the postgresql dialect."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy.dialects import postgresql
+
+    from app.services.analytics import _analytics_statements
+
+    from_date = datetime.now(UTC)
+    for name, stmt in _analytics_statements(from_date).items():
+        # compiling under the postgresql dialect must not raise
+        compiled = str(stmt.compile(dialect=postgresql.dialect()))
+        assert "GROUP BY" in compiled.upper(), f"{name} must group"
+        group_by_section = compiled.upper().split("GROUP BY", 1)[1]
+        # GROUP BY must not contain bind parameters (e.g. a coalesce(...) literal)
+        assert "%(" not in group_by_section, f"{name}: bind param in GROUP BY: {group_by_section}"
+        # GROUP BY must not lift a coalesce expression (the prod regression)
+        assert "COALESCE(" not in group_by_section, (
+            f"{name}: coalesce in GROUP BY: {group_by_section}"
+        )

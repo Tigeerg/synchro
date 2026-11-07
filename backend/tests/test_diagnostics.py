@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
+import os
+import sys
+import time
+import types
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,6 +29,7 @@ def make_stats(collected_at: str | None = None) -> dict:
         "collected_at": collected_at or datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "host": {
             "uptime_seconds": 100.0,
+            "cpu_count": 4,
             "load": [0.1, 0.2, 0.3],
             "memory": {
                 "total_bytes": 1024,
@@ -81,6 +87,7 @@ async def test_diagnostics_requires_owner(
     second = await register_second_user(client)
     for path in (
         "/api/v1/admin/diagnostics",
+        "/api/v1/admin/diagnostics/history",
         "/api/v1/admin/diagnostics/bundle",
         "/api/v1/admin/diagnostics/logs/backend",
     ):
@@ -119,6 +126,7 @@ async def test_owner_sees_snapshot(client: httpx.AsyncClient, owner: dict, app, 
     assert body["host"]["memory"]["swap_total_bytes"] == 256
     assert body["host"]["disk"]["total_bytes"] == 2048
     assert body["host"]["disk"]["use_percent"] == "12.5"
+    assert body["host"]["cpu_count"] == 4
 
 
 async def test_stale_snapshot_is_marked(
@@ -315,3 +323,204 @@ def test_redact_masks_bare_base64url_token() -> None:
     assert needle not in out
     assert "hello" in out
     assert "abc12345" in out
+
+
+def _load_host_script() -> types.ModuleType:
+    script = Path(__file__).resolve().parents[2] / "scripts" / "diagnostics_snapshot.py"
+    spec = importlib.util.spec_from_file_location("diag_host", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_host_main_rotates_old_logs_before_writing_fresh(tmp_path: Path) -> None:
+    host = _load_host_script()
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir()
+    for svc, content in (
+        ("backend", "old-backend-line"),
+        ("web", "old-web-line"),
+        ("caddy", "old-caddy-line"),
+    ):
+        (logs_dir / f"{svc}.log").write_text(content, encoding="utf-8")
+
+    # Run offline and deterministically: every external command is stubbed out.
+    host.run = lambda cmd, cwd=None: ""
+    # main() reads sys.argv[1] before the env var; force argv to a single element
+    # so the target below comes from SYNCHRO_DIAGNOSTICS_DIR and nothing leaks out.
+    saved_argv = sys.argv
+    os.environ["SYNCHRO_DIAGNOSTICS_DIR"] = str(tmp_path)
+    try:
+        sys.argv = saved_argv[:1]
+        rc = host.main()
+    finally:
+        sys.argv = saved_argv
+        os.environ.pop("SYNCHRO_DIAGNOSTICS_DIR", None)
+    assert rc == 0
+    assert (tmp_path / "stats.json").is_file()
+
+    # Fresh logs must sit in logs/, old content must have moved out first.
+    for svc in ("backend", "web", "caddy"):
+        current = logs_dir / f"{svc}.log"
+        assert current.is_file(), f"{svc}.log should exist in logs/"
+        assert "old-backend-line" not in current.read_text()
+
+    previous_text = "".join(p.read_text() for p in (logs_dir / "previous").glob("*.log"))
+    assert previous_text, "rotated logs should exist in logs/previous/"
+    assert "old-backend-line" in previous_text
+    assert "old-web-line" in previous_text
+    assert "old-caddy-line" in previous_text
+
+
+def test_host_rotate_prunes_older_than_retention(tmp_path: Path) -> None:
+    host = _load_host_script()
+    logs_dir = tmp_path / "logs"
+    previous = logs_dir / "previous"
+    previous.mkdir(parents=True)
+
+    stale = previous / "backend-20260101-000000.log"
+    stale.write_text("ancient", encoding="utf-8")
+    stale_ts = time.time() - host.RETENTION_DAYS * 24 * 3600 - 60
+    os.utime(stale, (stale_ts, stale_ts))
+    host.rotate(logs_dir)
+    assert not stale.exists()
+
+    recent = previous / "backend-20261101-000000.log"
+    recent.write_text("recent", encoding="utf-8")
+    os.utime(recent, (time.time() - 60, time.time() - 60))
+    host.rotate(logs_dir)
+    assert recent.exists()
+
+
+def make_sample(t: datetime, **over: float) -> dict:
+    data: dict = {
+        "t": t.isoformat().replace("+00:00", "Z"),
+        "load1": 0.0,
+        "load5": 0.0,
+        "load15": 0.0,
+        "cpu_count": 4,
+        "memory_percent": 0.0,
+        "swap_percent": 0.0,
+        "disk_percent": 0.0,
+        "container_cpu_max": 0.0,
+    }
+    data.update(over)
+    return data
+
+
+def seed_history(dir_path: Path, samples: list[dict]) -> None:
+    (dir_path / "logs").mkdir(exist_ok=True)
+    lines = "\n".join(json.dumps(s, separators=(",", ":")) for s in samples)
+    (dir_path / "history.jsonl").write_text(lines + "\n", encoding="utf-8")
+
+
+async def test_history_ranges_validation(
+    client: httpx.AsyncClient, owner: dict, app, tmp_path
+) -> None:
+    configure(app, tmp_path)
+    for hours in (0, -1, 169, 1000):
+        r = await client.get(
+            f"/api/v1/admin/diagnostics/history?hours={hours}", headers=owner["headers"]
+        )
+        assert r.status_code == 422, hours
+    for points in (5, 9, 1001, 5000):
+        r = await client.get(
+            f"/api/v1/admin/diagnostics/history?points={points}", headers=owner["headers"]
+        )
+        assert r.status_code == 422, points
+    for hours, points in ((1, 10), (24, 240), (168, 1000)):
+        r = await client.get(
+            f"/api/v1/admin/diagnostics/history?hours={hours}&points={points}",
+            headers=owner["headers"],
+        )
+        assert r.status_code == 200, r.text
+
+
+async def test_history_empty_returns_zero_peaks(
+    client: httpx.AsyncClient, owner: dict, app, tmp_path
+) -> None:
+    configure(app, tmp_path)
+    response = await client.get("/api/v1/admin/diagnostics/history", headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["samples"] == []
+    assert body["peaks"] == {
+        "load1": 0,
+        "load5": 0,
+        "load15": 0,
+        "memory_percent": 0,
+        "disk_percent": 0,
+        "container_cpu_max": 0,
+    }
+
+
+async def test_history_broken_lines_are_skipped(
+    client: httpx.AsyncClient, owner: dict, app, tmp_path
+) -> None:
+    good = make_sample(datetime.now(UTC) - timedelta(minutes=1), load1=2.5)
+    broken = ["{ not json", "not-a-json", '{"t": "bad-date", "load1": "x"}']
+    seed_history(tmp_path, [broken[0], good, broken[1], broken[2]])
+    configure(app, tmp_path)
+    response = await client.get(
+        "/api/v1/admin/diagnostics/history?hours=24", headers=owner["headers"]
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body["samples"]) == 1
+    assert body["samples"][0]["load1"] == 2.5
+    assert body["peaks"]["load1"] == 2.5
+
+
+async def test_history_peaks_over_period(
+    client: httpx.AsyncClient, owner: dict, app, tmp_path
+) -> None:
+    now = datetime.now(UTC)
+    seed_history(
+        tmp_path,
+        [
+            make_sample(now - timedelta(minutes=2), load1=1.0, memory_percent=30.0),
+            make_sample(now - timedelta(minutes=1), load1=5.0, disk_percent=70.0),
+            make_sample(now, load1=3.0, container_cpu_max=99.0),
+        ],
+    )
+    configure(app, tmp_path)
+    response = await client.get(
+        "/api/v1/admin/diagnostics/history?hours=1&points=100", headers=owner["headers"]
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["peaks"]["load1"] == 5.0
+    assert body["peaks"]["memory_percent"] == 30.0
+    assert body["peaks"]["disk_percent"] == 70.0
+    assert body["peaks"]["container_cpu_max"] == 99.0
+    assert len(body["samples"]) == 3
+
+
+async def test_history_downsample_keeps_bucket_max(
+    client: httpx.AsyncClient, owner: dict, app, tmp_path
+) -> None:
+    now = datetime.now(UTC)
+    samples = [make_sample(now - timedelta(minutes=i), load1=1.0) for i in range(25)]
+    samples[5] = make_sample(now - timedelta(minutes=5), load1=1.0, container_cpu_max=99.0)
+    seed_history(tmp_path, samples)
+    configure(app, tmp_path)
+    response = await client.get(
+        "/api/v1/admin/diagnostics/history?hours=1&points=10", headers=owner["headers"]
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body["samples"]) <= 10
+    assert body["peaks"]["container_cpu_max"] == 99.0
+    assert any(s["container_cpu_max"] == 99.0 for s in body["samples"])
+
+
+def test_build_history_confined_to_history_file(tmp_path: Path) -> None:
+    from app.services.diagnostics import build_history
+
+    # A stray file in the tree must never be read; only history.jsonl is used.
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "other.jsonl").write_text("garbage", encoding="utf-8")
+    result = build_history(str(tmp_path), 24, 100)
+    assert result.samples == []
+    assert result.peaks.container_cpu_max == 0.0

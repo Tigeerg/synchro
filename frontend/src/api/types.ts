@@ -544,6 +544,8 @@ export interface DiagnosticsSnapshot {
   stale: boolean
   host: {
     uptime_seconds: number
+    /** Logical CPU cores available on the host. */
+    cpu_count: number
     /** 1 / 5 / 15 minute load averages. */
     load: [number, number, number]
     memory: DiagnosticsMemoryStats
@@ -566,4 +568,34 @@ export interface DiagnosticsSnapshot {
 export interface DiagnosticsLog {
   service: DiagnosticsLogService
   text: string
+}
+
+/** One history.jsonl line: compact metrics at a minute granularity. */
+export interface DiagnosticsSample {
+  t: string
+  load1: number
+  load5: number
+  load15: number
+  cpu_count: number
+  memory_percent: number
+  swap_percent: number
+  disk_percent: number
+  container_cpu_max: number
+}
+
+/** Peak values over the selected history period. */
+export interface DiagnosticsPeaks {
+  load1: number
+  load5: number
+  load15: number
+  memory_percent: number
+  disk_percent: number
+  container_cpu_max: number
+}
+
+export interface DiagnosticsHistory {
+  hours: number
+  points: number
+  samples: DiagnosticsSample[]
+  peaks: DiagnosticsPeaks
 }

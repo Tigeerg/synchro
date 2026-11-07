@@ -8,9 +8,13 @@ from app.api.deps import get_app_settings, get_owner_user, get_session
 from app.core.config import Settings
 from app.models.user import User
 from app.schemas.analytics import AnalyticsResponse
-from app.schemas.diagnostics import DiagnosticsLogs, DiagnosticsSnapshot
+from app.schemas.diagnostics import (
+    DiagnosticsHistory,
+    DiagnosticsLogs,
+    DiagnosticsSnapshot,
+)
 from app.services.analytics import get_analytics
-from app.services.diagnostics import build_bundle, build_snapshot, load_service_log
+from app.services.diagnostics import build_bundle, build_history, build_snapshot, load_service_log
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -30,6 +34,16 @@ async def get_admin_diagnostics(
     settings: Settings = Depends(get_app_settings),
 ) -> DiagnosticsSnapshot:
     return build_snapshot(settings.diagnostics_dir, settings.diagnostics_stale_seconds)
+
+
+@router.get("/diagnostics/history", response_model=DiagnosticsHistory)
+async def get_admin_diagnostics_history(
+    hours: int = Query(24, ge=1, le=168),
+    points: int = Query(240, ge=10, le=1000),
+    user: User = Depends(get_owner_user),
+    settings: Settings = Depends(get_app_settings),
+) -> DiagnosticsHistory:
+    return build_history(settings.diagnostics_dir, hours, points)
 
 
 @router.get("/diagnostics/logs/{service}", response_model=DiagnosticsLogs)

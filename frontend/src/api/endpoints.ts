@@ -4,6 +4,7 @@ import type {
   AgentList,
   AnalyticsResponse,
   AuthResponse,
+  DiagnosticsHistory,
   DiagnosticsLog,
   DiagnosticsLogService,
   DiagnosticsSnapshot,
@@ -454,6 +455,21 @@ export const adminApi = {
 
   diagnostics(signal?: AbortSignal): Promise<DiagnosticsSnapshot> {
     return request<DiagnosticsSnapshot>('/admin/diagnostics', signalInit(signal))
+  },
+
+  diagnosticsHistory(
+    hours: number,
+    points: number,
+    signal?: AbortSignal,
+  ): Promise<DiagnosticsHistory> {
+    const params = new URLSearchParams({
+      hours: String(hours),
+      points: String(points),
+    })
+    return request<DiagnosticsHistory>(
+      `/admin/diagnostics/history?${params.toString()}`,
+      signalInit(signal),
+    )
   },
 
   diagnosticsLogs(

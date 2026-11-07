@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chat import Conversation, Message
@@ -37,142 +37,127 @@ def _date_key(value) -> str:
     return str(value)
 
 
+def _analytics_statements(from_date: datetime) -> dict[str, Select]:
+    """Build all analytics queries. GROUP BY uses plain columns so the SQL
+    compiles identically under SQLite and PostgreSQL; None-coalescing happens
+    on the Python side."""
+    return {
+        # --- messages: by user -------------------------------------------------
+        "msg_user": select(
+            Conversation.user_id,
+            func.count(Message.id),
+            func.count(func.distinct(Message.conversation_id)),
+            func.coalesce(func.sum(Message.input_tokens), 0),
+            func.coalesce(func.sum(Message.output_tokens), 0),
+            func.coalesce(func.sum(Message.cost_rub), 0),
+            func.max(Message.created_at),
+        )
+        .select_from(Message)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(Message.created_at >= from_date)
+        .group_by(Conversation.user_id),
+        # --- messages: by project ---------------------------------------------
+        "msg_project": select(
+            Conversation.project_id,
+            Project.name,
+            Project.preset_key,
+            func.count(Message.id),
+            func.count(func.distinct(Message.conversation_id)),
+            func.coalesce(func.sum(Message.input_tokens), 0),
+            func.coalesce(func.sum(Message.output_tokens), 0),
+            func.coalesce(func.sum(Message.cost_rub), 0),
+        )
+        .select_from(Message)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .outerjoin(Project, Project.id == Conversation.project_id)
+        .where(Message.created_at >= from_date)
+        .group_by(Conversation.project_id, Project.name, Project.preset_key),
+        # --- messages: by preset (conv.preset_key or project.preset_key or none)
+        "msg_preset": select(
+            Conversation.preset_key,
+            Project.preset_key,
+            func.count(Message.id),
+            func.count(func.distinct(Message.conversation_id)),
+            func.coalesce(func.sum(Message.input_tokens), 0),
+            func.coalesce(func.sum(Message.output_tokens), 0),
+            func.coalesce(func.sum(Message.cost_rub), 0),
+        )
+        .select_from(Message)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .outerjoin(Project, Project.id == Conversation.project_id)
+        .where(Message.created_at >= from_date)
+        .group_by(Conversation.preset_key, Project.preset_key),
+        # --- messages: by model (None mapped to "unknown" on the Python side) --
+        "msg_model": select(
+            Message.model,
+            func.count(Message.id),
+            func.coalesce(func.sum(Message.input_tokens), 0),
+            func.coalesce(func.sum(Message.output_tokens), 0),
+            func.coalesce(func.sum(Message.cost_rub), 0),
+        )
+        .where(Message.created_at >= from_date)
+        .group_by(Message.model),
+        # --- messages: by day --------------------------------------------------
+        "msg_day": select(
+            func.date(Message.created_at),
+            func.count(Message.id),
+            func.coalesce(func.sum(Message.cost_rub), 0),
+        )
+        .where(Message.created_at >= from_date)
+        .group_by(func.date(Message.created_at)),
+        # --- summary: by user --------------------------------------------------
+        "summary_user": select(
+            Conversation.user_id,
+            func.coalesce(func.sum(Conversation.summary_input_tokens), 0),
+            func.coalesce(func.sum(Conversation.summary_output_tokens), 0),
+            func.coalesce(func.sum(Conversation.summary_cost_rub), 0),
+        )
+        .where(Conversation.updated_at >= from_date)
+        .group_by(Conversation.user_id),
+        # --- summary: by project ----------------------------------------------
+        "summary_project": select(
+            Conversation.project_id,
+            Project.name,
+            Project.preset_key,
+            func.coalesce(func.sum(Conversation.summary_input_tokens), 0),
+            func.coalesce(func.sum(Conversation.summary_output_tokens), 0),
+            func.coalesce(func.sum(Conversation.summary_cost_rub), 0),
+        )
+        .outerjoin(Project, Project.id == Conversation.project_id)
+        .where(Conversation.updated_at >= from_date)
+        .group_by(Conversation.project_id, Project.name, Project.preset_key),
+        # --- summary: by preset ------------------------------------------------
+        "summary_preset": select(
+            Conversation.preset_key,
+            Project.preset_key,
+            func.coalesce(func.sum(Conversation.summary_input_tokens), 0),
+            func.coalesce(func.sum(Conversation.summary_output_tokens), 0),
+            func.coalesce(func.sum(Conversation.summary_cost_rub), 0),
+        )
+        .outerjoin(Project, Project.id == Conversation.project_id)
+        .where(Conversation.updated_at >= from_date)
+        .group_by(Conversation.preset_key, Project.preset_key),
+    }
+
+
 async def get_analytics(
     session: AsyncSession, days: int, now: datetime | None = None
 ) -> AnalyticsResponse:
     now = now or datetime.now(UTC)
     from_date = now - timedelta(days=days)
 
-    preset_expr = func.coalesce(Conversation.preset_key, Project.preset_key, _NONE_PRESET)
+    statements = _analytics_statements(from_date)
+    execs = {key: session.execute(stmt) for key, stmt in statements.items()}
 
-    # --- messages: input/output/cost/model/created_at -------------------------
+    msg_user_rows = (await execs["msg_user"]).all()
+    msg_project_rows = (await execs["msg_project"]).all()
+    msg_preset_rows = (await execs["msg_preset"]).all()
+    msg_model_rows = (await execs["msg_model"]).all()
+    msg_day_rows = (await execs["msg_day"]).all()
 
-    msg_user_rows = (
-        await session.execute(
-            select(
-                Conversation.user_id,
-                func.count(Message.id),
-                func.count(func.distinct(Message.conversation_id)),
-                func.coalesce(func.sum(Message.input_tokens), 0),
-                func.coalesce(func.sum(Message.output_tokens), 0),
-                func.coalesce(func.sum(Message.cost_rub), 0),
-                func.max(Message.created_at),
-            )
-            .select_from(Message)
-            .join(Conversation, Conversation.id == Message.conversation_id)
-            .where(Message.created_at >= from_date)
-            .group_by(Conversation.user_id)
-        )
-    ).all()
-
-    msg_project_rows = (
-        await session.execute(
-            select(
-                Conversation.project_id,
-                Project.name,
-                Project.preset_key,
-                func.count(Message.id),
-                func.count(func.distinct(Message.conversation_id)),
-                func.coalesce(func.sum(Message.input_tokens), 0),
-                func.coalesce(func.sum(Message.output_tokens), 0),
-                func.coalesce(func.sum(Message.cost_rub), 0),
-            )
-            .select_from(Message)
-            .join(Conversation, Conversation.id == Message.conversation_id)
-            .outerjoin(Project, Project.id == Conversation.project_id)
-            .where(Message.created_at >= from_date)
-            .group_by(Conversation.project_id, Project.name, Project.preset_key)
-        )
-    ).all()
-
-    msg_preset_rows = (
-        await session.execute(
-            select(
-                preset_expr,
-                func.count(Message.id),
-                func.count(func.distinct(Message.conversation_id)),
-                func.coalesce(func.sum(Message.input_tokens), 0),
-                func.coalesce(func.sum(Message.output_tokens), 0),
-                func.coalesce(func.sum(Message.cost_rub), 0),
-            )
-            .select_from(Message)
-            .join(Conversation, Conversation.id == Message.conversation_id)
-            .outerjoin(Project, Project.id == Conversation.project_id)
-            .where(Message.created_at >= from_date)
-            .group_by(preset_expr)
-        )
-    ).all()
-
-    msg_model_rows = (
-        await session.execute(
-            select(
-                func.coalesce(Message.model, _UNKNOWN_MODEL),
-                func.count(Message.id),
-                func.coalesce(func.sum(Message.input_tokens), 0),
-                func.coalesce(func.sum(Message.output_tokens), 0),
-                func.coalesce(func.sum(Message.cost_rub), 0),
-            )
-            .where(Message.created_at >= from_date)
-            .group_by(func.coalesce(Message.model, _UNKNOWN_MODEL))
-        )
-    ).all()
-
-    msg_day_rows = (
-        await session.execute(
-            select(
-                func.date(Message.created_at),
-                func.count(Message.id),
-                func.coalesce(func.sum(Message.cost_rub), 0),
-            )
-            .where(Message.created_at >= from_date)
-            .group_by(func.date(Message.created_at))
-        )
-    ).all()
-
-    # --- memory: conversations.summary_* -------------------------------------
-
-    summary_user_rows = (
-        await session.execute(
-            select(
-                Conversation.user_id,
-                func.coalesce(func.sum(Conversation.summary_input_tokens), 0),
-                func.coalesce(func.sum(Conversation.summary_output_tokens), 0),
-                func.coalesce(func.sum(Conversation.summary_cost_rub), 0),
-            )
-            .where(Conversation.updated_at >= from_date)
-            .group_by(Conversation.user_id)
-        )
-    ).all()
-
-    summary_project_rows = (
-        await session.execute(
-            select(
-                Conversation.project_id,
-                Project.name,
-                Project.preset_key,
-                func.coalesce(func.sum(Conversation.summary_input_tokens), 0),
-                func.coalesce(func.sum(Conversation.summary_output_tokens), 0),
-                func.coalesce(func.sum(Conversation.summary_cost_rub), 0),
-            )
-            .outerjoin(Project, Project.id == Conversation.project_id)
-            .where(Conversation.updated_at >= from_date)
-            .group_by(Conversation.project_id, Project.name, Project.preset_key)
-        )
-    ).all()
-
-    summary_preset_rows = (
-        await session.execute(
-            select(
-                preset_expr,
-                func.coalesce(func.sum(Conversation.summary_input_tokens), 0),
-                func.coalesce(func.sum(Conversation.summary_output_tokens), 0),
-                func.coalesce(func.sum(Conversation.summary_cost_rub), 0),
-            )
-            .outerjoin(Project, Project.id == Conversation.project_id)
-            .where(Conversation.updated_at >= from_date)
-            .group_by(preset_expr)
-        )
-    ).all()
+    summary_user_rows = (await execs["summary_user"]).all()
+    summary_project_rows = (await execs["summary_project"]).all()
+    summary_preset_rows = (await execs["summary_preset"]).all()
 
     # --- merge into per-key aggregates ---------------------------------------
 
@@ -248,9 +233,10 @@ async def get_analytics(
         entry["_summary_cost"] = _money(cost)
 
     presets: dict = {}
-    for preset_key, messages, conversations, inp, out, cost in msg_preset_rows:
+    for conv_preset, proj_preset, messages, conversations, inp, out, cost in msg_preset_rows:
+        preset_key = conv_preset or proj_preset or _NONE_PRESET
         presets[str(preset_key)] = {
-            "preset_key": str(preset_key),
+            "preset_key": preset_key,
             "messages": _num(messages),
             "conversations": _num(conversations),
             "input_tokens": _num(inp),
@@ -260,7 +246,8 @@ async def get_analytics(
             "_summary_output": 0,
             "_summary_cost": 0.0,
         }
-    for preset_key, inp, out, cost in summary_preset_rows:
+    for conv_preset, proj_preset, inp, out, cost in summary_preset_rows:
+        preset_key = conv_preset or proj_preset or _NONE_PRESET
         key = str(preset_key)
         entry = presets.setdefault(
             key,
@@ -281,8 +268,8 @@ async def get_analytics(
         entry["_summary_cost"] = _money(cost)
 
     models = {
-        str(model): {
-            "model": str(model),
+        (model or _UNKNOWN_MODEL): {
+            "model": model or _UNKNOWN_MODEL,
             "messages": _num(messages),
             "input_tokens": _num(inp),
             "output_tokens": _num(out),
