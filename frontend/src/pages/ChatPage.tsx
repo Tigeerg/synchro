@@ -14,7 +14,9 @@ import { FlowHeader } from '../components/flow/FlowHeader'
 import { useShell } from '../components/layout/ShellContext'
 import { ArrowDownIcon } from '../components/ui/Icons'
 import { useAutoScroll } from '../hooks/useAutoScroll'
+import { useBranches } from '../hooks/useBranches'
 import { useChatStream } from '../hooks/useChatStream'
+import { branchesApi, workspaceApi } from '../api/endpoints'
 import { useChatTabs } from '../hooks/useChatTabs'
 import { useConversation } from '../hooks/useConversation'
 import { useConversationActions } from '../hooks/useConversationActions'
@@ -27,7 +29,7 @@ import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
 import { useLanguage } from '../i18n/LanguageProvider'
 import { findPreset } from '../lib/conversations'
-import type { Message } from '../api/types'
+import type { AttachmentRead, Message } from '../api/types'
 import {
   chatScrollStorageKey,
   restorePlan,
@@ -45,6 +47,17 @@ import { persistAutoScroll, readAutoScroll } from '../lib/chatPrefs'
 import { effectiveChatProvider } from '../lib/providers'
 import { useAuth } from '../auth/AuthContext'
 import { useWorkspace } from '../workspace/WorkspaceContext'
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
 
 export function ChatPage(): JSX.Element {
   const { t } = useTranslation()
@@ -74,17 +87,26 @@ export function ChatPage(): JSX.Element {
   const usage = useConversationUsage(conversationId, conversation?.message_count)
   const projectState = useProject(conversation?.project_id ?? undefined)
   const messages = useMessages(conversationId, conversationCache)
+  const branchesState = useBranches(conversationId)
   const stream = useChatStream()
+  const closeDeletedTab = useCallback(
+    (id: string): void => {
+      chatTabs.close(id)
+    },
+    [chatTabs.close],
+  )
   const actions = useConversationActions({
     conversation,
     apply,
     resetStream: stream.reset,
+    onDeleted: closeDeletedTab,
   })
   const scrollRef = useRef<HTMLDivElement>(null)
   const restoreHandledRef = useRef<string | null>(null)
   const revealSequenceRef = useRef<number | null>(null)
   const saveTimerRef = useRef<number | null>(null)
   const [draft, setDraft] = useState('')
+  const [openBranchId, setOpenBranchId] = useState<string | null>(null)
 
   // Per-user composer draft memory. `draftRef` mirrors the live value so async
   // flushes (chat switch, unmount) can persist exactly what was in the field;
@@ -284,6 +306,7 @@ export function ChatPage(): JSX.Element {
     actions.clearActionError()
     setProjectOpen(false)
     setSettingsOpen(false)
+    setOpenBranchId(null)
     revealSequenceRef.current = null
     scrollToBottom('auto')
     // Reset local state only when the chat changes; helpers are stable enough here.
@@ -512,6 +535,44 @@ export function ChatPage(): JSX.Element {
     voice.stopRecognition,
   ])
 
+  const refreshAfterBranchChange = useCallback((): void => {
+    void Promise.allSettled([messages.reload(), branchesState.reload()])
+  }, [branchesState, messages])
+
+  const handleCreateBranch = useCallback(
+    (message: Message): void => {
+      if (!conversation) {
+        return
+      }
+      void (async () => {
+        try {
+          const branch = await branchesApi.create(conversation.id, message.id)
+          setOpenBranchId(branch.id)
+          await branchesState.reload()
+        } catch {
+          // Branch creation failed; leave the list untouched.
+        }
+      })()
+    },
+    [branchesState, conversation],
+  )
+
+  const handleDownloadAttachment = useCallback(
+    (attachment: AttachmentRead): void => {
+      const projectId = conversation?.project_id
+      if (!projectId) {
+        return
+      }
+      void workspaceApi
+        .download(projectId, attachment.file_id)
+        .then((blob) => triggerBlobDownload(blob, attachment.name))
+        .catch(() => {
+          // The hook surfaces attachment errors; a failed download is non-fatal.
+        })
+    },
+    [conversation?.project_id],
+  )
+
   if (!conversationId) {
     return <Navigate to="/" replace />
   }
@@ -614,6 +675,12 @@ export function ChatPage(): JSX.Element {
               window.setTimeout(() => document.getElementById('composer')?.focus(), 0)
             }}
             onPromoteMessage={handlePromoteMessage}
+            onCreateBranch={isFlow ? undefined : handleCreateBranch}
+            branches={branchesState.branches}
+            openBranchId={openBranchId}
+            conversationId={conversation.id}
+            model={conversation.model ?? ''}
+            onBranchChanged={refreshAfterBranchChange}
             emptyTitle={isFlow ? t('flow.emptyTitle') : undefined}
             emptyDescription={isFlow ? t('flow.emptyDescription') : undefined}
           />
@@ -656,6 +723,7 @@ export function ChatPage(): JSX.Element {
         onDetach={(attachmentId) => {
           void attachments.detach(attachmentId)
         }}
+        onDownloadAttachment={handleDownloadAttachment}
       />
 
       <ChatDialogs

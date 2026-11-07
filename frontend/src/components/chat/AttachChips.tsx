@@ -2,19 +2,21 @@ import { useTranslation } from 'react-i18next'
 import type { AttachmentRead } from '../../api/types'
 import { formatFileSize } from '../../lib/workspaceFiles'
 import { Button } from '../ui/Button'
-import { CloseIcon, PaperclipIcon } from '../ui/Icons'
+import { CloseIcon, DownloadIcon, PaperclipIcon } from '../ui/Icons'
 import { cn } from '../../lib/cn'
 
 interface AttachChipsProps {
   attachments: AttachmentRead[]
   detachingId: string | null
   onDetach: (attachmentId: string) => void
+  onDownload?: (attachment: AttachmentRead) => void
 }
 
 export function AttachChips({
   attachments,
   detachingId,
   onDetach,
+  onDownload,
 }: AttachChipsProps): JSX.Element | null {
   const { t } = useTranslation()
   if (attachments.length === 0) {
@@ -53,6 +55,18 @@ export function AttachChips({
                       ? t('attach.status.failed')
                       : t('attach.status.ready')}
                 </span>
+                {onDownload ? (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => onDownload(attachment)}
+                    aria-label={t('attach.downloadAria', { name: attachment.name })}
+                    title={t('attach.downloadAria', { name: attachment.name })}
+                    className="h-5 w-5 shrink-0 rounded-md"
+                  >
+                    <DownloadIcon className="h-3 w-3" />
+                  </Button>
+                ) : null}
                 <Button
                   variant="ghost"
                   size="icon"

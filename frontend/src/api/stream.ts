@@ -117,15 +117,44 @@ export async function streamChatMessage(
   handlers: StreamHandlers,
   signal: AbortSignal,
 ): Promise<StreamResult> {
-  const response = await authFetch(
+  return streamToUrl(
     `/conversations/${encodeURIComponent(conversationId)}/messages/stream`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content, ...(model ? { model } : {}) }),
-      signal,
-    },
+    content,
+    model,
+    handlers,
+    signal,
   )
+}
+
+export async function streamBranchMessage(
+  branchId: string,
+  content: string,
+  model: string,
+  handlers: StreamHandlers,
+  signal: AbortSignal,
+): Promise<StreamResult> {
+  return streamToUrl(
+    `/branches/${encodeURIComponent(branchId)}/messages/stream`,
+    content,
+    model,
+    handlers,
+    signal,
+  )
+}
+
+async function streamToUrl(
+  url: string,
+  content: string,
+  model: string,
+  handlers: StreamHandlers,
+  signal: AbortSignal,
+): Promise<StreamResult> {
+  const response = await authFetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, ...(model ? { model } : {}) }),
+    signal,
+  })
 
   if (!response.ok) {
     throw await errorFromResponse(response)

@@ -9,6 +9,7 @@ interface UseConversationActionsParams {
   conversation: Conversation | null
   apply: (conversation: Conversation) => void
   resetStream: () => void
+  onDeleted?: (id: string) => void
 }
 
 export interface ConversationActions {
@@ -28,6 +29,7 @@ export function useConversationActions({
   conversation,
   apply,
   resetStream,
+  onDeleted,
 }: UseConversationActionsParams): ConversationActions {
   const { refreshConversations, replaceConversation, removeConversation } = useWorkspace()
   const navigate = useNavigate()
@@ -92,6 +94,7 @@ export function useConversationActions({
     try {
       await conversationsApi.remove(conversation.id)
       removeConversation(conversation.id)
+      onDeleted?.(conversation.id)
       setDeleteOpen(false)
       setDeleting(false)
       navigate('/', { replace: true })
@@ -99,7 +102,7 @@ export function useConversationActions({
       setActionError(toUserMessage(caught))
       setDeleting(false)
     }
-  }, [conversation, deleting, navigate, removeConversation, resetStream])
+  }, [conversation, deleting, navigate, onDeleted, removeConversation, resetStream])
 
   return {
     actionError,

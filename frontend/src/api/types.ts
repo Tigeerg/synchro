@@ -326,6 +326,29 @@ export interface MessageList {
   has_more: boolean
 }
 
+/** A child thread forked from a main-stream message (Step 2.8 branching). */
+export interface BranchRead {
+  id: string
+  conversation_id: string
+  parent_message_id: string
+  title: string
+  message_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface BranchList {
+  items: BranchRead[]
+}
+
+export interface BranchCreateRequest {
+  parent_message_id: string
+}
+
+export interface BranchMergeRequest {
+  content: string
+}
+
 export interface SearchHit {
   conversation_id: string
   conversation_title: string

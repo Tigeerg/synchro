@@ -33,6 +33,7 @@ interface ComposerProps {
   attachmentsError?: string | null
   onAttach?: (fileId: string) => void
   onDetach?: (attachmentId: string) => void
+  onDownloadAttachment?: (attachment: AttachmentRead) => void
 }
 
 const MAX_TEXTAREA_HEIGHT = 200
@@ -59,6 +60,7 @@ export function Composer({
   attachmentsError = null,
   onAttach,
   onDetach,
+  onDownloadAttachment,
 }: ComposerProps): JSX.Element {
   const { t } = useTranslation()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -216,6 +218,7 @@ export function Composer({
               attachments={attachments}
               detachingId={detachingId}
               onDetach={onDetach ?? (() => {})}
+              onDownload={onDownloadAttachment}
             />
           ) : null}
         </div>

@@ -52,4 +52,17 @@ describe('MessageBubble promote action', () => {
     fireEvent.click(getByRole('button', { name: 'Move message to a project' }))
     expect(onPromote).toHaveBeenCalledWith(msg)
   })
+
+  it('shows no branch icon when no handler is passed', () => {
+    const { queryByRole } = render(<MessageBubble message={message()} />)
+    expect(queryByRole('button', { name: 'Create a branch from this message' })).toBeNull()
+  })
+
+  it('calls onBranch with the message when the branch action is clicked', () => {
+    const onBranch = vi.fn()
+    const msg = message({ role: 'assistant', id: 'm-11' })
+    const { getByRole } = render(<MessageBubble message={msg} onBranch={onBranch} />)
+    fireEvent.click(getByRole('button', { name: 'Create a branch from this message' }))
+    expect(onBranch).toHaveBeenCalledWith(msg)
+  })
 })

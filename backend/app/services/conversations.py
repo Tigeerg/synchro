@@ -30,9 +30,14 @@ MAX_PAGE_SIZE = 100
 
 
 def _message_count_subquery():
+    # Count only main-thread messages (branch_id IS NULL) so the hub/project
+    # card number matches the length of the main message list.
     return (
         select(func.count(Message.id))
-        .where(Message.conversation_id == Conversation.id)
+        .where(
+            Message.conversation_id == Conversation.id,
+            Message.branch_id.is_(None),
+        )
         .correlate(Conversation)
         .scalar_subquery()
     )
@@ -116,9 +121,13 @@ async def _reload_conversation(session: AsyncSession, conversation_id: uuid.UUID
 
 
 async def message_count(session: AsyncSession, conversation_id: uuid.UUID) -> int:
+    # Only main-thread messages count toward the chat card number.
     return (
         await session.scalar(
-            select(func.count(Message.id)).where(Message.conversation_id == conversation_id)
+            select(func.count(Message.id)).where(
+                Message.conversation_id == conversation_id,
+                Message.branch_id.is_(None),
+            )
         )
         or 0
     )

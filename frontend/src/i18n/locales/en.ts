@@ -432,6 +432,19 @@ export const en: TranslationCatalog = {
     usageAria: 'Chat usage: {{value}}',
     closeTabAria: 'Close chat tab “{{title}}”',
   },
+  branch: {
+    title: 'Branch',
+    open: 'Expand branch',
+    collapse: 'Collapse branch',
+    create: 'Create a branch from this message',
+    merge: 'Move output to the main feed',
+    mergeHint: 'Text that will appear in the main feed from the user.',
+    delete: 'Delete branch',
+    deleteConfirm: 'Confirm deletion',
+    empty: 'The branch is empty. Write the first message.',
+    send: 'Send message to branch',
+    error: 'Failed to handle the branch. Try again.',
+  },
   flow: {
     title: 'Flow',
     subtitle: 'A short assistant with note memory',
@@ -505,6 +518,7 @@ export const en: TranslationCatalog = {
     attachFile: 'Attach file',
     chipsLabel: 'Attached files',
     detachAria: 'Detach “{{name}}”',
+    downloadAria: 'Download “{{name}}”',
     dialog: {
       title: 'Attach a file',
       description: 'Pick a file from the project. You can send while its text is being extracted.',

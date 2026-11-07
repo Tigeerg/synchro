@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models.attachment import ConversationAttachment
-from app.models.chat import Conversation, Message, MessageRole
+from app.models.chat import Conversation, ConversationBranch, Message, MessageRole
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.chat import ChatRequest
@@ -25,6 +25,7 @@ from app.services.ai.base import (
     ToolCall,
     ToolSpec,
 )
+from app.services.branches import build_branch_context
 from app.services.conversations import validate_model
 from app.services.errors import PayloadTooLargeError
 from app.services.memory import build_context
@@ -172,6 +173,7 @@ async def prepare_chat(
     allowed_models: list[str] | None = None,
     default_model: str | None = None,
     title_fn: Callable[[str], Awaitable[str]] | None = None,
+    branch: ConversationBranch | None = None,
 ) -> PreparedChat:
     if len(payload.content) > settings.max_message_chars:
         raise PayloadTooLargeError(
@@ -188,31 +190,46 @@ async def prepare_chat(
     if conversation.model != model:
         conversation.model = model
 
-    last_sequence = (
-        await session.scalar(
-            select(func.max(Message.sequence)).where(Message.conversation_id == conversation.id)
+    if branch is not None:
+        seed = select(func.max(Message.sequence)).where(
+            Message.conversation_id == conversation.id,
+            Message.branch_id == branch.id,
         )
-        or 0
-    )
-    if last_sequence == 0 and conversation.title == "New chat":
+        user_message = Message(
+            conversation_id=conversation.id,
+            branch_id=branch.id,
+            role=MessageRole.user,
+            content=payload.content,
+        )
+    else:
+        seed = select(func.max(Message.sequence)).where(
+            Message.conversation_id == conversation.id,
+            Message.branch_id.is_(None),
+        )
+        user_message = Message(
+            conversation_id=conversation.id,
+            role=MessageRole.user,
+            content=payload.content,
+        )
+
+    last_sequence = await session.scalar(seed) or 0
+    if branch is None and last_sequence == 0 and conversation.title == "New chat":
         # Set the placeholder immediately so the chat never sits untitled; an
         # LLM-refined title arrives a moment later from a background task that
         # runs after the reply finishes streaming. We never block the first
         # token on a network provider here.
         conversation.title = _title_from(payload.content)
 
-    user_message = Message(
-        conversation_id=conversation.id,
-        sequence=last_sequence + 1,
-        role=MessageRole.user,
-        content=payload.content,
-    )
+    user_message.sequence = last_sequence + 1
     conversation.updated_at = datetime.now(UTC)
     session.add(user_message)
     await session.commit()
     await session.refresh(user_message)
 
-    context = await build_context(session, conversation, settings)
+    if branch is not None:
+        context = await build_branch_context(session, conversation, settings, branch)
+    else:
+        context = await build_context(session, conversation, settings)
     attachments_context = await build_attachments_context(session, conversation, settings)
     if attachments_context:
         context.append(ProviderMessage(role="system", content=attachments_context))
@@ -231,15 +248,16 @@ async def stream_reply(
     conversation: Conversation,
     prepared: PreparedChat,
     user: User | None = None,
+    branch: ConversationBranch | None = None,
 ) -> AsyncIterator[ChatEvent]:
-    yield ChatEvent(
-        kind="meta",
-        data={
-            "conversation_id": prepared.conversation_id,
-            "user_message_id": prepared.user_message_id,
-            "model": prepared.model,
-        },
-    )
+    meta_data: dict[str, Any] = {
+        "conversation_id": prepared.conversation_id,
+        "user_message_id": prepared.user_message_id,
+        "model": prepared.model,
+    }
+    if branch is not None:
+        meta_data["branch_id"] = str(branch.id)
+    yield ChatEvent(kind="meta", data=meta_data)
 
     resolved_user = user or await session.get(User, conversation.user_id)
     allowed_skills = _resolve_skills(conversation)
@@ -346,7 +364,14 @@ async def stream_reply(
 
     last_sequence = (
         await session.scalar(
-            select(func.max(Message.sequence)).where(Message.conversation_id == conversation.id)
+            select(func.max(Message.sequence)).where(
+                Message.conversation_id == conversation.id,
+                *(
+                    [Message.branch_id == branch.id]
+                    if branch is not None
+                    else [Message.branch_id.is_(None)]
+                ),
+            )
         )
         or 0
     )
@@ -359,24 +384,28 @@ async def stream_reply(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         cost_rub=cost_rub,
+        branch_id=branch.id if branch is not None else None,
     )
     conversation.updated_at = datetime.now(UTC)
     session.add(assistant)
     await session.commit()
     await session.refresh(assistant)
 
+    done_data: dict[str, Any] = {
+        "message_id": str(assistant.id),
+        "model": response_model,
+        "title": conversation.title,
+        "usage": {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "cost_rub": cost_rub,
+        },
+    }
+    if branch is not None:
+        done_data["branch_id"] = str(branch.id)
     yield ChatEvent(
         kind="done",
-        data={
-            "message_id": str(assistant.id),
-            "model": response_model,
-            "title": conversation.title,
-            "usage": {
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-                "cost_rub": cost_rub,
-            },
-        },
+        data=done_data,
     )
 
 

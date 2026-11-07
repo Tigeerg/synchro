@@ -41,6 +41,7 @@ async def build_context(
             .where(
                 Message.conversation_id == conversation.id,
                 Message.sequence > conversation.summary_through_sequence,
+                Message.branch_id.is_(None),
             )
             .order_by(Message.sequence.desc())
             .limit(settings.memory_recent_messages)
@@ -131,7 +132,10 @@ async def summarize_if_needed(
 
         total_messages = (
             await session.scalar(
-                select(func.count(Message.id)).where(Message.conversation_id == conversation_id)
+                select(func.count(Message.id)).where(
+                    Message.conversation_id == conversation_id,
+                    Message.branch_id.is_(None),
+                )
             )
             or 0
         )
@@ -146,6 +150,7 @@ async def summarize_if_needed(
                     Message.conversation_id == conversation_id,
                     Message.sequence > conversation.summary_through_sequence,
                     Message.sequence <= cutoff,
+                    Message.branch_id.is_(None),
                 )
                 .order_by(Message.sequence.asc())
             )

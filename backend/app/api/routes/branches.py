@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import json
+import uuid
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
+
+from app.api.deps import get_app_settings, get_current_user, get_provider, get_session
+from app.core.config import Settings
+from app.models.user import User
+from app.schemas.branch import BranchCreate, BranchList, BranchMergeRequest, BranchRead
+from app.schemas.chat import ChatRequest, MessageList, MessageRead
+from app.services.ai.base import ChatProvider
+from app.services.branches import (
+    _to_read,
+    create_branch,
+    delete_branch,
+    get_owned_branch,
+    list_branch_messages,
+    list_branches,
+    merge_branch,
+)
+from app.services.chat import prepare_chat, stream_reply
+from app.services.conversations import get_owned_conversation
+from app.services.flow import run_post_chat_tasks
+from app.services.provider_resolution import resolve_conversation_provider
+
+router = APIRouter(prefix="", tags=["branches"])
+
+
+@router.get("/conversations/{conversation_id}/branches", response_model=BranchList)
+async def get_branches(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> BranchList:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    return await list_branches(session, user, conversation)
+
+
+@router.post(
+    "/conversations/{conversation_id}/branches",
+    response_model=BranchRead,
+    status_code=201,
+)
+async def post_branch(
+    conversation_id: uuid.UUID,
+    payload: BranchCreate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> BranchRead:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    branch = await create_branch(session, user, conversation, payload.parent_message_id)
+    return _to_read(branch, 0)
+
+
+@router.delete("/branches/{branch_id}", status_code=204)
+async def remove_branch(
+    branch_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    branch = await get_owned_branch(session, user, branch_id)
+    await delete_branch(session, user, branch)
+
+
+@router.get("/branches/{branch_id}/messages", response_model=MessageList)
+async def get_branch_messages(
+    branch_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> MessageList:
+    branch = await get_owned_branch(session, user, branch_id)
+    return await list_branch_messages(session, user, branch)
+
+
+@router.post("/branches/{branch_id}/merge", response_model=MessageRead)
+async def merge_branch_message(
+    branch_id: uuid.UUID,
+    payload: BranchMergeRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> MessageRead:
+    branch = await get_owned_branch(session, user, branch_id)
+    message = await merge_branch(session, user, branch, payload.content)
+    return MessageRead.model_validate(message)
+
+
+@router.post("/branches/{branch_id}/messages/stream")
+async def stream_branch_message(
+    branch_id: uuid.UUID,
+    payload: ChatRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    provider: ChatProvider = Depends(get_provider),
+) -> StreamingResponse:
+    branch = await get_owned_branch(session, user, branch_id)
+    conversation = await get_owned_conversation(session, user, branch.conversation_id)
+    resolved = await resolve_conversation_provider(session, settings, conversation, provider)
+    prepared = await prepare_chat(
+        session,
+        settings,
+        conversation,
+        payload,
+        allowed_models=resolved.allowed_models,
+        default_model=resolved.default_model,
+        branch=branch,
+    )
+
+    async def event_stream():
+        async for event in stream_reply(
+            session, resolved.provider, conversation, prepared, user, branch=branch
+        ):
+            if await request.is_disconnected():
+                break
+            data = json.dumps(event.data, ensure_ascii=False)
+            yield f"event: {event.kind}\ndata: {data}\n\n"
+
+    background = BackgroundTask(
+        run_post_chat_tasks,
+        request.app.state.db,
+        resolved.provider,
+        settings,
+        conversation.id,
+    )
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+        background=background,
+    )

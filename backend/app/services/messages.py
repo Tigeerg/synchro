@@ -19,7 +19,12 @@ async def list_messages(
     limit: int = 50,
 ) -> MessageList:
     limit = max(1, min(limit, MAX_MESSAGE_PAGE))
-    statement = select(Message).where(Message.conversation_id == conversation_id)
+    # The main thread only ever shows messages with branch_id IS NULL; branch
+    # messages live under their own listing endpoint.
+    statement = select(Message).where(
+        Message.conversation_id == conversation_id,
+        Message.branch_id.is_(None),
+    )
     if before_sequence is not None:
         statement = statement.where(Message.sequence < before_sequence)
     rows = list(await session.scalars(statement.order_by(Message.sequence.desc()).limit(limit + 1)))

@@ -144,11 +144,55 @@ class Message(UUIDPrimaryKeyMixin, Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )
 
+    # null -> the main thread; otherwise a branch of this conversation.
+    branch_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("conversation_branches.id", ondelete="CASCADE"),
+        index=True,
+        nullable=True,
+    )
+
     conversation: Mapped[Conversation] = relationship(back_populates="messages", lazy="raise")
 
     __table_args__ = (
-        UniqueConstraint("conversation_id", "sequence", name="uq_messages_conversation_sequence"),
+        # Sequence is unique per scope: main thread (branch_id NULL) and each
+        # branch keep their own counter, so they never collide.
+        Index(
+            "uq_messages_conversation_sequence_main",
+            "conversation_id",
+            "sequence",
+            unique=True,
+            sqlite_where=text("branch_id IS NULL"),
+            postgresql_where=text("branch_id IS NULL"),
+        ),
+        Index(
+            "uq_messages_conversation_branch_sequence",
+            "conversation_id",
+            "branch_id",
+            "sequence",
+            unique=True,
+            sqlite_where=text("branch_id IS NOT NULL"),
+            postgresql_where=text("branch_id IS NOT NULL"),
+        ),
     )
+
+
+class ConversationBranch(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A child thread rooted at one conversation message."""
+
+    __tablename__ = "conversation_branches"
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False
+    )
+    parent_message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False, default="Ветка")
+
+    __table_args__ = (Index("ix_conversation_branches_conversation", "conversation_id"),)
 
 
 class FlowNote(UUIDPrimaryKeyMixin, TimestampMixin, Base):

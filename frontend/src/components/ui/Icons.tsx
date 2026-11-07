@@ -352,6 +352,17 @@ export function ArrowUpRightIcon(props: IconProps): JSX.Element {
   )
 }
 
+export function BranchIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <circle cx="6" cy="5" r="2.2" />
+      <circle cx="6" cy="19" r="2.2" />
+      <circle cx="18" cy="7" r="2.2" />
+      <path d="M6 7.2v9.6M16.5 8.6C14 13.5 10.5 15 6 15.2" />
+    </IconBase>
+  )
+}
+
 export function ActivityIcon(props: IconProps): JSX.Element {
   return (
     <IconBase {...props}>
@@ -364,6 +375,16 @@ export function PaperclipIcon(props: IconProps): JSX.Element {
   return (
     <IconBase {...props}>
       <path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 6.28l-8.06 8.06a2 2 0 1 1-2.83-2.83L12.5 6" />
+    </IconBase>
+  )
+}
+
+export function DownloadIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="M7 10l5 5 5-5" />
+      <path d="M12 15V3" />
     </IconBase>
   )
 }

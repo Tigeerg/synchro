@@ -6,6 +6,8 @@ import type {
   AttachmentList,
   AttachmentRead,
   AuthResponse,
+  BranchList,
+  BranchRead,
   DiagnosticsHistory,
   DiagnosticsLog,
   DiagnosticsLogService,
@@ -19,6 +21,7 @@ import type {
   ExtractedText,
   FlowNoteList,
   LoginRequest,
+  Message,
   MessageList,
   ModelDiscoveryRequest,
   ModelDiscoveryResult,
@@ -310,6 +313,40 @@ export const conversationsApi = {
     return request<ToolRunList>(
       `/conversations/${encodeURIComponent(id)}/tool-runs`,
       signalInit(signal),
+    )
+  },
+}
+
+export const branchesApi = {
+  list(conversationId: string, signal?: AbortSignal): Promise<BranchList> {
+    return request<BranchList>(
+      `/conversations/${encodeURIComponent(conversationId)}/branches`,
+      signalInit(signal),
+    )
+  },
+
+  create(conversationId: string, parentMessageId: string): Promise<BranchRead> {
+    return request<BranchRead>(
+      `/conversations/${encodeURIComponent(conversationId)}/branches`,
+      jsonBody({ parent_message_id: parentMessageId }),
+    )
+  },
+
+  remove(branchId: string): Promise<void> {
+    return request<void>(`/branches/${encodeURIComponent(branchId)}`, { method: 'DELETE' })
+  },
+
+  messages(branchId: string, signal?: AbortSignal): Promise<MessageList> {
+    return request<MessageList>(
+      `/branches/${encodeURIComponent(branchId)}/messages`,
+      signalInit(signal),
+    )
+  },
+
+  merge(branchId: string, content: string): Promise<Message> {
+    return request<Message>(
+      `/branches/${encodeURIComponent(branchId)}/merge`,
+      jsonBody({ content }),
     )
   },
 }

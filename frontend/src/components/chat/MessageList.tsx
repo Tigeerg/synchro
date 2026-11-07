@@ -1,10 +1,13 @@
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Message, StreamToolEvent } from '../../api/types'
+import type { BranchRead, Message, StreamToolEvent } from '../../api/types'
+import { branchesByParentMap } from '../../lib/branches'
 import { CHAT_SUGGESTION_KEYS } from '../../lib/constants'
 import { AlertIcon, ChevronLeftIcon, SparklesIcon } from '../ui/Icons'
 import { Spinner } from '../ui/Spinner'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
+import { BranchCard } from './BranchCard'
 import { Markdown } from './Markdown'
 import { MessageBubble } from './MessageBubble'
 import { ToolActivity } from './ToolActivity'
@@ -27,6 +30,18 @@ interface MessageListProps {
   onSuggestion: (text: string) => void
   /** When set (flow chat), lets each message be moved to a project. */
   onPromoteMessage?: (message: Message) => void
+  /** When set, shows the "branch from this message" action. */
+  onCreateBranch?: (message: Message) => void
+  /** Branch spoiler cards to render under their parent messages. */
+  branches?: BranchRead[]
+  /** Branch forced open (usually the one just created). */
+  openBranchId?: string | null
+  /** Chat id handed to branch cards for their compose/stream. */
+  conversationId?: string
+  /** Chat model used by branch cards for streaming. */
+  model?: string
+  /** Called after a branch streams, merges or deletes so the feed refreshes. */
+  onBranchChanged?: () => void
   emptyTitle?: string
   emptyDescription?: string
 }
@@ -47,11 +62,18 @@ export function MessageList({
   stopped,
   onSuggestion,
   onPromoteMessage,
+  onCreateBranch,
+  branches = [],
+  openBranchId = null,
+  conversationId,
+  model,
+  onBranchChanged,
   emptyTitle,
   emptyDescription,
 }: MessageListProps): JSX.Element {
   const { t } = useTranslation()
   const isEmpty = messages.length === 0 && !optimisticUser && !loading && !loadError
+  const byParent = useMemo(() => branchesByParentMap(branches), [branches])
 
   return (
     <div className="mx-auto w-full max-w-3xl px-3 pb-8 pt-4 sm:px-6">
@@ -125,9 +147,33 @@ export function MessageList({
       ) : null}
 
       <div className="space-y-5">
-        {messages.map((message) => (
-          <MessageBubble key={message.id} message={message} onPromote={onPromoteMessage} />
-        ))}
+        {messages.map((message) => {
+          const childBranches = byParent.get(message.id) ?? []
+          const branchCards = childBranches.length > 0 ? (
+            <div className="space-y-2 pl-10 sm:pl-12">
+              {childBranches.map((branch) => (
+                <BranchCard
+                  key={branch.id}
+                  branch={branch}
+                  conversationId={conversationId ?? ''}
+                  model={model ?? ''}
+                  defaultOpen={openBranchId === branch.id}
+                  onChanged={onBranchChanged ?? (() => {})}
+                />
+              ))}
+            </div>
+          ) : null
+          return (
+            <div key={message.id}>
+              <MessageBubble
+                message={message}
+                onPromote={onPromoteMessage}
+                onBranch={onCreateBranch}
+              />
+              {branchCards}
+            </div>
+          )
+        })}
         {optimisticUser ? (
           <MessageBubble message={optimisticUser} pending />
         ) : null}
