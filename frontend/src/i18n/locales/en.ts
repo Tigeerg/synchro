@@ -193,6 +193,12 @@ export const en: TranslationCatalog = {
       agentsRequired: 'Choose at least one role.',
       defaultAgentLabel: 'Default role',
       defaultAgentHint: 'New project conversations start with this role.',
+      roleModelsLabel: 'Models per role',
+      roleModelsHint:
+        'Pick a model for each selected role. “As the project” uses the project default model.',
+      roleModelAsDefault: 'As the project',
+      roleModelsNoProvider:
+        'Global models are shown because no project API profile is selected.',
       submit: 'Create project',
     },
     edit: {
@@ -219,6 +225,7 @@ export const en: TranslationCatalog = {
     apiDefault: 'Default server',
     apiDefaultHint: 'Provider from the server settings',
     agentsTitle: 'Project roles',
+    roleModelDefault: 'as the project',
     skillsTitle: 'Project tools',
     skillsHint: 'Safe actions that the project roles can run during a conversation.',
     skillsEmpty: 'The project roles do not use tools yet.',

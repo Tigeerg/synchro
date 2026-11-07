@@ -195,6 +195,8 @@ export interface Project {
   default_agent_key: string
   agent_keys: string[]
   provider_profile_id: string | null
+  /** Per-role model overrides: `{ <agent_key>: <model_id> }`. Empty means every role uses the project default model. */
+  agent_models?: Record<string, string>
   conversation_count: number
   created_at: string
   updated_at: string
@@ -217,6 +219,7 @@ export interface ProjectCreate {
   agent_keys?: string[]
   default_agent_key?: string
   provider_profile_id?: string | null
+  agent_models?: Record<string, string>
 }
 
 export type ProjectUpdate = Partial<ProjectCreate>

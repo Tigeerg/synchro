@@ -4,6 +4,7 @@ import { projectsApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import type {
   Agent,
+  Model,
   Preset,
   ProjectCreate,
   ProjectDetail,
@@ -11,7 +12,13 @@ import type {
   ProviderProfile,
 } from '../../api/types'
 import { cn } from '../../lib/cn'
-import { presetAgentSelection } from '../../lib/projects'
+import {
+  compactAgentModels,
+  pruneAgentModelsByAvailable,
+  pruneAgentModelsByRoles,
+  roleModelOptions,
+} from '../../lib/projectModels'
+import { agentName, presetAgentSelection } from '../../lib/projects'
 import { selectableProviderProfiles } from '../../lib/providers'
 import { Button } from '../ui/Button'
 import { controlClassName, Input, Textarea } from '../ui/Input'
@@ -23,6 +30,8 @@ interface ProjectFormDialogProps {
   presets: Preset[]
   agents: Agent[]
   providerProfiles: ProviderProfile[]
+  /** Global server models, used as the role-model fallback when no API profile is selected. */
+  models: Model[]
   project?: ProjectDetail | null
   onClose: () => void
   onSaved: (project: ProjectDetail) => void
@@ -33,6 +42,7 @@ export function ProjectFormDialog({
   presets,
   agents,
   providerProfiles,
+  models,
   project = null,
   onClose,
   onSaved,
@@ -46,6 +56,7 @@ export function ProjectFormDialog({
   const [selectedAgentKeys, setSelectedAgentKeys] = useState<string[]>([])
   const [defaultAgentKey, setDefaultAgentKey] = useState('')
   const [providerProfileId, setProviderProfileId] = useState('')
+  const [agentModels, setAgentModels] = useState<Record<string, string>>({})
   const [nameError, setNameError] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -62,6 +73,12 @@ export function ProjectFormDialog({
       setSelectedAgentKeys(project.agent_keys)
       setDefaultAgentKey(project.default_agent_key)
       setProviderProfileId(project.provider_profile_id ?? '')
+      setAgentModels(
+        pruneAgentModelsByAvailable(
+          project.agent_models ?? {},
+          roleModelOptions(project.provider_profile_id ?? '', providerProfiles, models),
+        ),
+      )
     } else {
       const preset = presets[0]
       const selection = presetAgentSelection(preset)
@@ -71,6 +88,7 @@ export function ProjectFormDialog({
       setSelectedAgentKeys(selection.agentKeys)
       setDefaultAgentKey(selection.defaultAgentKey)
       setProviderProfileId('')
+      setAgentModels({})
     }
     setNameError(false)
     setFormError(null)
@@ -84,7 +102,20 @@ export function ProjectFormDialog({
     setPresetKey(key)
     setSelectedAgentKeys(selection.agentKeys)
     setDefaultAgentKey(selection.defaultAgentKey)
+    setAgentModels((current) => pruneAgentModelsByRoles(current, selection.agentKeys))
     setFormError(null)
+  }
+
+  function handleProviderChange(id: string): void {
+    setProviderProfileId(id)
+    setAgentModels((current) =>
+      pruneAgentModelsByAvailable(current, roleModelOptions(id, providerProfiles, models)),
+    )
+    setFormError(null)
+  }
+
+  function handleRoleModelChange(key: string, model: string): void {
+    setAgentModels((current) => ({ ...current, [key]: model }))
   }
 
   function toggleAgent(key: string): void {
@@ -94,6 +125,7 @@ export function ProjectFormDialog({
       }
       const next = selectedAgentKeys.filter((item) => item !== key)
       setSelectedAgentKeys(next)
+      setAgentModels((current) => pruneAgentModelsByRoles(current, next))
       if (defaultAgentKey === key) {
         setDefaultAgentKey(next[0] ?? '')
       }
@@ -125,6 +157,7 @@ export function ProjectFormDialog({
       agent_keys: selectedAgentKeys,
       default_agent_key: defaultAgentKey || selectedAgentKeys[0],
       provider_profile_id: providerProfileId || null,
+      agent_models: compactAgentModels(agentModels),
     }
     try {
       const saved = project
@@ -232,7 +265,7 @@ export function ProjectFormDialog({
           <select
             id={`${formId}-provider`}
             value={providerProfileId}
-            onChange={(event) => setProviderProfileId(event.target.value)}
+            onChange={(event) => handleProviderChange(event.target.value)}
             className={cn(controlClassName, 'h-11 py-0')}
           >
             <option value="">{t('projects.create.providerDefault')}</option>
@@ -255,6 +288,46 @@ export function ProjectFormDialog({
           onToggle={toggleAgent}
           onDefaultChange={setDefaultAgentKey}
         />
+
+        <fieldset className="space-y-1.5">
+          <legend className="text-sm font-medium text-slate-200">
+            {t('projects.create.roleModelsLabel')}
+          </legend>
+          <p className="text-xs text-slate-400">{t('projects.create.roleModelsHint')}</p>
+          <div className="grid max-h-64 gap-1.5 overflow-y-auto rounded-xl border border-white/[0.14] bg-ink-950/40 p-2">
+            {selectedAgentKeys.map((key) => {
+              const selectId = `${formId}-role-model-${key}`
+              return (
+                <div key={key} className="flex flex-col gap-1 sm:flex-row sm:items-center">
+                  <label
+                    htmlFor={selectId}
+                    className="min-w-0 flex-1 truncate text-sm text-slate-300"
+                  >
+                    {agentName(agents, key)}
+                  </label>
+                  <select
+                    id={selectId}
+                    value={agentModels[key] ?? ''}
+                    onChange={(event) => handleRoleModelChange(key, event.target.value)}
+                    className={cn(controlClassName, 'h-9 py-0 text-sm')}
+                  >
+                    <option value="">{t('projects.create.roleModelAsDefault')}</option>
+                    {roleModelOptions(providerProfileId, providerProfiles, models).map(
+                      (model) => (
+                        <option key={model} value={model}>
+                          {model}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </div>
+              )
+            })}
+          </div>
+          {!providerProfileId ? (
+            <p className="text-xs text-slate-400">{t('projects.create.roleModelsNoProvider')}</p>
+          ) : null}
+        </fieldset>
 
         {formError ? (
           <p role="alert" className="text-sm text-red-300">

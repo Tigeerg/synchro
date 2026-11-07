@@ -190,6 +190,12 @@ export const ru = {
       agentsRequired: 'Выберите хотя бы одну роль.',
       defaultAgentLabel: 'Роль по умолчанию',
       defaultAgentHint: 'С этой ролью начинается новый диалог проекта.',
+      roleModelsLabel: 'Модели ролей',
+      roleModelsHint:
+        'Своя модель для каждой выбранной роли. «Как у проекта» — модель проекта по умолчанию.',
+      roleModelAsDefault: 'Как у проекта',
+      roleModelsNoProvider:
+        'Показываются глобальные модели, так как API-профиль проекта не выбран.',
       submit: 'Создать проект',
     },
     edit: {
@@ -216,6 +222,7 @@ export const ru = {
     apiDefault: 'Сервер по умолчанию',
     apiDefaultHint: 'Провайдер из настроек сервера',
     agentsTitle: 'Роли проекта',
+    roleModelDefault: 'как у проекта',
     skillsTitle: 'Инструменты проекта',
     skillsHint: 'Безопасные действия, которые роли могут выполнить по ходу диалога.',
     skillsEmpty: 'Роли проекта пока не используют инструменты.',

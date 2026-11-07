@@ -21,6 +21,7 @@ export function ProjectsPage(): JSX.Element {
     presets,
     agents,
     providerProfiles,
+    models,
     catalogLoading,
     catalogError,
     refreshCatalog,
@@ -168,6 +169,7 @@ export function ProjectsPage(): JSX.Element {
         presets={presets}
         agents={agents}
         providerProfiles={providerProfiles}
+        models={models}
         onClose={() => setCreateOpen(false)}
         onSaved={handleCreated}
       />

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { ProjectDetail } from '../../api/types'
 import { formatNumber } from '../../lib/format'
+import { agentName } from '../../lib/projects'
 import { resolveProjectSkills } from '../../lib/skills'
 import { providerKindKey } from '../../lib/providers'
 import { useWorkspace } from '../../workspace/WorkspaceContext'
@@ -83,6 +84,23 @@ export function ProjectOverview({ project, onEdit }: ProjectOverviewProps): JSX.
             agents={project.agents}
             defaultKey={project.default_agent_key}
           />
+          {project.agent_keys.length > 0 ? (
+            <ul className="mt-3 space-y-1 border-t border-white/[0.08] pt-2">
+              {project.agent_keys.map((key) => {
+                const model = project.agent_models?.[key]
+                return (
+                  <li key={key} className="flex items-baseline gap-2 text-xs">
+                    <span className="w-28 shrink-0 truncate font-medium text-slate-300">
+                      {agentName(project.agents, key)}
+                    </span>
+                    <span className="truncate text-slate-400" title={model}>
+                      {model ?? t('project.roleModelDefault')}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : null}
         </section>
 
         <section

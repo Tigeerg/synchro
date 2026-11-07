@@ -28,7 +28,14 @@ export function ProjectPage(): JSX.Element {
   const { t } = useTranslation()
   const { projectId } = useParams<{ projectId: string }>()
   const navigate = useNavigate()
-  const { defaultModel, refreshConversations, presets, agents, providerProfiles } = useWorkspace()
+  const {
+    defaultModel,
+    refreshConversations,
+    presets,
+    agents,
+    providerProfiles,
+    models,
+  } = useWorkspace()
   const { project, loading, error, reload, apply } = useProject(projectId)
   const conversations = useConversations({ ...EMPTY_FILTERS, projectId: projectId ?? '' })
   const [agentKey, setAgentKey] = useState('')
@@ -169,6 +176,7 @@ export function ProjectPage(): JSX.Element {
         presets={presets}
         agents={agents}
         providerProfiles={providerProfiles}
+        models={models}
         project={project}
         onClose={() => setEditOpen(false)}
         onSaved={(saved) => {
