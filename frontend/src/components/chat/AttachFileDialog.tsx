@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ExtractStatus } from '../../api/types'
+import { workspaceApi } from '../../api/endpoints'
+import { toUserMessage } from '../../api/errors'
 import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
 import { filterWorkspaceFiles } from '../../lib/attachments'
 import { formatFileSize } from '../../lib/workspaceFiles'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
-import { AlertIcon, CheckIcon, SearchIcon } from '../ui/Icons'
+import { AlertIcon, CheckIcon, PlusIcon, SearchIcon } from '../ui/Icons'
 import { Modal } from '../ui/Modal'
 import { Spinner } from '../ui/Spinner'
 import { cn } from '../../lib/cn'
@@ -22,6 +24,8 @@ interface AttachFileDialogProps {
   /** Attachment-scoped error (e.g. a duplicate) surfaced at the top of the dialog. */
   error: string | null
   onAttach: (fileId: string) => void
+  /** Upload a file straight into the conversation (works with or without a project). */
+  onUpload?: (file: File) => Promise<boolean>
 }
 
 export function AttachFileDialog({
@@ -32,14 +36,51 @@ export function AttachFileDialog({
   attachingId,
   error,
   onAttach,
+  onUpload,
 }: AttachFileDialogProps): JSX.Element | null {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [uploadedName, setUploadedName] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const project = useWorkspaceFiles(projectId ?? '')
   const { files, loading, error: loadError } = project
 
   const attachedSet = useMemo(() => new Set(attachedIds), [attachedIds])
   const filtered = useMemo(() => filterWorkspaceFiles(files, query), [files, query])
+
+  async function handleUploadFile(file: File): Promise<void> {
+    if (!projectId && !onUpload) {
+      return
+    }
+    setUploadError(null)
+    setUploadedName(null)
+    setQuery('')
+    setUploading(true)
+    try {
+      if (projectId) {
+        const uploaded = await workspaceApi.upload(projectId, file)
+        await project.reload()
+        setUploadedName(file.name)
+        onAttach(uploaded.id)
+      } else if (onUpload) {
+        const ok = await onUpload(file)
+        if (ok) {
+          setUploadedName(file.name)
+        } else {
+          setUploadError(t('attach.uploadError'))
+        }
+      }
+    } catch (caught) {
+      setUploadError(toUserMessage(caught))
+    } finally {
+      setUploading(false)
+      if (fileInputRef.current) {
+        fileInputRef.current.value = ''
+      }
+    }
+  }
 
   return (
     <Modal
@@ -50,6 +91,59 @@ export function AttachFileDialog({
       size="md"
     >
       <div className="space-y-3">
+        {projectId || onUpload ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="subtle"
+              size="sm"
+              icon={<PlusIcon className="h-4 w-4" />}
+              loading={uploading}
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              aria-label={t('attach.upload')}
+            >
+              {uploading ? t('attach.uploading') : t('attach.upload')}
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              className="hidden"
+              aria-label={t('attach.upload')}
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (file) {
+                  void handleUploadFile(file)
+                }
+              }}
+            />
+            {uploading ? (
+              <span className="text-sm text-content-muted" aria-busy="true">
+                {t('attach.uploading')}{' '}
+              </span>
+            ) : null}
+          </div>
+        ) : (
+          <p role="status" className="text-sm text-content-muted">
+            {t('attach.needProject')}
+          </p>
+        )}
+
+        {uploadError ? (
+          <p role="alert" className="text-sm text-red-300">
+            {uploadError}
+          </p>
+        ) : null}
+
+        {uploadedName ? (
+          <p
+            role="status"
+            className="flex items-center gap-2 rounded-xl border border-mint/25 bg-mint/10 px-3 py-2 text-sm text-mint-soft"
+          >
+            <CheckIcon className="h-4 w-4 shrink-0" />
+            {t('attach.uploadSuccess', { name: uploadedName })}
+          </p>
+        ) : null}
+
         <div className="relative">
           <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-content-muted" />
           <input

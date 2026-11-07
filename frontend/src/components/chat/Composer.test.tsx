@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render } from '@testing-library/react'
+import { fireEvent, render, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import type { QueuedMessage } from '../../hooks/useChatStream'
@@ -115,5 +115,89 @@ describe('Composer send queue', () => {
       />,
     )
     expect(getByRole('button', { name: 'Attach file' })).toBeDefined()
+  })
+})
+
+function makeFile(name: string): File {
+  return new File(['x'], name, { type: 'text/plain' })
+}
+
+describe('Composer drag & drop', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  function dropZone(container: HTMLElement): Element {
+    const zone = container.firstElementChild
+    if (!zone) {
+      throw new Error('composer wrapper not found')
+    }
+    return zone
+  }
+
+  it('uploads each dropped file when a project is attached', async () => {
+    const onUpload = vi.fn().mockResolvedValue(undefined)
+    const { container } = render(
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming={false}
+        canAttach
+        projectId="p1"
+        attachments={[]}
+        onUploadAttachment={onUpload}
+      />,
+    )
+    const first = makeFile('one.txt')
+    const second = makeFile('two.txt')
+    fireEvent.drop(dropZone(container), { dataTransfer: { files: [first, second] } })
+
+    await waitFor(() => expect(onUpload).toHaveBeenCalledTimes(2))
+    expect(onUpload).toHaveBeenNthCalledWith(1, first)
+    expect(onUpload).toHaveBeenNthCalledWith(2, second)
+  })
+
+  it('shows a need-project hint and does not upload without a project', () => {
+    const onUpload = vi.fn().mockResolvedValue(undefined)
+    const { container, getByRole, queryByRole } = render(
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming={false}
+        canAttach={false}
+        onUploadAttachment={onUpload}
+      />,
+    )
+    fireEvent.drop(dropZone(container), { dataTransfer: { files: [makeFile('one.txt')] } })
+
+    expect(getByRole('alert').textContent).toContain('Add the chat to a project first')
+    expect(onUpload).not.toHaveBeenCalled()
+    expect(queryByRole('button', { name: 'Attach file' })).toBeNull()
+  })
+
+  it('highlights the composer while dragging files over it', () => {
+    const { container } = render(
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming={false}
+        canAttach
+        projectId="p1"
+        attachments={[]}
+        onUploadAttachment={vi.fn().mockResolvedValue(undefined)}
+      />,
+    )
+    const box = container.querySelector<HTMLElement>('[aria-busy]')
+    if (!box) {
+      throw new Error('composer box not found')
+    }
+    fireEvent.dragEnter(dropZone(container), { dataTransfer: { types: ['Files'] } })
+    expect(box.className).toContain('border-accent')
   })
 })

@@ -13,6 +13,7 @@ export interface ConversationAttachmentsState {
   /** Attachment id currently being removed, or null. */
   detachingId: string | null
   attach: (fileId: string) => Promise<boolean>
+  upload: (file: File) => Promise<boolean>
   detach: (attachmentId: string) => Promise<boolean>
   reload: () => Promise<void>
   clearError: () => void
@@ -87,6 +88,29 @@ export function useConversationAttachments(
     [conversationId],
   )
 
+  const upload = useCallback(
+    async (file: File): Promise<boolean> => {
+      if (!conversationId) {
+        return false
+      }
+      setError(null)
+      setAttachingId(`upload:${file.name}`)
+      try {
+        const created = await attachmentsApi.upload(conversationId, file)
+        setAttachments((current) =>
+          current.some((item) => item.id === created.id) ? current : [...current, created],
+        )
+        return true
+      } catch (caught) {
+        setError(toUserMessage(caught))
+        return false
+      } finally {
+        setAttachingId(null)
+      }
+    },
+    [conversationId],
+  )
+
   const detach = useCallback(
     async (attachmentId: string): Promise<boolean> => {
       if (!conversationId) {
@@ -120,6 +144,7 @@ export function useConversationAttachments(
     attachingId,
     detachingId,
     attach,
+    upload,
     detach,
     reload,
     clearError,

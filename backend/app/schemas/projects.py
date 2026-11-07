@@ -133,6 +133,7 @@ class ProjectRead(BaseModel):
     name: str
     description: str | None
     color: str | None = None
+    is_system: bool = False
     preset_key: str
     default_agent_key: str
     agent_keys: list[str]

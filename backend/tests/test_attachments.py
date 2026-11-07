@@ -4,8 +4,10 @@ import uuid
 
 import httpx
 import pytest
+from sqlalchemy import func, select
 
 from app.models.chat import Conversation
+from app.models.project import Project
 from app.models.workspace import WorkspaceFile
 from app.services.chat import build_attachments_context
 from tests.conftest import register_second_user
@@ -140,7 +142,11 @@ async def test_foreign_user_file_is_404(client: httpx.AsyncClient, owner: dict, 
     assert response.status_code == 404
 
 
-async def test_chat_without_project_is_409(client: httpx.AsyncClient, owner: dict, ws: str) -> None:
+async def test_chat_without_project_rejects_foreign_file(
+    client: httpx.AsyncClient, owner: dict, ws: str
+) -> None:
+    # A file from a regular project is not hostable by a no-project chat: its
+    # attachments live under the hidden system project, so the file is foreign.
     project = await create_project(client, owner["headers"])
     file_row = await upload(client, owner["headers"], project["id"])
     plain = await client.post(
@@ -149,7 +155,7 @@ async def test_chat_without_project_is_409(client: httpx.AsyncClient, owner: dic
     assert plain.status_code == 201
 
     response = await attach(client, owner["headers"], plain.json()["id"], file_row["id"])
-    assert response.status_code == 409
+    assert response.status_code == 404
 
 
 async def test_duplicate_attachment_is_409(client: httpx.AsyncClient, owner: dict, ws: str) -> None:
@@ -272,3 +278,119 @@ async def test_project_mode_create_default_update_and_reject(
         f"/api/v1/projects/{code['id']}", json={"mode": "invalid"}, headers=owner["headers"]
     )
     assert bad_update.status_code == 422
+
+
+async def upload_attachment(
+    client: httpx.AsyncClient, headers: dict, conv_id: str, name: str = FILE_NAME
+) -> httpx.Response:
+    files = {"file": (name, TEXT_BYTES, "text/plain")}
+    return await client.post(
+        f"/api/v1/conversations/{conv_id}/attachments/upload", files=files, headers=headers
+    )
+
+
+async def _system_project_count(app) -> int:
+    async with app.state.db.session_factory() as session:
+        return (
+            await session.scalar(select(func.count(Project.id)).where(Project.is_system.is_(True)))
+            or 0
+        )
+
+
+async def _system_project_id(app) -> uuid.UUID:
+    async with app.state.db.session_factory() as session:
+        project = await session.scalar(select(Project).where(Project.is_system.is_(True)))
+        assert project is not None
+        return project.id
+
+
+async def _new_plain_chat(client: httpx.AsyncClient, headers: dict) -> dict:
+    response = await client.post(
+        "/api/v1/conversations", json={"model": "test-model"}, headers=headers
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def test_upload_chat_without_project_uses_system_project(
+    client: httpx.AsyncClient, owner: dict, ws: str, app
+) -> None:
+    chat = await _new_plain_chat(client, owner["headers"])
+
+    created = await upload_attachment(client, owner["headers"], chat["id"])
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["name"] == FILE_NAME
+
+    # The file must live under the hidden system project.
+    sys_project_id = await _system_project_id(app)
+    async with app.state.db.session_factory() as session:
+        file_row = await session.get(WorkspaceFile, uuid.UUID(body["file_id"]))
+        assert file_row is not None
+        assert file_row.project_id == sys_project_id
+
+    # A second upload reuses the same system project, never creating a second one.
+    second = await upload_attachment(client, owner["headers"], chat["id"], "second.txt")
+    assert second.status_code == 201, second.text
+    assert (await _system_project_count(app)) == 1
+
+    # The attachment is listed for the no-project chat.
+    listed = await client.get(
+        f"/api/v1/conversations/{chat['id']}/attachments", headers=owner["headers"]
+    )
+    assert listed.status_code == 200
+    assert {item["id"] for item in listed.json()["items"]} == {body["id"], second.json()["id"]}
+
+
+async def test_attach_chat_without_project_system_ok_foreign_404(
+    client: httpx.AsyncClient, owner: dict, ws: str, app
+) -> None:
+    # Seed the system project and obtain its id, then add a file directly to it.
+    seed_chat = await _new_plain_chat(client, owner["headers"])
+    await upload_attachment(client, owner["headers"], seed_chat["id"])
+    sys_project_id = await _system_project_id(app)
+    sys_file = await upload(client, owner["headers"], str(sys_project_id), "sys.txt")
+
+    chat = await _new_plain_chat(client, owner["headers"])
+    ok = await attach(client, owner["headers"], chat["id"], sys_file["id"])
+    assert ok.status_code == 201, ok.text
+
+    # A file from a regular (non-system) project is not allowed in a no-project chat.
+    regular = await create_project(client, owner["headers"])
+    foreign_file = await upload(client, owner["headers"], regular["id"], "foreign.txt")
+    bad = await attach(client, owner["headers"], chat["id"], foreign_file["id"])
+    assert bad.status_code == 404
+
+
+async def test_system_project_hidden_from_projects_list(
+    client: httpx.AsyncClient, owner: dict, ws: str, app
+) -> None:
+    chat = await _new_plain_chat(client, owner["headers"])
+    await upload_attachment(client, owner["headers"], chat["id"])
+    assert (await _system_project_count(app)) == 1
+
+    projects = await client.get("/api/v1/projects", headers=owner["headers"])
+    assert projects.status_code == 200
+    items = projects.json()["items"]
+    assert all(project["name"] != "Вложения" for project in items)
+    assert all(not project["is_system"] for project in items)
+
+
+async def test_upload_chat_with_project_uses_project(
+    client: httpx.AsyncClient, owner: dict, ws: str
+) -> None:
+    project = await create_project(client, owner["headers"])
+    conversation = await create_project_conversation(client, owner["headers"], project["id"])
+
+    created = await upload_attachment(client, owner["headers"], conversation["id"])
+    assert created.status_code == 201, created.text
+    attachment = await attach(
+        client, owner["headers"], conversation["id"], created.json()["file_id"]
+    )
+    assert attachment.status_code == 409  # already attached by the upload endpoint
+
+    listed = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/attachments", headers=owner["headers"]
+    )
+    assert listed.status_code == 200
+    assert len(listed.json()["items"]) == 1

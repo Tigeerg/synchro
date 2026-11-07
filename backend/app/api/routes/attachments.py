@@ -2,14 +2,24 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_session
+from app.api.deps import get_app_settings, get_current_user, get_session
+from app.core.config import Settings
 from app.models.user import User
 from app.schemas.attachment import AttachmentCreate, AttachmentList, AttachmentRead
-from app.services.attachments import attach_file, detach_attachment, list_attachments
+from app.services.attachments import (
+    attach_file,
+    detach_attachment,
+    get_or_create_attachments_project,
+    list_attachments,
+)
 from app.services.conversations import get_owned_conversation
+from app.services.document_extract import is_extractable
+from app.services.projects import get_owned_project
+from app.services.workspace import create_file
+from app.services.workspace_extract import auto_extract
 
 router = APIRouter(prefix="/conversations", tags=["attachments"])
 
@@ -33,6 +43,42 @@ async def post_attachment(
 ) -> AttachmentRead:
     conversation = await get_owned_conversation(session, user, conversation_id)
     return await attach_file(session, user, conversation, payload.file_id)
+
+
+@router.post(
+    "/{conversation_id}/attachments/upload", response_model=AttachmentRead, status_code=201
+)
+async def upload_attachment(
+    request: Request,
+    conversation_id: uuid.UUID,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    background_tasks: BackgroundTasks = BackgroundTasks,
+) -> AttachmentRead:
+    # Upload lands in the chat's project, or in the hidden system project when
+    # the chat has no project, then the file is attached to the chat.
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    if conversation.project_id is None:
+        project = await get_or_create_attachments_project(session, settings, user)
+    else:
+        project = await get_owned_project(session, user, conversation.project_id)
+    row = await create_file(
+        session,
+        user,
+        project,
+        settings,
+        file,
+        file.filename or "",
+        file.content_type,
+        None,
+    )
+    if is_extractable(row.name):
+        background_tasks.add_task(
+            auto_extract, request.app.state.db, settings, user.id, project.id, row.id
+        )
+    return await attach_file(session, user, conversation, row.id, settings)
 
 
 @router.delete("/{conversation_id}/attachments/{attachment_id}", status_code=204)

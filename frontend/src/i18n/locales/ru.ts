@@ -517,6 +517,13 @@ export const ru = {
     chipsLabel: 'Прикреплённые файлы',
     detachAria: 'Открепить «{{name}}»',
     downloadAria: 'Скачать «{{name}}»',
+    upload: 'Загрузить файл',
+    uploading: 'Загрузка…',
+    uploadSuccess: '«{{name}}» загружен и прикреплён',
+    uploadError: 'Не удалось загрузить файл',
+    dropHint: 'Перетащите файлы сюда',
+    dropActive: 'Отпустите, чтобы прикрепить',
+    needProject: 'Сначала добавьте чат в проект',
     dialog: {
       title: 'Прикрепить файл',
       description: 'Выберите файл из проекта. Пока текст извлекается, отправка доступна.',

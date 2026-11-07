@@ -137,6 +137,7 @@ def project_to_read(project: Project, conversation_count: int) -> ProjectRead:
         name=project.name,
         description=project.description,
         color=project.color,
+        is_system=project.is_system,
         preset_key=project.preset_key,
         default_agent_key=project.default_agent_key,
         agent_keys=list(project.agent_keys),
@@ -246,7 +247,7 @@ async def list_projects(session: AsyncSession, user: User) -> list[ProjectRead]:
     rows = (
         await session.execute(
             select(Project, count_subquery.label("conversation_count"))
-            .where(Project.user_id == user.id)
+            .where(Project.user_id == user.id, Project.is_system.is_(False))
             .order_by(Project.updated_at.desc(), Project.created_at.desc())
         )
     ).all()

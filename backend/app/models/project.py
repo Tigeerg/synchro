@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, ForeignKey, Index, String, Text
+from sqlalchemy import JSON, Boolean, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -26,6 +26,11 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         String(16), nullable=False, default="files", server_default="files"
     )
     color: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Hidden system project (e.g. "Вложения" for chats without a project). It is
+    # created and managed internally and excluded from user-facing project lists.
+    is_system: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     preset_key: Mapped[str] = mapped_column(String(64), nullable=False)
     default_agent_key: Mapped[str] = mapped_column(String(64), nullable=False)
     agent_keys: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)

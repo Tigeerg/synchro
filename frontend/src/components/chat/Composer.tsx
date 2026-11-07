@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AttachmentRead } from '../../api/types'
 import type { QueuedMessage } from '../../hooks/useChatStream'
@@ -34,6 +34,11 @@ interface ComposerProps {
   onAttach?: (fileId: string) => void
   onDetach?: (attachmentId: string) => void
   onDownloadAttachment?: (attachment: AttachmentRead) => void
+  /** Uploads a File to the project and attaches it. If absent (or no project), drag & drop is rejected. */
+  onUploadAttachment?: (file: File) => Promise<boolean>
+  /** Upload-scoped error surfaced above the composer (e.g. a failed drop upload). */
+  attachUploadError?: string | null
+  onClearUploadError?: () => void
 }
 
 const MAX_TEXTAREA_HEIGHT = 200
@@ -61,10 +66,17 @@ export function Composer({
   onAttach,
   onDetach,
   onDownloadAttachment,
+  onUploadAttachment,
+  attachUploadError = null,
+  onClearUploadError,
 }: ComposerProps): JSX.Element {
   const { t } = useTranslation()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [attachOpen, setAttachOpen] = useState(false)
+  const [dragActive, setDragActive] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [dropError, setDropError] = useState<string | null>(null)
+  const dragDepthRef = useRef(0)
   const canSend = Boolean(value.trim()) && !disabled && !listening
   const micLabel = !micSupported
     ? t('flow.voice.micUnsupported')
@@ -96,8 +108,64 @@ export function Composer({
     }
   }
 
+  function handleDragOver(event: DragEvent<HTMLDivElement>): void {
+    // Must preventDefault on dragover so the browser allows a drop.
+    event.preventDefault()
+  }
+
+  function handleDragEnter(event: DragEvent<HTMLDivElement>): void {
+    event.preventDefault()
+    dragDepthRef.current += 1
+    setDragActive(true)
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>): void {
+    event.preventDefault()
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0) {
+      setDragActive(false)
+    }
+  }
+
+  function handleFileDrop(files: FileList | null): void {
+    if (!files || files.length === 0) {
+      return
+    }
+    if (!canAttach || !onUploadAttachment) {
+      setDropError(t('attach.needProject'))
+      return
+    }
+    setDropError(null)
+    if (onClearUploadError) {
+      onClearUploadError()
+    }
+    setUploading(true)
+    void (async () => {
+      try {
+        for (const file of Array.from(files)) {
+          await onUploadAttachment(file)
+        }
+      } finally {
+        setUploading(false)
+      }
+    })()
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>): void {
+    event.preventDefault()
+    dragDepthRef.current = 0
+    setDragActive(false)
+    handleFileDrop(event.dataTransfer.files)
+  }
+
   return (
-    <div className="border-t border-line bg-gradient-to-t from-app via-app/95 to-app/70">
+    <div
+      className="border-t border-line bg-gradient-to-t from-app via-app/95 to-app/70"
+      onDragOver={handleDragOver}
+      onDragEnter={handleDragEnter}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <form
         className="mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6"
         onSubmit={(event) => {
@@ -115,7 +183,29 @@ export function Composer({
             {micError}
           </p>
         ) : null}
-        <div className="rounded-2xl border border-line bg-surface/90 p-1.5 shadow-[0_18px_50px_-30px_rgba(0,0,0,0.9)] transition-colors focus-within:border-accent/40">
+        {dropError ? (
+          <p
+            role="alert"
+            className="mb-2 rounded-xl border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-xs leading-5 text-amber-100"
+          >
+            {dropError}
+          </p>
+        ) : null}
+        {attachUploadError ? (
+          <p
+            role="alert"
+            className="mb-2 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs leading-5 text-red-200"
+          >
+            {attachUploadError}
+          </p>
+        ) : null}
+        <div
+          className={cn(
+            'rounded-2xl border border-line bg-surface/90 p-1.5 shadow-[0_18px_50px_-30px_rgba(0,0,0,0.9)] transition-colors focus-within:border-accent/40',
+            dragActive && 'border-accent bg-accent/[0.06]',
+          )}
+          aria-busy={uploading}
+        >
           <label htmlFor="composer" className="sr-only">
             {t('composer.label')}
           </label>
@@ -232,6 +322,7 @@ export function Composer({
           attachingId={attachingId}
           error={attachmentsError}
           onAttach={onAttach ?? (() => {})}
+          onUpload={onUploadAttachment}
         />
       ) : null}
     </div>

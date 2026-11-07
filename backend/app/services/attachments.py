@@ -6,12 +6,21 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.catalog.loader import get_preset
+from app.core.config import Settings
 from app.models.attachment import ConversationAttachment
 from app.models.chat import Conversation
+from app.models.project import Project
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.attachment import AttachmentRead, normalize_extract_status
 from app.services.errors import ConflictError, NotFoundError
+
+# Hidden system project that hosts attachments for chats without a project. It is
+# created on first use, excluded from project lists, and never shown to the user.
+_SYSTEM_PROJECT_NAME = "Вложения"
+_SYSTEM_PROJECT_DESCRIPTION = "Системный проект для вложений чатов без проекта"
+_SYSTEM_PRESET_KEY = "personal_assistant"
 
 
 def _to_read(attachment: ConversationAttachment, file_row: WorkspaceFile) -> AttachmentRead:
@@ -43,19 +52,65 @@ async def list_attachments(
     return [_to_read(attachment, file_row) for attachment, file_row in rows]
 
 
-async def attach_file(
-    session: AsyncSession, user: User, conversation: Conversation, file_id: uuid.UUID
-) -> AttachmentRead:
-    # A chat not bound to a project cannot host attachments.
-    if conversation.project_id is None:
-        raise ConflictError("a conversation without a project cannot have attachments")
+async def get_or_create_attachments_project(
+    session: AsyncSession, settings: Settings | None, user: User
+) -> Project:
+    """Return the user's hidden 'Вложения' system project, creating it once."""
+    existing = await session.scalar(
+        select(Project).where(Project.user_id == user.id, Project.is_system.is_(True))
+    )
+    if existing is not None:
+        return existing
 
-    # The file must belong to the user and to the chat's project.
+    preset = get_preset(_SYSTEM_PRESET_KEY)
+    if preset is None:
+        raise RuntimeError(f"missing preset '{_SYSTEM_PRESET_KEY}' from the catalog")
+    keys = list(preset.default_agent_keys)
+    project = Project(
+        user_id=user.id,
+        name=_SYSTEM_PROJECT_NAME,
+        description=_SYSTEM_PROJECT_DESCRIPTION,
+        preset_key=preset.key,
+        default_agent_key=keys[0],
+        agent_keys=keys,
+        is_system=True,
+        mode="files",
+    )
+    session.add(project)
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        # A concurrent request may have created it first; reuse that row.
+        existing = await session.scalar(
+            select(Project).where(Project.user_id == user.id, Project.is_system.is_(True))
+        )
+        if existing is not None:
+            return existing
+        raise
+    await session.refresh(project)
+    return project
+
+
+async def attach_file(
+    session: AsyncSession,
+    user: User,
+    conversation: Conversation,
+    file_id: uuid.UUID,
+    settings: Settings | None = None,
+) -> AttachmentRead:
+    # A chat without a project hosts attachments under the hidden system project.
+    if conversation.project_id is None:
+        allowed_project_id = (await get_or_create_attachments_project(session, settings, user)).id
+    else:
+        allowed_project_id = conversation.project_id
+
+    # The file must belong to the user and to the scoping project.
     file_row = await session.scalar(
         select(WorkspaceFile).where(
             WorkspaceFile.id == file_id,
             WorkspaceFile.user_id == user.id,
-            WorkspaceFile.project_id == conversation.project_id,
+            WorkspaceFile.project_id == allowed_project_id,
         )
     )
     if file_row is None:

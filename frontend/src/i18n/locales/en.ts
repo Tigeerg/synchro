@@ -519,6 +519,13 @@ export const en: TranslationCatalog = {
     chipsLabel: 'Attached files',
     detachAria: 'Detach “{{name}}”',
     downloadAria: 'Download “{{name}}”',
+    upload: 'Upload file',
+    uploading: 'Uploading…',
+    uploadSuccess: '“{{name}}” uploaded and attached',
+    uploadError: 'Failed to upload the file',
+    dropHint: 'Drop files here',
+    dropActive: 'Release to attach',
+    needProject: 'Add the chat to a project first',
     dialog: {
       title: 'Attach a file',
       description: 'Pick a file from the project. You can send while its text is being extracted.',

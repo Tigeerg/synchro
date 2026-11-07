@@ -83,6 +83,7 @@ export function ChatPage(): JSX.Element {
     conversationCache,
   )
   const attachments = useConversationAttachments(conversationId)
+  const [attachUploadError, setAttachUploadError] = useState<string | null>(null)
   const chatTabs = useChatTabs(user?.id ?? null)
   const usage = useConversationUsage(conversationId, conversation?.message_count)
   const projectState = useProject(conversation?.project_id ?? undefined)
@@ -304,6 +305,7 @@ export function ChatPage(): JSX.Element {
     setDraft(conversationId && draftUserId ? readDraft(draftUserId, conversationId) : '')
     stream.reset()
     actions.clearActionError()
+    setAttachUploadError(null)
     setProjectOpen(false)
     setSettingsOpen(false)
     setOpenBranchId(null)
@@ -573,6 +575,18 @@ export function ChatPage(): JSX.Element {
     [conversation?.project_id],
   )
 
+  const handleUploadAttachment = useCallback(
+    async (file: File): Promise<boolean> => {
+      setAttachUploadError(null)
+      const ok = await attachments.upload(file)
+      if (!ok && attachments.error) {
+        setAttachUploadError(attachments.error)
+      }
+      return ok
+    },
+    [attachments, setAttachUploadError],
+  )
+
   if (!conversationId) {
     return <Navigate to="/" replace />
   }
@@ -711,7 +725,7 @@ export function ChatPage(): JSX.Element {
         listening={voice.listening}
         micError={voice.recognitionErrorKey ? t(voice.recognitionErrorKey) : null}
         onToggleMic={voice.toggleRecognition}
-        canAttach={conversation.project_id != null}
+        canAttach={conversation.mode !== 'flow'}
         projectId={conversation.project_id}
         attachments={attachments.attachments}
         attachingId={attachments.attachingId}
@@ -724,6 +738,9 @@ export function ChatPage(): JSX.Element {
           void attachments.detach(attachmentId)
         }}
         onDownloadAttachment={handleDownloadAttachment}
+        onUploadAttachment={handleUploadAttachment}
+        attachUploadError={attachUploadError}
+        onClearUploadError={() => setAttachUploadError(null)}
       />
 
       <ChatDialogs

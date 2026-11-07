@@ -372,6 +372,20 @@ export const attachmentsApi = {
       { method: 'DELETE' },
     )
   },
+
+  async upload(conversationId: string, file: File): Promise<AttachmentRead> {
+    // multipart/form-data: the browser sets the boundary, so do not set Content-Type.
+    const form = new FormData()
+    form.append('file', file)
+    const response = await authFetch(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/upload`,
+      { method: 'POST', body: form },
+    )
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return (await response.json()) as AttachmentRead
+  },
 }
 
 export const flowApi = {
