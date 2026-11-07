@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_owner_user, get_session
+from app.api.deps import get_app_settings, get_owner_user, get_session
+from app.core.config import Settings
 from app.models.user import User
 from app.schemas.analytics import AnalyticsResponse
+from app.schemas.diagnostics import DiagnosticsLogs, DiagnosticsSnapshot
 from app.services.analytics import get_analytics
+from app.services.diagnostics import build_bundle, build_snapshot, load_service_log
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -18,3 +22,35 @@ async def get_admin_analytics(
     session: AsyncSession = Depends(get_session),
 ) -> AnalyticsResponse:
     return await get_analytics(session, days)
+
+
+@router.get("/diagnostics", response_model=DiagnosticsSnapshot)
+async def get_admin_diagnostics(
+    user: User = Depends(get_owner_user),
+    settings: Settings = Depends(get_app_settings),
+) -> DiagnosticsSnapshot:
+    return build_snapshot(settings.diagnostics_dir, settings.diagnostics_stale_seconds)
+
+
+@router.get("/diagnostics/logs/{service}", response_model=DiagnosticsLogs)
+async def get_admin_diagnostics_logs(
+    service: str,
+    lines: int = Query(200, ge=10, le=1000),
+    user: User = Depends(get_owner_user),
+    settings: Settings = Depends(get_app_settings),
+) -> DiagnosticsLogs:
+    resolved, text = load_service_log(settings.diagnostics_dir, service, lines)
+    return DiagnosticsLogs(service=resolved, text=text)
+
+
+@router.get("/diagnostics/bundle")
+async def get_admin_diagnostics_bundle(
+    user: User = Depends(get_owner_user),
+    settings: Settings = Depends(get_app_settings),
+) -> Response:
+    data, filename = build_bundle(settings.diagnostics_dir, settings.diagnostics_stale_seconds)
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

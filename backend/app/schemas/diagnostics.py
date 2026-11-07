@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+
+class DiagnosticsMemory(BaseModel):
+    total_bytes: int
+    used_bytes: int
+    available_bytes: int
+    swap_total_bytes: int
+    swap_used_bytes: int
+
+
+class DiagnosticsDisk(BaseModel):
+    total_bytes: int
+    used_bytes: int
+    available_bytes: int
+    use_percent: str
+
+
+class DiagnosticsHost(BaseModel):
+    uptime_seconds: float
+    load: list[float]
+    memory: DiagnosticsMemory
+    disk: DiagnosticsDisk
+
+
+class DiagnosticsContainer(BaseModel):
+    name: str
+    cpu_percent: float
+    memory: str
+    state: str
+
+
+class DiagnosticsApp(BaseModel):
+    version: str
+    migration: str
+    provider: str
+
+
+class DiagnosticsDb(BaseModel):
+    size_bytes: int
+    users: int
+    conversations: int
+    messages: int
+
+
+class DiagnosticsSnapshot(BaseModel):
+    collected_at: str
+    stale: bool
+    host: DiagnosticsHost
+    containers: list[DiagnosticsContainer]
+    app: DiagnosticsApp
+    db: DiagnosticsDb
+
+
+class DiagnosticsLogs(BaseModel):
+    service: str
+    text: str

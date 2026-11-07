@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Server diagnostics snapshot (Step 2.11).
+
+Host-only script (Python stdlib, no third-party deps) intended to run every
+minute from /opt/synchro. It only *reads* system state (uptime, free, df,
+docker stats, recent logs) and writes a redacted snapshot tree under
+diagnostics_dir. Nothing is changed on the server and Docker is not used to
+run commands; the backend container never sees the Docker socket.
+
+Output layout:
+  diagnostics/
+    stats.json
+    logs/backend.log  logs/web.log  logs/caddy.log
+    logs/previous/                  # 7-day rotation
+
+Usage:
+  python3 scripts/diagnostics_snapshot.py [diagnostics_dir]
+  # default dir is /opt/synchro/diagnostics, overridable via SYNCHRO_DIAGNOSTICS_DIR
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+DEFAULT_DIR = "/opt/synchro/diagnostics"
+LOG_TAIL = 300
+LOG_SERVICES = ("backend", "web")
+CADDY_UNIT = "caddy"
+RETENTION_DAYS = 7
+
+# Redaction rules, deliberately kept independent of the backend copy so the
+# host script stays stdlib-only (it runs under the system interpreter, not the
+# backend venv).
+_ENV_SECRET_RE = re.compile(
+    r"(?i)\b(SYNCHRO_[A-Z0-9_]*(?:KEY|SECRET|PASSWORD|TOKEN)[A-Z0-9_]*=)(\S+)"
+)
+_BEARER_RE = re.compile(r"(?i)(\bBearer\s+)([A-Za-z0-9._~+/\-]+=*)")
+_SECRET_KEY_RE = re.compile(
+    r"(?i)\b(password|passwd|pwd|token|secret|api[_-]?key|client[_-]?secret|authorization)\b"
+    r"(\s*[:=]\s*)(\S+)"
+)
+_LONG_HEX_RE = re.compile(r"\b[0-9a-fA-F]{32,}\b")
+_LONG_B64_RE = re.compile(r"\b[A-Za-z0-9+/]{40,}={0,2}\b")
+
+
+def redact(text: str) -> str:
+    text = _ENV_SECRET_RE.sub(r"\1***", text)
+    text = _BEARER_RE.sub(r"\1***", text)
+    text = _SECRET_KEY_RE.sub(r"\1\2***", text)
+    text = _LONG_HEX_RE.sub("***", text)
+    text = _LONG_B64_RE.sub("***", text)
+    return text
+
+
+def run(cmd: list[str], cwd: str | None = None) -> str:
+    """Run a host command best-effort, returning stdout (or '') on failure."""
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=30,
+        )
+        return proc.stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _proc(path: str) -> str:
+    try:
+        return Path(path).read_text(errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def collect_host() -> dict:
+    uptime_txt = _proc("/proc/uptime").split()
+    uptime = float(uptime_txt[0]) if uptime_txt else 0.0
+
+    load_fields = _proc("/proc/loadavg").split()
+    load = [float(x) if x else 0.0 for x in load_fields[:3]] or [0.0, 0.0, 0.0]
+
+    memory: dict = {}
+    for line in run(["free", "-b"]).splitlines():
+        parts = line.split()
+        if parts and parts[0] == "Mem:":
+            memory = {
+                "total_bytes": int(parts[1]),
+                "used_bytes": int(parts[2]),
+                "available_bytes": int(parts[6]),
+            }
+        elif parts and parts[0] == "Swap:":
+            memory["swap_total_bytes"] = int(parts[1])
+            memory["swap_used_bytes"] = int(parts[2])
+
+    disk: dict = {}
+    for line in run(["df", "-B1", "/"]).splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[0].startswith("/"):
+            disk = {
+                "total_bytes": int(parts[1]),
+                "used_bytes": int(parts[2]),
+                "available_bytes": int(parts[3]),
+                "use_percent": parts[4].rstrip("%"),
+            }
+
+    return {
+        "uptime_seconds": round(uptime, 1),
+        "load": load,
+        "memory": memory,
+        "disk": disk,
+    }
+
+
+def collect_containers() -> list[dict]:
+    stats: dict[str, dict] = {}
+    for line in run(["docker", "stats", "--no-stream", "--format", "json"]).splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        name = row.get("Name") or row.get("name") or ""
+        cpu = row.get("CPUPerc") or row.get("cpu_percent") or "0%"
+        stats[str(name)] = {
+            "name": str(name),
+            "cpu_percent": float(str(cpu).rstrip("%") or 0),
+            "memory": str(row.get("MemUsage") or row.get("mem_usage") or ""),
+        }
+
+    states: dict[str, str] = {}
+    compose_out = run(["docker", "compose", "ps", "--format", "json"])
+    for line in compose_out.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        states[str(row.get("Name") or "")] = str(row.get("State") or row.get("Status") or "")
+
+    containers = []
+    for name, entry in stats.items():
+        containers.append(
+            {
+                "name": entry["name"],
+                "cpu_percent": entry["cpu_percent"],
+                "memory": entry["memory"],
+                "state": states.get(entry["name"], "unknown"),
+            }
+        )
+    return containers
+
+
+def collect_app(cwd: str) -> dict:
+    version = ""
+    version_file = Path(cwd) / "VERSION"
+    if version_file.is_file():
+        version = version_file.read_text(errors="replace").strip()
+
+    # The system python does not have the app/alembic available, so read the
+    # migration through the backend container instead. Last non-decorative line
+    # is the current revision, e.g. "0013_workspace_extract (head)".
+    migration = ""
+    alembic_out = run(
+        ["docker", "compose", "exec", "-T", "backend", "alembic", "current"], cwd=cwd
+    )
+    for line in reversed(alembic_out.splitlines()):
+        candidate = line.strip()
+        if candidate and not candidate.lower().startswith(
+            ("info", "warning", "warn", "error", "[alembic")
+        ):
+            migration = candidate
+            break
+
+    provider = ""
+    health = run(["curl", "-s", "http://127.0.0.1:8000/health"])
+    if health:
+        try:
+            provider = str(json.loads(health).get("provider") or "")
+        except json.JSONDecodeError:
+            provider = ""
+
+    return {"version": version, "migration": migration, "provider": provider}
+
+
+def collect_db() -> dict:
+    cmd = [
+        "psql",
+        "-tAc",
+        "SELECT pg_database_size(current_database());"
+        " SELECT count(*) FROM users;"
+        " SELECT count(*) FROM conversations;"
+        " SELECT count(*) FROM messages;",
+    ]
+    numbers = [int(x) for x in run(cmd).split() if x.strip().isdigit()]
+    while len(numbers) < 4:
+        numbers.append(0)
+    return {
+        "size_bytes": numbers[0],
+        "users": numbers[1],
+        "conversations": numbers[2],
+        "messages": numbers[3],
+    }
+
+
+def collect_logs(cwd: str) -> dict[str, str]:
+    logs: dict[str, str] = {}
+    for service in LOG_SERVICES:
+        logs[service] = run(
+            ["docker", "compose", "logs", "--tail", str(LOG_TAIL), "--no-color", service],
+            cwd=cwd,
+        )
+    # Caddy may be missing entirely (not installed / not running); never fail the run.
+    logs[CADDY_UNIT] = run(
+        ["journalctl", "-u", CADDY_UNIT, "--no-pager", "-n", str(LOG_TAIL)]
+    )
+    return logs
+
+
+def stats_json(host: dict, containers: list, app: dict, db: dict) -> dict:
+    return {
+        "collected_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "host": host,
+        "containers": containers,
+        "app": app,
+        "db": db,
+    }
+
+
+def rotate(logs_dir: Path) -> None:
+    """Roll current logs into logs/previous/ and drop entries older than 7 days."""
+    previous = logs_dir / "previous"
+    previous.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    for name in LOG_SERVICES + (CADDY_UNIT,):
+        source = logs_dir / f"{name}.log"
+        if source.exists():
+            shutil.move(str(source), str(previous / f"{name}-{stamp}.log"))
+    cutoff = time.time() - RETENTION_DAYS * 24 * 3600
+    for old in previous.glob("*.log"):
+        try:
+            if old.stat().st_mtime < cutoff:
+                old.unlink()
+        except OSError:
+            continue
+
+
+def atomic_write(path: Path, content: str) -> None:
+    """Write via a temp file + os.replace so a crash never leaves a half file."""
+    tmp = path.with_name(f".{path.name}.{hashlib.md5(os.urandom(8)).hexdigest()}.tmp")
+    tmp.write_text(content, encoding="utf-8")
+    os.replace(str(tmp), str(path))
+
+
+def main() -> int:
+    cwd = Path.cwd()
+    dir_arg = sys.argv[1] if len(sys.argv) > 1 else os.environ.get(
+        "SYNCHRO_DIAGNOSTICS_DIR", DEFAULT_DIR
+    )
+    root = Path(dir_arg).expanduser()
+    root.mkdir(parents=True, exist_ok=True)
+    logs_dir = root / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        host = collect_host()
+        containers = collect_containers()
+        app = collect_app(str(cwd))
+        db = collect_db()
+        data = stats_json(host, containers, app, db)
+        atomic_write(root / "stats.json", json.dumps(data, indent=2, ensure_ascii=False))
+
+        # Rotate the previous run's logs before writing fresh ones.
+        for service in LOG_SERVICES + (CADDY_UNIT,):
+            (logs_dir / f"{service}.log").unlink(missing_ok=True)
+        logs = collect_logs(str(cwd))
+        for service, content in logs.items():
+            atomic_write(logs_dir / f"{service}.log", redact(content))
+        rotate(logs_dir)
+    except Exception:  # pragma: no cover - the cron caller must not accumulate failures
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

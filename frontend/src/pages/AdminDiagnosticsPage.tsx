@@ -1,0 +1,382 @@
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
+import { adminApi } from '../api/endpoints'
+import { normalizeError, toUserMessage } from '../api/errors'
+import type { DiagnosticsLogService, DiagnosticsSnapshot } from '../api/types'
+import { useAuth } from '../auth/AuthContext'
+import { useShell } from '../components/layout/ShellContext'
+import { Button } from '../components/ui/Button'
+import { ActivityIcon, AlertIcon, ChevronLeftIcon, MenuIcon, RefreshIcon } from '../components/ui/Icons'
+import {
+  canSeeOwnerDiagnostics,
+  formatBytes,
+  formatLoadAverage,
+  formatPercent,
+  formatUptime,
+  isDiagnosticsStale,
+  LOG_SERVICES,
+} from '../lib/diagnostics'
+import { cn } from '../lib/cn'
+import { formatDateTime } from '../lib/format'
+
+const LOG_LINES = 200
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+interface CardProps {
+  label: string
+  value: string
+  hint?: string
+}
+
+function MetricCard({ label, value, hint }: CardProps): JSX.Element {
+  return (
+    <div className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-4">
+      <p className="text-xs text-slate-400">{label}</p>
+      <p className="mt-1 text-lg font-semibold tabular-nums text-slate-100">{value}</p>
+      {hint ? <p className="mt-0.5 text-[11px] text-slate-500">{hint}</p> : null}
+    </div>
+  )
+}
+
+interface InfoRowProps {
+  label: string
+  value?: string
+}
+
+function InfoRow({ label, value }: InfoRowProps): JSX.Element {
+  return (
+    <div className="flex items-center justify-between gap-3 py-1.5">
+      <span className="text-sm text-slate-400">{label}</span>
+      <span className="truncate text-sm font-medium tabular-nums text-slate-100">{value ?? '—'}</span>
+    </div>
+  )
+}
+
+export function AdminDiagnosticsPage(): JSX.Element {
+  const { t } = useTranslation()
+  const { user } = useAuth()
+  const { openSidebar } = useShell()
+
+  const [snap, setSnap] = useState<DiagnosticsSnapshot | null>(null)
+  const [snapLoading, setSnapLoading] = useState(true)
+  const [snapError, setSnapError] = useState<string | null>(null)
+
+  const [service, setService] = useState<DiagnosticsLogService>('backend')
+  const [logText, setLogText] = useState<string | null>(null)
+  const [logLoading, setLogLoading] = useState(false)
+  const [logError, setLogError] = useState<string | null>(null)
+
+  const [downloading, setDownloading] = useState(false)
+  const [bundleError, setBundleError] = useState<string | null>(null)
+
+  const isOwner = canSeeOwnerDiagnostics(user)
+
+  async function fetchSnapshot(): Promise<void> {
+    setSnapLoading(true)
+    setSnapError(null)
+    try {
+      setSnap(await adminApi.diagnostics())
+    } catch (reason: unknown) {
+      const normalized = normalizeError(reason)
+      setSnapError(normalized.status === 403 ? t('diagnostics.noAccessText') : toUserMessage(reason))
+    } finally {
+      setSnapLoading(false)
+    }
+  }
+
+  function fetchLogs(nextService: DiagnosticsLogService): void {
+    setLogLoading(true)
+    setLogError(null)
+    adminApi
+      .diagnosticsLogs(nextService, LOG_LINES)
+      .then((result) => setLogText(result.text))
+      .catch((reason: unknown) => {
+        setLogError(toUserMessage(reason))
+        setLogText(null)
+      })
+      .finally(() => setLogLoading(false))
+  }
+
+  useEffect(() => {
+    if (isOwner) {
+      void fetchSnapshot()
+    }
+    // Load once on mount; refresh happens through the explicit button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOwner])
+
+  useEffect(() => {
+    if (isOwner) {
+      fetchLogs(service)
+    }
+  }, [service, isOwner])
+
+  if (!isOwner) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-4">
+        <AlertIcon className="h-10 w-10 text-slate-500" />
+        <h1 className="text-lg font-semibold text-slate-100">{t('diagnostics.noAccessTitle')}</h1>
+        <p className="max-w-sm text-center text-sm text-slate-400">{t('diagnostics.noAccessText')}</p>
+        <Link
+          to="/"
+          className="mt-2 rounded-xl px-4 py-2 text-sm text-accent-soft hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {t('diagnostics.backToChats')}
+        </Link>
+      </div>
+    )
+  }
+
+  const stale = snap ? isDiagnosticsStale(snap, Date.now()) : false
+
+  function handleRefresh(): void {
+    void fetchSnapshot()
+    fetchLogs(service)
+  }
+
+  async function handleDownload(): Promise<void> {
+    setDownloading(true)
+    setBundleError(null)
+    try {
+      const blob = await adminApi.diagnosticsBundle()
+      const stamp = new Date().toISOString().slice(0, 10)
+      triggerBlobDownload(blob, `synchro-diagnostics-${stamp}.zip`)
+    } catch (reason: unknown) {
+      setBundleError(toUserMessage(reason))
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2.5 sm:px-5">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="lg:hidden"
+          onClick={openSidebar}
+          aria-label={t('common.openChats')}
+        >
+          <MenuIcon />
+        </Button>
+        <Link
+          to="/"
+          className="inline-flex h-9 items-center gap-1 rounded-xl px-2 text-sm text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          <ChevronLeftIcon className="h-4 w-4" />
+          {t('diagnostics.backToChats')}
+        </Link>
+        <h1 className="text-base font-semibold text-slate-100">{t('diagnostics.title')}</h1>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-4xl space-y-4 px-3 py-5 sm:px-6 sm:py-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <ActivityIcon className="h-6 w-6 text-accent-soft" />
+              <div>
+                <h2 className="text-lg font-semibold text-slate-50">{t('diagnostics.title')}</h2>
+                <p className="mt-1 text-sm text-slate-400">{t('diagnostics.description')}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" size="sm" onClick={handleRefresh}>
+                <RefreshIcon className="h-4 w-4" />
+                {t('diagnostics.refresh')}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                loading={downloading}
+                icon={<span aria-hidden="true">↓</span>}
+                onClick={() => void handleDownload()}
+              >
+                {downloading ? t('diagnostics.downloading') : t('diagnostics.downloadPackage')}
+              </Button>
+            </div>
+          </div>
+
+          {stale ? (
+            <div
+              role="alert"
+              className="rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+            >
+              <span className="font-medium">{t('diagnostics.stale')}</span>
+              {snap ? ` · ${t('diagnostics.collectedAt', { time: formatDateTime(snap.collected_at) })}` : null}
+            </div>
+          ) : null}
+
+          {bundleError ? (
+            <div role="alert" className="rounded-2xl border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-200">
+              {t('diagnostics.downloadError')}: {bundleError}
+            </div>
+          ) : null}
+
+          {snapLoading && snap == null ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5" role="status" aria-label={t('diagnostics.loading')}>
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={i} className="h-24 animate-pulse rounded-2xl border border-white/[0.08] bg-white/[0.04]" />
+                ))}
+              </div>
+              <p className="py-2 text-center text-sm text-slate-400">{t('diagnostics.loading')}</p>
+            </div>
+          ) : snapError ? (
+            <div role="alert" className="rounded-2xl border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-200">
+              <p className="font-medium">{t('diagnostics.errorTitle')}</p>
+              <p className="mt-1 text-sm">{snapError}</p>
+            </div>
+          ) : snap ? (
+            <div className="space-y-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+                <MetricCard
+                  label={t('diagnostics.cardLoad')}
+                  value={formatLoadAverage(snap.host.load)}
+                  hint={formatDateTime(snap.collected_at)}
+                />
+                <MetricCard
+                  label={t('diagnostics.cardMemory')}
+                  value={formatBytes(snap.host.memory.used_bytes)}
+                  hint={t('diagnostics.sizeOf', {
+                    total: formatBytes(snap.host.memory.total_bytes),
+                    percent: formatPercent(snap.host.memory.used_bytes, snap.host.memory.total_bytes),
+                  })}
+                />
+                <MetricCard
+                  label={t('diagnostics.cardSwap')}
+                  value={formatBytes(snap.host.memory.swap_used_bytes)}
+                  hint={formatBytes(snap.host.memory.swap_total_bytes)}
+                />
+                <MetricCard
+                  label={t('diagnostics.cardDisk')}
+                  value={formatBytes(snap.host.disk.used_bytes)}
+                  hint={t('diagnostics.sizeOf', {
+                    total: formatBytes(snap.host.disk.total_bytes),
+                    percent: formatPercent(snap.host.disk.used_bytes, snap.host.disk.total_bytes),
+                  })}
+                />
+                <MetricCard label={t('diagnostics.cardUptime')} value={formatUptime(snap.host.uptime_seconds)} />
+              </div>
+
+              <section aria-labelledby="diagnostics-containers" className="rounded-2xl border border-white/[0.14] bg-white/[0.05]">
+                <h3 id="diagnostics-containers" className="border-b border-white/[0.08] px-4 py-3 text-sm font-semibold text-slate-100">
+                  {t('diagnostics.containersTitle')}
+                </h3>
+                {snap.containers.length === 0 ? (
+                  <p className="px-4 py-5 text-sm text-slate-400">{t('diagnostics.containersEmpty')}</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[520px] text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-white/[0.08] text-[11px] uppercase tracking-wide text-slate-500">
+                          <th scope="col" className="px-4 py-2 font-medium">{t('diagnostics.colName')}</th>
+                          <th scope="col" className="px-4 py-2 text-right font-medium">{t('diagnostics.colCpu')}</th>
+                          <th scope="col" className="px-4 py-2 text-right font-medium">{t('diagnostics.colMemory')}</th>
+                          <th scope="col" className="px-4 py-2 text-right font-medium">{t('diagnostics.colState')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {snap.containers.map((container) => (
+                          <tr key={container.name} className="border-b border-white/[0.05] last:border-0">
+                            <td className="px-4 py-2.5 font-medium text-slate-200">{container.name}</td>
+                            <td className="px-4 py-2.5 text-right tabular-nums text-slate-300">
+                              {Number.isFinite(container.cpu_percent) ? `${container.cpu_percent.toFixed(1)}%` : '—'}
+                            </td>
+                            <td className="px-4 py-2.5 text-right tabular-nums text-slate-300">{container.memory || '—'}</td>
+                            <td className="px-4 py-2.5 text-right text-slate-300">{container.state || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <section aria-labelledby="diagnostics-app" className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-4">
+                  <h3 id="diagnostics-app" className="text-sm font-semibold text-slate-100">{t('diagnostics.appTitle')}</h3>
+                  <div className="mt-2 divide-y divide-white/[0.06]">
+                    <InfoRow label={t('diagnostics.appVersion')} value={snap.app.version} />
+                    <InfoRow label={t('diagnostics.appMigration')} value={snap.app.migration} />
+                    <InfoRow label={t('diagnostics.appProvider')} value={snap.app.provider} />
+                  </div>
+                </section>
+
+                <section aria-labelledby="diagnostics-db" className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-4">
+                  <h3 id="diagnostics-db" className="text-sm font-semibold text-slate-100">{t('diagnostics.dbTitle')}</h3>
+                  <div className="mt-2 divide-y divide-white/[0.06]">
+                    <InfoRow label={t('diagnostics.dbSize')} value={formatBytes(snap.db.size_bytes)} />
+                    <InfoRow label={t('diagnostics.dbUsers')} value={String(snap.db.users)} />
+                    <InfoRow label={t('diagnostics.dbConversations')} value={String(snap.db.conversations)} />
+                    <InfoRow label={t('diagnostics.dbMessages')} value={String(snap.db.messages)} />
+                  </div>
+                </section>
+              </div>
+
+              <section aria-labelledby="diagnostics-logs" className="rounded-2xl border border-white/[0.14] bg-white/[0.05]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3">
+                  <h3 id="diagnostics-logs" className="text-sm font-semibold text-slate-100">{t('diagnostics.logsTitle')}</h3>
+                  <div
+                    role="tablist"
+                    aria-label={t('diagnostics.logsTitle')}
+                    className="flex rounded-xl border border-white/[0.14] p-0.5"
+                  >
+                    {LOG_SERVICES.map((value) => {
+                      const active = value === service
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setService(value)}
+                          className={cn(
+                            'rounded-[10px] px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                            active ? 'bg-accent/[0.14] text-slate-50' : 'text-slate-400 hover:text-slate-200',
+                          )}
+                        >
+                          {t(`diagnostics.service${cap(value)}`)}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+                {logLoading ? (
+                  <p className="px-4 py-5 text-sm text-slate-400">{t('diagnostics.logsLoading')}</p>
+                ) : logError ? (
+                  <p role="alert" className="px-4 py-5 text-sm text-red-200">
+                    {t('diagnostics.logsError')}: {logError}
+                  </p>
+                ) : logText ? (
+                  <pre className="max-h-80 overflow-auto whitespace-pre break-normal px-4 py-3 font-mono text-xs leading-relaxed text-slate-300">
+                    {logText}
+                  </pre>
+                ) : (
+                  <p className="px-4 py-5 text-sm text-slate-400">{t('diagnostics.logsEmpty')}</p>
+                )}
+              </section>
+            </div>
+          ) : (
+            <p className="py-8 text-center text-sm text-slate-400">{t('diagnostics.loading')}</p>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function cap(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1)
+}

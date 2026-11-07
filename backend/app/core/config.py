@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.16.0"
+    version: str = "0.17.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -97,6 +97,13 @@ class Settings(BaseSettings):
     archive_max_ratio: float = 100.0
     extract_mem_limit: int = 2 * 1024 * 1024 * 1024  # 2 GiB address space
     extract_fsize_limit: int = 2 * 1024 * 1024 * 1024  # 2 GiB max written file
+
+    # Server diagnostics (Step 2.11). The diagnostics_dir points at the read-only
+    # directory filled by scripts/diagnostics_snapshot.py; in Docker it is mounted
+    # as /data/diagnostics. A snapshot older than diagnostics_stale_seconds is
+    # reported as stale in the API and the UI.
+    diagnostics_dir: str = "./diagnostics"
+    diagnostics_stale_seconds: int = 120
 
     @field_validator("cors_origins", mode="before")
     @classmethod

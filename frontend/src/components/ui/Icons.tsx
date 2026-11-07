@@ -351,3 +351,11 @@ export function ArrowUpRightIcon(props: IconProps): JSX.Element {
     </IconBase>
   )
 }
+
+export function ActivityIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M3 12h4l2.5-7 5 14 2.5-7h4" />
+    </IconBase>
+  )
+}

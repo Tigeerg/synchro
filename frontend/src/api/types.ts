@@ -510,3 +510,60 @@ export interface AnalyticsResponse {
   models: AnalyticsModel[]
   daily: AnalyticsDaily[]
 }
+
+export type DiagnosticsLogService = 'backend' | 'web' | 'caddy'
+
+export interface DiagnosticsMemoryStats {
+  total_bytes: number
+  used_bytes: number
+  /** Bytes the backend reports as currently available, when provided. */
+  available_bytes?: number
+  swap_total_bytes: number
+  swap_used_bytes: number
+}
+
+export interface DiagnosticsDiskStats {
+  total_bytes: number
+  used_bytes: number
+  /** Bytes the backend reports as currently available, when provided. */
+  available_bytes?: number
+  /** Backend-reported usage share (0..100), when provided. */
+  use_percent?: number
+}
+
+export interface DiagnosticsContainer {
+  name: string
+  cpu_percent: number
+  memory: string
+  state: string
+}
+
+export interface DiagnosticsSnapshot {
+  collected_at: string
+  /** Snapshot older than ~2 minutes: the data may no longer reflect the server. */
+  stale: boolean
+  host: {
+    uptime_seconds: number
+    /** 1 / 5 / 15 minute load averages. */
+    load: [number, number, number]
+    memory: DiagnosticsMemoryStats
+    disk: DiagnosticsDiskStats
+  }
+  containers: DiagnosticsContainer[]
+  app: {
+    version: string
+    migration: string
+    provider: string
+  }
+  db: {
+    size_bytes: number
+    users: number
+    conversations: number
+    messages: number
+  }
+}
+
+export interface DiagnosticsLog {
+  service: DiagnosticsLogService
+  text: string
+}

@@ -46,8 +46,10 @@ services:
       SYNCHRO_MEMORY_SUMMARIZE_AFTER: "8"
       SYNCHRO_MEMORY_AUTO_SUMMARY: "true"
       SYNCHRO_WORKSPACE_DIR: /data/workspace
+      SYNCHRO_DIAGNOSTICS_DIR: /data/diagnostics
     volumes:
       - workspace_data:/data/workspace
+      - ./diagnostics:/data/diagnostics:ro
     depends_on:
       db:
         condition: service_healthy

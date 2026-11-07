@@ -4,6 +4,9 @@ import type {
   AgentList,
   AnalyticsResponse,
   AuthResponse,
+  DiagnosticsLog,
+  DiagnosticsLogService,
+  DiagnosticsSnapshot,
   Conversation,
   ConversationList,
   ConversationUsage,
@@ -447,5 +450,29 @@ export const devicesApi = {
 export const adminApi = {
   analytics(days: number, signal?: AbortSignal): Promise<AnalyticsResponse> {
     return request<AnalyticsResponse>(`/admin/analytics?days=${days}`, signalInit(signal))
+  },
+
+  diagnostics(signal?: AbortSignal): Promise<DiagnosticsSnapshot> {
+    return request<DiagnosticsSnapshot>('/admin/diagnostics', signalInit(signal))
+  },
+
+  diagnosticsLogs(
+    service: DiagnosticsLogService,
+    lines = 200,
+    signal?: AbortSignal,
+  ): Promise<DiagnosticsLog> {
+    const params = new URLSearchParams({ lines: String(lines) })
+    return request<DiagnosticsLog>(
+      `/admin/diagnostics/logs/${encodeURIComponent(service)}?${params.toString()}`,
+      signalInit(signal),
+    )
+  },
+
+  async diagnosticsBundle(): Promise<Blob> {
+    const response = await authFetch('/admin/diagnostics/bundle')
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return await response.blob()
   },
 }
