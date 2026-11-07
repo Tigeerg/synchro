@@ -41,5 +41,6 @@ export const PROJECT_COLORS: readonly ProjectColorOption[] = [
 
 export const MAX_MESSAGE_LENGTH = 100_000
 export const MAX_SUMMARY_LENGTH = 20_000
+export const MAX_PROJECT_INSTRUCTIONS = 8_000
 
 export const FLOW_CONVERSATION_STORAGE_KEY = 'synchro.flowConversationId'

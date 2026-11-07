@@ -33,6 +33,9 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     preset_key: Mapped[str] = mapped_column(String(64), nullable=False)
     default_agent_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Free-form project rules injected into a project chat's system context
+    # (Step 2.7.2). Owned by the user through the project row.
+    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
     agent_keys: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     # Role -> model id overrides. Keys must be in agent_keys; values must be one
     # of the project provider's models (or the global list when no provider).

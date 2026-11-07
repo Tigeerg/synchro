@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.32.0"
+    version: str = "0.33.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -94,6 +94,11 @@ class Settings(BaseSettings):
     # files injected into the system context (Step 2.7.2). Exceeding it truncates
     # the block with the "…обрезано" marker.
     attachment_context_chars: int = 20_000
+
+    # Character budget for a project's free-form rules (projects.instructions)
+    # injected into a project chat's system context (Step 2.7.2). Also the hard
+    # validation limit at the API boundary (422 when exceeded).
+    project_rules_chars: int = 8_000
 
     # Project workspace (files) storage.
     workspace_dir: str = "./workspace"

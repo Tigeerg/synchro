@@ -197,6 +197,8 @@ export interface Project {
   color: string | null
   /** Project mode: what the project works with (files / code / rules). Defaults to `files`. */
   mode: ProjectMode
+  /** Free-form project rules shown to the model (up to 8000 chars). Null when unset. */
+  instructions?: string | null
   preset_key: string
   default_agent_key: string
   agent_keys: string[]
@@ -221,6 +223,8 @@ export interface ProjectList {
 export interface ProjectCreate {
   name: string
   description?: string | null
+  /** Free-form project rules sent to the model. Empty string is stored as null. */
+  instructions?: string | null
   /** Project accent color (`#rrggbb`) or null to use the neutral default. */
   color?: string | null
   mode?: ProjectMode

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { ProjectDetail } from '../../api/types'
 import { formatNumber } from '../../lib/format'
+import { MAX_PROJECT_INSTRUCTIONS } from '../../lib/constants'
 import { agentName } from '../../lib/projects'
 import { resolveProjectSkills } from '../../lib/skills'
 import { providerKindKey } from '../../lib/providers'
@@ -123,6 +124,28 @@ export function ProjectOverview({ project, onEdit }: ProjectOverviewProps): JSX.
           </p>
         </section>
       </div>
+
+      {project.instructions ? (
+        <section
+          aria-labelledby="project-rules-title"
+          className="rounded-2xl border border-line bg-elevated/[0.05] p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="project-rules-title" className="text-sm font-semibold text-content">
+              {t('project.rulesTitle')}
+            </h2>
+            <span className="text-[11px] tabular-nums text-content-muted">
+              {t('project.rulesCounter', {
+                current: project.instructions.length,
+                max: MAX_PROJECT_INSTRUCTIONS,
+              })}
+            </span>
+          </div>
+          <p className="mt-3 line-clamp-6 whitespace-pre-wrap text-sm leading-6 text-content-muted">
+            {project.instructions}
+          </p>
+        </section>
+      ) : null}
 
       <section
         aria-labelledby="project-skills-title"

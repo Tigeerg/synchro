@@ -13,6 +13,11 @@ _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 ProjectMode = Literal["files", "code", "rules"]
 
+# Hard validation limit for project.instructions (Step 2.7.2). Exceeding it is
+# rejected with 422 at the API boundary. Matches the default of
+# Settings.project_rules_chars that caps the injected context block.
+MAX_PROJECT_RULES_CHARS = 8_000
+
 
 def _clean_color(value: str | None) -> str | None:
     """Normalize a project color: empty -> null, invalid hex -> 422."""
@@ -60,6 +65,7 @@ class ProjectCreate(BaseModel):
     provider_profile_id: uuid.UUID | None = None
     agent_models: dict[str, str] = Field(default_factory=dict)
     mode: ProjectMode = "files"
+    instructions: str | None = Field(default=None, max_length=MAX_PROJECT_RULES_CHARS)
 
     @field_validator("name")
     @classmethod
@@ -90,6 +96,7 @@ class ProjectUpdate(BaseModel):
     provider_profile_id: uuid.UUID | None = None
     agent_models: dict[str, str] | None = None
     mode: ProjectMode | None = None
+    instructions: str | None = Field(default=None, max_length=MAX_PROJECT_RULES_CHARS)
 
     @field_validator("name")
     @classmethod
@@ -140,6 +147,7 @@ class ProjectRead(BaseModel):
     provider_profile_id: uuid.UUID | None = None
     agent_models: dict[str, str]
     mode: ProjectMode = "files"
+    instructions: str | None = None
     conversation_count: int
     created_at: datetime
     updated_at: datetime

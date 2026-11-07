@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.models.attachment import ConversationAttachment
 from app.models.chat import Conversation, ConversationBranch, Message, MessageRole
+from app.models.project import Project
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.chat import ChatRequest
@@ -48,6 +49,10 @@ MAX_RAW_ARGUMENTS_CHARS = 1_000
 # context, capped by Setting.attachment_context_chars.
 ATTACHMENT_CONTEXT_HEADER = "Файлы проекта:"
 ATTACHMENT_CONTEXT_TRUNC_MARKER = "…обрезано"
+
+# Step 2.7.2: free-form project rules (projects.instructions) injected into a
+# project chat's system context, capped by Setting.project_rules_chars.
+PROJECT_RULES_CONTEXT_HEADER = "Правила проекта:"
 
 CHAT_TITLE_PROMPT = (
     "Составь короткий заголовок (2–6 слов, до 60 символов) для чата по первому "
@@ -164,6 +169,31 @@ async def build_attachments_context(
     return ATTACHMENT_CONTEXT_HEADER + "\n" + "\n\n".join(parts)
 
 
+async def build_project_rules_context(
+    session: AsyncSession, conversation: Conversation, settings: Settings
+) -> str:
+    """Build the "Правила проекта:" context block from the chat's project.
+
+    Empty for chats without a project, projects without instructions, a foreign
+    (missing) project, or when the char budget is turned off. The block is capped
+    by ``settings.project_rules_chars``. Because the project is row-scoped by
+    user_id, a mismatched owner is treated as no project and yields an empty
+    block rather than leaking another user's rules.
+    """
+    if conversation.project_id is None:
+        return ""
+    limit = settings.project_rules_chars
+    if limit <= 0:
+        return ""
+    project = await session.get(Project, conversation.project_id)
+    if project is None or project.user_id != conversation.user_id:
+        return ""
+    instructions = (project.instructions or "").strip()
+    if not instructions:
+        return ""
+    return PROJECT_RULES_CONTEXT_HEADER + "\n" + instructions[:limit]
+
+
 async def prepare_chat(
     session: AsyncSession,
     settings: Settings,
@@ -233,6 +263,9 @@ async def prepare_chat(
     attachments_context = await build_attachments_context(session, conversation, settings)
     if attachments_context:
         context.append(ProviderMessage(role="system", content=attachments_context))
+    rules_context = await build_project_rules_context(session, conversation, settings)
+    if rules_context:
+        context.append(ProviderMessage(role="system", content=rules_context))
     return PreparedChat(
         conversation_id=str(conversation.id),
         user_message_id=str(user_message.id),

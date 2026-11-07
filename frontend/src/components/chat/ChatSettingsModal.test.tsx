@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render } from '@testing-library/react'
+import { fireEvent, render, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Conversation, Model } from '../../api/types'
 import i18n from '../../i18n'
@@ -63,6 +63,7 @@ describe('ChatSettingsModal flow mode', () => {
         onAutoScroll={() => {}}
         onPatch={async () => true}
         onSaveSummary={async () => true}
+        onCompress={async () => null}
       />,
     )
 
@@ -96,10 +97,94 @@ describe('ChatSettingsModal flow mode', () => {
         onAutoScroll={() => {}}
         onPatch={async () => true}
         onSaveSummary={async () => true}
+        onCompress={async () => null}
       />,
     )
 
     expect(getByText('Conversation role')).toBeDefined()
     expect(getByText('Pinned and archived')).toBeDefined()
+  })
+})
+
+describe('ChatSettingsModal session compression', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  function renderCompress(overrides: { streaming?: boolean; flowMode?: boolean; onCompress?: () => Promise<Conversation | null> } = {}) {
+    const {
+      streaming = false,
+      flowMode = false,
+      onCompress = async () => null,
+    } = overrides
+    return render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard' })}
+        models={[model]}
+        modelsLoading={false}
+        provider={null}
+        providerProfiles={[]}
+        preset={null}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={streaming}
+        usage={null}
+        autoScroll
+        flowMode={flowMode}
+        onAutoScroll={() => {}}
+        onPatch={async () => true}
+        onSaveSummary={async () => true}
+        onCompress={onCompress}
+      />,
+    )
+  }
+
+  it('renders the compress button for a regular chat', () => {
+    const { getByRole } = renderCompress()
+    expect(getByRole('button', { name: i18n.t('chat.compress') })).toBeDefined()
+  })
+
+  it('hides the compress control in flow mode', () => {
+    const { queryByRole } = renderCompress({ flowMode: true })
+    expect(queryByRole('button', { name: i18n.t('chat.compress') })).toBeNull()
+  })
+
+  it('disables compression while streaming', () => {
+    const { getByRole } = renderCompress({ streaming: true })
+    expect(
+      (getByRole('button', { name: i18n.t('chat.compress') }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+  })
+
+  it('calls compress and reports success when the summary was produced', async () => {
+    const onCompress = vi.fn(async (): Promise<Conversation | null> => ({
+      ...conversation({ mode: 'standard' }),
+      summary: 'Compressed context.',
+    }))
+    const view = renderCompress({ onCompress })
+    fireEvent.click(view.getByRole('button', { name: i18n.t('chat.compress') }))
+    await waitFor(() => expect(onCompress).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(view.getByText(i18n.t('chat.compressDone'))).toBeDefined())
+  })
+
+  it('reports compressEmpty when the result has no summary', async () => {
+    const onCompress = vi.fn(async (): Promise<Conversation | null> => ({
+      ...conversation({ mode: 'standard' }),
+      summary: null,
+    }))
+    const view = renderCompress({ onCompress })
+    fireEvent.click(view.getByRole('button', { name: i18n.t('chat.compress') }))
+    await waitFor(() => expect(onCompress).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(view.getByText(i18n.t('chat.compressEmpty'))).toBeDefined())
+  })
+
+  it('reports a user-readable error when compression fails', async () => {
+    const onCompress = vi.fn(async (): Promise<Conversation | null> => null)
+    const view = renderCompress({ onCompress })
+    fireEvent.click(view.getByRole('button', { name: i18n.t('chat.compress') }))
+    await waitFor(() => expect(onCompress).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(view.getByText(i18n.t('chat.compressError'))).toBeDefined())
   })
 })

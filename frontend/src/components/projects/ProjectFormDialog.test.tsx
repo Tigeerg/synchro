@@ -128,4 +128,46 @@ describe('ProjectFormDialog color selection', () => {
       expect.objectContaining({ name: 'Edited', color: '#fbbf24' }),
     )
   })
+
+  it('builds the create payload with the typed project rules', async () => {
+    const view = renderForm()
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Finance' },
+    })
+    fireEvent.change(view.getByLabelText('Project rules'), {
+      target: { value: 'Always answer in Russian.' },
+    })
+    fireEvent.click(view.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({ instructions: 'Always answer in Russian.' }),
+    )
+  })
+
+  it('stores null when the rules field is left empty', async () => {
+    const view = renderForm()
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Finance' },
+    })
+    fireEvent.click(view.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ instructions: null }))
+  })
+
+  it('prefills the rules field and sends it on edit', async () => {
+    const editProject = { ...savedProject('#fbbf24'), instructions: 'Keep answers short.' }
+    const view = renderForm(editProject)
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Edited' },
+    })
+    fireEvent.click(view.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect(updateMock).toHaveBeenCalledWith(
+      'p1',
+      expect.objectContaining({ instructions: 'Keep answers short.' }),
+    )
+  })
 })

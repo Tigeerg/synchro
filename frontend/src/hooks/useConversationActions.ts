@@ -17,6 +17,7 @@ export interface ConversationActions {
   clearActionError: () => void
   patchConversation: (patch: UpdateConversationRequest) => Promise<boolean>
   saveSummary: (summary: string | null) => Promise<boolean>
+  compress: () => Promise<Conversation | null>
   handleTagUpdated: (conversation: Conversation) => void
   deleteOpen: boolean
   requestDelete: () => void
@@ -76,6 +77,21 @@ export function useConversationActions({
     [apply, conversation, replaceConversation],
   )
 
+  const compress = useCallback(async (): Promise<Conversation | null> => {
+    if (!conversation) {
+      return null
+    }
+    try {
+      const updated = await conversationsApi.compress(conversation.id)
+      apply(updated)
+      replaceConversation(updated)
+      return updated
+    } catch (caught) {
+      setActionError(toUserMessage(caught))
+      return null
+    }
+  }, [apply, conversation, replaceConversation])
+
   const handleTagUpdated = useCallback(
     (updated: Conversation): void => {
       apply(updated)
@@ -109,6 +125,7 @@ export function useConversationActions({
     clearActionError: () => setActionError(null),
     patchConversation,
     saveSummary,
+    compress,
     handleTagUpdated,
     deleteOpen,
     requestDelete: () => setDeleteOpen(true),

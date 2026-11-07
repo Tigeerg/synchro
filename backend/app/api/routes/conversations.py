@@ -25,6 +25,7 @@ from app.schemas.chat import (
 from app.services.ai.base import ChatProvider
 from app.services.chat import prepare_chat, stream_reply
 from app.services.conversations import (
+    _reload_conversation,
     attach_tag,
     create_conversation,
     delete_conversation,
@@ -37,6 +38,7 @@ from app.services.conversations import (
 )
 from app.services.errors import ValidationError
 from app.services.flow import run_post_chat_tasks
+from app.services.memory import force_summarize
 from app.services.messages import list_messages
 from app.services.provider_resolution import resolve_conversation_provider
 from app.services.usage import conversation_usage
@@ -137,6 +139,28 @@ async def put_summary(
 ) -> ConversationRead:
     conversation = await get_owned_conversation(session, user, conversation_id)
     return await set_summary(session, conversation, payload.summary)
+
+
+@router.post("/{conversation_id}/compress", response_model=ConversationRead)
+async def compress_conversation(
+    conversation_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    provider: ChatProvider = Depends(get_provider),
+) -> ConversationRead:
+    """Manually compress the conversation's main thread into a rolling summary.
+
+    Works even when automatic memory would not have summarized yet. Branch
+    messages are never touched and Flow chats are skipped; provider failures
+    leave the existing summary (and its cutoff) intact instead of raising.
+    """
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    resolved = await resolve_conversation_provider(session, settings, conversation, provider)
+    await force_summarize(request.app.state.db, resolved.provider, settings, conversation_id)
+    loaded = await _reload_conversation(session, conversation_id)
+    return await read_conversation(session, loaded)
 
 
 @router.put("/{conversation_id}/tags/{tag_id}", response_model=ConversationRead)

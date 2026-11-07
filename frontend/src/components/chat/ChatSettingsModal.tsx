@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   Agent,
@@ -8,6 +9,7 @@ import type {
   ProviderProfile,
   UpdateConversationRequest,
 } from '../../api/types'
+import { cn } from '../../lib/cn'
 import { providerKindKey } from '../../lib/providers'
 import { usageDetailLabel } from '../../lib/usage'
 import { Button } from '../ui/Button'
@@ -39,6 +41,8 @@ interface ChatSettingsModalProps {
   onAutoScroll: (value: boolean) => void
   onPatch: (patch: UpdateConversationRequest) => Promise<boolean>
   onSaveSummary: (summary: string | null) => Promise<boolean>
+  /** Compress this conversation's history; returns the refreshed conversation or null on failure. */
+  onCompress: () => Promise<Conversation | null>
 }
 
 export function ChatSettingsModal({
@@ -59,8 +63,32 @@ export function ChatSettingsModal({
   onAutoScroll,
   onPatch,
   onSaveSummary,
+  onCompress,
 }: ChatSettingsModalProps): JSX.Element {
   const { t } = useTranslation()
+  const [compressing, setCompressing] = useState(false)
+  const [compressKey, setCompressKey] = useState<
+    'chat.compressDone' | 'chat.compressEmpty' | 'chat.compressError' | null
+  >(null)
+
+  async function handleCompress(): Promise<void> {
+    if (compressing) {
+      return
+    }
+    setCompressing(true)
+    setCompressKey(null)
+    try {
+      const updated = await onCompress()
+      if (updated) {
+        const isEmpty = !updated.summary || !updated.summary.trim()
+        setCompressKey(isEmpty ? 'chat.compressEmpty' : 'chat.compressDone')
+      } else {
+        setCompressKey('chat.compressError')
+      }
+    } finally {
+      setCompressing(false)
+    }
+  }
 
   return (
     <Modal
@@ -79,6 +107,41 @@ export function ChatSettingsModal({
         {!flowMode ? (
           <SettingsSection icon={<BookIcon className="h-4 w-4 text-accent-soft" />} title={t('summary.title')}>
             <SummaryEditor summary={conversation.summary} onSave={onSaveSummary} />
+            <div className="mt-3 space-y-2 border-t border-line pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-content">{t('chat.compressTitle')}</p>
+                  <p className="mt-0.5 text-[11px] text-content-muted">{t('chat.compressHint')}</p>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleCompress()}
+                  disabled={compressing || streaming}
+                  loading={compressing}
+                  aria-busy={compressing}
+                >
+                  {t('chat.compress')}
+                </Button>
+              </div>
+              {compressing ? (
+                <p role="status" className="rounded-xl border border-line bg-elevated/[0.06] px-3 py-2 text-sm text-content-muted">
+                  {t('chat.compressing')}
+                </p>
+              ) : compressKey ? (
+                <p
+                  role={compressKey === 'chat.compressError' ? 'alert' : 'status'}
+                  className={cn(
+                    'rounded-xl border px-3 py-2 text-sm',
+                    compressKey === 'chat.compressError'
+                      ? 'border-red-500/20 bg-red-500/10 text-red-200'
+                      : 'border-line bg-elevated/[0.06] text-content-muted',
+                  )}
+                >
+                  {t(compressKey)}
+                </p>
+              ) : null}
+            </div>
           </SettingsSection>
         ) : null}
 

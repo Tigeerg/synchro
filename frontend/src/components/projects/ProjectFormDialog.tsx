@@ -14,6 +14,7 @@ import type {
 } from '../../api/types'
 import { cn } from '../../lib/cn'
 import {
+  MAX_PROJECT_INSTRUCTIONS,
   PROJECT_COLORS,
 } from '../../lib/constants'
 import {
@@ -56,6 +57,7 @@ export function ProjectFormDialog({
   const isEdit = project !== null
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [instructions, setInstructions] = useState('')
   const [presetKey, setPresetKey] = useState('')
   const [selectedAgentKeys, setSelectedAgentKeys] = useState<string[]>([])
   const [defaultAgentKey, setDefaultAgentKey] = useState('')
@@ -75,6 +77,7 @@ export function ProjectFormDialog({
     if (project) {
       setName(project.name)
       setDescription(project.description ?? '')
+      setInstructions(project.instructions ?? '')
       setPresetKey(project.preset_key)
       setSelectedAgentKeys(project.agent_keys)
       setDefaultAgentKey(project.default_agent_key)
@@ -92,6 +95,7 @@ export function ProjectFormDialog({
       const selection = presetAgentSelection(preset)
       setName('')
       setDescription('')
+      setInstructions('')
       setPresetKey(preset?.key ?? '')
       setSelectedAgentKeys(selection.agentKeys)
       setDefaultAgentKey(selection.defaultAgentKey)
@@ -163,6 +167,7 @@ export function ProjectFormDialog({
     const payload: ProjectCreate = {
       name: trimmedName,
       description: description.trim() ? description.trim() : null,
+      instructions: instructions.trim() ? instructions.trim() : null,
       preset_key: presetKey,
       agent_keys: selectedAgentKeys,
       default_agent_key: defaultAgentKey || selectedAgentKeys[0],
@@ -247,6 +252,28 @@ export function ProjectFormDialog({
           maxLength={4000}
           rows={3}
         />
+
+        <div>
+          <Textarea
+            label={t('projects.create.rulesLabel')}
+            value={instructions}
+            onChange={(event) => setInstructions(event.target.value)}
+            placeholder={t('projects.create.rulesPlaceholder')}
+            maxLength={MAX_PROJECT_INSTRUCTIONS}
+            rows={4}
+            hint={t('projects.create.rulesHint')}
+            className="min-h-[120px]"
+          />
+          <p
+            className="mt-1.5 text-right text-[11px] tabular-nums text-content-muted"
+            aria-live="polite"
+          >
+            {t('projects.create.rulesCounter', {
+              current: instructions.length,
+              max: MAX_PROJECT_INSTRUCTIONS,
+            })}
+          </p>
+        </div>
 
         <fieldset className="space-y-1.5">
           <legend className="text-sm font-medium text-content">

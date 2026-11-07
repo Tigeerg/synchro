@@ -784,6 +784,7 @@ export function ChatPage(): JSX.Element {
         onAutoScroll={handleSetAutoScroll}
         onPatch={actions.patchConversation}
         onSaveSummary={actions.saveSummary}
+        onCompress={actions.compress}
       />
       </div>
     </div>

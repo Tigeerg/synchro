@@ -281,6 +281,14 @@ export const conversationsApi = {
     })
   },
 
+  /** Compress a conversation's history on the server and return the refreshed conversation with a new summary. */
+  compress(id: string): Promise<Conversation> {
+    return request<Conversation>(
+      `/conversations/${encodeURIComponent(id)}/compress`,
+      { method: 'POST' },
+    )
+  },
+
   attachTag(id: string, tagId: string): Promise<Conversation> {
     return request<Conversation>(
       `/conversations/${encodeURIComponent(id)}/tags/${encodeURIComponent(tagId)}`,

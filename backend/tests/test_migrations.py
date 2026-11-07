@@ -419,3 +419,52 @@ def test_0018_adds_is_system_column(tmp_path, monkeypatch) -> None:
         assert remaining == (project_id, "Existing")
     finally:
         get_settings.cache_clear()
+
+
+def test_0019_adds_project_instructions_column(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "project_rules.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    project_id = "7" * 32
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0018_projects_system")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (USER_ID, "rules@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.execute(
+                "INSERT INTO projects "
+                "(id, user_id, name, preset_key, default_agent_key, agent_keys) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (project_id, USER_ID, "Existing", "personal_assistant", "curator", "[]"),
+            )
+            connection.commit()
+
+        command.upgrade(config, "0019_project_rules")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(projects)")}
+            instructions = connection.execute(
+                "SELECT instructions FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()[0]
+
+        assert "instructions" in columns
+        assert instructions is None
+
+        command.downgrade(config, "0018_projects_system")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(projects)")}
+
+        assert "instructions" not in columns
+    finally:
+        get_settings.cache_clear()

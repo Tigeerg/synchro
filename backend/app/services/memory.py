@@ -158,86 +158,155 @@ async def summarize_if_needed(
         if len(older) < settings.memory_summarize_after:
             return
 
-        summary = conversation.summary or ""
-        through = conversation.summary_through_sequence
-        remaining = older
+        await _compress_batches(session, provider, settings, conversation, older, cutoff)
 
-        for _ in range(MAX_SUMMARY_CALLS_PER_RUN):
-            selected = _select_messages_for_budget(remaining, summary)
-            if not selected:
-                logger.warning(
-                    "summary skipped: a single message does not fit the prompt budget "
-                    "conversation=%s",
-                    conversation_id,
+
+async def force_summarize(
+    database: Database,
+    provider: ChatProvider,
+    settings: Settings,
+    conversation_id: uuid.UUID,
+) -> None:
+    """Manually compress a conversation's main thread on user request.
+
+    Unlike the automatic path it runs even when fewer than
+    ``settings.memory_summarize_after`` old messages exist, so a user can always
+    collapse the history now. Flow chats are skipped (their compression is owned
+    by the Flow pipeline) and branch (branch_id IS NOT NULL) messages are never
+    summarized. Provider failures are swallowed exactly like the automatic path,
+    so the caller gets a clear ``200`` with whatever summary already exists instead
+    of a ``500``.
+    """
+
+    async with database.session_factory() as session:
+        conversation = await session.get(Conversation, conversation_id)
+        if conversation is None:
+            return
+        if conversation.mode == CONVERSATION_MODE_FLOW:
+            return
+
+        total_messages = (
+            await session.scalar(
+                select(func.count(Message.id)).where(
+                    Message.conversation_id == conversation_id,
+                    Message.branch_id.is_(None),
                 )
-                return
+            )
+            or 0
+        )
+        cutoff = total_messages - settings.memory_recent_messages
 
-            prompt = _build_summary_prompt(summary, selected)
-            try:
-                result = await provider.complete(
-                    [
-                        ProviderMessage(role="system", content=SUMMARY_SYSTEM_PROMPT),
-                        ProviderMessage(role="user", content=prompt),
-                    ],
-                    conversation.model,
+        older = list(
+            await session.scalars(
+                select(Message)
+                .where(
+                    Message.conversation_id == conversation_id,
+                    Message.sequence > conversation.summary_through_sequence,
+                    Message.sequence <= cutoff,
+                    Message.branch_id.is_(None),
                 )
-            except ProviderError:
-                logger.warning(
-                    "memory summary provider failed for conversation %s",
-                    conversation_id,
-                    exc_info=True,
-                )
-                return
+                .order_by(Message.sequence.asc())
+            )
+        )
+        if not older:
+            return
 
-            # Record spent tokens even if a later chunk fails: the provider was already paid.
-            conversation.summary_input_tokens += result.input_tokens
-            conversation.summary_output_tokens += result.output_tokens
-            conversation.summary_cost_rub += _decimal(result.cost_rub)
-            await session.commit()
+        await _compress_batches(session, provider, settings, conversation, older, cutoff)
 
-            if result.finish_reason in {"length", "max_tokens"}:
-                logger.warning(
-                    "memory summary was truncated by the provider; cutoff unchanged "
-                    "conversation=%s",
-                    conversation_id,
-                )
-                return
 
-            new_summary = result.text.strip()
-            if not new_summary:
-                logger.warning(
-                    "memory summary returned empty text for conversation %s", conversation_id
-                )
-                return
+async def _compress_batches(
+    session: AsyncSession,
+    provider: ChatProvider,
+    settings: Settings,
+    conversation: Conversation,
+    older: Sequence[Message],
+    cutoff: int,
+) -> None:
+    """Roll older messages into a summary over the configured batch loop.
 
-            summary = new_summary
-            through = selected[-1].sequence
-            remaining = remaining[len(selected) :]
+    Shared by the automatic and the forced path. Advances the summary cutoff
+    only after every message up to it has been included in a successful provider
+    call; a partial or empty summary never hides history.
+    """
 
-            if not remaining:
-                break
-        else:
+    summary = conversation.summary or ""
+    through = conversation.summary_through_sequence
+    remaining = list(older)
+
+    for _ in range(MAX_SUMMARY_CALLS_PER_RUN):
+        selected = _select_messages_for_budget(remaining, summary)
+        if not selected:
             logger.warning(
-                "summary run capped at %s calls; history is left untouched conversation=%s",
-                MAX_SUMMARY_CALLS_PER_RUN,
-                conversation_id,
+                "summary skipped: a single message does not fit the prompt budget conversation=%s",
+                conversation.id,
             )
             return
 
-        if through < cutoff:
+        prompt = _build_summary_prompt(summary, selected)
+        try:
+            result = await provider.complete(
+                [
+                    ProviderMessage(role="system", content=SUMMARY_SYSTEM_PROMPT),
+                    ProviderMessage(role="user", content=prompt),
+                ],
+                conversation.model,
+            )
+        except ProviderError:
             logger.warning(
-                "summary incomplete: through=%s cutoff=%s conversation=%s",
-                through,
-                cutoff,
-                conversation_id,
+                "memory summary provider failed for conversation %s",
+                conversation.id,
+                exc_info=True,
             )
             return
 
-        conversation.summary = summary
-        conversation.summary_through_sequence = through
-        conversation.summary_updated_at = datetime.now(UTC)
-        conversation.updated_at = datetime.now(UTC)
+        # Record spent tokens even if a later chunk fails: the provider was already paid.
+        conversation.summary_input_tokens += result.input_tokens
+        conversation.summary_output_tokens += result.output_tokens
+        conversation.summary_cost_rub += _decimal(result.cost_rub)
         await session.commit()
+
+        if result.finish_reason in {"length", "max_tokens"}:
+            logger.warning(
+                "memory summary was truncated by the provider; cutoff unchanged conversation=%s",
+                conversation.id,
+            )
+            return
+
+        new_summary = result.text.strip()
+        if not new_summary:
+            logger.warning(
+                "memory summary returned empty text for conversation %s", conversation.id
+            )
+            return
+
+        summary = new_summary
+        through = selected[-1].sequence
+        remaining = remaining[len(selected) :]
+
+        if not remaining:
+            break
+    else:
+        logger.warning(
+            "summary run capped at %s calls; history is left untouched conversation=%s",
+            MAX_SUMMARY_CALLS_PER_RUN,
+            conversation.id,
+        )
+        return
+
+    if through < cutoff:
+        logger.warning(
+            "summary incomplete: through=%s cutoff=%s conversation=%s",
+            through,
+            cutoff,
+            conversation.id,
+        )
+        return
+
+    conversation.summary = summary
+    conversation.summary_through_sequence = through
+    conversation.summary_updated_at = datetime.now(UTC)
+    conversation.updated_at = datetime.now(UTC)
+    await session.commit()
 
 
 def _select_messages_for_budget(
