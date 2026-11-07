@@ -1,6 +1,6 @@
 """Conversation attachments and project mode.
 
-Revision ID: 0016_attachments_and_project_mode
+Revision ID: 0016_attachments_project_mode
 Revises: 0015_project_color
 Create Date: 2026-11-07
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0016_attachments_and_project_mode"
+revision: str = "0016_attachments_project_mode"
 down_revision: str | None = "0015_project_color"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
