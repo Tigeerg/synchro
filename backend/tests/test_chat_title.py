@@ -10,7 +10,12 @@ from app.models.chat import CONVERSATION_MODE_FLOW, CONVERSATION_MODE_STANDARD, 
 from app.schemas.chat import ChatRequest
 from app.services.ai.base import ProviderResult
 from app.services.ai.mock import MockProvider
-from app.services.chat import _title_from, generate_title_from_message, prepare_chat
+from app.services.chat import (
+    _title_from,
+    _title_generation_model,
+    generate_title_from_message,
+    prepare_chat,
+)
 from app.services.flow import refine_title_after_first_reply
 
 
@@ -109,6 +114,160 @@ async def test_generate_title_no_provider_falls_back() -> None:
     content = "no provider message"
     title = await generate_title_from_message(content, settings, provider=None)
     assert title == _title_from(content)
+
+
+class RecordingProvider(StubProvider):
+    def __init__(self, text: str = "") -> None:
+        super().__init__(text)
+        self.seen_models: list[str] = []
+
+    async def complete(self, messages, model, tools=()) -> ProviderResult:
+        self.seen_models.append(model)
+        return await super().complete(messages, model, tools)
+
+
+def _settings_with_default(model: str, available: str) -> Settings:
+    return Settings(
+        environment="test",
+        ai_provider="mock",
+        default_model=model,
+        available_models=available,
+    )
+
+
+async def test_generate_title_weak_greeting_falls_back_to_new_chat() -> None:
+    settings = _settings()
+    provider = StubProvider("Привет")
+    title = await generate_title_from_message("Привет", settings, provider=provider)
+    assert title == "Новый чат"
+
+
+async def test_generate_title_strips_leading_greeting() -> None:
+    settings = _settings()
+    provider = StubProvider("Привет, составь план проекта")
+    title = await generate_title_from_message("составь план", settings, provider=provider)
+    assert title == "Составь план проекта"
+
+
+async def test_fallback_strips_leading_greeting() -> None:
+    content = (
+        "Привет, ты можешь присвоить себе пресет бухгалтерия и далее ещё много "
+        "длинных слов которые перевалят за лимит символов заголовка"
+    )
+    assert not _title_from(content).startswith("Привет,")
+
+
+async def test_title_from_truncates_at_word_boundary() -> None:
+    content = (
+        "one two three four five six seven eight nine ten eleven twelve thirteen "
+        "fourteen fifteen sixteen seventeen eighteen"
+    )
+    result = _title_from(content)
+    assert result.endswith("...")
+    core = result[:-3].rstrip()
+    assert core
+    last_word = core.split()[-1]
+    assert f"{last_word} " in f"{content} "
+
+
+async def test_title_from_short_content_kept_whole() -> None:
+    assert _title_from("Задачи на неделю") == "Задачи на неделю"
+
+
+async def test_title_from_empty_becomes_new_chat() -> None:
+    assert _title_from("Привет") == "Новый чат"
+    assert _title_from("Hello!") == "Новый чат"
+
+
+async def test_title_generation_model_prefers_default_when_allowed() -> None:
+    settings = _settings_with_default(model="strong", available="test-model,strong")
+    assert _title_generation_model(settings, "test-model", ["test-model", "strong"]) == "strong"
+
+
+async def test_title_generation_model_falls_back_to_conversation_model() -> None:
+    settings = _settings_with_default(model="strong", available="test-model,strong")
+    assert _title_generation_model(settings, "test-model", ["test-model"]) == "test-model"
+
+
+async def test_title_generation_model_global_allows_default() -> None:
+    settings = _settings_with_default(model="strong", available="test-model,strong")
+    assert _title_generation_model(settings, "test-model", None) == "strong"
+
+
+async def test_title_generation_model_prefers_gpt_oss() -> None:
+    settings = _settings()
+    assert (
+        _title_generation_model(
+            settings, "llama-3.2-1b-instruct", ["gpt-oss-20b", "llama-3.2-1b-instruct"]
+        )
+        == "gpt-oss-20b"
+    )
+
+
+async def test_title_generation_model_falls_to_mistral_nemo() -> None:
+    settings = _settings()
+    assert (
+        _title_generation_model(
+            settings, "llama-3.2-1b-instruct", ["mistral-nemo", "llama-3.2-1b-instruct"]
+        )
+        == "mistral-nemo"
+    )
+
+
+async def test_title_generation_model_falls_to_qwen() -> None:
+    settings = _settings()
+    assert (
+        _title_generation_model(
+            settings, "llama-3.2-1b-instruct", ["qwen3.7-flash", "llama-3.2-1b-instruct"]
+        )
+        == "qwen3.7-flash"
+    )
+
+
+async def test_title_generation_model_no_preferred_uses_chat_model() -> None:
+    settings = _settings()
+    assert (
+        _title_generation_model(settings, "llama-3.2-1b-instruct", ["llama-3.2-1b-instruct"])
+        == "llama-3.2-1b-instruct"
+    )
+
+
+async def test_title_generation_model_global_uses_preferred() -> None:
+    settings = _settings_with_default(
+        model="gemini-default", available="gpt-oss-20b,gemini-default"
+    )
+    assert _title_generation_model(settings, "gemini-default", None) == "gpt-oss-20b"
+
+
+async def test_title_generation_model_honours_custom_title_model() -> None:
+    settings = Settings(
+        environment="test",
+        ai_provider="mock",
+        default_model="gemini-default",
+        available_models="my-titler,gemini-default",
+        title_model="my-titler",
+    )
+    # gpt-oss/mistral/qwen are absent, so the configured title_model is next.
+    assert (
+        _title_generation_model(settings, "gemini-default", ["my-titler", "gemini-default"])
+        == "my-titler"
+    )
+
+
+async def test_generate_title_uses_passed_model() -> None:
+    settings = _settings()
+    provider = RecordingProvider("Осмысленный заголовок")
+    await generate_title_from_message(
+        "some content", settings, provider=provider, model="chat-model"
+    )
+    assert provider.seen_models == ["chat-model"]
+
+
+async def test_generate_title_uses_default_model_when_model_omitted() -> None:
+    settings = _settings()
+    provider = RecordingProvider("Осмысленный заголовок")
+    await generate_title_from_message("some content", settings, provider=provider)
+    assert provider.seen_models == [settings.default_model]
 
 
 # --- prepare_chat integration via the injected title_fn ---------------------

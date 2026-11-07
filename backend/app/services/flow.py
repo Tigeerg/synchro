@@ -25,7 +25,11 @@ from app.models.user import User
 from app.schemas.chat import ConversationRead
 from app.schemas.flow import PromoteRequest
 from app.services.ai.base import ChatProvider, ProviderError, ProviderMessage
-from app.services.chat import _title_from, generate_title_from_message
+from app.services.chat import (
+    _title_from,
+    _title_generation_model,
+    generate_title_from_message,
+)
 from app.services.conversations import (
     compose_project_prompt,
     conversation_to_read,
@@ -423,12 +427,13 @@ async def refine_title_after_first_reply(
         placeholder = _title_from(content)
         if conversation.title not in ("New chat", placeholder):
             return
+        title_model = await _resolved_title_model(session, settings, conversation)
         try:
             refined = await generate_title_from_message(
                 content,
                 settings,
                 provider=provider,
-                model=conversation.model,
+                model=title_model,
                 title_fn=title_fn,
             )
         except Exception:
@@ -438,6 +443,20 @@ async def refine_title_after_first_reply(
         if refined and refined != conversation.title:
             conversation.title = refined
         await session.commit()
+
+
+async def _resolved_title_model(
+    session: AsyncSession, settings: Settings, conversation: Conversation
+) -> str:
+    """Pick the model used to name the chat: the platform default when the
+    conversation's provider supports it, otherwise the chat's own model. Never
+    raises; on any failure the conversation model is kept."""
+    try:
+        resolved = await resolve_conversation_provider(session, settings, conversation)
+    except Exception:
+        logger.debug("chat title: model selection failed; using conversation model", exc_info=True)
+        return conversation.model
+    return _title_generation_model(settings, conversation.model, resolved.allowed_models)
 
 
 async def promote_flow(

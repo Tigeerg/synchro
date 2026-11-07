@@ -33,6 +33,11 @@ import {
   softRevealScrollTop,
   type ChatScrollPosition,
 } from '../lib/chatScroll'
+import {
+  CHAT_DRAFT_DEBOUNCE_MS,
+  readDraft,
+  writeDraft,
+} from '../lib/chatDraft'
 import { nextTabAfterClose } from '../lib/chatTabs'
 import { persistAutoScroll, readAutoScroll } from '../lib/chatPrefs'
 import { effectiveChatProvider } from '../lib/providers'
@@ -77,6 +82,47 @@ export function ChatPage(): JSX.Element {
   const revealSequenceRef = useRef<number | null>(null)
   const saveTimerRef = useRef<number | null>(null)
   const [draft, setDraft] = useState('')
+
+  // Per-user composer draft memory. `draftRef` mirrors the live value so async
+  // flushes (chat switch, unmount) can persist exactly what was in the field;
+  // `draftTimerRef` throttles the per-keystroke write to localStorage.
+  const draftUserId = user?.id ?? null
+  const draftRef = useRef('')
+  draftRef.current = draft
+  const draftUserIdRef = useRef(draftUserId)
+  draftUserIdRef.current = draftUserId
+  const draftTimerRef = useRef<number | null>(null)
+
+  // Debounce the write so fast typing does not hammer localStorage, then keep
+  // the value for this chat under its own key. `writeDraft` drops empty values.
+  const updateDraft = useCallback(
+    (value: string): void => {
+      setDraft(value)
+      if (!conversationId || !draftUserId) {
+        return
+      }
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current)
+      }
+      draftTimerRef.current = window.setTimeout(() => {
+        draftTimerRef.current = null
+        writeDraft(draftUserId, conversationId, value)
+      }, CHAT_DRAFT_DEBOUNCE_MS)
+    },
+    [conversationId, draftUserId],
+  )
+
+  // Clear the field and immediately remove this chat's draft (send or reset).
+  const resetDraft = useCallback((): void => {
+    setDraft('')
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current)
+      draftTimerRef.current = null
+    }
+    if (conversationId && draftUserId) {
+      writeDraft(draftUserId, conversationId, '')
+    }
+  }, [conversationId, draftUserId])
   const [projectOpen, setProjectOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const autoScrollUserId = user?.id ?? null
@@ -95,7 +141,7 @@ export function ChatPage(): JSX.Element {
     language,
     conversationId,
     draft,
-    setDraft,
+    setDraft: updateDraft,
     lastAssistant,
   })
   const flow = useFlowActions({
@@ -107,7 +153,7 @@ export function ChatPage(): JSX.Element {
     onReset: () => {
       voice.stopRecognition()
       voice.stopSpeaking()
-      setDraft('')
+      resetDraft()
     },
   })
   const projectProvider = projectState.project?.provider ?? null
@@ -221,9 +267,12 @@ export function ChatPage(): JSX.Element {
   )
 
   useEffect(() => {
+    // Load this chat's saved draft. The outgoing draft is persisted by the
+    // cleanup effect below (which runs first on a switch), so this never
+    // overwrites the previous chat's value with the new chat's read.
+    setDraft(conversationId && draftUserId ? readDraft(draftUserId, conversationId) : '')
     stream.reset()
     actions.clearActionError()
-    setDraft('')
     setProjectOpen(false)
     setSettingsOpen(false)
     revealSequenceRef.current = null
@@ -233,7 +282,8 @@ export function ChatPage(): JSX.Element {
   }, [conversationId])
 
   // Persist the current chat's position when switching away or unmounting so a
-  // later reopen lands where the user stopped; also flush any pending save.
+  // later reopen lands where the user stopped; also flush any pending save and
+  // the outgoing composer draft before the chat id changes or the page closes.
   useEffect(() => {
     return () => {
       if (saveTimerRef.current !== null) {
@@ -241,6 +291,13 @@ export function ChatPage(): JSX.Element {
         saveTimerRef.current = null
       }
       persistPosition()
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current)
+        draftTimerRef.current = null
+      }
+      if (conversationId && draftUserIdRef.current) {
+        writeDraft(draftUserIdRef.current, conversationId, draftRef.current)
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId])
@@ -420,7 +477,7 @@ export function ChatPage(): JSX.Element {
     }
     const lastSequence = messages.items[messages.items.length - 1]?.sequence ?? 0
     voice.stopRecognition()
-    setDraft('')
+    resetDraft()
     actions.clearActionError()
     // Soft-focus the sent message instead of pinning to the absolute bottom; a
     // dedicated effect reveals it so the reply start stays visible while the
@@ -441,6 +498,7 @@ export function ChatPage(): JSX.Element {
     draft,
     messages.items,
     refreshAfterStream,
+    resetDraft,
     stream,
     voice.stopRecognition,
   ])
@@ -542,7 +600,7 @@ export function ChatPage(): JSX.Element {
             streamError={stream.error}
             stopped={stream.stopped}
             onSuggestion={(suggestion) => {
-              setDraft(suggestion)
+              updateDraft(suggestion)
               window.setTimeout(() => document.getElementById('composer')?.focus(), 0)
             }}
             emptyTitle={isFlow ? t('flow.emptyTitle') : undefined}
@@ -564,7 +622,7 @@ export function ChatPage(): JSX.Element {
 
       <Composer
         value={draft}
-        onChange={setDraft}
+        onChange={updateDraft}
         onSend={handleSend}
         onStop={stream.stop}
         streaming={stream.streaming}

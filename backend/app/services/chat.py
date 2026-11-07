@@ -41,17 +41,52 @@ MAX_TOOL_MESSAGE_CHARS = 4_000
 MAX_RAW_ARGUMENTS_CHARS = 1_000
 
 CHAT_TITLE_PROMPT = (
-    "Дай короткий заголовок (до 6 слов, до 60 символов) для чата по первому "
-    "сообщению пользователя. Только заголовок, без кавычек и знаков пунктуации "
-    "в конце, на языке сообщения:\n\n{content}"
+    "Составь короткий заголовок (2–6 слов, до 60 символов) для чата по первому "
+    "сообщению пользователя. Это должна быть суть темы запроса (например «НДФЛ и "
+    "отчёты»), а не приветствие или обращение. Не включай приветствия, обращения "
+    "и вводные слова. Верни только заголовок, на языке пользователя, без кавычек "
+    "и точки в конце:\n\n{content}"
 )
 CHAT_TITLE_MAX_CHARS = 60
 CHAT_TITLE_MOCK_NAME = "mock"
+CHAT_TITLE_FALLBACK = "Новый чат"
 # Upper bound on the first-reply wait while a real provider names the chat.
 # On the mock provider (no network) and on any failure the reply never waits.
 CHAT_TITLE_TIMEOUT_SECONDS = 15.0
 _QUOTES = "\"'«»„“”‘’`‚"
 _TRAILING_PUNCTUATION = ".;:,…-—"
+_GREETING_PUNCTUATION = " ,;:!?…"
+# Leading greetings/addresses stripped from titles and fallbacks, case-insensitive.
+_LEADING_GREETINGS = frozenset(
+    {
+        "привет",
+        "приветствую",
+        "здравствуйте",
+        "здравствуй",
+        "hi",
+        "hello",
+        "hey",
+        "слушай",
+        "ок",
+        "ok",
+    }
+)
+_DOUBLE_WORD_GREETINGS = ("добрый день", "добрый вечер", "доброе утро")
+# A title that is only one of these words carries no subject and is rejected.
+_GREETING_ONLY_WORDS = frozenset(
+    {
+        "привет",
+        "приветствую",
+        "здравствуйте",
+        "здравствуй",
+        "hi",
+        "hello",
+        "hey",
+        "слушай",
+        "ок",
+        "ok",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -474,11 +509,85 @@ def _truncate(value: str, limit: int) -> str:
     return value[: limit - 3] + "..."
 
 
+def _capitalize_first(text: str) -> str:
+    """Capitalize only the first letter, leaving the rest untouched."""
+    return text[:1].upper() + text[1:] if text else text
+
+
+def _strip_leading_greeting(text: str) -> str:
+    """Drop leading greetings/addresses such as «Привет,» or «Hi,» case-insensitively.
+
+    Repeats so stacked greetings (e.g. «Привет, привет, …») are fully removed.
+    An empty or greeting-only input yields an empty string.
+    """
+    value = text.strip()
+    for _ in range(5):  # guard against pathological inputs
+        stripped = value
+        lowered = value.casefold()
+        for phrase in _DOUBLE_WORD_GREETINGS:
+            if lowered.startswith(phrase):
+                stripped = value[len(phrase) :]
+                break
+        else:
+            first, _, rest = value.partition(" ")
+            token = first.strip(_QUOTES).strip(_GREETING_PUNCTUATION).casefold()
+            if token in _LEADING_GREETINGS:
+                stripped = rest
+            else:
+                return value
+        value = stripped.lstrip(_GREETING_PUNCTUATION).strip()
+    return value
+
+
+def _is_meaningful_title(text: str) -> bool:
+    """A title is usable only when it carries a subject: at least 3 chars, has a
+    letter and is not merely a single greeting/service word."""
+    if len(text) < 3:
+        return False
+    if not any(char.isalpha() for char in text):
+        return False
+    return text.casefold().strip(_GREETING_PUNCTUATION) not in _GREETING_ONLY_WORDS
+
+
 def _title_from(content: str) -> str:
-    compact = " ".join(content.split())
-    if len(compact) <= 60:
-        return compact
-    return compact[:57].rstrip() + "..."
+    compact = _strip_leading_greeting(" ".join(content.split()))
+    if not compact:
+        return CHAT_TITLE_FALLBACK
+    if len(compact) <= CHAT_TITLE_MAX_CHARS:
+        return _capitalize_first(compact)
+    cut = compact[:CHAT_TITLE_MAX_CHARS]
+    space = cut.rfind(" ")
+    if space > 0:
+        cut = cut[:space]
+    return _capitalize_first(cut.rstrip(_GREETING_PUNCTUATION)) + "..."
+
+
+def _title_generation_model(
+    settings: Settings,
+    conversation_model: str,
+    allowed_models: Sequence[str] | None,
+) -> str:
+    """Pick the cheap-but-strong model used to name a chat.
+
+    The platform names chats with a dedicated small model rather than the user's
+    chat model (which can be too weak to follow the titling instruction). The
+    first supported model of the preference chain wins; ``conversation_model`` is
+    the final safe fallback. ``allowed_models`` are the chat provider's models
+    (the platform-wide list when it runs without a configured profile).
+    """
+    candidates = list(allowed_models) if allowed_models is not None else settings.model_list
+    chain = (
+        "gpt-oss-20b",
+        "mistral-nemo",
+        "qwen3.7-flash",
+        settings.title_model,
+        settings.default_model,
+        conversation_model,
+    )
+    for model in chain:
+        if model in candidates:
+            return model
+    return conversation_model
 
 
 async def _chat_title(
@@ -503,8 +612,9 @@ async def _chat_title(
     except Exception:
         logger.debug("chat title: provider resolution failed; using fallback title", exc_info=True)
         return _title_from(content)
+    title_model = _title_generation_model(settings, conversation.model, resolved.allowed_models)
     return await generate_title_from_message(
-        content, settings, provider=provider, model=conversation.model
+        content, settings, provider=provider, model=title_model
     )
 
 
@@ -563,11 +673,18 @@ async def _call_title_generator(
 
 
 def _clean_generated_title(text: object) -> str:
-    """Trim quotes, trailing punctuation and enforce the length limit."""
+    """Trim quotes and trailing punctuation, drop leading greetings, enforce the
+    length limit and reject titles that carry no subject. Returns "" when the
+    result is unusable so the caller falls back to the message-prefix title."""
     if not isinstance(text, str):
         return ""
     value = text.strip()
     value = value.strip(_QUOTES)
     value = value.rstrip(_TRAILING_PUNCTUATION)
     value = " ".join(value.split())
-    return value[:CHAT_TITLE_MAX_CHARS].strip()
+    value = _strip_leading_greeting(value)
+    value = value[:CHAT_TITLE_MAX_CHARS]
+    value = _capitalize_first(" ".join(value.split()))
+    if not _is_meaningful_title(value):
+        return ""
+    return value

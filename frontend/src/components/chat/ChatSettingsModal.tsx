@@ -77,16 +77,6 @@ export function ChatSettingsModal({
           <SummaryEditor summary={conversation.summary} onSave={onSaveSummary} />
         </SettingsSection>
 
-        <SettingsSection title={t('chat.modelLabel')}>
-          <ModelSelect
-            models={models}
-            value={conversation.model}
-            loading={modelsLoading}
-            disabled={streaming}
-            onChange={(model) => void onPatch({ model })}
-          />
-        </SettingsSection>
-
         {!conversation.project_id ? (
           <SettingsSection title={t('chat.providerSelectLabel')}>
             <ChatProviderSelect
@@ -99,6 +89,16 @@ export function ChatSettingsModal({
             />
           </SettingsSection>
         ) : null}
+
+        <SettingsSection title={t('chat.modelLabel')}>
+          <ModelSelect
+            models={models}
+            value={conversation.model}
+            loading={modelsLoading}
+            disabled={streaming}
+            onChange={(model) => void onPatch({ model })}
+          />
+        </SettingsSection>
 
         <SettingsRoleSection
           conversation={conversation}

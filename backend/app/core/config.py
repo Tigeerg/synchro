@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.23.0"
+    version: str = "0.24.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -72,6 +72,10 @@ class Settings(BaseSettings):
     ai_request_timeout_seconds: float = 120.0
     ai_max_output_tokens: int = 4096
     default_model: str = "gemini-3.8-flash"
+    # Cheap but strong model used only to auto-name chats. It is preferred when
+    # the conversation's provider supports it; otherwise the platform falls back
+    # to a chain of cheap titling models and finally to the chat's own model.
+    title_model: str = "gpt-oss-20b"
     available_models: str = (
         "gemini-3.8-flash,gemini-3.1-pro-preview,deepseek-v4-pro,deepseek-v4-flash"
     )
