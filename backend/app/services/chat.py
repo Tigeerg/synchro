@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -25,6 +26,7 @@ from app.services.ai.base import (
 from app.services.conversations import validate_model
 from app.services.errors import PayloadTooLargeError
 from app.services.memory import build_context
+from app.services.provider_resolution import resolve_conversation_provider
 from app.services.tool_runs import record_tool_run
 from app.skills.handlers import SkillContext, SkillError, SkillResult, get_handler
 from app.skills.registry import Skill, get_skill, skills_for_agent
@@ -37,6 +39,19 @@ MAX_TOOL_ROUNDS = 5
 MAX_TOOL_SUMMARY_CHARS = 200
 MAX_TOOL_MESSAGE_CHARS = 4_000
 MAX_RAW_ARGUMENTS_CHARS = 1_000
+
+CHAT_TITLE_PROMPT = (
+    "Дай короткий заголовок (до 6 слов, до 60 символов) для чата по первому "
+    "сообщению пользователя. Только заголовок, без кавычек и знаков пунктуации "
+    "в конце, на языке сообщения:\n\n{content}"
+)
+CHAT_TITLE_MAX_CHARS = 60
+CHAT_TITLE_MOCK_NAME = "mock"
+# Upper bound on the first-reply wait while a real provider names the chat.
+# On the mock provider (no network) and on any failure the reply never waits.
+CHAT_TITLE_TIMEOUT_SECONDS = 15.0
+_QUOTES = "\"'«»„“”‘’`‚"
+_TRAILING_PUNCTUATION = ".;:,…-—"
 
 
 @dataclass(frozen=True)
@@ -69,6 +84,7 @@ async def prepare_chat(
     *,
     allowed_models: list[str] | None = None,
     default_model: str | None = None,
+    title_fn: Callable[[str], Awaitable[str]] | None = None,
 ) -> PreparedChat:
     if len(payload.content) > settings.max_message_chars:
         raise PayloadTooLargeError(
@@ -92,6 +108,10 @@ async def prepare_chat(
         or 0
     )
     if last_sequence == 0 and conversation.title == "New chat":
+        # Set the placeholder immediately so the chat never sits untitled; an
+        # LLM-refined title arrives a moment later from a background task that
+        # runs after the reply finishes streaming. We never block the first
+        # token on a network provider here.
         conversation.title = _title_from(payload.content)
 
     user_message = Message(
@@ -459,3 +479,95 @@ def _title_from(content: str) -> str:
     if len(compact) <= 60:
         return compact
     return compact[:57].rstrip() + "..."
+
+
+async def _chat_title(
+    session: AsyncSession,
+    settings: Settings,
+    conversation: Conversation,
+    content: str,
+    title_fn: Callable[[str], Awaitable[str]] | None,
+) -> str:
+    """Resolve the auto-title for the first user message of a chat.
+
+    An injected ``title_fn`` (used by tests and callers that already hold a
+    provider) takes precedence. Otherwise the conversation's live provider is
+    resolved and consulted. Nothing here ever raises: any failure falls back to
+    the plain message-prefix title so the reply is never blocked.
+    """
+    if title_fn is not None:
+        return await generate_title_from_message(content, settings, title_fn=title_fn)
+    try:
+        resolved = await resolve_conversation_provider(session, settings, conversation)
+        provider = resolved.provider
+    except Exception:
+        logger.debug("chat title: provider resolution failed; using fallback title", exc_info=True)
+        return _title_from(content)
+    return await generate_title_from_message(
+        content, settings, provider=provider, model=conversation.model
+    )
+
+
+async def generate_title_from_message(
+    content: str,
+    settings: Settings,
+    *,
+    provider: ChatProvider | None = None,
+    model: str | None = None,
+    title_fn: Callable[[str], Awaitable[str]] | None = None,
+    timeout_seconds: float | None = None,
+) -> str:
+    """Ask the model for a short chat title, falling back to the first line.
+
+    ``provider``/``model`` describe the same LLM path a normal chat request uses.
+    ``title_fn`` is an injected dependency (``str -> str``) for tests and callers
+    that already resolved a provider; it bypasses ``provider``. The call is
+    bounded by ``timeout_seconds`` and never raises: on error, timeout, empty
+    output or a mock provider the plain message-prefix title is returned.
+    """
+    fallback = _title_from(content)
+    effective_timeout = (
+        timeout_seconds if timeout_seconds is not None else CHAT_TITLE_TIMEOUT_SECONDS
+    )
+
+    if title_fn is not None:
+        return await _call_title_generator(fallback, title_fn, content, effective_timeout)
+
+    if provider is None or getattr(provider, "name", "") == CHAT_TITLE_MOCK_NAME:
+        return fallback
+    target = model or settings.default_model
+
+    async def _llm_title(text: str) -> str:
+        result = await provider.complete(
+            [ProviderMessage(role="user", content=CHAT_TITLE_PROMPT.format(content=text))],
+            target,
+        )
+        return result.text
+
+    return await _call_title_generator(fallback, _llm_title, content, effective_timeout)
+
+
+async def _call_title_generator(
+    fallback: str,
+    title_fn: Callable[[str], Awaitable[str]],
+    content: str,
+    timeout_seconds: float,
+) -> str:
+    try:
+        raw = await asyncio.wait_for(title_fn(content), timeout=timeout_seconds)
+    except Exception:
+        logger.warning("chat title generation failed; using fallback title", exc_info=True)
+        return fallback
+    cleaned = _clean_generated_title(raw)
+    return cleaned if cleaned else fallback
+
+
+def _clean_generated_title(text: object) -> str:
+    """Trim quotes, trailing punctuation and enforce the length limit."""
+    if not isinstance(text, str):
+        return ""
+    value = text.strip()
+    value = value.strip(_QUOTES)
+    value = value.rstrip(_TRAILING_PUNCTUATION)
+    value = " ".join(value.split())
+    return value[:CHAT_TITLE_MAX_CHARS].strip()

@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+import { fireEvent, render, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import i18n from '../../i18n'
+import type { Agent, Preset, ProjectDetail } from '../../api/types'
+import { PROJECT_COLORS } from '../../lib/constants'
+import { ProjectFormDialog } from './ProjectFormDialog'
+
+const createMock = vi.fn()
+const updateMock = vi.fn()
+
+vi.mock('../../api/endpoints', () => ({
+  projectsApi: {
+    create: (...args: unknown[]) => createMock(...args),
+    update: (...args: unknown[]) => updateMock(...args),
+  },
+}))
+
+const preset: Preset = {
+  key: 'personal_assistant',
+  name: 'Assistant',
+  description: 'Plans and reminders',
+  instructions: '',
+  default_agent_keys: ['curator'],
+}
+
+const agents: Agent[] = [
+  { key: 'curator', name: 'Curator', description: '', model_tier: 'reasoning', skills: [] },
+]
+
+const cursor = PROJECT_COLORS[0] as { value: string; nameKey: string }
+
+function savedProject(color: string | null): ProjectDetail {
+  return {
+    id: 'p1',
+    name: 'Finance',
+    description: null,
+    color,
+    preset_key: 'personal_assistant',
+    default_agent_key: 'curator',
+    agent_keys: ['curator'],
+    provider_profile_id: null,
+    agent_models: {},
+    conversation_count: 0,
+    created_at: '',
+    updated_at: '',
+    preset,
+    agents,
+    provider: null,
+  }
+}
+
+function renderForm(project: ProjectDetail | null = null): ReturnType<typeof render> {
+  const props = {
+    open: true,
+    presets: [preset],
+    agents,
+    providerProfiles: [],
+    models: [],
+    project,
+    onClose: vi.fn(),
+    onSaved: vi.fn(),
+  }
+  return render(<ProjectFormDialog {...props} />)
+}
+
+describe('ProjectFormDialog color selection', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+    createMock.mockReset()
+    updateMock.mockReset()
+    createMock.mockResolvedValue(savedProject(cursor.value))
+    updateMock.mockResolvedValue(savedProject(cursor.value))
+  })
+
+  it('builds the create payload with the chosen project color', async () => {
+    const view = renderForm()
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Finance' },
+    })
+    fireEvent.click(view.getByRole('button', { name: i18n.t(cursor.nameKey) }))
+    fireEvent.click(view.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Finance', color: cursor.value }),
+    )
+  })
+
+  it('builds the create payload with color null when “No color” is selected', async () => {
+    const view = renderForm()
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Finance' },
+    })
+    fireEvent.click(view.getByRole('button', { name: /No color/i }))
+    fireEvent.click(view.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Finance', color: null }),
+    )
+  })
+
+  it('keeps the stored color on edit and prefills the edit payload', async () => {
+    const editProject = savedProject('#fbbf24')
+    const view = renderForm(editProject)
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Edited' },
+    })
+    fireEvent.click(view.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect(updateMock).toHaveBeenCalledWith(
+      'p1',
+      expect.objectContaining({ name: 'Edited', color: '#fbbf24' }),
+    )
+  })
+})

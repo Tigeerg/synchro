@@ -26,6 +26,13 @@ import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
 import { useLanguage } from '../i18n/LanguageProvider'
 import { findPreset } from '../lib/conversations'
+import {
+  chatScrollStorageKey,
+  restorePlan,
+  shouldStickOnDraftSend,
+  softRevealScrollTop,
+  type ChatScrollPosition,
+} from '../lib/chatScroll'
 import { nextTabAfterClose } from '../lib/chatTabs'
 import { persistAutoScroll, readAutoScroll } from '../lib/chatPrefs'
 import { effectiveChatProvider } from '../lib/providers'
@@ -66,8 +73,10 @@ export function ChatPage(): JSX.Element {
     resetStream: stream.reset,
   })
   const scrollRef = useRef<HTMLDivElement>(null)
+  const restoreHandledRef = useRef<string | null>(null)
+  const revealSequenceRef = useRef<number | null>(null)
+  const saveTimerRef = useRef<number | null>(null)
   const [draft, setDraft] = useState('')
-  const [tagsOpen, setTagsOpen] = useState(false)
   const [projectOpen, setProjectOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const autoScrollUserId = user?.id ?? null
@@ -148,7 +157,55 @@ export function ChatPage(): JSX.Element {
     stream.text.length,
     stream.streaming ? 1 : 0,
   ].join(':')
-  const { atBottom, scrollToBottom, scrollOnce } = useAutoScroll(scrollRef, scrollKey, autoScroll)
+  const { atBottom, scrollToBottom } = useAutoScroll(scrollRef, scrollKey, autoScroll)
+
+  // Find the sequence of the message at the top edge of the viewport, used as
+  // the anchor for restoring this chat's scroll position on the next open.
+  const firstVisibleSequence = useCallback((): number | null => {
+    const container = scrollRef.current
+    if (!container) {
+      return null
+    }
+    const containerTop = container.getBoundingClientRect().top
+    let anchor: number | null = null
+    for (const node of container.querySelectorAll<HTMLElement>('[data-message-sequence]')) {
+      if (node.getBoundingClientRect().bottom >= containerTop) {
+        anchor = Number(node.getAttribute('data-message-sequence'))
+        break
+      }
+    }
+    return anchor
+  }, [])
+
+  const persistPosition = useCallback((): void => {
+    const key = chatScrollStorageKey(autoScrollUserId, conversationId ?? '')
+    const container = scrollRef.current
+    if (!conversationId || !key || !container) {
+      return
+    }
+    const position: ChatScrollPosition = {
+      anchorSequence: firstVisibleSequence(),
+      scrollTop: container.scrollTop,
+      savedAt: Date.now(),
+    }
+    try {
+      window.localStorage.setItem(key, JSON.stringify(position))
+    } catch {
+      // Private mode or a disabled storage must not break scrolling.
+    }
+  }, [autoScrollUserId, conversationId, firstVisibleSequence])
+
+  // Throttle position saves while the user scrolls so reopening the chat (or
+  // switching away) returns to the same place without hammering localStorage.
+  const schedulePositionSave = useCallback((): void => {
+    if (saveTimerRef.current !== null) {
+      return
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null
+      persistPosition()
+    }, 250)
+  }, [persistPosition])
 
   // Re-read the preference when the active user changes, then keep it persisted.
   useEffect(() => {
@@ -167,13 +224,133 @@ export function ChatPage(): JSX.Element {
     stream.reset()
     actions.clearActionError()
     setDraft('')
-    setTagsOpen(false)
     setProjectOpen(false)
     setSettingsOpen(false)
+    revealSequenceRef.current = null
     scrollToBottom('auto')
     // Reset local state only when the chat changes; helpers are stable enough here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId])
+
+  // Persist the current chat's position when switching away or unmounting so a
+  // later reopen lands where the user stopped; also flush any pending save.
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = null
+      }
+      persistPosition()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId])
+
+  // Track scrolls for the active chat and remember the position (throttled).
+  // `conversation?.id` flips from undefined to a value when the message list
+  // actually mounts, so the listener attaches at the right time even when the
+  // chat was not cached (first render skips the loaded branch).
+  useEffect(() => {
+    const container = scrollRef.current
+    if (!container) {
+      return
+    }
+    const handleScroll = (): void => schedulePositionSave()
+    container.addEventListener('scroll', handleScroll, { passive: true })
+    return () => container.removeEventListener('scroll', handleScroll)
+  }, [conversation?.id, conversationId, schedulePositionSave])
+
+  // Restore the saved position once the first page of messages has loaded.
+  // Runs once per chat; a missing position keeps the default bottom behaviour.
+  useEffect(() => {
+    if (!conversationId || restoreHandledRef.current === conversationId) {
+      return
+    }
+    const container = scrollRef.current
+    if (!container) {
+      return
+    }
+    if (messages.loading || (messages.items.length === 0 && !stream.optimisticUser)) {
+      return
+    }
+    restoreHandledRef.current = conversationId
+    const key = chatScrollStorageKey(autoScrollUserId, conversationId)
+    let position: ChatScrollPosition | null = null
+    if (key) {
+      try {
+        const raw = window.localStorage.getItem(key)
+        if (raw) {
+          position = JSON.parse(raw) as ChatScrollPosition
+        }
+      } catch {
+        position = null
+      }
+    }
+    const loadedAnchors = new Set(messages.items.map((message) => message.sequence))
+    const plan = restorePlan(position, loadedAnchors)
+    if (plan.kind === 'anchor') {
+      const target = container.querySelector<HTMLElement>(
+        `[data-message-sequence="${plan.sequence}"]`,
+      )
+      if (target) {
+        target.scrollIntoView({ block: 'start', behavior: 'auto' })
+        return
+      }
+      container.scrollTop = position?.scrollTop ?? 0
+      return
+    }
+    if (plan.kind === 'scrollTop') {
+      container.scrollTop = plan.scrollTop
+      return
+    }
+    // First open (or no usable position): land at the latest message.
+    container.scrollTop = container.scrollHeight
+    // `conversation?.id` flips from undefined when the loaded branch mounts, so
+    // the one-shot restore also runs for a cached chat opened directly.
+  }, [
+    autoScrollUserId,
+    conversation?.id,
+    conversationId,
+    messages.items,
+    messages.loading,
+    stream.optimisticUser,
+  ])
+
+  // Soft-focus the just-sent message: bring it (and the reply start under it)
+  // into view in the lower portion without pinning to the absolute bottom, so
+  // the user can scroll below while the answer streams in.
+  useEffect(() => {
+    const sent = stream.optimisticUser
+    if (!sent || revealSequenceRef.current === sent.sequence) {
+      return
+    }
+    revealSequenceRef.current = sent.sequence
+    const container = scrollRef.current
+    if (!container) {
+      return
+    }
+    const target = container.querySelector<HTMLElement>(
+      `[data-message-sequence="${sent.sequence}"]`,
+    )
+    if (!target) {
+      return
+    }
+    // If the message is already visible at the bottom and autoscroll is on we
+    // may keep the normal follow behaviour; otherwise scroll to reveal it.
+    const alreadyNearBottom =
+      target.getBoundingClientRect().bottom <= container.getBoundingClientRect().bottom
+    if (shouldStickOnDraftSend(autoScroll) && alreadyNearBottom) {
+      scrollToBottom()
+      return
+    }
+    const elementTop =
+      target.getBoundingClientRect().top -
+      container.getBoundingClientRect().top +
+      container.scrollTop
+    container.scrollTo({
+      top: softRevealScrollTop(container.clientHeight, elementTop),
+      behavior: 'smooth',
+    })
+  }, [autoScroll, scrollToBottom, stream.optimisticUser])
 
   useEffect(() => {
     if (conversation?.mode === 'flow') {
@@ -245,11 +422,9 @@ export function ChatPage(): JSX.Element {
     voice.stopRecognition()
     setDraft('')
     actions.clearActionError()
-    if (autoScroll) {
-      scrollToBottom()
-    } else {
-      scrollOnce()
-    }
+    // Soft-focus the sent message instead of pinning to the absolute bottom; a
+    // dedicated effect reveals it so the reply start stays visible while the
+    // user can still scroll below the growing answer.
     void stream.send({
       conversationId: conversation.id,
       content,
@@ -262,13 +437,10 @@ export function ChatPage(): JSX.Element {
     })
   }, [
     actions,
-    autoScroll,
     conversation,
     draft,
     messages.items,
     refreshAfterStream,
-    scrollOnce,
-    scrollToBottom,
     stream,
     voice.stopRecognition,
   ])
@@ -410,8 +582,6 @@ export function ChatPage(): JSX.Element {
         isFlow={isFlow}
         actions={actions}
         flow={flow}
-        tagsOpen={tagsOpen}
-        onCloseTags={() => setTagsOpen(false)}
       />
 
       {!isFlow ? (
@@ -447,10 +617,6 @@ export function ChatPage(): JSX.Element {
           onAutoScroll={handleSetAutoScroll}
           onPatch={actions.patchConversation}
           onSaveSummary={actions.saveSummary}
-          onEditTags={() => {
-            setSettingsOpen(false)
-            setTagsOpen(true)
-          }}
         />
       ) : null}
       </div>

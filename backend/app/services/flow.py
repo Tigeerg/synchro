@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from sqlalchemy import Select, delete, func, select
@@ -24,6 +25,7 @@ from app.models.user import User
 from app.schemas.chat import ConversationRead
 from app.schemas.flow import PromoteRequest
 from app.services.ai.base import ChatProvider, ProviderError, ProviderMessage
+from app.services.chat import _title_from, generate_title_from_message
 from app.services.conversations import (
     compose_project_prompt,
     conversation_to_read,
@@ -365,7 +367,12 @@ async def run_post_chat_tasks(
     settings: Settings,
     conversation_id: uuid.UUID,
 ) -> None:
-    """One background hook for both rolling summaries and Flow compression."""
+    """Background hooks that run after a reply finishes streaming.
+
+    Schedules the rolling summaries, Flow compression and the LLM title
+    refinement. These never block the streamed response and never raise
+    towards the caller.
+    """
 
     if settings.memory_auto_summary:
         await run_auto_summary(database, provider, settings, conversation_id)
@@ -373,6 +380,64 @@ async def run_post_chat_tasks(
         await compress_flow_if_needed(database, settings, conversation_id, provider)
     except Exception:
         logger.exception("flow compression failed for conversation %s", conversation_id)
+    try:
+        await refine_title_after_first_reply(database, settings, conversation_id, provider)
+    except Exception:
+        logger.exception("chat title refinement failed for conversation %s", conversation_id)
+
+
+async def refine_title_after_first_reply(
+    database: Database,
+    settings: Settings,
+    conversation_id: uuid.UUID,
+    provider: ChatProvider | None = None,
+    *,
+    title_fn: Callable[[str], Awaitable[str]] | None = None,
+) -> None:
+    """Rename a freshly created chat in the background after its first reply.
+
+    The first message already got a plain placeholder title from
+    :func:`app.services.chat.prepare_chat` so the response could start
+    immediately; this step replaces it with an LLM-generated one a moment
+    later. Only standard chats whose title is still a placeholder are touched
+    (Flow chats keep their fixed name, and a user-chosen title is never
+    overwritten). Every failure is silently swallowed: a title is cosmetic and
+    must never break the already-sent response.
+    """
+    async with database.session_factory() as session:
+        conversation = await session.get(Conversation, conversation_id)
+        if conversation is None or conversation.mode == CONVERSATION_MODE_FLOW:
+            return
+        first_user = await session.scalar(
+            select(Message)
+            .where(
+                Message.conversation_id == conversation_id,
+                Message.role == MessageRole.user,
+            )
+            .order_by(Message.sequence.asc())
+            .limit(1)
+        )
+        if first_user is None:
+            return
+        content = first_user.content
+        placeholder = _title_from(content)
+        if conversation.title not in ("New chat", placeholder):
+            return
+        try:
+            refined = await generate_title_from_message(
+                content,
+                settings,
+                provider=provider,
+                model=conversation.model,
+                title_fn=title_fn,
+            )
+        except Exception:
+            logger.exception("chat title regeneration failed conversation=%s", conversation_id)
+            await session.commit()
+            return
+        if refined and refined != conversation.title:
+            conversation.title = refined
+        await session.commit()
 
 
 async def promote_flow(

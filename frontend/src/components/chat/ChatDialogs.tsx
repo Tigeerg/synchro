@@ -5,15 +5,12 @@ import type { FlowActions } from '../../hooks/useFlowActions'
 import { FlowNotesPanel } from '../flow/FlowNotesPanel'
 import { PromoteToProjectDialog } from '../flow/PromoteToProjectDialog'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { TagPicker } from './TagPicker'
 
 interface ChatDialogsProps {
   conversation: Conversation
   isFlow: boolean
   actions: ConversationActions
   flow: FlowActions
-  tagsOpen: boolean
-  onCloseTags: () => void
 }
 
 export function ChatDialogs({
@@ -21,8 +18,6 @@ export function ChatDialogs({
   isFlow,
   actions,
   flow,
-  tagsOpen,
-  onCloseTags,
 }: ChatDialogsProps): JSX.Element {
   const { t } = useTranslation()
 
@@ -54,12 +49,6 @@ export function ChatDialogs({
 
   return (
     <>
-      <TagPicker
-        open={tagsOpen}
-        conversation={conversation}
-        onClose={onCloseTags}
-        onUpdated={actions.handleTagUpdated}
-      />
       <ConfirmDialog
         open={actions.deleteOpen}
         title={t('chat.deleteTitle')}

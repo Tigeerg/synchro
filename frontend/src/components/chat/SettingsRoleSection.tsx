@@ -8,6 +8,7 @@ import type {
 import { ChatPresetBadges } from './ChatPresetBadges'
 import { ChatProjectBadges } from './ChatProjectBadges'
 import { SettingsSection } from './SettingsSection'
+import { useWorkspace } from '../../workspace/WorkspaceContext'
 
 interface SettingsRoleSectionProps {
   conversation: Conversation
@@ -31,6 +32,10 @@ export function SettingsRoleSection({
   onPatch,
 }: SettingsRoleSectionProps): JSX.Element | null {
   const { t } = useTranslation()
+  const { projects } = useWorkspace()
+  const projectColor = conversation.project_id
+    ? (projects.find((item) => item.id === conversation.project_id)?.color ?? null)
+    : null
 
   if (conversation.project_id) {
     return (
@@ -42,6 +47,7 @@ export function SettingsRoleSection({
             agentKey={conversation.agent_key}
             agents={projectAgents}
             catalogAgents={catalogAgents}
+            color={projectColor}
             disabled={streaming}
             onAgentChange={(agentKey) => void onPatch({ agent_key: agentKey })}
           />

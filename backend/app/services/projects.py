@@ -136,6 +136,7 @@ def project_to_read(project: Project, conversation_count: int) -> ProjectRead:
         id=project.id,
         name=project.name,
         description=project.description,
+        color=project.color,
         preset_key=project.preset_key,
         default_agent_key=project.default_agent_key,
         agent_keys=list(project.agent_keys),
@@ -220,6 +221,7 @@ async def create_project(
         user_id=user.id,
         name=payload.name.strip(),
         description=payload.description,
+        color=payload.color,
         preset_key=preset.key,
         default_agent_key=default,
         agent_keys=keys,
@@ -270,6 +272,8 @@ async def update_project(
         project.name = data["name"].strip()
     if "description" in data:
         project.description = data["description"]
+    if "color" in data:
+        project.color = data["color"]
     if "provider_profile_id" in data:
         provider_profile_id = data["provider_profile_id"]
         if provider_profile_id is not None:

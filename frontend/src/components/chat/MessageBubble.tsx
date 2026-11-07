@@ -23,6 +23,7 @@ export const MessageBubble = memo(function MessageBubble({
   if (isUser) {
     return (
       <article
+        data-message-sequence={message.sequence}
         className={cn('flex animate-fade-up justify-end', pending && 'opacity-70')}
         aria-label={t('chat.userMessageAria')}
       >
@@ -45,7 +46,11 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   return (
-    <article className="flex animate-fade-up gap-3" aria-label={t('chat.assistantMessageAria')}>
+    <article
+      data-message-sequence={message.sequence}
+      className="flex animate-fade-up gap-3"
+      aria-label={t('chat.assistantMessageAria')}
+    >
       <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-gradient-to-br from-accent/20 to-mint/10 text-accent-soft">
         <SparklesIcon className="h-4 w-4" />
       </div>

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import type { Agent } from '../../api/types'
+import { cn } from '../../lib/cn'
 import { agentName } from '../../lib/projects'
 import { ChevronDownIcon, FolderIcon, UserIcon } from '../ui/Icons'
 
@@ -10,6 +11,8 @@ interface ChatProjectBadgesProps {
   agentKey: string | null
   agents: Agent[]
   catalogAgents: Agent[]
+  /** Project accent color (`#rrggbb`) or null for the neutral default. */
+  color?: string | null
   disabled?: boolean
   onAgentChange: (key: string) => void
 }
@@ -20,6 +23,7 @@ export function ChatProjectBadges({
   agentKey,
   agents,
   catalogAgents,
+  color = null,
   disabled = false,
   onAgentChange,
 }: ChatProjectBadgesProps): JSX.Element {
@@ -34,11 +38,28 @@ export function ChatProjectBadges({
     <div className="flex shrink-0 items-center gap-1.5">
       <Link
         to={`/projects/${projectId}`}
-        className="inline-flex max-w-[180px] shrink-0 items-center gap-1 rounded-full border border-accent/20 bg-accent/[0.08] px-2 py-0.5 text-[10px] text-accent-soft transition-colors hover:bg-accent/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className={cn(
+          'inline-flex max-w-[180px] shrink-0 items-center gap-1 rounded-full border bg-accent/[0.08] px-2 py-0.5 text-[10px] transition-colors hover:bg-accent/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+          color ? 'border-white/[0.18]' : 'border-accent/20',
+        )}
+        style={
+          color
+            ? {
+                backgroundColor: `${color}14`,
+                color,
+                borderColor: `${color}40`,
+              }
+            : undefined
+        }
         title={projectName}
       >
         <FolderIcon className="h-3 w-3 shrink-0" />
-        <span className="truncate">{projectName}</span>
+        <span
+          className={cn('truncate', !color && 'text-accent-soft')}
+          style={color ? { color } : undefined}
+        >
+          {projectName}
+        </span>
       </Link>
 
       {agentKey ? (

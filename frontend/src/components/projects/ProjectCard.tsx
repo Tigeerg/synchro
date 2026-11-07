@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import type { Agent, Preset, Project, ProviderProfile } from '../../api/types'
+import { cn } from '../../lib/cn'
 import { formatNumber } from '../../lib/format'
 import { FolderIcon, GlobeIcon } from '../ui/Icons'
 import { AgentChips } from './AgentChips'
@@ -26,10 +27,31 @@ export function ProjectCard({
     <Link
       to={`/projects/${project.id}`}
       aria-label={t('projects.openAria', { name: project.name })}
-      className="group flex min-h-40 flex-col rounded-2xl border border-white/[0.14] bg-white/[0.05] p-4 transition-colors hover:border-accent/25 hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:p-5"
+      className="group relative flex min-h-40 flex-col rounded-2xl border border-white/[0.14] bg-white/[0.05] p-4 transition-colors hover:border-accent/25 hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:p-5"
     >
+      {project.color ? (
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-4 top-0 h-[3px] rounded-b-full"
+          style={{ backgroundColor: project.color }}
+        />
+      ) : null}
       <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-accent/15 bg-accent/[0.07] text-accent-soft">
+        <div
+          className={cn(
+            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-accent-soft',
+            !project.color && 'border-accent/15 bg-accent/[0.07]',
+          )}
+          style={
+            project.color
+              ? {
+                  backgroundColor: `${project.color}14`,
+                  borderColor: `${project.color}33`,
+                  color: project.color,
+                }
+              : undefined
+          }
+        >
           <FolderIcon className="h-5 w-5" />
         </div>
         <div className="min-w-0 flex-1">

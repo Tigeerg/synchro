@@ -36,6 +36,20 @@ export const ru = {
   brand: {
     tagline: 'единый хаб чатов',
   },
+  colors: {
+    mint: 'Мята',
+    emerald: 'Изумруд',
+    teal: 'Бирюзовый',
+    cyan: 'Циан',
+    sky: 'Небо',
+    blue: 'Голубой',
+    indigo: 'Индиго',
+    violet: 'Фиолетовый',
+    fuchsia: 'Фуксия',
+    rose: 'Роза',
+    amber: 'Янтарь',
+    orange: 'Оранжевый',
+  },
   auth: {
     heroTitle: 'Один спокойный хаб для всех ваших диалогов с ИИ',
     heroText:
@@ -196,6 +210,9 @@ export const ru = {
       roleModelAsDefault: 'Как у проекта',
       roleModelsNoProvider:
         'Показываются глобальные модели, так как API-профиль проекта не выбран.',
+      colorLabel: 'Цвет проекта',
+      colorHint: 'Цвет помогает отличать проекты друг от друга.',
+      colorNone: 'Без цвета',
       submit: 'Создать проект',
     },
     edit: {

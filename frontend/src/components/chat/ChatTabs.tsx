@@ -50,10 +50,10 @@ export function ChatTabs({ tabs, activeId, onSelect, onClose }: ChatTabsProps): 
             key={tab.id}
             role="presentation"
             className={cn(
-              'flex min-w-0 max-w-[11rem] items-stretch rounded-t-lg border border-b-0 transition-colors',
+              'relative flex min-w-0 max-w-[11rem] items-stretch rounded-t-lg border border-b-0 transition-colors',
               active
-                ? 'border-white/[0.16] bg-ink-900 text-slate-100'
-                : 'border-transparent text-slate-400 hover:bg-white/[0.06] hover:text-slate-200',
+                ? 'border-white/[0.16] bg-ink-800 text-slate-50 shadow-[0_-8px_18px_-14px_rgba(0,0,0,0.95)] before:pointer-events-none before:absolute before:inset-x-1.5 before:top-0 before:h-[2px] before:bg-gradient-to-r before:from-accent before:to-mint/70'
+                : 'border-transparent bg-white/[0.03] text-slate-400 hover:bg-white/[0.07] hover:text-slate-200',
             )}
           >
             <button

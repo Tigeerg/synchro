@@ -18,8 +18,6 @@ export function ConversationItem({
   onNavigate,
 }: ConversationItemProps): JSX.Element {
   const { t } = useTranslation()
-  const visibleTags = conversation.tags.slice(0, 2)
-  const hiddenTags = conversation.tags.length - visibleTags.length
   // Callers with the preset catalog pass a resolved label; the fallback still
   // keeps project chats and raw preset keys visible elsewhere.
   const resolvedOrigin = origin === undefined ? conversationOrigin(conversation, []) : origin
@@ -77,26 +75,6 @@ export function ConversationItem({
                 <SparklesIcon className="h-3 w-3 shrink-0" />
               )}
               <span className="truncate">{resolvedOrigin.label}</span>
-            </div>
-          ) : null}
-          {conversation.tags.length > 0 ? (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1">
-              {visibleTags.map((tag) => (
-                <span
-                  key={tag.id}
-                  className="inline-flex max-w-[110px] items-center gap-1 rounded-md bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-slate-300"
-                  title={tag.name}
-                >
-                  <span
-                    className="h-1.5 w-1.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: tag.color }}
-                  />
-                  <span className="truncate">{tag.name}</span>
-                </span>
-              ))}
-              {hiddenTags > 0 ? (
-                <span className="text-[10px] text-slate-400">+{hiddenTags}</span>
-              ) : null}
             </div>
           ) : null}
         </div>

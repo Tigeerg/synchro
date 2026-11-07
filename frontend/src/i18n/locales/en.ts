@@ -38,6 +38,20 @@ export const en: TranslationCatalog = {
   brand: {
     tagline: 'one hub for every chat',
   },
+  colors: {
+    mint: 'Mint',
+    emerald: 'Emerald',
+    teal: 'Teal',
+    cyan: 'Cyan',
+    sky: 'Sky',
+    blue: 'Blue',
+    indigo: 'Indigo',
+    violet: 'Violet',
+    fuchsia: 'Fuchsia',
+    rose: 'Rose',
+    amber: 'Amber',
+    orange: 'Orange',
+  },
   auth: {
     heroTitle: 'One calm hub for all your AI conversations',
     heroText:
@@ -199,6 +213,9 @@ export const en: TranslationCatalog = {
       roleModelAsDefault: 'As the project',
       roleModelsNoProvider:
         'Global models are shown because no project API profile is selected.',
+      colorLabel: 'Project color',
+      colorHint: 'A color helps tell projects apart.',
+      colorNone: 'No color',
       submit: 'Create project',
     },
     edit: {

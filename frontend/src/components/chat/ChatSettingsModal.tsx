@@ -11,7 +11,7 @@ import type {
 import { providerKindKey } from '../../lib/providers'
 import { usageDetailLabel } from '../../lib/usage'
 import { Button } from '../ui/Button'
-import { ArchiveIcon, BookIcon, GlobeIcon, PinIcon, TagIcon } from '../ui/Icons'
+import { ArchiveIcon, BookIcon, GlobeIcon, PinIcon } from '../ui/Icons'
 import { Modal } from '../ui/Modal'
 import { AutoscrollToggle } from './AutoscrollToggle'
 import { ChatProviderSelect } from './ChatProviderSelect'
@@ -37,7 +37,6 @@ interface ChatSettingsModalProps {
   onAutoScroll: (value: boolean) => void
   onPatch: (patch: UpdateConversationRequest) => Promise<boolean>
   onSaveSummary: (summary: string | null) => Promise<boolean>
-  onEditTags: () => void
 }
 
 export function ChatSettingsModal({
@@ -57,7 +56,6 @@ export function ChatSettingsModal({
   onAutoScroll,
   onPatch,
   onSaveSummary,
-  onEditTags,
 }: ChatSettingsModalProps): JSX.Element {
   const { t } = useTranslation()
 
@@ -110,31 +108,6 @@ export function ChatSettingsModal({
           streaming={streaming}
           onPatch={onPatch}
         />
-
-        <SettingsSection icon={<TagIcon className="h-4 w-4 text-accent-soft" />} title={t('chat.tags')} className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {conversation.tags.length === 0 ? (
-              <span className="text-sm text-slate-400">{t('tags.empty')}</span>
-            ) : (
-              conversation.tags.map((tag) => (
-                <span
-                  key={tag.id}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.14] bg-white/[0.06] px-2 py-0.5 text-xs text-slate-300"
-                  title={tag.name}
-                >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: tag.color }}
-                  />
-                  {tag.name}
-                </span>
-              ))
-            )}
-            <Button variant="ghost" size="sm" onClick={onEditTags}>
-              {t('chat.editTags')}
-            </Button>
-          </div>
-        </SettingsSection>
 
         <SettingsSection title={t('chat.settingsUsage')}>
           {usage ? (

@@ -50,6 +50,14 @@ function ProjectRow({ project, onNavigate, userId }: ProjectRowProps): JSX.Eleme
               open && 'rotate-180',
             )}
           />
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 shrink-0 rounded-full"
+            style={{
+              backgroundColor: project.color ?? '#334155',
+              boxShadow: project.color ? `0 0 0 1px rgba(255,255,255,0.15)` : undefined,
+            }}
+          />
           <FolderIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
           <span className="min-w-0 flex-1 truncate text-slate-300">{project.name}</span>
           <span className="shrink-0 rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-slate-400">

@@ -20,6 +20,7 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    color: Mapped[str | None] = mapped_column(String(20), nullable=True)
     preset_key: Mapped[str] = mapped_column(String(64), nullable=False)
     default_agent_key: Mapped[str] = mapped_column(String(64), nullable=False)
     agent_keys: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)

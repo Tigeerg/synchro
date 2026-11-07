@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Agent, Preset } from '../api/types'
 import { agentName, findAgent, presetAgentSelection } from './projects'
+import { PROJECT_COLORS } from './constants'
 
 const preset: Preset = {
   key: 'personal_assistant',
@@ -36,5 +37,16 @@ describe('agent lookup', () => {
   it('falls back to the key when the catalog entry is missing', () => {
     expect(agentName(agents, 'reviewer')).toBe('reviewer')
     expect(agentName(agents, null)).toBe('')
+  })
+})
+
+describe('PROJECT_COLORS', () => {
+  it('exposes unique #rrggbb hex values with catalog name keys', () => {
+    const values = PROJECT_COLORS.map((option) => option.value)
+    expect(new Set(values).size).toBe(PROJECT_COLORS.length)
+    for (const option of PROJECT_COLORS) {
+      expect(option.value).toMatch(/^#[0-9a-f]{6}$/i)
+      expect(option.nameKey).toMatch(/^colors\.[a-z]+$/)
+    }
   })
 })

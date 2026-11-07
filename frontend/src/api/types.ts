@@ -191,6 +191,8 @@ export interface Project {
   id: string
   name: string
   description: string | null
+  /** Project accent color (`#rrggbb`) used to tell projects apart in the UI. */
+  color: string | null
   preset_key: string
   default_agent_key: string
   agent_keys: string[]
@@ -215,6 +217,8 @@ export interface ProjectList {
 export interface ProjectCreate {
   name: string
   description?: string | null
+  /** Project accent color (`#rrggbb`) or null to use the neutral default. */
+  color?: string | null
   preset_key: string
   agent_keys?: string[]
   default_agent_key?: string

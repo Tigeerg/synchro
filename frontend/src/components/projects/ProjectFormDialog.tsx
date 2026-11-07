@@ -13,6 +13,9 @@ import type {
 } from '../../api/types'
 import { cn } from '../../lib/cn'
 import {
+  PROJECT_COLORS,
+} from '../../lib/constants'
+import {
   compactAgentModels,
   pruneAgentModelsByAvailable,
   pruneAgentModelsByRoles,
@@ -56,6 +59,7 @@ export function ProjectFormDialog({
   const [selectedAgentKeys, setSelectedAgentKeys] = useState<string[]>([])
   const [defaultAgentKey, setDefaultAgentKey] = useState('')
   const [providerProfileId, setProviderProfileId] = useState('')
+  const [color, setColor] = useState<string | null>(null)
   const [agentModels, setAgentModels] = useState<Record<string, string>>({})
   const [nameError, setNameError] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
@@ -73,6 +77,7 @@ export function ProjectFormDialog({
       setSelectedAgentKeys(project.agent_keys)
       setDefaultAgentKey(project.default_agent_key)
       setProviderProfileId(project.provider_profile_id ?? '')
+      setColor(project.color ?? null)
       setAgentModels(
         pruneAgentModelsByAvailable(
           project.agent_models ?? {},
@@ -88,6 +93,7 @@ export function ProjectFormDialog({
       setSelectedAgentKeys(selection.agentKeys)
       setDefaultAgentKey(selection.defaultAgentKey)
       setProviderProfileId('')
+      setColor(null)
       setAgentModels({})
     }
     setNameError(false)
@@ -157,6 +163,7 @@ export function ProjectFormDialog({
       agent_keys: selectedAgentKeys,
       default_agent_key: defaultAgentKey || selectedAgentKeys[0],
       provider_profile_id: providerProfileId || null,
+      color: color ?? null,
       agent_models: compactAgentModels(agentModels),
     }
     try {
@@ -235,6 +242,48 @@ export function ProjectFormDialog({
           maxLength={4000}
           rows={3}
         />
+
+        <fieldset className="space-y-1.5">
+          <legend className="text-sm font-medium text-slate-200">
+            {t('projects.create.colorLabel')}
+          </legend>
+          <p className="text-xs text-slate-400">{t('projects.create.colorHint')}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setColor(null)}
+              aria-pressed={color === null}
+              className={cn(
+                'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs text-slate-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                color === null
+                  ? 'border-accent/40 bg-accent/[0.12] text-slate-100'
+                  : 'border-white/[0.14] bg-white/[0.05] hover:bg-white/[0.08]',
+              )}
+            >
+              <span className="h-3 w-3 rounded-full border border-white/25 bg-transparent" />
+              {t('projects.create.colorNone')}
+            </button>
+            {PROJECT_COLORS.map((option) => {
+              const selected = color === option.value
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setColor(option.value)}
+                  aria-label={t(option.nameKey)}
+                  aria-pressed={selected}
+                  title={t(option.nameKey)}
+                  className={cn(
+                    'h-7 w-7 rounded-full border-2 transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    selected ? 'border-white' : 'border-transparent',
+                    selected && 'ring-2 ring-accent/40',
+                  )}
+                  style={{ backgroundColor: option.value }}
+                />
+              )
+            })}
+          </div>
+        </fieldset>
 
         <div className="space-y-1.5">
           <label htmlFor={`${formId}-preset`} className="block text-sm font-medium text-slate-200">

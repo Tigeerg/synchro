@@ -1,11 +1,26 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.provider_profiles import ProviderProfileRead
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _clean_color(value: str | None) -> str | None:
+    """Normalize a project color: empty -> null, invalid hex -> 422."""
+    if value is None:
+        return None
+    stripped = value.strip()
+    if not stripped:
+        return None
+    if not _HEX_COLOR_RE.match(stripped):
+        raise ValueError("color must be a hex value like #1a2b3c")
+    return stripped
 
 
 class PresetRead(BaseModel):
@@ -35,6 +50,7 @@ class AgentList(BaseModel):
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=4_000)
+    color: str | None = Field(default=None, max_length=20)
     preset_key: str = Field(min_length=1, max_length=64)
     agent_keys: list[str] | None = None
     default_agent_key: str | None = Field(default=None, max_length=64)
@@ -49,6 +65,11 @@ class ProjectCreate(BaseModel):
             raise ValueError("project name is empty")
         return stripped
 
+    @field_validator("color")
+    @classmethod
+    def clean_color(cls, value: str | None) -> str | None:
+        return _clean_color(value)
+
     @field_validator("agent_models")
     @classmethod
     def clean_agent_models(cls, value: dict[str, str]) -> dict[str, str]:
@@ -58,6 +79,7 @@ class ProjectCreate(BaseModel):
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=4_000)
+    color: str | None = Field(default=None, max_length=20)
     preset_key: str | None = Field(default=None, min_length=1, max_length=64)
     agent_keys: list[str] | None = None
     default_agent_key: str | None = Field(default=None, max_length=64)
@@ -73,6 +95,11 @@ class ProjectUpdate(BaseModel):
         if not stripped:
             raise ValueError("project name is empty")
         return stripped
+
+    @field_validator("color")
+    @classmethod
+    def clean_color(cls, value: str | None) -> str | None:
+        return _clean_color(value)
 
     @field_validator("agent_models")
     @classmethod
@@ -100,6 +127,7 @@ class ProjectRead(BaseModel):
     id: uuid.UUID
     name: str
     description: str | None
+    color: str | None = None
     preset_key: str
     default_agent_key: str
     agent_keys: list[str]
