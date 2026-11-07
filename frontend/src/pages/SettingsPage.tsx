@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { API_BASE_URL } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { DeviceKeys } from '../components/settings/DeviceKeys'
+import { OAuthLinks } from '../components/settings/OAuthLinks'
 import { ProviderProfilesSection } from '../components/settings/ProviderProfilesSection'
 import { UsagePanel } from '../components/settings/UsagePanel'
 import { VoiceSettingsSection } from '../components/settings/VoiceSettingsSection'
@@ -71,6 +72,7 @@ export function SettingsPage(): JSX.Element {
 
           <UsagePanel />
           <ProviderProfilesSection />
+          <OAuthLinks />
           <DeviceKeys />
           <VoiceSettingsSection />
 

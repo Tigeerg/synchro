@@ -1,4 +1,4 @@
-import { authFetch, request } from './client'
+import { authFetch, publicRequest, request } from './client'
 import { errorFromResponse } from './errors'
 import type {
   AgentList,
@@ -15,6 +15,9 @@ import type {
   ModelDiscoveryRequest,
   ModelDiscoveryResult,
   ModelList,
+  OAuthLinkList,
+  OAuthProviderId,
+  OAuthProviderList,
   PresetList,
   ProjectCreate,
   ProjectDetail,
@@ -85,6 +88,30 @@ export const authApi = {
 
   logout(): Promise<void> {
     return request<void>('/auth/logout', { method: 'POST' })
+  },
+
+  oauthProviders(): Promise<OAuthProviderList> {
+    return request<OAuthProviderList>('/auth/oauth/providers')
+  },
+
+  oauthStart(
+    provider: OAuthProviderId,
+    mode: 'login' | 'link',
+  ): Promise<{ url: string }> {
+    const path = `/auth/oauth/${provider}/start?mode=${mode}`
+    // `login` is public (anonymous); `link` requires the current session.
+    if (mode === 'link') {
+      return request<{ url: string }>(path)
+    }
+    return publicRequest<{ url: string }>(path)
+  },
+
+  oauthLinks(): Promise<OAuthLinkList> {
+    return request<OAuthLinkList>('/auth/oauth/links')
+  },
+
+  oauthUnlink(provider: OAuthProviderId): Promise<void> {
+    return request<void>(`/auth/oauth/${provider}`, { method: 'DELETE' })
   },
 }
 

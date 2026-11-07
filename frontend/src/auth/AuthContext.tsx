@@ -23,6 +23,7 @@ interface AuthContextValue {
   status: AuthStatus
   login: (email: string, password: string) => Promise<void>
   register: (payload: RegisterRequest) => Promise<void>
+  adoptTokens: (access: string, refresh: string) => Promise<void>
   updateLocale: (locale: SupportedLanguage) => Promise<void>
   logout: () => Promise<void>
 }
@@ -126,6 +127,26 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     [setLanguage],
   )
 
+  /**
+   * Adopt an already-issued token pair (from the OAuth redirect), persist it,
+   * then load the profile. Uses the same session path as a normal login.
+   */
+  const adoptTokens = useCallback(
+    async (access: string, refresh: string): Promise<void> => {
+      writeTokens({
+        access_token: access,
+        refresh_token: refresh,
+        token_type: 'bearer',
+        expires_in: 0,
+      })
+      const currentUser = await authApi.me()
+      setUser(currentUser)
+      setLanguage(currentUser.locale)
+      setStatus('authenticated')
+    },
+    [setLanguage],
+  )
+
   const logout = useCallback(async (): Promise<void> => {
     try {
       await authApi.logout()
@@ -142,8 +163,8 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   }, [])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, status, login, register, updateLocale, logout }),
-    [user, status, login, register, updateLocale, logout],
+    () => ({ user, status, login, register, adoptTokens, updateLocale, logout }),
+    [user, status, login, register, adoptTokens, updateLocale, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

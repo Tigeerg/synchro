@@ -56,3 +56,27 @@ def parse_uuid(value: str, field: str = "id") -> uuid.UUID:
         from app.services.errors import NotFoundError
 
         raise NotFoundError(f"{field} not found") from exc
+
+
+async def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> User | None:
+    """Return the authenticated user or None when no valid token is supplied.
+
+    Used by endpoints that behave differently based on whether the caller is
+    signed in (e.g. OAuth link mode which requires a token).
+    """
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        return None
+    try:
+        claims = decode_token(credentials.credentials, settings, "access")
+    except ValueError:
+        return None
+    user = await session.get(User, claims.user_id)
+    if user is None or not user.is_active:
+        return None
+    if user.refresh_version != claims.refresh_version:
+        return None
+    return user

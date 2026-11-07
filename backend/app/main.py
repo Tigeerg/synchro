@@ -49,6 +49,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = app_settings
     app.state.db = database
     app.state.provider = provider
+    # Optional injectable httpx transport for OAuth provider calls. None means
+    # the default network transport; tests inject httpx.MockTransport here.
+    app.state.oauth_transport = None
 
     app.add_middleware(
         CORSMiddleware,

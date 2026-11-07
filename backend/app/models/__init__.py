@@ -9,6 +9,7 @@ from app.models.chat import (
     Tag,
     conversation_tags,
 )
+from app.models.oauth_account import UserOAuthAccount
 from app.models.project import Project
 from app.models.provider_profile import ProviderProfile
 from app.models.tool_run import ToolRun
@@ -30,6 +31,7 @@ __all__ = [
     "Tag",
     "ToolRun",
     "User",
+    "UserOAuthAccount",
     "WorkspaceFile",
     "conversation_tags",
 ]

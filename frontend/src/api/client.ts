@@ -155,6 +155,26 @@ export async function authFetch(
   return response
 }
 
+export async function publicRequest<T>(path: string): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(apiUrl(path), { headers: { Accept: 'application/json' } })
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw error
+    }
+    throw new ApiError(i18n.t('errors.network'), 0, 'network')
+  }
+  if (!response.ok) {
+    throw await errorFromResponse(response)
+  }
+  try {
+    return (await response.json()) as T
+  } catch {
+    throw new ApiError(i18n.t('errors.unexpectedResponse'), response.status)
+  }
+}
+
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body && !headers.has('Content-Type')) {

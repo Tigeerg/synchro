@@ -32,6 +32,28 @@ export interface RegisterRequest {
   locale?: SupportedLocale
 }
 
+export type OAuthProviderId = 'yandex' | 'mailru' | 'google'
+
+export interface OAuthProvider {
+  provider: OAuthProviderId
+  enabled: boolean
+}
+
+export interface OAuthProviderList {
+  items: OAuthProvider[]
+}
+
+export interface OAuthLink {
+  provider: OAuthProviderId
+  email: string | null
+  display_name: string | null
+  created_at: string
+}
+
+export interface OAuthLinkList {
+  items: OAuthLink[]
+}
+
 export type ProviderKind = 'mock' | 'openai_compatible' | 'gemini_direct' | 'anthropic_direct'
 
 export interface Model {

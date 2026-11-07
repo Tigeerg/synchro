@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.13.0"
+    version: str = "0.14.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -38,6 +38,20 @@ class Settings(BaseSettings):
     access_token_minutes: int = 30
     refresh_token_days: int = 30
     allow_registration: bool = False
+
+    # Public base URL used to build OAuth redirect URIs.
+    public_base_url: str = ""
+    # Frontend origin that OAuth callbacks redirect the browser to. Falls back
+    # to public_base_url when unset.
+    frontend_base_url: str = ""
+    # OAuth provider credentials. A provider is enabled only when both its
+    # client id and client secret are set.
+    oauth_yandex_client_id: str = ""
+    oauth_yandex_client_secret: SecretStr | None = None
+    oauth_mailru_client_id: str = ""
+    oauth_mailru_client_secret: SecretStr | None = None
+    oauth_google_client_id: str = ""
+    oauth_google_client_secret: SecretStr | None = None
     # Master key for encrypting provider API keys at rest. Optional so a demo
     # deployment can still run with the mock provider; endpoints that need to
     # store or read a real key return a clear error when it is missing.
@@ -153,6 +167,16 @@ class Settings(BaseSettings):
         if self.ai_api_key is None:
             return ""
         return self.ai_api_key.get_secret_value().strip()
+
+    def oauth_client_id(self, provider: str) -> str:
+        value = getattr(self, f"oauth_{provider}_client_id", "")
+        return str(value)
+
+    def oauth_client_secret_value(self, provider: str) -> str:
+        secret = getattr(self, f"oauth_{provider}_client_secret", None)
+        if isinstance(secret, SecretStr) and secret.get_secret_value():
+            return secret.get_secret_value()
+        return ""
 
 
 @lru_cache

@@ -1,8 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { useAuth } from '../auth/AuthContext'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { authApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
+import type { OAuthProviderId } from '../api/types'
+import { useAuth } from '../auth/AuthContext'
+import { oauthReasonKey, parseOAuthHash } from '../lib/oauthHash'
 import { AuthShell } from '../components/auth/AuthShell'
 import { Button } from '../components/ui/Button'
 import { AlertIcon } from '../components/ui/Icons'
@@ -12,16 +15,64 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function LoginPage(): JSX.Element {
   const { t } = useTranslation()
-  const { login } = useAuth()
+  const { login, adoptTokens } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [providers, setProviders] = useState<{ provider: OAuthProviderId; enabled: boolean }[]>([])
+  const [oauthBusy, setOauthBusy] = useState<OAuthProviderId | null>(null)
 
   const expired = searchParams.get('expired') === '1'
   const loggedOut = searchParams.get('logged_out') === '1'
+
+  useEffect(() => {
+    let cancelled = false
+    authApi
+      .oauthProviders()
+      .then((data) => {
+        if (!cancelled) {
+          setProviders(data.items)
+        }
+      })
+      .catch((caught) => {
+        if (!cancelled) {
+          setError(toUserMessage(caught))
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    const hash = location.hash
+    if (!hash) {
+      return
+    }
+    const result = parseOAuthHash(hash)
+    const clearHash = (): void => {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+    if (result.status === 'ok') {
+      clearHash()
+      setError(null)
+      void adoptTokens(result.access, result.refresh)
+        .then(() => navigate('/', { replace: true }))
+        .catch((caught) => setError(toUserMessage(caught)))
+    } else if (result.status === 'not_linked') {
+      clearHash()
+      setError(null)
+      setError(t('auth.oauth.notLinked'))
+    } else if (result.status === 'error') {
+      clearHash()
+      setError(null)
+      setError(t(oauthReasonKey(result.reason)))
+    }
+  }, [location.hash, adoptTokens, navigate, t])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -44,6 +95,21 @@ export function LoginPage(): JSX.Element {
       setLoading(false)
     }
   }
+
+  async function handleOAuthStart(provider: OAuthProviderId): Promise<void> {
+    setError(null)
+    setOauthBusy(provider)
+    try {
+      const { url } = await authApi.oauthStart(provider, 'login')
+      window.location.assign(url)
+    } catch (caught) {
+      setError(toUserMessage(caught))
+    } finally {
+      setOauthBusy(null)
+    }
+  }
+
+  const enabledProviders = providers.filter((provider) => provider.enabled)
 
   return (
     <AuthShell
@@ -108,6 +174,34 @@ export function LoginPage(): JSX.Element {
           {t('auth.login.submit')}
         </Button>
       </form>
+
+      {enabledProviders.length > 0 ? (
+        <div className="mt-6">
+          <p
+            id="oauth-login-label"
+            className="mb-3 text-center text-xs uppercase tracking-wider text-slate-400"
+          >
+            {t('auth.oauth.or')}
+          </p>
+          <div
+            role="group"
+            aria-labelledby="oauth-login-label"
+            className="grid gap-2"
+          >
+            {enabledProviders.map(({ provider }) => (
+              <Button
+                key={provider}
+                variant="secondary"
+                className="w-full"
+                loading={oauthBusy === provider}
+                onClick={() => void handleOAuthStart(provider)}
+              >
+                {t(`auth.oauth.names.${provider}`)}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </AuthShell>
   )
 }

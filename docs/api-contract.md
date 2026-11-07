@@ -21,6 +21,26 @@
 | POST | `/auth/logout` | — | `204` |
 | GET | `/auth/me` | — | `User` |
 | PATCH | `/auth/me/preferences` | `{locale: "ru" \| "en"}` | `User` |
+| GET | `/auth/oauth/providers` | — | `{items: [{provider, enabled}]}` |
+| GET | `/auth/oauth/{provider}/start` | `?mode=login\|link` | `{url: string}` |
+| GET | `/auth/oauth/{provider}/callback` | `?code=&state=` | `302` to frontend |
+| GET | `/auth/oauth/links` | — | `{items: OAuthLink[]}` |
+| DELETE | `/auth/oauth/{provider}` | — | `204` |
+
+```ts
+type OAuthLink = {
+  provider: "yandex" | "mailru" | "google";
+  email: string | null;
+  display_name: string | null;
+  created_at: string;
+};
+```
+
+OAuth providers are enabled only when both Client ID and Secret are configured. `start`
+returns an authorize URL; `mode=login` is public, `mode=link` requires a bearer token.
+The callback redirects to the frontend and puts tokens only in the URL fragment. A login
+without an existing link never creates a user; a link that belongs to another user returns
+`conflict`. See `docs/step-1.6-design.md` for state, PKCE and redirect details.
 
 ```ts
 type User = {
