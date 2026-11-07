@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.28.0"
+    version: str = "0.29.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -113,6 +113,10 @@ class Settings(BaseSettings):
     # reported as stale in the API and the UI.
     diagnostics_dir: str = "./diagnostics"
     diagnostics_stale_seconds: int = 120
+
+    # Account export/import (Step 2.9). import_max_bytes caps the size of the
+    # uploaded .synchro archive; larger uploads are rejected with 413.
+    import_max_bytes: int = 500 * 1024 * 1024  # 500 MB
 
     @field_validator("cors_origins", mode="before")
     @classmethod

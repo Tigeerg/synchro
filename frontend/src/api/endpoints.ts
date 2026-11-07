@@ -20,6 +20,7 @@ import type {
   DeviceList,
   ExtractedText,
   FlowNoteList,
+  ImportReport,
   LoginRequest,
   Message,
   MessageList,
@@ -577,4 +578,39 @@ export const adminApi = {
     }
     return await response.blob()
   },
+}
+
+export const exportApi = {
+  /** Download the user's full data archive (.synchro ZIP) as a Blob. */
+  async download(signal?: AbortSignal): Promise<Blob> {
+    const response = await authFetch('/export', signal ? { signal } : {})
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return await response.blob()
+  },
+
+  // `import` is a valid identifier here (ES5+ allows reserved words as property names).
+  async import(file: File): Promise<ImportReport> {
+    // multipart/form-data: the browser sets the boundary, so we must not set Content-Type.
+    const form = new FormData()
+    form.append('file', file)
+    const response = await authFetch('/import', { method: 'POST', body: form })
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return (await response.json()) as ImportReport
+  },
+}
+
+/** Programmatically trigger a browser download of a Blob (mirrors `triggerBlobDownload` in ProjectFilesSection). */
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

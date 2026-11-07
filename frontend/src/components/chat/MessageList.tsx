@@ -10,7 +10,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { BranchCard } from './BranchCard'
 import { Markdown } from './Markdown'
 import { MessageBubble } from './MessageBubble'
-import { ToolActivity } from './ToolActivity'
+import { StepsProgress } from './StepsProgress'
 import { TypingIndicator } from './TypingIndicator'
 
 interface MessageListProps {
@@ -25,6 +25,7 @@ interface MessageListProps {
   streaming: boolean
   streamText: string
   tool: StreamToolEvent | null
+  tools: StreamToolEvent[]
   streamError: string | null
   stopped: boolean
   onSuggestion: (text: string) => void
@@ -58,6 +59,7 @@ export function MessageList({
   streaming,
   streamText,
   tool,
+  tools,
   streamError,
   stopped,
   onSuggestion,
@@ -178,14 +180,14 @@ export function MessageList({
           <MessageBubble message={optimisticUser} pending />
         ) : null}
 
-        {streaming || streamText || tool || streamError || stopped ? (
+        {streaming || streamText || tool || tools.length > 0 || streamError || stopped ? (
           <div className="flex animate-fade-up gap-3" aria-label={t('chat.assistantMessageAria')}>
             <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-line bg-gradient-to-br from-accent/20 to-mint/10 text-accent-soft">
               <SparklesIcon className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="rounded-2xl rounded-tl-md border border-line bg-elevated/[0.06] px-4 py-3">
-                {tool ? <ToolActivity event={tool} /> : null}
+                {tools.length > 0 ? <StepsProgress tools={tools} running={streaming} id="stream-progress" /> : null}
                 {streamText ? (
                   <div>
                     <Markdown content={streamText} />

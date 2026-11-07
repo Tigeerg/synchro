@@ -353,6 +353,19 @@ export const en: TranslationCatalog = {
     done: 'Tool: {{name}} — done',
     error: 'Tool: {{name}} — failed',
   },
+  steps: {
+    title: 'Progress',
+    count_one: '{{count}} step',
+    count_few: '{{count}} steps',
+    count_many: '{{count}} steps',
+    count_other: '{{count}} steps',
+    running: 'Running',
+    done: 'Done',
+    error: 'Error',
+    expand: 'Expand progress',
+    collapse: 'Collapse progress',
+    empty: 'No steps yet',
+  },
   chat: {
     notFound: 'Chat not found. It may have been deleted.',
     scrollToLatest: 'Scroll to the latest message',
@@ -919,6 +932,47 @@ export const en: TranslationCatalog = {
     metaCreated: '{{prefix}}… · created {{created}}',
     metaUsed: '{{prefix}}… · created {{created}} · used {{used}}',
     metaNeverUsed: '{{prefix}}… · created {{created}} · not used yet',
+  },
+  data: {
+    title: 'Data',
+    description:
+      'Download a .synchro archive with all your account data or restore it from such an archive.',
+    keysWarning:
+      'Provider API keys are not included in the archive — after an import you must enter them again.',
+    export: {
+      title: 'Export data',
+      description:
+        'Downloads a single archive with all projects, chats, messages, branches and files.',
+      button: 'Export data',
+      downloading: 'Exporting…',
+      error: 'Failed to export data.',
+    },
+    import: {
+      title: 'Import data',
+      description: 'Upload a .synchro archive to restore data into this account.',
+      button: 'Import data',
+      selectAria: 'Choose an archive file to import',
+      confirmTitle: 'Import data?',
+      confirm:
+        'The import will create new entities with new identifiers. API keys are not transferred, and profiles stay disabled until you enter a key again.',
+      confirmSubmit: 'Import',
+      importing: 'Importing…',
+      success: 'Import complete',
+      skipped: 'Skipped',
+      skippedEmpty: 'Nothing skipped',
+      tooLarge: 'The file is too large. Make sure the archive is within the allowed size.',
+      invalid: 'The archive is corrupted or uses an unsupported format version.',
+      error: 'Failed to import data.',
+    },
+    report: {
+      projects: 'Projects',
+      conversations: 'Chats',
+      messages: 'Messages',
+      branches: 'Branches',
+      flowNotes: 'Flow notes',
+      files: 'Files',
+      providerProfiles: 'API profiles',
+    },
   },
   errorBoundary: {
     title: 'Something went wrong',

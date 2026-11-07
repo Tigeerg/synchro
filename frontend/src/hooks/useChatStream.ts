@@ -21,6 +21,7 @@ export interface ChatStreamState {
   streaming: boolean
   text: string
   tool: StreamToolEvent | null
+  tools: StreamToolEvent[]
   optimisticUser: Message | null
   error: string | null
   errorCode: string | null
@@ -36,6 +37,7 @@ interface InternalState {
   streaming: boolean
   text: string
   tool: StreamToolEvent | null
+  tools: StreamToolEvent[]
   optimisticUser: Message | null
   error: string | null
   errorCode: string | null
@@ -47,6 +49,7 @@ const INITIAL_STATE: InternalState = {
   streaming: false,
   text: '',
   tool: null,
+  tools: [],
   optimisticUser: null,
   error: null,
   errorCode: null,
@@ -160,6 +163,7 @@ export function useChatStream(): ChatStreamState {
         streaming: true,
         text: '',
         tool: null,
+        tools: [],
         optimisticUser,
         error: null,
         errorCode: null,
@@ -226,7 +230,11 @@ export function useChatStream(): ChatStreamState {
             },
             onTool: (event) => {
               if (runIdRef.current === runId) {
-                setState((current) => ({ ...current, tool: event }))
+                setState((current) => ({
+                  ...current,
+                  tools: [...current.tools, event],
+                  tool: event,
+                }))
               }
             },
             onDone: () => {
@@ -296,6 +304,7 @@ export function useChatStream(): ChatStreamState {
             optimisticUser: null,
             text: completed && !streamError ? '' : current.text,
             tool: completed && !streamError ? null : current.tool,
+            tools: completed && !streamError ? [] : current.tools,
           }))
         }
 

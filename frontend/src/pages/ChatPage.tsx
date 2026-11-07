@@ -682,6 +682,7 @@ export function ChatPage(): JSX.Element {
             streaming={stream.streaming}
             streamText={stream.text}
             tool={stream.tool}
+            tools={stream.tools}
             streamError={stream.error}
             stopped={stream.stopped}
             onSuggestion={(suggestion) => {

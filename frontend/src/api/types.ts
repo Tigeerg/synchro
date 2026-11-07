@@ -659,3 +659,16 @@ export interface DiagnosticsHistory {
   samples: DiagnosticsSample[]
   peaks: DiagnosticsPeaks
 }
+
+/** Result of a data import: how many entities were created and which were skipped. */
+export interface ImportReport {
+  projects: number
+  conversations: number
+  messages: number
+  branches: number
+  flow_notes: number
+  files: number
+  provider_profiles: number
+  /** Human-readable reasons for items that were skipped, e.g. an oversized file. */
+  skipped: string[]
+}

@@ -8,6 +8,7 @@ import { OAuthLinks } from '../components/settings/OAuthLinks'
 import { ProviderProfilesSection } from '../components/settings/ProviderProfilesSection'
 import { UsagePanel } from '../components/settings/UsagePanel'
 import { VoiceSettingsSection } from '../components/settings/VoiceSettingsSection'
+import { DataSection } from '../components/settings/DataSection'
 import { useShell } from '../components/layout/ShellContext'
 import { Button } from '../components/ui/Button'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
@@ -76,6 +77,7 @@ export function SettingsPage(): JSX.Element {
           <OAuthLinks />
           <DeviceKeys />
           <VoiceSettingsSection />
+          <DataSection />
 
           <section
             aria-labelledby="language-title"

@@ -7,6 +7,7 @@ from app.api.routes import (
     branches,
     conversations,
     devices,
+    export_import,
     flow,
     health,
     models,
@@ -37,6 +38,7 @@ api_router.include_router(tags.router)
 api_router.include_router(search.router)
 api_router.include_router(usage.router)
 api_router.include_router(devices.router)
+api_router.include_router(export_import.router)
 api_router.include_router(skills.router)
 api_router.include_router(tool_runs.router)
 api_router.include_router(workspace.router)

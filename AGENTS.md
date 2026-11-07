@@ -37,6 +37,8 @@
   на Rust (без Python), нативный UI.
 - [docs/analysis/python-to-rust-go.md](docs/analysis/python-to-rust-go.md) — анализ перехода
   сервера с Python на Rust/C/Go (что даёт, когда начинать).
+- [docs/step-2.9-design.md](docs/step-2.9-design.md) — контракт Шага 2.9: экспорт/импорт
+  всех данных.
 - [docs/step-2.11-design.md](docs/step-2.11-design.md) — контракт Шага 2.11: диагностика
   сервера и сбор логов.
 - [docs/step-2.7.3-design.md](docs/step-2.7.3-design.md) — контракт Шага 2.7.3:
@@ -118,7 +120,9 @@ API-провайдеров с зашифрованными ключами) ре�
 диалога (ветка от сообщения, перенос вывода в основную, удаление), закрытие вкладки при удалении
 чата, скачивание вложений из чата, запрет веток во флоу. В `0.28.0`: загрузка файлов из
 чата и drag&drop, вложения для чатов без проекта (скрытый проект «Вложения»). Рамки Шага 3
-(настольный агент/клиент на Rust, нативный UI) — `docs/step-3-design.md`. В план добавлены 2.10
+(настольный агент/клиент на Rust, нативный UI) — `docs/step-3-design.md`. В `0.29.0`: экспорт/
+импорт данных (2.9), «Ход выполнения» (2.8), каркас Rust-агента и MCP (Шаг 3), анализ Python→Rust.
+В план добавлены 2.10
 (мультиклиентность, биллинг, квоты; частично готово: разделение по `user_id` и второй
 аккаунт), 2.11 (диагностика нагрузки для администратора), 2.5.2 (модель во «Флоу» и
 добавление рассуждения в чат проекта) и 2.12 (голосовое устройство — Яндекс Станция
@@ -140,7 +144,7 @@ API-провайдеров с зашифрованными ключами) ре�
 ```
 backend/    FastAPI-оркестратор, async SQLAlchemy, Alembic, тесты
 frontend/   React + Vite + TypeScript + Tailwind, PWA
-agent/      Desktop-агент — Шаг 3 (ещё не создан)
+agent/      Desktop-агент — Шаг 3 (Rust): `desktop/agent`, `desktop/mcp`
 docs/       charter, architecture, roadmap, process, archive, API, эксплуатация
 scripts/    деплой, smoke-тест, резервное копирование
 .opencode/  Агенты, скилы, конфиг OpenCode
@@ -164,6 +168,15 @@ cd frontend
 npm run typecheck
 npm run build
 npm run dev
+```
+
+Настольное (Rust, Шаг 3):
+```
+cd desktop
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo build --release
 ```
 
 Полный набор и порядок — `docs/process/versioning.md`, раздел 5.
