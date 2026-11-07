@@ -17,7 +17,9 @@ export interface FlowActions {
   openNotes: () => void
   closeNotes: () => void
   promoteOpen: boolean
-  openPromote: () => void
+  /** The message to move (a specific exchange), or null for the last exchange. */
+  promoteMessageId: string | null
+  openPromote: (messageId?: string) => void
   closePromote: () => void
   resetOpen: boolean
   requestReset: () => void
@@ -38,6 +40,7 @@ export function useFlowActions({
 }: UseFlowActionsParams): FlowActions {
   const [notesOpen, setNotesOpen] = useState(false)
   const [promoteOpen, setPromoteOpen] = useState(false)
+  const [promoteMessageId, setPromoteMessageId] = useState<string | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -47,6 +50,7 @@ export function useFlowActions({
   useEffect(() => {
     setNotesOpen(false)
     setPromoteOpen(false)
+    setPromoteMessageId(null)
     setResetOpen(false)
     setResetting(false)
     setError(null)
@@ -79,12 +83,18 @@ export function useFlowActions({
     }
   }, [apply, conversation, onReset, reloadConversation, reloadMessages, resetStream, resetting])
 
+  const openPromote = useCallback((messageId?: string): void => {
+    setPromoteMessageId(messageId ?? null)
+    setPromoteOpen(true)
+  }, [])
+
   return {
     notesOpen,
     openNotes: () => setNotesOpen(true),
     closeNotes: () => setNotesOpen(false),
     promoteOpen,
-    openPromote: () => setPromoteOpen(true),
+    promoteMessageId,
+    openPromote,
     closePromote: () => setPromoteOpen(false),
     resetOpen,
     requestReset: () => setResetOpen(true),

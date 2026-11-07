@@ -284,6 +284,8 @@ export interface FlowNoteList {
 export interface PromoteRequest {
   project_id: string
   agent_key?: string
+  /** A concrete message/flow exchange to move; absent means the last exchange. */
+  message_id?: string
 }
 
 export interface CreateConversationRequest {

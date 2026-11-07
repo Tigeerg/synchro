@@ -32,6 +32,7 @@ export function ChatDialogs({
         <PromoteToProjectDialog
           open={flow.promoteOpen}
           conversationId={conversation.id}
+          messageId={flow.promoteMessageId}
           onClose={flow.closePromote}
         />
         <ConfirmDialog

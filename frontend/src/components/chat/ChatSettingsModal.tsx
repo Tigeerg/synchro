@@ -34,6 +34,8 @@ interface ChatSettingsModalProps {
   streaming: boolean
   usage: ConversationUsage | null
   autoScroll: boolean
+  /** Flow mode hides the chat-specific blocks (summary/role/pin/archive). */
+  flowMode?: boolean
   onAutoScroll: (value: boolean) => void
   onPatch: (patch: UpdateConversationRequest) => Promise<boolean>
   onSaveSummary: (summary: string | null) => Promise<boolean>
@@ -53,6 +55,7 @@ export function ChatSettingsModal({
   streaming,
   usage,
   autoScroll,
+  flowMode = false,
   onAutoScroll,
   onPatch,
   onSaveSummary,
@@ -73,9 +76,11 @@ export function ChatSettingsModal({
       }
     >
       <div className="space-y-6">
-        <SettingsSection icon={<BookIcon className="h-4 w-4 text-accent-soft" />} title={t('summary.title')}>
-          <SummaryEditor summary={conversation.summary} onSave={onSaveSummary} />
-        </SettingsSection>
+        {!flowMode ? (
+          <SettingsSection icon={<BookIcon className="h-4 w-4 text-accent-soft" />} title={t('summary.title')}>
+            <SummaryEditor summary={conversation.summary} onSave={onSaveSummary} />
+          </SettingsSection>
+        ) : null}
 
         {!conversation.project_id ? (
           <SettingsSection title={t('chat.providerSelectLabel')}>
@@ -100,14 +105,16 @@ export function ChatSettingsModal({
           />
         </SettingsSection>
 
-        <SettingsRoleSection
-          conversation={conversation}
-          preset={preset}
-          projectAgents={projectAgents}
-          catalogAgents={catalogAgents}
-          streaming={streaming}
-          onPatch={onPatch}
-        />
+        {!flowMode ? (
+          <SettingsRoleSection
+            conversation={conversation}
+            preset={preset}
+            projectAgents={projectAgents}
+            catalogAgents={catalogAgents}
+            streaming={streaming}
+            onPatch={onPatch}
+          />
+        ) : null}
 
         <SettingsSection title={t('chat.settingsUsage')}>
           {usage ? (
@@ -130,28 +137,30 @@ export function ChatSettingsModal({
           )}
         </SettingsSection>
 
-        <SettingsSection icon={<PinIcon className="h-4 w-4 text-accent-soft" />} title={t('chat.settingsPin')}>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant={conversation.pinned ? 'subtle' : 'secondary'}
-              size="sm"
-              onClick={() => void onPatch({ pinned: !conversation.pinned })}
-              aria-pressed={conversation.pinned}
-            >
-              <PinIcon className="h-4 w-4" />
-              {conversation.pinned ? t('chat.unpin') : t('chat.pin')}
-            </Button>
-            <Button
-              variant={conversation.archived ? 'subtle' : 'secondary'}
-              size="sm"
-              onClick={() => void onPatch({ archived: !conversation.archived })}
-              aria-pressed={conversation.archived}
-            >
-              <ArchiveIcon className="h-4 w-4" />
-              {conversation.archived ? t('chat.unarchive') : t('chat.archive')}
-            </Button>
-          </div>
-        </SettingsSection>
+        {!flowMode ? (
+          <SettingsSection icon={<PinIcon className="h-4 w-4 text-accent-soft" />} title={t('chat.settingsPin')}>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant={conversation.pinned ? 'subtle' : 'secondary'}
+                size="sm"
+                onClick={() => void onPatch({ pinned: !conversation.pinned })}
+                aria-pressed={conversation.pinned}
+              >
+                <PinIcon className="h-4 w-4" />
+                {conversation.pinned ? t('chat.unpin') : t('chat.pin')}
+              </Button>
+              <Button
+                variant={conversation.archived ? 'subtle' : 'secondary'}
+                size="sm"
+                onClick={() => void onPatch({ archived: !conversation.archived })}
+                aria-pressed={conversation.archived}
+              >
+                <ArchiveIcon className="h-4 w-4" />
+                {conversation.archived ? t('chat.unarchive') : t('chat.archive')}
+              </Button>
+            </div>
+          </SettingsSection>
+        ) : null}
 
         <SettingsSection
           title={t('chat.autoScrollEnabled')}

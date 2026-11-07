@@ -8,6 +8,7 @@ import {
   FlowIcon,
   MenuIcon,
   RefreshIcon,
+  SettingsIcon,
   SpeakerIcon,
   SpeakerOffIcon,
   StopIcon,
@@ -20,6 +21,7 @@ interface FlowHeaderProps {
   onOpenNotes: () => void
   onRequestReset: () => void
   onOpenPromote: () => void
+  onOpenSettings: () => void
   onOpenSidebar: () => void
   voiceSupported: boolean
   speechEnabled: boolean
@@ -35,6 +37,7 @@ export function FlowHeader({
   onOpenNotes,
   onRequestReset,
   onOpenPromote,
+  onOpenSettings,
   onOpenSidebar,
   voiceSupported,
   speechEnabled,
@@ -99,6 +102,17 @@ export function FlowHeader({
             className={cn(speechEnabled && 'bg-accent/10 text-accent-soft')}
           >
             {voiceSupported ? <SpeakerIcon /> : <SpeakerOffIcon />}
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onOpenSettings}
+            aria-label={t('flow.settingsAria')}
+            title={t('flow.settingsAria')}
+            className="text-content-muted"
+          >
+            <SettingsIcon />
           </Button>
 
           <Button

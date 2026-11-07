@@ -27,6 +27,7 @@ import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
 import { useLanguage } from '../i18n/LanguageProvider'
 import { findPreset } from '../lib/conversations'
+import type { Message } from '../api/types'
 import {
   chatScrollStorageKey,
   restorePlan,
@@ -158,6 +159,12 @@ export function ChatPage(): JSX.Element {
       resetDraft()
     },
   })
+  const handlePromoteMessage = useCallback(
+    (message: Message): void => {
+      flow.openPromote(message.id)
+    },
+    [flow.openPromote],
+  )
   const projectProvider = projectState.project?.provider ?? null
   const chatProvider = effectiveChatProvider(
     providerProfiles,
@@ -557,6 +564,7 @@ export function ChatPage(): JSX.Element {
           onOpenNotes={flow.openNotes}
           onRequestReset={flow.requestReset}
           onOpenPromote={flow.openPromote}
+          onOpenSettings={() => setSettingsOpen(true)}
           onOpenSidebar={openSidebar}
           voiceSupported={voice.synthesisSupported}
           speechEnabled={voice.speechEnabled}
@@ -605,6 +613,7 @@ export function ChatPage(): JSX.Element {
               updateDraft(suggestion)
               window.setTimeout(() => document.getElementById('composer')?.focus(), 0)
             }}
+            onPromoteMessage={handlePromoteMessage}
             emptyTitle={isFlow ? t('flow.emptyTitle') : undefined}
             emptyDescription={isFlow ? t('flow.emptyDescription') : undefined}
           />
@@ -671,26 +680,25 @@ export function ChatPage(): JSX.Element {
         />
       ) : null}
 
-      {!isFlow ? (
-        <ChatSettingsModal
-          open={settingsOpen}
-          onClose={() => setSettingsOpen(false)}
-          conversation={conversation}
-          models={chatModels}
-          modelsLoading={chatProvider ? false : modelsLoading}
-          provider={chatProvider}
-          providerProfiles={providerProfiles}
-          preset={chatPreset ?? null}
-          projectAgents={projectState.project?.agents ?? []}
-          catalogAgents={catalogAgents}
-          streaming={stream.streaming}
-          usage={usage.usage}
-          autoScroll={autoScroll}
-          onAutoScroll={handleSetAutoScroll}
-          onPatch={actions.patchConversation}
-          onSaveSummary={actions.saveSummary}
-        />
-      ) : null}
+      <ChatSettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        conversation={conversation}
+        models={chatModels}
+        modelsLoading={chatProvider ? false : modelsLoading}
+        provider={chatProvider}
+        providerProfiles={providerProfiles}
+        preset={chatPreset ?? null}
+        projectAgents={projectState.project?.agents ?? []}
+        catalogAgents={catalogAgents}
+        streaming={stream.streaming}
+        usage={usage.usage}
+        autoScroll={autoScroll}
+        flowMode={isFlow}
+        onAutoScroll={handleSetAutoScroll}
+        onPatch={actions.patchConversation}
+        onSaveSummary={actions.saveSummary}
+      />
       </div>
     </div>
   )

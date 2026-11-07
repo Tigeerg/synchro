@@ -483,7 +483,17 @@ async def promote_flow(
     default_model = profile.default_model if profile is not None else settings.default_model
     model = validate_model(settings, default_model, allowed_models)
 
-    transcript = await _last_exchange(session, conversation.id)
+    if payload.message_id is not None:
+        messages = list(
+            await session.scalars(
+                select(Message)
+                .where(Message.conversation_id == conversation.id)
+                .order_by(Message.sequence.asc())
+            )
+        )
+        transcript = _exchange_for_message(messages, payload.message_id)
+    else:
+        transcript = await _last_exchange(session, conversation.id)
     if not transcript:
         raise ValidationError("flow has no messages to promote")
 
@@ -533,6 +543,33 @@ async def _last_exchange(session: AsyncSession, conversation_id: uuid.UUID) -> s
     if last_assistant is not None:
         parts.append(f"Assistant: {last_assistant.content}")
     return "\n".join(parts)
+
+
+def _exchange_for_message(messages: list[Message], message_id: uuid.UUID) -> str:
+    """Render the exchange that contains the given message as a transcript.
+
+    ``messages`` must be ordered by ``sequence`` ascending. For a ``user``
+    message the following ``assistant`` reply is included when present; for an
+    ``assistant`` message the preceding ``user`` question is included when
+    present; otherwise only the message itself is kept. A message_id that does
+    not belong to this flow chat raises ``NotFoundError``.
+    """
+    for index, message in enumerate(messages):
+        if message.id != message_id:
+            continue
+        exchange: list[Message] = [message]
+        if message.role is MessageRole.user:
+            for candidate in messages[index + 1 :]:
+                if candidate.role is MessageRole.assistant:
+                    exchange.append(candidate)
+                    break
+        elif message.role is MessageRole.assistant:
+            for candidate in reversed(messages[:index]):
+                if candidate.role is MessageRole.user:
+                    exchange.insert(0, candidate)
+                    break
+        return "\n".join(_format_message(item) for item in exchange)
+    raise NotFoundError("message not found in this flow chat")
 
 
 async def _summarize_exchange(

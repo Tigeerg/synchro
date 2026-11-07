@@ -5,12 +5,15 @@ import uuid
 from pathlib import Path
 
 import httpx
+import pytest
 from alembic.config import Config
+from sqlalchemy import select
 
 from alembic import command
 from app.core.config import get_settings
 from app.models.chat import Conversation, FlowNote, Message, MessageRole
 from app.models.user import User
+from app.schemas.chat import ConversationRead
 from app.schemas.flow import PromoteRequest
 from app.services.ai.base import (
     ChatProvider,
@@ -20,10 +23,12 @@ from app.services.ai.base import (
     ProviderResult,
 )
 from app.services.ai.mock import MockProvider
+from app.services.errors import NotFoundError
 from app.services.flow import (
     FLOW_FALLBACK_SUMMARY_CHARS,
     FLOW_KEEP_MESSAGES,
     FLOW_SYSTEM_PROMPT,
+    _exchange_for_message,
     compress_flow_if_needed,
     promote_flow,
 )
@@ -519,6 +524,142 @@ async def test_promote_falls_back_to_plain_text_when_provider_fails(
     assert result.summary.startswith("User: Нужно подготовить отчёт")
     assert len(result.summary) <= FLOW_FALLBACK_SUMMARY_CHARS
     assert result.title == result.summary[:60]
+
+
+async def _promote_message(
+    app, owner: dict, project_id: str, message_id: uuid.UUID | None
+) -> ConversationRead:
+    async with app.state.db.session_factory() as session:
+        flow = await session.scalar(
+            select(Conversation)
+            .where(Conversation.user_id == uuid.UUID(owner["user"]["id"]))
+            .where(Conversation.mode == "flow")
+        )
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert flow is not None and user is not None
+        return await promote_flow(
+            session,
+            app.state.settings,
+            user,
+            flow,
+            PromoteRequest(project_id=uuid.UUID(project_id), message_id=message_id),
+            provider=FailingProvider(),
+        )
+
+
+async def test_promote_with_message_id_uses_selected_exchange_not_the_last(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    flow = await get_flow(client, owner["headers"])
+    conversation_id = uuid.UUID(flow["id"])
+    await seed_messages(app, conversation_id, 4)
+    messages = []
+    async with app.state.db.session_factory() as session:
+        messages = list(
+            await session.scalars(select(Message).where(Message.conversation_id == conversation_id))
+        )
+    project = await create_project(client, owner["headers"])
+
+    # Selected user message -> it plus the next assistant reply.
+    user_message = messages[0]
+    result = await _promote_message(app, owner, project["id"], user_message.id)
+    assert "message 1:" in result.summary
+    assert "message 2:" in result.summary
+    assert "message 3:" not in result.summary
+    assert "message 4:" not in result.summary
+
+
+async def test_promote_with_message_id_assistant_uses_preceding_user(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    flow = await get_flow(client, owner["headers"])
+    conversation_id = uuid.UUID(flow["id"])
+    await seed_messages(app, conversation_id, 4)
+    messages = []
+    async with app.state.db.session_factory() as session:
+        messages = list(
+            await session.scalars(select(Message).where(Message.conversation_id == conversation_id))
+        )
+    project = await create_project(client, owner["headers"])
+
+    assistant_message = messages[3]
+    result = await _promote_message(app, owner, project["id"], assistant_message.id)
+    assert "message 3:" in result.summary
+    assert "message 4:" in result.summary
+    assert "message 1:" not in result.summary
+    assert "message 2:" not in result.summary
+
+
+async def test_promote_with_isolated_message_promotes_only_itself(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    flow = await get_flow(client, owner["headers"])
+    conversation_id = uuid.UUID(flow["id"])
+    await seed_messages(app, conversation_id, 1)
+    messages = []
+    async with app.state.db.session_factory() as session:
+        messages = list(
+            await session.scalars(select(Message).where(Message.conversation_id == conversation_id))
+        )
+    project = await create_project(client, owner["headers"])
+
+    result = await _promote_message(app, owner, project["id"], messages[0].id)
+    assert result.summary == "User: message 1: important detail about the project"
+    assert "Assistant" not in result.summary
+
+
+async def test_promote_without_message_id_uses_last_exchange(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    flow = await get_flow(client, owner["headers"])
+    conversation_id = uuid.UUID(flow["id"])
+    await seed_messages(app, conversation_id, 4)
+    project = await create_project(client, owner["headers"])
+
+    result = await _promote_message(app, owner, project["id"], None)
+    assert "message 3:" in result.summary
+    assert "message 4:" in result.summary
+    assert "message 1:" not in result.summary
+
+
+async def test_promote_with_foreign_message_id_returns_404(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    flow = await get_flow(client, owner["headers"])
+    conversation_id = uuid.UUID(flow["id"])
+    await seed_messages(app, conversation_id, 2)
+    project = await create_project(client, owner["headers"])
+
+    response = await client.post(
+        f"/api/v1/conversations/{flow['id']}/promote",
+        json={"project_id": project["id"], "message_id": str(uuid.uuid4())},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 404
+
+
+async def test_exchange_for_message_isolated_helper_and_foreign(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    flow = await get_flow(client, owner["headers"])
+    conversation_id = uuid.UUID(flow["id"])
+    await seed_messages(app, conversation_id, 4)
+    async with app.state.db.session_factory() as session:
+        messages = list(
+            await session.scalars(select(Message).where(Message.conversation_id == conversation_id))
+        )
+
+    # Assistant message with no preceding user in the window -> only itself.
+    alone = Message(
+        conversation_id=conversation_id,
+        sequence=0,
+        role=MessageRole.assistant,
+        content="assistant-only 5",
+    )
+    assert _exchange_for_message([alone] + messages, alone.id) == "Assistant: assistant-only 5"
+
+    with pytest.raises(NotFoundError):
+        _exchange_for_message(messages, uuid.uuid4())
 
 
 async def test_deleting_flow_conversation_cascades_notes_and_recreates_flow(

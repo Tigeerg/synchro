@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { flowApi, projectsApi } from '../../api/endpoints'
 import { isAbortError, toUserMessage } from '../../api/errors'
-import type { Project, ProjectDetail } from '../../api/types'
+import type { Project, ProjectDetail, PromoteRequest } from '../../api/types'
 import { defaultPromoteAgentKey, isPromoteReady } from '../../lib/flow'
 import { cn } from '../../lib/cn'
 import { useWorkspace } from '../../workspace/WorkspaceContext'
@@ -16,12 +16,15 @@ import { Spinner } from '../ui/Spinner'
 interface PromoteToProjectDialogProps {
   open: boolean
   conversationId: string
+  /** A specific flow message/exchange to move; null means the last exchange. */
+  messageId?: string | null
   onClose: () => void
 }
 
 export function PromoteToProjectDialog({
   open,
   conversationId,
+  messageId,
   onClose,
 }: PromoteToProjectDialogProps): JSX.Element {
   const { t } = useTranslation()
@@ -136,10 +139,11 @@ export function PromoteToProjectDialog({
     setSubmitting(true)
     setSubmitError(null)
     try {
-      const created = await flowApi.promote(
-        conversationId,
-        agentKey ? { project_id: projectId, agent_key: agentKey } : { project_id: projectId },
-      )
+      const base: PromoteRequest = agentKey
+        ? { project_id: projectId, agent_key: agentKey }
+        : { project_id: projectId }
+      const payload = messageId ? { ...base, message_id: messageId } : base
+      const created = await flowApi.promote(conversationId, payload)
       await refreshConversations()
       onClose()
       navigate(`/c/${created.id}`)

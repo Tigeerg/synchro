@@ -22,6 +22,8 @@ class FlowNoteList(BaseModel):
 class PromoteRequest(BaseModel):
     project_id: uuid.UUID
     agent_key: str | None = Field(default=None, max_length=64)
+    # Optional: promote a specific exchange instead of the last one.
+    message_id: uuid.UUID | None = None
 
     @field_validator("agent_key")
     @classmethod

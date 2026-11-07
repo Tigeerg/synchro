@@ -466,6 +466,8 @@ export const en: TranslationCatalog = {
     promoteRoleHint: 'The role defines the rules and tools of the new chat.',
     promoteNoRoles: 'The project has no available roles.',
     promoteSubmit: 'Move',
+    settingsAria: 'Flow settings',
+    promoteMessageAria: 'Move message to a project',
     voice: {
       enable: 'Turn on answer speech',
       disable: 'Turn off answer speech',

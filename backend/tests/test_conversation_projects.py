@@ -123,8 +123,28 @@ async def test_flow_chat_cannot_be_moved_to_a_project(
         headers=owner["headers"],
     )
 
-    assert response.status_code == 422
+    assert response.status_code == 409
     assert "Flow" in response.text
+
+
+async def test_flow_chat_can_change_model(client: httpx.AsyncClient, owner: dict) -> None:
+    flow = await client.get("/api/v1/flow", headers=owner["headers"])
+    flow_id = flow.json()["id"]
+
+    changed = await client.patch(
+        f"/api/v1/conversations/{flow_id}",
+        json={"model": "test-model-2"},
+        headers=owner["headers"],
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["model"] == "test-model-2"
+
+    invalid = await client.patch(
+        f"/api/v1/conversations/{flow_id}",
+        json={"model": "no-such-model"},
+        headers=owner["headers"],
+    )
+    assert invalid.status_code == 409
 
 
 async def test_cannot_assign_someone_elses_project(client: httpx.AsyncClient, owner: dict) -> None:

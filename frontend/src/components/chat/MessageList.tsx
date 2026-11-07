@@ -25,6 +25,8 @@ interface MessageListProps {
   streamError: string | null
   stopped: boolean
   onSuggestion: (text: string) => void
+  /** When set (flow chat), lets each message be moved to a project. */
+  onPromoteMessage?: (message: Message) => void
   emptyTitle?: string
   emptyDescription?: string
 }
@@ -44,6 +46,7 @@ export function MessageList({
   streamError,
   stopped,
   onSuggestion,
+  onPromoteMessage,
   emptyTitle,
   emptyDescription,
 }: MessageListProps): JSX.Element {
@@ -123,9 +126,11 @@ export function MessageList({
 
       <div className="space-y-5">
         {messages.map((message) => (
-          <MessageBubble key={message.id} message={message} />
+          <MessageBubble key={message.id} message={message} onPromote={onPromoteMessage} />
         ))}
-        {optimisticUser ? <MessageBubble message={optimisticUser} pending /> : null}
+        {optimisticUser ? (
+          <MessageBubble message={optimisticUser} pending />
+        ) : null}
 
         {streaming || streamText || tool || streamError || stopped ? (
           <div className="flex animate-fade-up gap-3" aria-label={t('chat.assistantMessageAria')}>

@@ -464,6 +464,8 @@ export const ru = {
     promoteRoleHint: 'Роль определяет правила и инструменты нового чата.',
     promoteNoRoles: 'В проекте нет доступных ролей.',
     promoteSubmit: 'Перенести',
+    settingsAria: 'Настройки Флоу',
+    promoteMessageAria: 'Перенести сообщение в проект',
     voice: {
       enable: 'Включить озвучку ответов',
       disable: 'Выключить озвучку ответов',

@@ -3,22 +3,37 @@ import { useTranslation } from 'react-i18next'
 import type { Message } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatNumber, formatRub, formatTime } from '../../lib/format'
-import { SparklesIcon } from '../ui/Icons'
+import { ArrowUpRightIcon, SparklesIcon } from '../ui/Icons'
 import { Markdown } from './Markdown'
 
 interface MessageBubbleProps {
   message: Message
   pending?: boolean
+  /** When set (flow chat), shows a "move to project" icon on the message. */
+  onPromote?: (message: Message) => void
 }
 
 export const MessageBubble = memo(function MessageBubble({
   message,
   pending = false,
+  onPromote,
 }: MessageBubbleProps): JSX.Element {
   const { t } = useTranslation()
   const isUser = message.role === 'user'
   const totalTokens = message.input_tokens + message.output_tokens
   const hasUsage = totalTokens > 0 || message.cost_rub > 0
+
+  const promoteButton = onPromote ? (
+    <button
+      type="button"
+      onClick={() => onPromote(message)}
+      aria-label={t('flow.promoteMessageAria')}
+      title={t('flow.promoteMessageAria')}
+      className="-m-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-content-muted transition-colors hover:bg-accent/10 hover:text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+    >
+      <ArrowUpRightIcon className="h-3.5 w-3.5" />
+    </button>
+  ) : null
 
   if (isUser) {
     return (
@@ -34,6 +49,7 @@ export const MessageBubble = memo(function MessageBubble({
             </p>
           </div>
           <div className="mt-1 flex items-center justify-end gap-2 pr-1 text-[10px] text-content-muted">
+            {promoteButton}
             {pending ? (
               <span>{t('chat.sending')}</span>
             ) : (
@@ -74,6 +90,7 @@ export const MessageBubble = memo(function MessageBubble({
           ) : null}
           <span aria-hidden="true">·</span>
           <span>{formatTime(message.created_at)}</span>
+          {promoteButton}
         </div>
       </div>
     </article>

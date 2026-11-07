@@ -294,7 +294,7 @@ async def update_conversation(
             data["provider_profile_id"] = None
         else:
             if conversation.mode == CONVERSATION_MODE_FLOW:
-                raise ValidationError("Flow chat cannot be moved to a project")
+                raise ConflictError("Flow chat cannot be moved to a project")
             new_project = await get_owned_project(session, user, target_project_id)
             requested_agent = data.get("agent_key")
             agent_key = requested_agent or conversation.agent_key
