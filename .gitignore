@@ -29,3 +29,7 @@ Thumbs.db
 *.db-wal
 *.db-shm
 *.sqlite3
+
+# Local/test workspace files
+backend/workspace/
+

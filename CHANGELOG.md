@@ -3,6 +3,15 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.31.0] - 2026-11-08
+
+### Безопасность
+
+- Ограничение попыток входа/регистрации/refresh (rate limit, in-memory): окно и лимит
+  настраиваются (`SYNCHRO_AUTH_RATE_LIMIT_ATTEMPTS`, `SYNCHRO_AUTH_RATE_LIMIT_WINDOW_SECONDS`),
+  превышение → `429` с `Retry-After`; успешный вход сбрасывает счётчик. IP берётся из
+  доверенного прокси (Caddy). Ограничение: на процесс (при нескольких воркерах нужен Redis).
+
 ## [0.30.0] - 2026-11-08
 
 ### Добавлено

@@ -15,8 +15,9 @@ from app.catalog.loader import load_agents, load_presets
 from app.core.config import Settings, get_settings
 from app.core.database import Database
 from app.core.logging import configure_logging, request_id_context
+from app.core.rate_limit import InMemoryRateLimiter
 from app.services.ai.factory import create_provider
-from app.services.errors import ServiceError
+from app.services.errors import RateLimitError, ServiceError
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -49,6 +50,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = app_settings
     app.state.db = database
     app.state.provider = provider
+    app.state.rate_limiter = InMemoryRateLimiter(
+        max_attempts=app_settings.auth_rate_limit_attempts,
+        window_seconds=app_settings.auth_rate_limit_window_seconds,
+    )
     # Optional injectable httpx transport for OAuth provider calls. None means
     # the default network transport; tests inject httpx.MockTransport here.
     app.state.oauth_transport = None
@@ -82,6 +87,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return response
         finally:
             request_id_context.reset(token)
+
+    @app.exception_handler(RateLimitError)
+    async def rate_limit_error_handler(_: Request, exc: RateLimitError) -> JSONResponse:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": exc.message, "code": exc.code},
+            headers={"Retry-After": str(exc.retry_after)},
+        )
 
     @app.exception_handler(ServiceError)
     async def service_error_handler(_: Request, exc: ServiceError) -> JSONResponse:

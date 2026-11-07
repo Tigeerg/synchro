@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.rate_limit import InMemoryRateLimiter
 from app.core.security import decode_token
 from app.models.user import User
 from app.services.ai.base import ChatProvider
@@ -18,6 +19,22 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 def get_app_settings(request: Request) -> Settings:
     return request.app.state.settings
+
+
+def get_rate_limiter(request: Request) -> InMemoryRateLimiter:
+    return request.app.state.rate_limiter
+
+
+def client_ip(request: Request) -> str:
+    """Real client address for rate limiting.
+
+    Uses `request.client.host`, deliberately not the X-Forwarded-For header: uvicorn
+    is started with `--proxy-headers --forwarded-allow-ips='*'` (see docker-entrypoint.sh),
+    so it already rewrites `client` to the forwarded IP for requests that come from a
+    trusted proxy. Reading the raw header here would let a direct attacker spoof the IP,
+    so a spoofable value is never used.
+    """
+    return request.client.host if request.client is not None else ""
 
 
 def get_provider(request: Request) -> ChatProvider:

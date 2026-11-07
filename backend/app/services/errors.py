@@ -43,3 +43,12 @@ class PayloadTooLargeError(ServiceError):
 class SecretsUnavailableError(ServiceError):
     status_code = 503
     code = "secrets_not_configured"
+
+
+class RateLimitError(ServiceError):
+    status_code = 429
+    code = "rate_limited"
+
+    def __init__(self, retry_after: int, message: str = "too many requests") -> None:
+        super().__init__(message)
+        self.retry_after = retry_after

@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.30.0"
+    version: str = "0.31.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     access_token_minutes: int = 30
     refresh_token_days: int = 30
     allow_registration: bool = False
+
+    # Brute-force guard for the auth endpoints (in-memory, per process). Login is
+    # keyed by (client IP, email); register and refresh by client IP alone.
+    auth_rate_limit_attempts: int = 10
+    auth_rate_limit_window_seconds: int = 300
 
     # Public base URL used to build OAuth redirect URIs.
     public_base_url: str = ""
