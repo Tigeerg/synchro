@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.15.0"
+    version: str = "0.16.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -86,6 +86,17 @@ class Settings(BaseSettings):
     workspace_max_file_bytes: int = 25 * 1024 * 1024  # 25 MB per file
     workspace_max_project_bytes: int = 200 * 1024 * 1024  # 200 MB per project
     workspace_max_files_per_project: int = 200
+
+    # Document/archive text extraction (Step 2.7.3). Named defaults match the
+    # frozen contract; the rlimit-only values tune the isolated subprocess on
+    # POSIX and are intentionally large (best-effort guards, not sizing knobs).
+    extract_timeout: float = 30.0
+    extract_max_chars: int = 200_000
+    archive_max_files: int = 100
+    archive_max_bytes: int = 104_857_600
+    archive_max_ratio: float = 100.0
+    extract_mem_limit: int = 2 * 1024 * 1024 * 1024  # 2 GiB address space
+    extract_fsize_limit: int = 2 * 1024 * 1024 * 1024  # 2 GiB max written file
 
     @field_validator("cors_origins", mode="before")
     @classmethod

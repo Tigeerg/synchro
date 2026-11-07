@@ -16,6 +16,9 @@ function file(id: string, path: string, size = 10): WorkspaceFile {
     size_bytes: size,
     created_at: '2026-11-07T10:00:00Z',
     updated_at: '2026-11-07T10:00:00Z',
+    extract_status: 'pending',
+    extract_error: null,
+    extracted_at: null,
   }
 }
 

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, Integer, String
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -28,6 +29,16 @@ class WorkspaceFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Internal on-disk location: <user_id>/<project_id>/<file_id>. Never embeds
     # a user-supplied filename.
     storage_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Text-extraction outcome (Step 2.7.3): pending | ready | failed | unsupported.
+    extract_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default="pending"
+    )
+    extract_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Raw server-side extracted text; never returned without anonymisation.
+    extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # {pages?, chars, entries?, truncated, policy}; JSON column.
+    extract_meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    extracted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         Index("ux_workspace_files_project_path", "project_id", "path", unique=True),

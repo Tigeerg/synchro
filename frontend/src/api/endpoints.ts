@@ -10,6 +10,7 @@ import type {
   CreateConversationRequest,
   DeviceCreated,
   DeviceList,
+  ExtractedText,
   FlowNoteList,
   LoginRequest,
   MessageList,
@@ -403,6 +404,28 @@ export const workspaceApi = {
     return request<void>(
       `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`,
       { method: 'DELETE' },
+    )
+  },
+
+  async extract(projectId: string, fileId: string): Promise<{ status: string }> {
+    const response = await authFetch(
+      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/extract`,
+      { method: 'POST' },
+    )
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return (await response.json()) as { status: string }
+  },
+
+  extractedText(
+    projectId: string,
+    fileId: string,
+    signal?: AbortSignal,
+  ): Promise<ExtractedText> {
+    return request<ExtractedText>(
+      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/text`,
+      signalInit(signal),
     )
   },
 }

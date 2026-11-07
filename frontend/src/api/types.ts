@@ -397,6 +397,9 @@ export interface StreamToolEvent {
   summary?: string
 }
 
+export type ExtractStatus = 'pending' | 'ready' | 'failed' | 'unsupported'
+export type ExtractPolicy = 'secrets' | 'pii' | 'strict'
+
 export interface WorkspaceFile {
   id: string
   path: string
@@ -405,6 +408,22 @@ export interface WorkspaceFile {
   size_bytes: number
   created_at: string
   updated_at: string
+  /** Text-extraction status (set by the backend; always present for saved files). */
+  extract_status: ExtractStatus
+  /** Human-readable extraction error, only set when status is failed. */
+  extract_error: string | null
+  /** When the extracted (anonymized) text became ready. */
+  extracted_at: string | null
+}
+
+export interface ExtractedText {
+  status: ExtractStatus
+  /** Anonymized text, null while pending or on failure. */
+  text: string | null
+  redactions: number
+  policy: ExtractPolicy
+  meta: Record<string, unknown>
+  error: string | null
 }
 
 export interface WorkspaceFileLimits {

@@ -29,6 +29,8 @@ def workspace_to_read(file_row: WorkspaceFile) -> WorkspaceFileRead:
         name=file_row.name,
         mime=file_row.mime,
         size_bytes=file_row.size_bytes,
+        extract_status=file_row.extract_status,
+        extract_error=file_row.extract_error,
         created_at=file_row.created_at,
         updated_at=file_row.updated_at,
     )

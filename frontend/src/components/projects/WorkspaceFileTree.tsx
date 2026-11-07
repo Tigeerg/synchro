@@ -12,6 +12,9 @@ interface WorkspaceFileTreeProps {
   busy: FileBusy
   onDownload: (file: WorkspaceFile) => void
   onDelete: (file: WorkspaceFile) => void
+  onView: (file: WorkspaceFile) => void
+  onRetry: (file: WorkspaceFile) => void
+  onRefresh: (file: WorkspaceFile) => void
 }
 
 export function WorkspaceFileTree({
@@ -20,13 +23,16 @@ export function WorkspaceFileTree({
   busy,
   onDownload,
   onDelete,
+  onView,
+  onRetry,
+  onRefresh,
 }: WorkspaceFileTreeProps): JSX.Element {
   const { t } = useTranslation()
   const anyBusy = busy !== null && busy.kind !== 'upload'
 
-  function rowBusy(file: WorkspaceFile): 'download' | 'delete' | null {
+  function rowBusy(file: WorkspaceFile): 'download' | 'delete' | 'extract' | null {
     if (busy && busy.kind !== 'upload' && busy.id === file.id) {
-      return busy.kind
+      return busy.kind as 'download' | 'delete' | 'extract'
     }
     return null
   }
@@ -43,6 +49,9 @@ export function WorkspaceFileTree({
               anyBusy={anyBusy}
               onDownload={() => onDownload(file)}
               onDelete={() => onDelete(file)}
+              onView={() => onView(file)}
+              onRetry={() => onRetry(file)}
+              onRefresh={() => onRefresh(file)}
             />
           ))}
         </ul>
@@ -64,6 +73,9 @@ export function WorkspaceFileTree({
                 anyBusy={anyBusy}
                 onDownload={() => onDownload(file)}
                 onDelete={() => onDelete(file)}
+                onView={() => onView(file)}
+                onRetry={() => onRetry(file)}
+                onRefresh={() => onRefresh(file)}
               />
             ))}
           </ul>

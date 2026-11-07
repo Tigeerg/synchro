@@ -3,14 +3,18 @@ import type { WorkspaceFile } from '../../api/types'
 import { formatRelativeDate } from '../../lib/format'
 import { formatFileSize } from '../../lib/workspaceFiles'
 import { Button } from '../ui/Button'
-import { ArrowDownIcon, TrashIcon } from '../ui/Icons'
+import { ArrowDownIcon, EyeIcon, RefreshIcon, TrashIcon } from '../ui/Icons'
+import { ExtractStatusBadge } from './ExtractStatusBadge'
 
 interface WorkspaceFileRowProps {
   file: WorkspaceFile
-  busyFor: 'download' | 'delete' | null
+  busyFor: 'download' | 'delete' | 'extract' | null
   anyBusy: boolean
   onDownload: () => void
   onDelete: () => void
+  onView: () => void
+  onRetry: () => void
+  onRefresh: () => void
 }
 
 export function WorkspaceFileRow({
@@ -19,6 +23,9 @@ export function WorkspaceFileRow({
   anyBusy,
   onDownload,
   onDelete,
+  onView,
+  onRetry,
+  onRefresh,
 }: WorkspaceFileRowProps): JSX.Element {
   const { t } = useTranslation()
 
@@ -34,11 +41,54 @@ export function WorkspaceFileRow({
         <p className="truncate text-sm text-slate-200" title={file.path}>
           {file.name}
         </p>
-        <p className="text-[11px] text-slate-400">
-          {formatFileSize(file.size_bytes)} · {formatRelativeDate(file.created_at)}
+        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+          <span>
+            {formatFileSize(file.size_bytes)} · {formatRelativeDate(file.created_at)}
+          </span>
+          <ExtractStatusBadge status={file.extract_status} />
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        {file.extract_status === 'ready' ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busyFor !== null || anyBusy}
+            onClick={onView}
+            aria-label={t('extract.viewAria', { name: file.name })}
+            title={t('extract.view')}
+            icon={<EyeIcon className="h-4 w-4" />}
+          >
+            {t('extract.view')}
+          </Button>
+        ) : null}
+        {file.extract_status === 'failed' ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={busyFor === 'extract'}
+            disabled={busyFor !== null || anyBusy}
+            onClick={onRetry}
+            aria-label={t('extract.retryAria', { name: file.name })}
+            title={t('extract.retryTitle')}
+            icon={<RefreshIcon className="h-4 w-4" />}
+          >
+            {t('extract.retry')}
+          </Button>
+        ) : null}
+        {file.extract_status === 'pending' ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busyFor !== null || anyBusy}
+            onClick={onRefresh}
+            aria-label={t('extract.refreshAria', { name: file.name })}
+            title={t('extract.refresh')}
+            icon={<RefreshIcon className="h-4 w-4" />}
+          >
+            {t('extract.refresh')}
+          </Button>
+        ) : null}
         <Button
           variant="ghost"
           size="sm"

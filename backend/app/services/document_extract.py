@@ -1,0 +1,224 @@
+"""Safe text extraction from documents and archives.
+
+Runs as a separate subprocess (``python -m app.services.document_extract``) so a
+malformed or hostile file cannot corrupt the API process. No ``eval``/``exec``,
+no macros, no network, no external links. Produces a JSON result written to an
+output path; the caller owns cleanup of that temp file.
+"""
+
+from __future__ import annotations
+
+import json
+import stat
+import sys
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+
+# Extensions whose content is parsed. ``file`` is the entry point used by the
+# subprocess; anything else is reported as unsupported (RAR explicitly).
+_SUPPORTED = {".docx", ".pdf", ".xlsx", ".txt", ".md", ".csv", ".zip"}
+
+# Text-like entries read out of a ZIP archive; everything else is skipped.
+_ZIP_TEXT_EXTS = {
+    ".txt",
+    ".md",
+    ".csv",
+    ".log",
+    ".json",
+    ".xml",
+    ".yaml",
+    ".yml",
+    ".ini",
+    ".conf",
+    ".cfg",
+}
+
+_PDF_TEXT = ".pdf"
+_DOCX_TEXT = ".docx"
+_XLSX_TEXT = ".xlsx"
+_TEXT_EXTENSIONS = {".txt", ".md", ".csv"}
+_ZIP = ".zip"
+
+_RESULT_UNSUPPORTED = "unsupported"
+
+
+def is_extractable(filename: str) -> bool:
+    """True when the file name has an extension we can parse in this step."""
+    return Path(filename).suffix.lower() in _SUPPORTED
+
+
+@dataclass(frozen=True)
+class ExtractLimits:
+    max_chars: int
+    archive_max_files: int
+    archive_max_bytes: int
+    archive_max_ratio: float
+
+
+def _result(status: str, error: str | None, text: str | None, meta: dict) -> dict:
+    return {"status": status, "error": error, "text": text, "meta": meta}
+
+
+def _truncate(text: str, max_chars: int, meta: dict) -> str:
+    if len(text) > max_chars:
+        meta["truncated"] = True
+        return text[:max_chars]
+    return text
+
+
+def _extract_docx(path: Path) -> str:
+    from docx import Document
+
+    doc = Document(str(path))
+    parts = [p.text for p in doc.paragraphs if p.text]
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                if cell.text:
+                    parts.append(cell.text)
+    return "\n".join(parts)
+
+
+def _extract_pdf(path: Path) -> tuple[str, int]:
+    from pypdf import PdfReader
+
+    reader = PdfReader(str(path))
+    pages = []
+    for page in reader.pages:
+        text = page.extract_text() or ""
+        if text:
+            pages.append(text)
+    return "\n".join(pages), len(reader.pages)
+
+
+def _extract_xlsx(path: Path) -> str:
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(str(path), read_only=True, data_only=True)
+    parts: list[str] = []
+    for sheet in workbook.worksheets:
+        for row in sheet.iter_rows(values_only=True):
+            cells = [str(v) for v in row if v is not None]
+            if cells:
+                parts.append("\t".join(cells))
+    workbook.close()
+    return "\n".join(parts)
+
+
+def _decode_bytes(data: bytes) -> str:
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin-1", errors="replace")
+
+
+def _extract_text_file(path: Path) -> str:
+    return _decode_bytes(path.read_bytes())
+
+
+def _safe_zip_name(name: str) -> bool:
+    """ZIP entry names must stay inside the archive: no absolute, no ``..``,
+    no drive letters, no empty/whitespace-only segments."""
+    if not name or ":" in name:
+        return False
+    normalized = name.replace("\\", "/")
+    if normalized.startswith("/"):
+        return False
+    parts = normalized.split("/")
+    return not any(part in ("", ".", "..") for part in parts)
+
+
+def _is_zip_symlink(info: zipfile.ZipInfo) -> bool:
+    mode = (info.external_attr >> 16) & 0xFFFF
+    return bool(stat.S_ISLNK(mode)) if mode else False
+
+
+def _extract_zip(path: Path, limits: ExtractLimits) -> dict:
+    try:
+        with zipfile.ZipFile(str(path)) as archive:
+            infos = archive.infolist()
+            if len(infos) > limits.archive_max_files:
+                return _result("failed", "archive contains too many entries", None, {})
+            total_uncompressed = sum(info.file_size for info in infos)
+            total_compressed = sum(info.compress_size for info in infos)
+            if total_uncompressed > limits.archive_max_bytes:
+                return _result("failed", "archive expands beyond the size limit", None, {})
+            if (
+                total_compressed > 0
+                and total_uncompressed / total_compressed > limits.archive_max_ratio
+            ):
+                return _result("failed", "archive compression ratio is suspicious", None, {})
+
+            entries: list[str] = []
+            entry_count = 0
+            for info in infos:
+                # Reject unsafe names before directory handling so a ".." or
+                # absolute directory entry cannot be silently skipped.
+                if not _safe_zip_name(info.filename):
+                    return _result("failed", "archive contains an unsafe path", None, {})
+                if info.is_dir():
+                    continue
+                if _is_zip_symlink(info):
+                    return _result("failed", "archive contains a symlink", None, {})
+                if Path(info.filename).suffix.lower() not in _ZIP_TEXT_EXTS:
+                    continue
+                data = archive.read(info)
+                entries.append(f"--- {info.filename} ---\n{_decode_bytes(data)}")
+                entry_count += 1
+            text = "\n".join(entries)
+    except (zipfile.BadZipFile, RuntimeError, OSError, KeyError):
+        return _result("failed", "archive could not be parsed", None, {})
+    return _result("ready", None, text, {"chars": len(text), "entries": entry_count})
+
+
+def extract_file(path: Path, limits: ExtractLimits, filename: str | None = None) -> dict:
+    """Extract text from ``path`` into a serialisable result dictionary.
+
+    ``filename`` provides the logical extension for type detection when the
+    on-disk path is an opaque identifier (the API stores files by UUID).
+    """
+    name = filename or path.name
+    ext = Path(name).suffix.lower()
+    if ext not in _SUPPORTED:
+        return _result(_RESULT_UNSUPPORTED, f"{ext or 'unknown'} format is not supported", None, {})
+    try:
+        if ext == _ZIP:
+            return _extract_zip(path, limits)
+        meta: dict = {}
+        if ext == _PDF_TEXT:
+            text, pages = _extract_pdf(path)
+            meta["pages"] = pages
+        elif ext == _DOCX_TEXT:
+            text = _extract_docx(path)
+        elif ext == _XLSX_TEXT:
+            text = _extract_xlsx(path)
+        elif ext in _TEXT_EXTENSIONS:
+            text = _extract_text_file(path)
+        else:
+            return _result(_RESULT_UNSUPPORTED, f"{ext} format is not supported", None, {})
+    except Exception:  # any library/internal failure -> failed, not a crash
+        return _result("failed", "the file could not be parsed", None, {})
+    meta["chars"] = len(text)
+    truncated = _truncate(text, limits.max_chars, meta)
+    return _result("ready", None, truncated, meta)
+
+
+def main() -> None:
+    """Subprocess entry: argv = input_path output_path max_chars max_files max_bytes max_ratio."""
+    input_path = Path(sys.argv[1])
+    output_path = sys.argv[2]
+    limits = ExtractLimits(
+        max_chars=int(sys.argv[3]),
+        archive_max_files=int(sys.argv[4]),
+        archive_max_bytes=int(sys.argv[5]),
+        archive_max_ratio=float(sys.argv[6]),
+    )
+    filename = sys.argv[7]
+    result = extract_file(input_path, limits, filename)
+    with open(output_path, "w", encoding="utf-8") as handle:
+        json.dump(result, handle, ensure_ascii=False)
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised via subprocess
+    main()
