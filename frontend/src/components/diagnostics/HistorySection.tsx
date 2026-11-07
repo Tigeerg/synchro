@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next'
+import type { ReactNode } from 'react'
 import type { DiagnosticsHistory, DiagnosticsSample, DiagnosticsSnapshot } from '../../api/types'
 import { formatNumber } from '../../lib/format'
 import {
+  formatCpuPercent,
+  formatLoadPercent,
   formatValueLabel,
   HISTORY_HOURS,
-  loadPercent,
-  loadPercentDomain,
   maxContainerCpu,
   percentValue,
   periodLabelKey,
@@ -14,6 +15,7 @@ import {
 } from '../../lib/diagnosticsChart'
 import { cn } from '../../lib/cn'
 import { TrendChart, type TrendLine } from './TrendChart'
+import { metricTone, toneBorderClass, toneLabelKey, toneTextClass, type MetricTone } from '../../lib/metricTone'
 
 interface HistoryCardProps {
   title: string
@@ -23,14 +25,20 @@ interface HistoryCardProps {
   samples: readonly DiagnosticsSample[]
   periodHours: number
   summary: string
+  note?: ReactNode
+  tone?: MetricTone
 }
 
-function HistoryCard({ title, domain, domainMax, lines, samples, periodHours, summary }: HistoryCardProps): JSX.Element {
+function HistoryCard({ title, domain, domainMax, lines, samples, periodHours, summary, note, tone = 'neutral' }: HistoryCardProps): JSX.Element {
+  const { t } = useTranslation()
   return (
-    <div className="rounded-2xl border border-white/[0.1] bg-white/[0.04] p-4">
+    <div className={`rounded-2xl border bg-white/[0.04] p-4 ${toneBorderClass(tone)}`}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h4 className="text-sm font-semibold text-slate-100">{title}</h4>
-        <span className="text-xs text-slate-400">{summary}</span>
+        <span className="flex items-center gap-2 text-xs text-slate-400">
+          <span className={toneTextClass(tone)}>{t(toneLabelKey(tone))}</span>
+          <span>{summary}</span>
+        </span>
       </div>
       <TrendChart
         samples={samples}
@@ -40,6 +48,7 @@ function HistoryCard({ title, domain, domainMax, lines, samples, periodHours, su
         periodHours={periodHours}
         ariaLabel={`${title} — ${summary}`}
       />
+      {note ? <div className="mt-3 space-y-1 text-[11px] leading-relaxed text-slate-500">{note}</div> : null}
     </div>
   )
 }
@@ -69,12 +78,8 @@ export function HistorySection({
   const hostCpu = snapshot ? snapshot.host.cpu_count : 0
 
   const dash = '—'
-  const loadCurPct = snapshot
-    ? formatValueLabel(loadPercent(Math.max(...snapshot.host.load), snapshot.host.cpu_count), 'percent')
-    : dash
-  const loadPeak = peaks
-    ? formatValueLabel(loadPercent(Math.max(peaks.load1, peaks.load5, peaks.load15), hostCpu), 'percent')
-    : dash
+  const cpuCur = snapshot ? formatCpuPercent(snapshot.host.cpu_percent) : dash
+  const cpuPeak = peaks ? formatCpuPercent(peaks.cpu_percent) : dash
   const memCur = snapshot
     ? formatValueLabel(percentValue(snapshot.host.memory.used_bytes, snapshot.host.memory.total_bytes), 'percent')
     : dash
@@ -83,19 +88,28 @@ export function HistorySection({
     ? formatValueLabel(percentValue(snapshot.host.disk.used_bytes, snapshot.host.disk.total_bytes), 'percent')
     : dash
   const diskPeak = peaks ? formatValueLabel(peaks.disk_percent, 'percent') : dash
-  const cpuCur = snapshot ? formatValueLabel(maxContainerCpu(snapshot.containers), 'percent') : dash
-  const cpuPeak = peaks ? formatValueLabel(peaks.container_cpu_max, 'percent') : dash
+  const containerCpuCur = snapshot ? formatValueLabel(maxContainerCpu(snapshot.containers), 'percent') : dash
+  const containerCpuPeak = peaks ? formatValueLabel(peaks.container_cpu_max, 'percent') : dash
+  const loadTuple: readonly [number, number, number] = snapshot
+    ? snapshot.host.load
+    : [peaks?.load1 ?? 0, peaks?.load5 ?? 0, peaks?.load15 ?? 0]
+
+  const cpuPct = snapshot ? snapshot.host.cpu_percent : (peaks?.cpu_percent ?? 0)
+  const memPct = snapshot
+    ? percentValue(snapshot.host.memory.used_bytes, snapshot.host.memory.total_bytes)
+    : (peaks?.memory_percent ?? 0)
+  const diskPct = snapshot
+    ? percentValue(snapshot.host.disk.used_bytes, snapshot.host.disk.total_bytes)
+    : (peaks?.disk_percent ?? 0)
+  const containerCpuPct = snapshot ? maxContainerCpu(snapshot.containers) : (peaks?.container_cpu_max ?? 0)
 
   const accent = '#22d3ee'
-  const mint = '#34d399'
   const violet = '#a78bfa'
   const amber = '#fbbf24'
   const rose = '#fb7185'
 
-  const loadLines: readonly TrendLine[] = [
-    { key: 'load1', color: accent, getValue: (s) => loadPercent(s.load1, s.cpu_count) },
-    { key: 'load5', color: mint, getValue: (s) => loadPercent(s.load5, s.cpu_count) },
-    { key: 'load15', color: violet, getValue: (s) => loadPercent(s.load15, s.cpu_count) },
+  const cpuLoadLines: readonly TrendLine[] = [
+    { key: 'cpu-load', color: accent, getValue: (s) => s.cpu_percent },
   ]
   const memoryLines: readonly TrendLine[] = [
     { key: 'memory', color: accent, getValue: (s) => s.memory_percent },
@@ -104,7 +118,7 @@ export function HistorySection({
   const diskLines: readonly TrendLine[] = [
     { key: 'disk', color: amber, getValue: (s) => s.disk_percent },
   ]
-  const cpuLines: readonly TrendLine[] = [
+  const containerCpuLines: readonly TrendLine[] = [
     { key: 'cpu', color: rose, getValue: (s) => s.container_cpu_max },
   ]
 
@@ -157,11 +171,17 @@ export function HistorySection({
             <HistoryCard
               title={t('diagHist.cardLoad')}
               domain="percent"
-              domainMax={loadPercentDomain(samples)}
-              lines={loadLines}
+              lines={cpuLoadLines}
               samples={samples}
               periodHours={period}
-              summary={t('diagHist.currentPeak', { cur: loadCurPct, peak: loadPeak })}
+              summary={t('diagHist.currentPeak', { cur: cpuCur, peak: cpuPeak })}
+              tone={metricTone(cpuPct, 'cpu')}
+              note={
+                <>
+                  <p>{t('diagHist.cpuAvgNote')}</p>
+                  <p>{t('diagHist.loadSecondary', { load: formatLoadPercent(loadTuple, hostCpu) })}</p>
+                </>
+              }
             />
             <HistoryCard
               title={t('diagHist.cardMemory')}
@@ -170,6 +190,7 @@ export function HistorySection({
               samples={samples}
               periodHours={period}
               summary={t('diagHist.currentPeak', { cur: memCur, peak: memPeak })}
+              tone={metricTone(memPct, 'memory')}
             />
             <HistoryCard
               title={t('diagHist.cardDisk')}
@@ -178,14 +199,16 @@ export function HistorySection({
               samples={samples}
               periodHours={period}
               summary={t('diagHist.currentPeak', { cur: diskCur, peak: diskPeak })}
+              tone={metricTone(diskPct, 'disk')}
             />
             <HistoryCard
               title={t('diagHist.cardCpu')}
               domain="percent"
-              lines={cpuLines}
+              lines={containerCpuLines}
               samples={samples}
               periodHours={period}
-              summary={t('diagHist.currentPeak', { cur: cpuCur, peak: cpuPeak })}
+              summary={t('diagHist.currentPeak', { cur: containerCpuCur, peak: containerCpuPeak })}
+              tone={metricTone(containerCpuPct, 'cpu')}
             />
           </div>
           {hostCpu > 0 ? (

@@ -84,6 +84,50 @@ def _proc(path: str) -> str:
         return ""
 
 
+def _proc_stat_totals(raw: str) -> tuple[int, int] | None:
+    """Return (total, idle) jiffies from a /proc/stat CPU line, or None."""
+    for line in raw.splitlines():
+        fields = line.split()
+        if not fields or fields[0] != "cpu":
+            continue
+        nums = [int(x) for x in fields[1:] if x.lstrip("-").isdigit()]
+        if not nums:
+            return None
+        # Per the Linux NCTMNFF ordering: user, nice, system, idle, iowait,
+        # irq, softirq, steal. Idle + iowait together represent non-busy time.
+        idle = nums[3] + nums[4]
+        return sum(nums), idle
+    return None
+
+
+def read_cpu_percent() -> float:
+    """Actual CPU utilization (%) read from /proc/stat across a ~0.5 s window.
+
+    Falls back to 0.0 when /proc/stat is unreadable or a sample is missing so a
+    transient read failure never breaks the snapshot.
+    """
+    try:
+        first = _proc_stat_totals(_proc("/proc/stat"))
+        if first is None:
+            return 0.0
+        time.sleep(0.5)
+        second = _proc_stat_totals(_proc("/proc/stat"))
+        if second is None:
+            return 0.0
+        total_delta = second[0] - first[0]
+        idle_delta = second[1] - first[1]
+        if total_delta <= 0:
+            return 0.0
+        percent = 100.0 * (1.0 - idle_delta / total_delta)
+        if percent < 0.0:
+            percent = 0.0
+        if percent > 100.0:
+            percent = 100.0
+        return round(percent, 1)
+    except Exception:
+        return 0.0
+
+
 def collect_host() -> dict:
     uptime_txt = _proc("/proc/uptime").split()
     uptime = float(uptime_txt[0]) if uptime_txt else 0.0
@@ -123,6 +167,7 @@ def collect_host() -> dict:
     return {
         "uptime_seconds": round(uptime, 1),
         "cpu_count": cpu_count,
+        "cpu_percent": read_cpu_percent(),
         "load": load,
         "memory": memory,
         "disk": disk,
@@ -273,6 +318,7 @@ def append_history(root: Path, host: dict, containers: list) -> None:
             "load5": host["load"][1],
             "load15": host["load"][2],
             "cpu_count": host["cpu_count"],
+            "cpu_percent": round(float(host.get("cpu_percent") or 0), 1),
             "memory_percent": _pct(
                 float(memory.get("used_bytes") or 0), float(memory.get("total_bytes") or 0)
             ),

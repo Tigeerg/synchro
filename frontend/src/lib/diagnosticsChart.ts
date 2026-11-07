@@ -35,21 +35,31 @@ export function periodLabelKey(hours: number): string {
 
 /** Peak values computed from raw samples (fallback to the server-provided ones). */
 export function computePeaks(samples: readonly DiagnosticsSample[]): DiagnosticsPeaks {
+  let cpu = 0
   let load1 = 0
   let load5 = 0
   let load15 = 0
   let memory = 0
   let disk = 0
-  let cpu = 0
+  let containerCpu = 0
   for (const sample of samples) {
+    cpu = Math.max(cpu, sample.cpu_percent)
     load1 = Math.max(load1, sample.load1)
     load5 = Math.max(load5, sample.load5)
     load15 = Math.max(load15, sample.load15)
     memory = Math.max(memory, sample.memory_percent)
     disk = Math.max(disk, sample.disk_percent)
-    cpu = Math.max(cpu, sample.container_cpu_max)
+    containerCpu = Math.max(containerCpu, sample.container_cpu_max)
   }
-  return { load1, load5, load15, memory_percent: memory, disk_percent: disk, container_cpu_max: cpu }
+  return {
+    cpu_percent: cpu,
+    load1,
+    load5,
+    load15,
+    memory_percent: memory,
+    disk_percent: disk,
+    container_cpu_max: containerCpu,
+  }
 }
 
 /** Clamped 0..100 usage share, or 0 when total is unknown. */
@@ -148,6 +158,13 @@ export function formatValueLabel(value: number, domain: ChartDomain, locale?: st
     return `${formatNumber(Math.round(safe), language)}%`
   }
   return formatNumber(safe, language)
+}
+
+/** Compact CPU usage label that keeps a fractional part, e.g. "42.3%". */
+export function formatCpuPercent(value: number, locale?: string): string {
+  const language = resolveLanguage(locale)
+  const safe = Number.isFinite(value) ? value : 0
+  return `${formatNumber(safe, language)}%`
 }
 
 function intlLocale(language: SupportedLanguage): string {

@@ -549,6 +549,8 @@ export interface DiagnosticsSnapshot {
     uptime_seconds: number
     /** Logical CPU cores available on the host. */
     cpu_count: number
+    /** Actual CPU usage share (0..100). May be 0 for older data. */
+    cpu_percent: number
     /** 1 / 5 / 15 minute load averages. */
     load: [number, number, number]
     memory: DiagnosticsMemoryStats
@@ -576,6 +578,8 @@ export interface DiagnosticsLog {
 /** One history.jsonl line: compact metrics at a minute granularity. */
 export interface DiagnosticsSample {
   t: string
+  /** Actual CPU usage share (0..100). May be 0 for older data. */
+  cpu_percent: number
   load1: number
   load5: number
   load15: number
@@ -588,6 +592,8 @@ export interface DiagnosticsSample {
 
 /** Peak values over the selected history period. */
 export interface DiagnosticsPeaks {
+  /** Actual CPU usage share peak (0..100). May be 0 for older data. */
+  cpu_percent: number
   load1: number
   load5: number
   load15: number

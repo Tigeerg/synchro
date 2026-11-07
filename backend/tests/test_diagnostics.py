@@ -30,6 +30,7 @@ def make_stats(collected_at: str | None = None) -> dict:
         "host": {
             "uptime_seconds": 100.0,
             "cpu_count": 4,
+            "cpu_percent": 42.5,
             "load": [0.1, 0.2, 0.3],
             "memory": {
                 "total_bytes": 1024,
@@ -400,6 +401,7 @@ def make_sample(t: datetime, **over: float) -> dict:
         "load5": 0.0,
         "load15": 0.0,
         "cpu_count": 4,
+        "cpu_percent": 0.0,
         "memory_percent": 0.0,
         "swap_percent": 0.0,
         "disk_percent": 0.0,
@@ -449,6 +451,7 @@ async def test_history_empty_returns_zero_peaks(
         "load1": 0,
         "load5": 0,
         "load15": 0,
+        "cpu_percent": 0,
         "memory_percent": 0,
         "disk_percent": 0,
         "container_cpu_max": 0,
@@ -524,3 +527,123 @@ def test_build_history_confined_to_history_file(tmp_path: Path) -> None:
     result = build_history(str(tmp_path), 24, 100)
     assert result.samples == []
     assert result.peaks.container_cpu_max == 0.0
+
+
+def test_snapshot_host_carries_cpu_percent(tmp_path: Path) -> None:
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "stats.json").write_text(json.dumps(make_stats()), encoding="utf-8")
+    snapshot = build_snapshot(str(tmp_path), 120)
+    assert snapshot.host.cpu_percent == 42.5
+
+
+def test_host_stats_json_includes_cpu_percent() -> None:
+    host = _load_host_script()
+    host_data = {"cpu_count": 4, "cpu_percent": 12.3, "load": [0.0, 0.0, 0.0]}
+    out = host.stats_json(host_data, [], {}, {})
+    assert out["host"]["cpu_percent"] == 12.3
+
+
+def test_read_cpu_percent_from_synthetic_proc_stat() -> None:
+    host = _load_host_script()
+
+    # Sample 1: total=250 (user 150), idle=100.
+    # Sample 2: total=450 (user 300), idle=150.
+    # delta total=200, idle delta=50, busy=150 -> 75%.
+    first = "cpu  150 0 0 100 0 0 0 0 0 0\ncpu0 ...\n"
+    second = "cpu  300 0 0 150 0 0 0 0 0 0\ncpu0 ...\n"
+    calls = {"n": 0}
+
+    def fake_raw(path: str) -> str:
+        calls["n"] += 1
+        return first if calls["n"] == 1 else second
+
+    host._proc = fake_raw
+    assert host.read_cpu_percent() == 75.0
+    assert calls["n"] == 2
+
+
+def test_read_cpu_percent_clamps_to_range() -> None:
+    host = _load_host_script()
+
+    # Two identical samples -> zero deltas -> busy 0% (also under 100%).
+    host._proc = lambda path: "cpu  100 0 300 250 40 0 0 0 0 0\n"
+    assert host.read_cpu_percent() == 0.0
+
+    # Negative-ish sample (idle grows more than total) is clamped to a floor of 0.
+    first = "cpu  200 0 0 200 0 0 0 0 0 0\n"  # total=400, idle=200
+    second = "cpu  150 0 0 260 0 0 0 0 0 0\n"  # total=410, idle=260 -> idle delta 60 > total 10
+    host._proc = lambda path: first
+    host._proc = lambda path: second if path.endswith("b") else first
+    x = [first, second]
+    host._proc = lambda path: x.pop(0)
+    assert host.read_cpu_percent() == 0.0
+
+
+def test_read_cpu_percent_falls_back_on_unreadable() -> None:
+    host = _load_host_script()
+    host._proc = lambda path: ""
+    assert host.read_cpu_percent() == 0.0
+
+
+def test_append_history_includes_cpu_percent(tmp_path: Path) -> None:
+    host = _load_host_script()
+    root = tmp_path / "diag"
+    root.mkdir(parents=True)
+    host.atomic_write(root / "history.jsonl", "")
+    host_data = {
+        "load": [0.1, 0.2, 0.3],
+        "cpu_count": 4,
+        "cpu_percent": 33.3,
+        "memory": {"used_bytes": 1, "total_bytes": 2, "swap_used_bytes": 0, "swap_total_bytes": 1},
+        "disk": {"use_percent": "50", "used_bytes": 1, "total_bytes": 2},
+    }
+    host.append_history(root, host_data, [])
+    line = (root / "history.jsonl").read_text(encoding="utf-8").strip()
+    sample = json.loads(line)
+    assert sample["cpu_percent"] == 33.3
+
+
+async def test_history_peaks_cpu_percent(
+    client: httpx.AsyncClient, owner: dict, app, tmp_path
+) -> None:
+    now = datetime.now(UTC)
+    seed_history(
+        tmp_path,
+        [
+            make_sample(now - timedelta(minutes=2), cpu_percent=10.0),
+            make_sample(now - timedelta(minutes=1), cpu_percent=88.5),
+            make_sample(now, cpu_percent=20.0),
+        ],
+    )
+    configure(app, tmp_path)
+    response = await client.get(
+        "/api/v1/admin/diagnostics/history?hours=1&points=100", headers=owner["headers"]
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["peaks"]["cpu_percent"] == 88.5
+
+
+async def test_history_old_samples_without_cpu_percent_default_to_zero(
+    client: httpx.AsyncClient, owner: dict, app, tmp_path
+) -> None:
+    now = datetime.now(UTC)
+    old = make_sample(now - timedelta(minutes=1))
+    old.pop("cpu_percent")
+    seed_history(
+        tmp_path,
+        [
+            old,
+            make_sample(now, cpu_percent=55.0),
+        ],
+    )
+    configure(app, tmp_path)
+    response = await client.get(
+        "/api/v1/admin/diagnostics/history?hours=1&points=100", headers=owner["headers"]
+    )
+    assert response.status_code == 200, response.text
+    samples = response.json()["samples"]
+    assert len(samples) == 2
+    by_cpu = {s["cpu_percent"]: s for s in samples}
+    assert 55.0 in by_cpu
+    assert by_cpu[0.0]["load1"] == old["load1"]

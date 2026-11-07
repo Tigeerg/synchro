@@ -21,6 +21,7 @@ class DiagnosticsDisk(BaseModel):
 class DiagnosticsHost(BaseModel):
     uptime_seconds: float
     cpu_count: int
+    cpu_percent: float = 0.0
     load: list[float]
     memory: DiagnosticsMemory
     disk: DiagnosticsDisk
@@ -61,6 +62,7 @@ class DiagnosticsSample(BaseModel):
     load5: float
     load15: float
     cpu_count: int
+    cpu_percent: float = 0.0
     memory_percent: float
     swap_percent: float
     disk_percent: float
@@ -71,6 +73,7 @@ class DiagnosticsPeaks(BaseModel):
     load1: float
     load5: float
     load15: float
+    cpu_percent: float = 0.0
     memory_percent: float
     disk_percent: float
     container_cpu_max: float

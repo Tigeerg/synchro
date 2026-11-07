@@ -175,7 +175,15 @@ def build_bundle(diagnostics_dir: str, stale_seconds: int) -> tuple[bytes, str]:
 _HISTORY_FILENAME = "history.jsonl"
 # Same metric set as DiagnosticsPeaks; used for both peak detection and the
 # per-bucket "severity" used when downsampling so spikes are not averaged away.
-_PEAK_KEYS = ("load1", "load5", "load15", "memory_percent", "disk_percent", "container_cpu_max")
+_PEAK_KEYS = (
+    "load1",
+    "load5",
+    "load15",
+    "cpu_percent",
+    "memory_percent",
+    "disk_percent",
+    "container_cpu_max",
+)
 
 
 def _zero_peaks() -> DiagnosticsPeaks:
@@ -183,6 +191,7 @@ def _zero_peaks() -> DiagnosticsPeaks:
         load1=0.0,
         load5=0.0,
         load15=0.0,
+        cpu_percent=0.0,
         memory_percent=0.0,
         disk_percent=0.0,
         container_cpu_max=0.0,

@@ -1,6 +1,6 @@
 param(
-    [string]$Server = "root@OLD_SERVER_IP",
-    [int]$Port = 37313,
+    [string]$Server = "root@YOUR_SERVER_IP",
+    [int]$Port = 22,
     [string]$KeyPath = "$env:USERPROFILE\.ssh\id_ed25519",
     [string]$RemoteDir = "/opt/synchro"
 )
@@ -38,7 +38,8 @@ scp -i $KeyPath -P $Port -o BatchMode=yes $Archive "${Server}:/tmp/synchro-deplo
 if ($LASTEXITCODE -ne 0) { throw "scp failed with exit code $LASTEXITCODE" }
 
 Write-Host "Deploying on $Server ..."
-ssh -i $KeyPath -p $Port -o BatchMode=yes $Server "set -eu; mkdir -p '$RemoteDir'; tar -xzf /tmp/synchro-deploy.tar.gz -C '$RemoteDir'; cd '$RemoteDir'; test -f .env; docker compose build; docker compose up -d; docker image prune -f >/dev/null; sleep 8; curl -fsS http://127.0.0.1:8080/health"
+$remote = "set -eu; mkdir -p '$RemoteDir'; tar -xzf /tmp/synchro-deploy.tar.gz -C '$RemoteDir'; cd '$RemoteDir'; test -f .env; docker compose build; docker compose up -d; docker image prune -f >/dev/null; i=0; while [ `$i -lt 45 ]; do if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then curl -fsS http://127.0.0.1:8080/health; exit 0; fi; i=`$((i+1)); sleep 2; done; echo 'health check failed after 90s' >&2; exit 1"
+ssh -i $KeyPath -p $Port -o BatchMode=yes $Server $remote
 if ($LASTEXITCODE -ne 0) { throw "deploy failed with exit code $LASTEXITCODE" }
 
 Write-Host "Done."

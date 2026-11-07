@@ -31,7 +31,8 @@ import {
 import { cn } from '../lib/cn'
 import { formatDateTime, formatNumber } from '../lib/format'
 import { ClientsSection } from '../components/diagnostics/ClientsSection'
-import { formatLoadPercent, periodLabelKey } from '../lib/diagnosticsChart'
+import { formatCpuPercent, percentValue, periodLabelKey } from '../lib/diagnosticsChart'
+import { metricTone, toneBorderClass, toneLabelKey, toneTextClass, type MetricTone } from '../lib/metricTone'
 import { nearestAnalyticsDays } from '../lib/analytics'
 
 const LOG_LINES = 200
@@ -54,13 +55,18 @@ interface CardProps {
   label: string
   value: string
   hint?: string
+  tone?: MetricTone
 }
 
-function MetricCard({ label, value, hint }: CardProps): JSX.Element {
+function MetricCard({ label, value, hint, tone = 'neutral' }: CardProps): JSX.Element {
+  const { t } = useTranslation()
   return (
-    <div className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-4">
+    <div className={`rounded-2xl border bg-white/[0.05] p-4 ${toneBorderClass(tone)}`}>
       <p className="text-xs text-slate-400">{label}</p>
-      <p className="mt-1 text-lg font-semibold tabular-nums text-slate-100">{value}</p>
+      <div className="mt-1 flex items-baseline gap-2">
+        <p className={`text-lg font-semibold tabular-nums ${toneTextClass(tone)}`}>{value}</p>
+        <span className={`text-[11px] font-medium ${toneTextClass(tone)}`}>{t(toneLabelKey(tone))}</span>
+      </div>
       {hint ? <p className="mt-0.5 text-[11px] text-slate-500">{hint}</p> : null}
     </div>
   )
@@ -462,12 +468,14 @@ export function AdminDiagnosticsPage(): JSX.Element {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
                 <MetricCard
                   label={t('diagnostics.cardLoad')}
-                  value={formatLoadPercent(snap.host.load, snap.host.cpu_count)}
-                  hint={`${formatLoadAverage(snap.host.load)} · ${t('diagnostics.loadCap', { cpu: formatNumber(snap.host.cpu_count) })}`}
+                  value={formatCpuPercent(snap.host.cpu_percent)}
+                  tone={metricTone(snap.host.cpu_percent, 'cpu')}
+                  hint={`${t('diagnostics.loadAvg', { load: formatLoadAverage(snap.host.load) })} · ${t('diagnostics.loadCap', { cpu: formatNumber(snap.host.cpu_count) })}`}
                 />
                 <MetricCard
                   label={t('diagnostics.cardMemory')}
                   value={formatBytes(snap.host.memory.used_bytes)}
+                  tone={metricTone(percentValue(snap.host.memory.used_bytes, snap.host.memory.total_bytes), 'memory')}
                   hint={t('diagnostics.sizeOf', {
                     total: formatBytes(snap.host.memory.total_bytes),
                     percent: formatPercent(snap.host.memory.used_bytes, snap.host.memory.total_bytes),
@@ -481,6 +489,7 @@ export function AdminDiagnosticsPage(): JSX.Element {
                 <MetricCard
                   label={t('diagnostics.cardDisk')}
                   value={formatBytes(snap.host.disk.used_bytes)}
+                  tone={metricTone(percentValue(snap.host.disk.used_bytes, snap.host.disk.total_bytes), 'disk')}
                   hint={t('diagnostics.sizeOf', {
                     total: formatBytes(snap.host.disk.total_bytes),
                     percent: formatPercent(snap.host.disk.used_bytes, snap.host.disk.total_bytes),

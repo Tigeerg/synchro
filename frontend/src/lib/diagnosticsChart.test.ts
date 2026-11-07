@@ -6,6 +6,7 @@ import {
   chartY,
   computePeaks,
   formatChartAxisTime,
+  formatCpuPercent,
   formatLoadPercent,
   formatTooltipTime,
   formatValueLabel,
@@ -27,6 +28,7 @@ const T = '2026-01-01T00:00:00.000Z'
 function sample(overrides: Partial<DiagnosticsSample>): DiagnosticsSample {
   return {
     t: T,
+    cpu_percent: 0,
     load1: 0,
     load5: 0,
     load15: 0,
@@ -90,10 +92,11 @@ describe('maxContainerCpu', () => {
 describe('computePeaks', () => {
   it('returns the max of each metric over the samples', () => {
     const peaks = computePeaks([
-      sample({ load1: 1, memory_percent: 20, container_cpu_max: 30 }),
-      sample({ load1: 2.5, memory_percent: 45, container_cpu_max: 90 }),
-      sample({ load1: 0.5, memory_percent: 10, container_cpu_max: 60 }),
+      sample({ cpu_percent: 20, load1: 1, memory_percent: 20, container_cpu_max: 30 }),
+      sample({ cpu_percent: 77, load1: 2.5, memory_percent: 45, container_cpu_max: 90 }),
+      sample({ cpu_percent: 12, load1: 0.5, memory_percent: 10, container_cpu_max: 60 }),
     ])
+    expect(peaks.cpu_percent).toBe(77)
     expect(peaks.load1).toBe(2.5)
     expect(peaks.load5).toBe(0)
     expect(peaks.memory_percent).toBe(45)
@@ -103,6 +106,7 @@ describe('computePeaks', () => {
   it('is all zeros for an empty history', () => {
     const peaks = computePeaks([])
     expect(peaks).toEqual({
+      cpu_percent: 0,
       load1: 0,
       load5: 0,
       load15: 0,
@@ -162,6 +166,38 @@ describe('formatValueLabel', () => {
 
   it('handles non-finite values', () => {
     expect(formatValueLabel(Number.NaN, 'percent', 'en')).toBe('0%')
+  })
+})
+
+describe('formatCpuPercent', () => {
+  it('keeps a fractional CPU share and appends %', () => {
+    expect(formatCpuPercent(42.3, 'en')).toBe('42.3%')
+    expect(formatCpuPercent(100, 'en')).toBe('100%')
+    expect(formatCpuPercent(0, 'en')).toBe('0%')
+  })
+
+  it('falls back to 0% for non-finite values', () => {
+    expect(formatCpuPercent(Number.NaN, 'en')).toBe('0%')
+  })
+})
+
+describe('CPU percent domain and peak', () => {
+  it('keeps the CPU chart domain fixed at 0..100', () => {
+    expect(resolveDomain([{ getValue: (s: DiagnosticsSample) => s.cpu_percent }], [sample({ cpu_percent: 200 })], 'percent')).toBe(100)
+    expect(resolveDomain([], [], 'percent')).toBe(100)
+  })
+
+  it('tracks the CPU peak over samples', () => {
+    const peaks = computePeaks([
+      sample({ cpu_percent: 15 }),
+      sample({ cpu_percent: 88.5 }),
+      sample({ cpu_percent: 0 }),
+    ])
+    expect(peaks.cpu_percent).toBe(88.5)
+  })
+
+  it('formats the tooltip CPU value as a percentage', () => {
+    expect(formatCpuPercent(73.25, 'en')).toBe('73.25%')
   })
 })
 
