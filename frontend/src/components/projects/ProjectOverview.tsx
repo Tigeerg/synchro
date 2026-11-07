@@ -9,6 +9,7 @@ import { useWorkspace } from '../../workspace/WorkspaceContext'
 import { Button } from '../ui/Button'
 import { BookIcon, GlobeIcon, PencilIcon } from '../ui/Icons'
 import { AgentChips } from './AgentChips'
+import { ProjectUsageSection } from './ProjectUsageSection'
 
 interface ProjectOverviewProps {
   project: ProjectDetail
@@ -185,6 +186,8 @@ export function ProjectOverview({ project, onEdit }: ProjectOverviewProps): JSX.
           </p>
         ) : null}
       </section>
+
+      <ProjectUsageSection projectId={project.id} />
     </>
   )
 }

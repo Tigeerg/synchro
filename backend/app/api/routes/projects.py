@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings, get_current_user, get_session
 from app.catalog.loader import load_agents, load_presets
 from app.core.config import Settings
 from app.models.user import User
+from app.schemas.project_usage import ProjectUsage
 from app.schemas.projects import (
     AgentList,
     PresetList,
@@ -17,6 +18,7 @@ from app.schemas.projects import (
     ProjectList,
     ProjectUpdate,
 )
+from app.services.project_usage import get_project_usage
 from app.services.projects import (
     agent_to_read,
     create_project,
@@ -65,6 +67,16 @@ async def get_project(
     session: AsyncSession = Depends(get_session),
 ) -> ProjectDetail:
     return await get_project_detail(session, user, project_id)
+
+
+@router.get("/projects/{project_id}/usage", response_model=ProjectUsage)
+async def get_project_usage_route(
+    project_id: uuid.UUID,
+    days: int = Query(30, ge=1, le=365),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ProjectUsage:
+    return await get_project_usage(session, user, project_id, days)
 
 
 @router.patch("/projects/{project_id}", response_model=ProjectDetail)

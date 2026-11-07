@@ -380,6 +380,36 @@ export interface ConversationUsage {
   messages: number
 }
 
+export interface ProjectUsagePeriod {
+  days: number
+  from: string
+  to: string
+}
+
+export interface ProjectUsageTotals {
+  messages: number
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+}
+
+/** Usage of one conversation inside a project (Step 2.7.2 project usage). */
+export interface ProjectUsageConversation {
+  conversation_id: string
+  title: string
+  messages: number
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+}
+
+/** Aggregate usage of a project over the selected period (Step 2.7.2). */
+export interface ProjectUsage {
+  period: ProjectUsagePeriod
+  totals: ProjectUsageTotals
+  by_conversation: ProjectUsageConversation[]
+}
+
 export interface Device {
   id: string
   name: string

@@ -35,6 +35,7 @@ import type {
   ProjectDetail,
   ProjectList,
   ProjectUpdate,
+  ProjectUsage,
   PromoteRequest,
   ProviderProfile,
   ProviderProfileCreate,
@@ -211,6 +212,14 @@ export const projectsApi = {
 
   remove(id: string): Promise<void> {
     return request<void>(`/projects/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+
+  /** Aggregate usage of a project over the last `days` (1..365), default 30. */
+  usage(projectId: string, days = 30, signal?: AbortSignal): Promise<ProjectUsage> {
+    return request<ProjectUsage>(
+      `/projects/${encodeURIComponent(projectId)}/usage?days=${days}`,
+      signalInit(signal),
+    )
   },
 }
 
