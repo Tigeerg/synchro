@@ -23,6 +23,8 @@
   пресеты, проекты-фильтры и тематические чаты.
 - [docs/step-1.6-design.md](docs/step-1.6-design.md) — контракт Шага 1.6: OAuth-вход
   через Яндекс, Mail.ru и Google.
+- [docs/step-2.1.1-design.md](docs/step-2.1.1-design.md) — контракт Шага 2.1.1: модели
+  по ролям проекта.
 - [docs/step-2.11-design.md](docs/step-2.11-design.md) — контракт Шага 2.11: диагностика
   сервера и сбор логов.
 - [docs/step-2.7.3-design.md](docs/step-2.7.3-design.md) — контракт Шага 2.7.3:
