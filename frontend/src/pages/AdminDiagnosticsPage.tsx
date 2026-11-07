@@ -61,13 +61,13 @@ interface CardProps {
 function MetricCard({ label, value, hint, tone = 'neutral' }: CardProps): JSX.Element {
   const { t } = useTranslation()
   return (
-    <div className={`rounded-2xl border bg-white/[0.05] p-4 ${toneBorderClass(tone)}`}>
-      <p className="text-xs text-slate-400">{label}</p>
+    <div className={`rounded-2xl border bg-elevated/[0.05] p-4 ${toneBorderClass(tone)}`}>
+      <p className="text-xs text-content-muted">{label}</p>
       <div className="mt-1 flex items-baseline gap-2">
         <p className={`text-lg font-semibold tabular-nums ${toneTextClass(tone)}`}>{value}</p>
         <span className={`text-[11px] font-medium ${toneTextClass(tone)}`}>{t(toneLabelKey(tone))}</span>
       </div>
-      {hint ? <p className="mt-0.5 text-[11px] text-slate-500">{hint}</p> : null}
+      {hint ? <p className="mt-0.5 text-[11px] text-content-muted">{hint}</p> : null}
     </div>
   )
 }
@@ -80,8 +80,8 @@ interface InfoRowProps {
 function InfoRow({ label, value }: InfoRowProps): JSX.Element {
   return (
     <div className="flex items-center justify-between gap-3 py-1.5">
-      <span className="text-sm text-slate-400">{label}</span>
-      <span className="truncate text-sm font-medium tabular-nums text-slate-100">{value ?? '—'}</span>
+      <span className="text-sm text-content-muted">{label}</span>
+      <span className="truncate text-sm font-medium tabular-nums text-content">{value ?? '—'}</span>
     </div>
   )
 }
@@ -313,9 +313,9 @@ export function AdminDiagnosticsPage(): JSX.Element {
   if (!isOwner) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-4">
-        <AlertIcon className="h-10 w-10 text-slate-500" />
-        <h1 className="text-lg font-semibold text-slate-100">{t('diagnostics.noAccessTitle')}</h1>
-        <p className="max-w-sm text-center text-sm text-slate-400">{t('diagnostics.noAccessText')}</p>
+        <AlertIcon className="h-10 w-10 text-content-muted" />
+        <h1 className="text-lg font-semibold text-content">{t('diagnostics.noAccessTitle')}</h1>
+        <p className="max-w-sm text-center text-sm text-content-muted">{t('diagnostics.noAccessText')}</p>
         <Link
           to="/"
           className="mt-2 rounded-xl px-4 py-2 text-sm text-accent-soft hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -350,7 +350,7 @@ export function AdminDiagnosticsPage(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-1.5 border-b border-white/[0.14] px-3 py-2.5 sm:gap-2 sm:px-5">
+      <header className="flex items-center gap-1.5 border-b border-line px-3 py-2.5 sm:gap-2 sm:px-5">
         <Button
           variant="ghost"
           size="icon"
@@ -362,23 +362,23 @@ export function AdminDiagnosticsPage(): JSX.Element {
         </Button>
         <Link
           to="/"
-          className="inline-flex shrink-0 items-center gap-1 rounded-xl px-2 text-sm text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl px-2 text-sm text-content-muted transition-colors hover:bg-elevated/5 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <ChevronLeftIcon className="h-4 w-4 shrink-0" />
           <span className="whitespace-nowrap">{t('diagnostics.backToChats')}</span>
         </Link>
-        <h1 className="min-w-0 truncate text-base font-semibold text-slate-100">{t('diagnostics.title')}</h1>
+        <h1 className="min-w-0 truncate text-base font-semibold text-content">{t('diagnostics.title')}</h1>
       </header>
 
       <div
         role="toolbar"
         aria-label={t('diagnostics.title')}
-        className="flex flex-wrap items-center gap-2 border-b border-white/[0.14] bg-white/[0.02] px-3 py-2 sm:px-5"
+        className="flex flex-wrap items-center gap-2 border-b border-line bg-elevated/[0.02] px-3 py-2 sm:px-5"
       >
-        <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.14] bg-white/[0.05] px-2 py-1">
+        <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-line bg-elevated/[0.05] px-2 py-1">
           <span
             aria-live="polite"
-            className={cn('text-xs', autoOn ? 'text-accent-soft' : 'text-slate-500')}
+            className={cn('text-xs', autoOn ? 'text-accent-soft' : 'text-content-muted')}
           >
             {autoOn ? t('diagnostics.autoRefreshOn') : t('diagnostics.autoRefreshOff')}
           </span>
@@ -386,12 +386,12 @@ export function AdminDiagnosticsPage(): JSX.Element {
             type="button"
             aria-pressed={autoOn}
             onClick={() => setAutoOn((value) => !value)}
-            className="rounded-lg px-2 py-0.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="rounded-lg px-2 py-0.5 text-xs font-medium text-content transition-colors hover:bg-elevated/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             {autoOn ? t('diagnostics.autoPause') : t('diagnostics.autoResume')}
           </button>
         </div>
-        <span role="status" aria-live="polite" className="hidden min-w-0 text-xs text-slate-400 sm:inline">
+        <span role="status" aria-live="polite" className="hidden min-w-0 text-xs text-content-muted sm:inline">
           {updatedSeconds != null ? formatUpdatedAgo(updatedSeconds) : t('diagnostics.notUpdatedYet')}
         </span>
         <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -427,8 +427,8 @@ export function AdminDiagnosticsPage(): JSX.Element {
             <div className="flex items-center gap-3">
               <ActivityIcon className="h-6 w-6 text-accent-soft" />
               <div>
-                <h2 className="text-lg font-semibold text-slate-50">{t('diagnostics.title')}</h2>
-                <p className="mt-1 text-sm text-slate-400">{t('diagnostics.description')}</p>
+                <h2 className="text-lg font-semibold text-content">{t('diagnostics.title')}</h2>
+                <p className="mt-1 text-sm text-content-muted">{t('diagnostics.description')}</p>
               </div>
             </div>
             </div>
@@ -453,10 +453,10 @@ export function AdminDiagnosticsPage(): JSX.Element {
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5" role="status" aria-label={t('diagnostics.loading')}>
                 {[0, 1, 2, 3, 4].map((i) => (
-                  <div key={i} className="h-24 animate-pulse rounded-2xl border border-white/[0.08] bg-white/[0.04]" />
+                  <div key={i} className="h-24 animate-pulse rounded-2xl border border-line bg-elevated/[0.04]" />
                 ))}
               </div>
-              <p className="py-2 text-center text-sm text-slate-400">{t('diagnostics.loading')}</p>
+              <p className="py-2 text-center text-sm text-content-muted">{t('diagnostics.loading')}</p>
             </div>
           ) : snapError ? (
             <div role="alert" className="rounded-2xl border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-200">
@@ -498,17 +498,17 @@ export function AdminDiagnosticsPage(): JSX.Element {
                 <MetricCard label={t('diagnostics.cardUptime')} value={formatUptime(snap.host.uptime_seconds)} />
               </div>
 
-              <section aria-labelledby="diagnostics-containers" className="rounded-2xl border border-white/[0.14] bg-white/[0.05]">
-                <h3 id="diagnostics-containers" className="border-b border-white/[0.08] px-4 py-3 text-sm font-semibold text-slate-100">
+              <section aria-labelledby="diagnostics-containers" className="rounded-2xl border border-line bg-elevated/[0.05]">
+                <h3 id="diagnostics-containers" className="border-b border-line px-4 py-3 text-sm font-semibold text-content">
                   {t('diagnostics.containersTitle')}
                 </h3>
                 {snap.containers.length === 0 ? (
-                  <p className="px-4 py-5 text-sm text-slate-400">{t('diagnostics.containersEmpty')}</p>
+                  <p className="px-4 py-5 text-sm text-content-muted">{t('diagnostics.containersEmpty')}</p>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[520px] text-left text-sm">
                       <thead>
-                        <tr className="border-b border-white/[0.08] text-[11px] uppercase tracking-wide text-slate-500">
+                        <tr className="border-b border-line text-[11px] uppercase tracking-wide text-content-muted">
                           <th scope="col" className="px-4 py-2 font-medium">{t('diagnostics.colName')}</th>
                           <th scope="col" className="px-4 py-2 text-right font-medium">{t('diagnostics.colCpu')}</th>
                           <th scope="col" className="px-4 py-2 text-right font-medium">{t('diagnostics.colMemory')}</th>
@@ -517,13 +517,13 @@ export function AdminDiagnosticsPage(): JSX.Element {
                       </thead>
                       <tbody>
                         {snap.containers.map((container) => (
-                          <tr key={container.name} className="border-b border-white/[0.05] last:border-0">
-                            <td className="px-4 py-2.5 font-medium text-slate-200">{container.name}</td>
-                            <td className="px-4 py-2.5 text-right tabular-nums text-slate-300">
+                          <tr key={container.name} className="border-b border-line last:border-0">
+                            <td className="px-4 py-2.5 font-medium text-content">{container.name}</td>
+                            <td className="px-4 py-2.5 text-right tabular-nums text-content-muted">
                               {Number.isFinite(container.cpu_percent) ? `${container.cpu_percent.toFixed(1)}%` : '—'}
                             </td>
-                            <td className="px-4 py-2.5 text-right tabular-nums text-slate-300">{container.memory || '—'}</td>
-                            <td className="px-4 py-2.5 text-right text-slate-300">{container.state || '—'}</td>
+                            <td className="px-4 py-2.5 text-right tabular-nums text-content-muted">{container.memory || '—'}</td>
+                            <td className="px-4 py-2.5 text-right text-content-muted">{container.state || '—'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -533,18 +533,18 @@ export function AdminDiagnosticsPage(): JSX.Element {
               </section>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <section aria-labelledby="diagnostics-app" className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-4">
-                  <h3 id="diagnostics-app" className="text-sm font-semibold text-slate-100">{t('diagnostics.appTitle')}</h3>
-                  <div className="mt-2 divide-y divide-white/[0.06]">
+                <section aria-labelledby="diagnostics-app" className="rounded-2xl border border-line bg-elevated/[0.05] p-4">
+                  <h3 id="diagnostics-app" className="text-sm font-semibold text-content">{t('diagnostics.appTitle')}</h3>
+                  <div className="mt-2 divide-y divide-line">
                     <InfoRow label={t('diagnostics.appVersion')} value={snap.app.version} />
                     <InfoRow label={t('diagnostics.appMigration')} value={snap.app.migration} />
                     <InfoRow label={t('diagnostics.appProvider')} value={snap.app.provider} />
                   </div>
                 </section>
 
-                <section aria-labelledby="diagnostics-db" className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-4">
-                  <h3 id="diagnostics-db" className="text-sm font-semibold text-slate-100">{t('diagnostics.dbTitle')}</h3>
-                  <div className="mt-2 divide-y divide-white/[0.06]">
+                <section aria-labelledby="diagnostics-db" className="rounded-2xl border border-line bg-elevated/[0.05] p-4">
+                  <h3 id="diagnostics-db" className="text-sm font-semibold text-content">{t('diagnostics.dbTitle')}</h3>
+                  <div className="mt-2 divide-y divide-line">
                     <InfoRow label={t('diagnostics.dbSize')} value={formatBytes(snap.db.size_bytes)} />
                     <InfoRow label={t('diagnostics.dbUsers')} value={String(snap.db.users)} />
                     <InfoRow label={t('diagnostics.dbConversations')} value={String(snap.db.conversations)} />
@@ -553,9 +553,9 @@ export function AdminDiagnosticsPage(): JSX.Element {
                 </section>
               </div>
 
-              <section aria-labelledby="diagnostics-logs" className="rounded-2xl border border-white/[0.14] bg-white/[0.05]">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3">
-                  <h3 id="diagnostics-logs" className="text-sm font-semibold text-slate-100">{t('diagnostics.logsTitle')}</h3>
+              <section aria-labelledby="diagnostics-logs" className="rounded-2xl border border-line bg-elevated/[0.05]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+                  <h3 id="diagnostics-logs" className="text-sm font-semibold text-content">{t('diagnostics.logsTitle')}</h3>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
                       variant="ghost"
@@ -570,7 +570,7 @@ export function AdminDiagnosticsPage(): JSX.Element {
                     <div
                       role="tablist"
                       aria-label={t('diagnostics.logsTitle')}
-                      className="flex rounded-xl border border-white/[0.14] p-0.5"
+                      className="flex rounded-xl border border-line p-0.5"
                     >
                       {LOG_SERVICES.map((value) => {
                         const active = value === service
@@ -583,7 +583,7 @@ export function AdminDiagnosticsPage(): JSX.Element {
                             onClick={() => setService(value)}
                             className={cn(
                               'rounded-[10px] px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-                              active ? 'bg-accent/[0.14] text-slate-50' : 'text-slate-400 hover:text-slate-200',
+                              active ? 'bg-accent/[0.14] text-content' : 'text-content-muted hover:text-content',
                             )}
                           >
                             {t(`diagnostics.service${cap(value)}`)}
@@ -594,7 +594,7 @@ export function AdminDiagnosticsPage(): JSX.Element {
                   </div>
                 </div>
                 {logLoading ? (
-                  <p className="px-4 py-5 text-sm text-slate-400">{t('diagnostics.logsLoading')}</p>
+                  <p className="px-4 py-5 text-sm text-content-muted">{t('diagnostics.logsLoading')}</p>
                 ) : logError ? (
                   <div role="alert" className="px-4 py-5">
                     <p className="text-sm text-red-200">
@@ -613,7 +613,7 @@ export function AdminDiagnosticsPage(): JSX.Element {
                   </div>
                 ) : logEmpty && !logLoading ? (
                   <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-                    <p className="text-sm text-slate-400">{t('diagnostics.logsNotCollected')}</p>
+                    <p className="text-sm text-content-muted">{t('diagnostics.logsNotCollected')}</p>
                     <Button
                       variant="secondary"
                       size="sm"
@@ -625,16 +625,16 @@ export function AdminDiagnosticsPage(): JSX.Element {
                     </Button>
                   </div>
                 ) : logText ? (
-                  <pre className="max-h-80 overflow-auto whitespace-pre break-normal px-4 py-3 font-mono text-xs leading-relaxed text-slate-300">
+                  <pre className="max-h-80 overflow-auto whitespace-pre break-normal px-4 py-3 font-mono text-xs leading-relaxed text-content-muted">
                     {logText}
                   </pre>
                 ) : (
-                  <p className="px-4 py-5 text-sm text-slate-400">{t('diagnostics.logsEmpty')}</p>
+                  <p className="px-4 py-5 text-sm text-content-muted">{t('diagnostics.logsEmpty')}</p>
                 )}
               </section>
             </div>
           ) : (
-            <p className="py-8 text-center text-sm text-slate-400">{t('diagnostics.loading')}</p>
+            <p className="py-8 text-center text-sm text-content-muted">{t('diagnostics.loading')}</p>
           )}
 
           <HistorySection

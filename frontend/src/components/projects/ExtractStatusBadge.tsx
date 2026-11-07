@@ -10,7 +10,7 @@ const toneClasses: Record<ExtractStatus, string> = {
   pending: 'border-blue-400/25 bg-blue-400/10 text-blue-300',
   ready: 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300',
   failed: 'border-red-500/25 bg-red-500/10 text-red-300',
-  unsupported: 'border-white/15 bg-white/[0.06] text-slate-400',
+  unsupported: 'border-line bg-elevated/[0.06] text-content-muted',
 }
 
 export function ExtractStatusBadge({ status }: ExtractStatusBadgeProps): JSX.Element {

@@ -35,17 +35,17 @@ export function UserMenu(): JSX.Element {
       label={t('userMenu.label')}
       direction="up"
       align="left"
-      triggerClassName="flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left hover:bg-white/[0.05]"
+      triggerClassName="flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left hover:bg-elevated/[0.05]"
       trigger={
         <>
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent/25 to-mint/20 text-xs font-semibold text-accent-soft">
             {initials(displayName)}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium text-slate-200">{displayName}</span>
-            <span className="block truncate text-[11px] text-slate-400">{email}</span>
+            <span className="block truncate text-sm font-medium text-content">{displayName}</span>
+            <span className="block truncate text-[11px] text-content-muted">{email}</span>
           </span>
-          <MoreIcon className="h-4 w-4 shrink-0 text-slate-400" />
+          <MoreIcon className="h-4 w-4 shrink-0 text-content-muted" />
         </>
       }
       panelClassName="w-60"
@@ -53,10 +53,10 @@ export function UserMenu(): JSX.Element {
       {(close) => (
         <>
           <div className="px-3 py-2">
-            <p className="truncate text-xs text-slate-400">{t('userMenu.signedInAs')}</p>
-            <p className="truncate text-sm text-slate-200">{email}</p>
+            <p className="truncate text-xs text-content-muted">{t('userMenu.signedInAs')}</p>
+            <p className="truncate text-sm text-content">{email}</p>
           </div>
-          <div className="my-1 border-t border-white/5" />
+          <div className="my-1 border-t border-line" />
           <MenuItem
             icon={<SettingsIcon />}
             onClick={() => {
@@ -88,9 +88,9 @@ export function UserMenu(): JSX.Element {
               {t('userMenu.diagnostics')}
             </MenuItem>
           ) : null}
-          <div className="my-1 border-t border-white/5" />
+          <div className="my-1 border-t border-line" />
           <div className="px-3 py-1.5">
-            <p className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-slate-400">
+            <p className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-content-muted">
               <GlobeIcon className="h-3.5 w-3.5" />
               {t('userMenu.languageHeading')}
             </p>
@@ -107,7 +107,7 @@ export function UserMenu(): JSX.Element {
               {t(`languages.${value}`)}
             </MenuItem>
           ))}
-          <div className="my-1 border-t border-white/5" />
+          <div className="my-1 border-t border-line" />
           <MenuItem icon={<LogOutIcon />} danger onClick={() => void handleLogout()}>
             {t('userMenu.logout')}
           </MenuItem>

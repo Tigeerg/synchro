@@ -184,7 +184,7 @@ export function ProviderProfileDialog({
       <form id={formId} className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
         <div className="flex items-start gap-2 rounded-xl border border-accent/15 bg-accent/[0.05] px-3 py-2.5">
           <KeyIcon className="mt-0.5 h-4 w-4 shrink-0 text-accent-soft" />
-          <p className="text-xs leading-5 text-slate-400">{t('providers.keySecurity')}</p>
+          <p className="text-xs leading-5 text-content-muted">{t('providers.keySecurity')}</p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -202,7 +202,7 @@ export function ProviderProfileDialog({
           />
 
           <div className="space-y-1.5">
-            <label htmlFor={`${formId}-kind`} className="block text-sm font-medium text-slate-200">
+            <label htmlFor={`${formId}-kind`} className="block text-sm font-medium text-content">
               {t('providers.form.kindLabel')}
             </label>
             <select
@@ -292,7 +292,7 @@ export function ProviderProfileDialog({
         <div className="space-y-1.5">
           <label
             htmlFor={`${formId}-default-model`}
-            className="block text-sm font-medium text-slate-200"
+            className="block text-sm font-medium text-content"
           >
             {t('providers.form.defaultModelLabel')}
           </label>
@@ -312,7 +312,7 @@ export function ProviderProfileDialog({
               </option>
             ))}
           </select>
-          <p className="text-xs text-slate-400">{t('providers.form.defaultModelHint')}</p>
+          <p className="text-xs text-content-muted">{t('providers.form.defaultModelHint')}</p>
         </div>
 
         <Textarea
@@ -329,16 +329,16 @@ export function ProviderProfileDialog({
           spellCheck={false}
         />
 
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-white/[0.14] bg-ink-950/40 px-3 py-2.5">
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-app/40 px-3 py-2.5">
           <input
             type="checkbox"
             checked={enabled}
             onChange={(event) => setEnabled(event.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 rounded border-white/20 bg-ink-900 accent-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-line bg-surface accent-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           />
           <span className="min-w-0">
-            <span className="block text-sm text-slate-200">{t('providers.form.enabledLabel')}</span>
-            <span className="mt-0.5 block text-xs leading-5 text-slate-400">
+            <span className="block text-sm text-content">{t('providers.form.enabledLabel')}</span>
+            <span className="mt-0.5 block text-xs leading-5 text-content-muted">
               {t('providers.form.enabledHint')}
             </span>
           </span>

@@ -1,3 +1,4 @@
+from app.models.attachment import ConversationAttachment
 from app.models.base import Base
 from app.models.chat import (
     CONVERSATION_MODE_FLOW,
@@ -21,6 +22,7 @@ __all__ = [
     "CONVERSATION_MODE_STANDARD",
     "Base",
     "Conversation",
+    "ConversationAttachment",
     "DeviceKey",
     "FlowNote",
     "Message",

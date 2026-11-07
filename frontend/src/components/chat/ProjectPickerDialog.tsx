@@ -101,7 +101,7 @@ export function ProjectPickerDialog({
     >
       <div className="space-y-4">
         {projects.length === 0 ? (
-          <p className="rounded-xl border border-white/[0.14] bg-ink-950/40 px-3 py-2.5 text-sm text-slate-400">
+          <p className="rounded-xl border border-line bg-app/40 px-3 py-2.5 text-sm text-content-muted">
             {t('chat.projectEmpty')}{' '}
             <Link
               to="/projects"
@@ -114,7 +114,7 @@ export function ProjectPickerDialog({
         ) : (
           <>
             <div className="space-y-1.5">
-              <label htmlFor="chat-project-select" className="block text-sm font-medium text-slate-200">
+              <label htmlFor="chat-project-select" className="block text-sm font-medium text-content">
                 {t('chat.projectLabel')}
               </label>
               <select
@@ -137,7 +137,7 @@ export function ProjectPickerDialog({
               <div className="space-y-1.5">
                 <label
                   htmlFor="chat-project-role"
-                  className="block text-sm font-medium text-slate-200"
+                  className="block text-sm font-medium text-content"
                 >
                   {t('chat.projectRoleLabel')}
                 </label>
@@ -154,7 +154,7 @@ export function ProjectPickerDialog({
                     </option>
                   ))}
                 </select>
-                <p className="text-xs leading-5 text-slate-400">{t('chat.projectRoleHint')}</p>
+                <p className="text-xs leading-5 text-content-muted">{t('chat.projectRoleHint')}</p>
               </div>
             ) : null}
           </>

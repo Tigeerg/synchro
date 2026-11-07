@@ -49,13 +49,13 @@ export function UsagePanel(): JSX.Element {
   }
 
   return (
-    <section aria-labelledby="usage-title" className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5">
+    <section aria-labelledby="usage-title" className="rounded-2xl border border-line bg-elevated/[0.05] p-5">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 id="usage-title" className="text-sm font-semibold text-slate-100">
+          <h2 id="usage-title" className="text-sm font-semibold text-content">
             {t('usage.title')}
           </h2>
-          <p className="mt-1 text-xs text-slate-400">{t('usage.subtitle')}</p>
+          <p className="mt-1 text-xs text-content-muted">{t('usage.subtitle')}</p>
         </div>
         <Button
           variant="ghost"
@@ -85,11 +85,11 @@ export function UsagePanel(): JSX.Element {
           { label: t('usage.cost'), value: cards.cost },
           { label: t('usage.messages'), value: cards.messages },
         ].map((card) => (
-          <div key={card.label} className="rounded-xl border border-white/[0.14] bg-ink-950/40 p-3">
-            <p className="text-[11px] leading-4 text-slate-400">{card.label}</p>
-            <p className="mt-1.5 text-lg font-semibold tabular-nums text-slate-100">
+          <div key={card.label} className="rounded-xl border border-line bg-app/40 p-3">
+            <p className="text-[11px] leading-4 text-content-muted">{card.label}</p>
+            <p className="mt-1.5 text-lg font-semibold tabular-nums text-content">
               {loading && !usage ? (
-                <span className="inline-block h-6 w-16 animate-pulse rounded bg-white/[0.07]" />
+                <span className="inline-block h-6 w-16 animate-pulse rounded bg-elevated/[0.07]" />
               ) : (
                 card.value
               )}

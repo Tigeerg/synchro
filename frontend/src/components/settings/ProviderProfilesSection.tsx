@@ -57,16 +57,16 @@ export function ProviderProfilesSection(): JSX.Element {
   return (
     <section
       aria-labelledby="providers-title"
-      className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5"
+      className="rounded-2xl border border-line bg-elevated/[0.05] p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2">
           <KeyIcon className="mt-0.5 h-4 w-4 shrink-0 text-accent-soft" />
           <div className="min-w-0">
-            <h2 id="providers-title" className="text-sm font-semibold text-slate-100">
+            <h2 id="providers-title" className="text-sm font-semibold text-content">
               {t('providers.title')}
             </h2>
-            <p className="mt-1 text-xs leading-5 text-slate-400">{t('providers.description')}</p>
+            <p className="mt-1 text-xs leading-5 text-content-muted">{t('providers.description')}</p>
           </div>
         </div>
         <Button
@@ -79,7 +79,7 @@ export function ProviderProfilesSection(): JSX.Element {
         </Button>
       </div>
 
-      <p className="mt-3 rounded-xl border border-white/[0.14] bg-ink-950/40 px-3 py-2.5 text-xs leading-5 text-slate-400">
+      <p className="mt-3 rounded-xl border border-line bg-app/40 px-3 py-2.5 text-xs leading-5 text-content-muted">
         {t('providers.keySecurity')}
       </p>
 
@@ -113,7 +113,7 @@ export function ProviderProfilesSection(): JSX.Element {
 
       <div className="mt-4">
         {providerProfilesLoading && providerProfiles.length === 0 ? (
-          <div className="flex items-center gap-2 py-3 text-sm text-slate-400">
+          <div className="flex items-center gap-2 py-3 text-sm text-content-muted">
             <Spinner size="sm" /> {t('providers.loading')}
           </div>
         ) : providerProfiles.length === 0 ? (

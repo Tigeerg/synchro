@@ -26,11 +26,11 @@ export function ProjectAgentPicker({
   return (
     <>
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium text-slate-200">
+        <legend className="text-sm font-medium text-content">
           {t('projects.create.agentsLabel')}
         </legend>
-        <p className="text-xs text-slate-400">{t('projects.create.agentsHint')}</p>
-        <div className="grid max-h-52 gap-1.5 overflow-y-auto rounded-xl border border-white/[0.14] bg-ink-950/40 p-2 sm:grid-cols-2">
+        <p className="text-xs text-content-muted">{t('projects.create.agentsHint')}</p>
+        <div className="grid max-h-52 gap-1.5 overflow-y-auto rounded-xl border border-line bg-app/40 p-2 sm:grid-cols-2">
           {agents.map((agent) => {
             const checked = selectedAgentKeys.includes(agent.key)
             return (
@@ -39,7 +39,7 @@ export function ProjectAgentPicker({
                 title={agent.description}
                 className={cn(
                   'flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors focus-within:ring-2 focus-within:ring-accent',
-                  checked ? 'bg-accent/[0.08] text-slate-100' : 'text-slate-300 hover:bg-white/5',
+                  checked ? 'bg-accent/[0.08] text-content' : 'text-content-muted hover:bg-elevated/5',
                 )}
               >
                 <input
@@ -47,7 +47,7 @@ export function ProjectAgentPicker({
                   checked={checked}
                   onChange={() => onToggle(agent.key)}
                   disabled={checked && selectedAgentKeys.length === 1}
-                  className="h-4 w-4 shrink-0 rounded border-white/20 bg-ink-900 accent-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="h-4 w-4 shrink-0 rounded border-line bg-surface accent-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 />
                 <span className="truncate">{agent.name}</span>
               </label>
@@ -57,7 +57,7 @@ export function ProjectAgentPicker({
       </fieldset>
 
       <div className="space-y-1.5">
-        <label htmlFor={`${idPrefix}-default`} className="block text-sm font-medium text-slate-200">
+        <label htmlFor={`${idPrefix}-default`} className="block text-sm font-medium text-content">
           {t('projects.create.defaultAgentLabel')}
         </label>
         <select
@@ -73,7 +73,7 @@ export function ProjectAgentPicker({
             </option>
           ))}
         </select>
-        <p className="text-xs text-slate-400">{t('projects.create.defaultAgentHint')}</p>
+        <p className="text-xs text-content-muted">{t('projects.create.defaultAgentHint')}</p>
       </div>
     </>
   )

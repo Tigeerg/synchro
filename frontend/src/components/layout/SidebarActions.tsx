@@ -25,7 +25,7 @@ export function SidebarActions({
       <Button
         variant="secondary"
         className={cn(
-          'min-w-0 flex-1 justify-start border-accent/25 bg-accent/[0.06] text-slate-100 hover:border-accent/40 hover:bg-accent/[0.12]',
+          'min-w-0 flex-1 justify-start border-accent/25 bg-accent/[0.06] text-content hover:border-accent/40 hover:bg-accent/[0.12]',
           flowActive && 'border-accent/50 bg-accent/[0.14] text-accent-soft',
         )}
         onClick={onStartFlow}

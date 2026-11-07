@@ -28,7 +28,7 @@ export function ChatProviderSelect({
     <div className="flex min-w-0 shrink-0 items-center gap-1.5">
       <label
         htmlFor="chat-provider-select"
-        className="shrink-0 text-[11px] uppercase tracking-wide text-slate-400"
+        className="shrink-0 text-[11px] uppercase tracking-wide text-content-muted"
       >
         {t('chat.providerSelectLabel')}
       </label>
@@ -39,7 +39,7 @@ export function ChatProviderSelect({
           onChange={(event) => onChange(event.target.value || null)}
           disabled={disabled}
           aria-label={t('chat.providerSelectAria')}
-          className="h-8 w-full min-w-0 appearance-none rounded-lg border border-white/[0.14] bg-ink-850 py-0 pl-2.5 pr-7 text-xs text-slate-200 transition-colors hover:border-white/15 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
+          className="h-8 w-full min-w-0 appearance-none rounded-lg border border-line bg-surface-muted py-0 pl-2.5 pr-7 text-xs text-content transition-colors hover:border-line focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
         >
           <option value="">{t('chat.providerSelectDefault')}</option>
           {!hasValue && value ? <option value={value}>{value}</option> : null}
@@ -49,7 +49,7 @@ export function ChatProviderSelect({
             </option>
           ))}
         </select>
-        <ChevronDownIcon className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+        <ChevronDownIcon className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-content-muted" />
       </div>
     </div>
   )

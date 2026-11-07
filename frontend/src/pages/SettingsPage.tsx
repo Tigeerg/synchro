@@ -21,6 +21,7 @@ import {
 } from '../components/ui/Icons'
 import { cn } from '../lib/cn'
 import { useAppLanguage } from '../i18n/useAppLanguage'
+import { ThemeSwitch } from '../theme/ThemeSwitch'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
 export function SettingsPage(): JSX.Element {
@@ -41,7 +42,7 @@ export function SettingsPage(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2.5 sm:px-5">
+      <header className="flex items-center gap-2 border-b border-line px-3 py-2.5 sm:px-5">
         <Button
           variant="ghost"
           size="icon"
@@ -53,19 +54,19 @@ export function SettingsPage(): JSX.Element {
         </Button>
         <Link
           to="/"
-          className="inline-flex h-9 items-center gap-1 rounded-xl px-2 text-sm text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="inline-flex h-9 items-center gap-1 rounded-xl px-2 text-sm text-content-muted transition-colors hover:bg-elevated/5 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <ChevronLeftIcon className="h-4 w-4" />
           {t('settings.backToChats')}
         </Link>
-        <h1 className="text-base font-semibold text-slate-100">{t('settings.title')}</h1>
+        <h1 className="text-base font-semibold text-content">{t('settings.title')}</h1>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl space-y-4 px-3 py-5 sm:px-6 sm:py-8">
           <div>
-            <h2 className="text-lg font-semibold text-slate-50">{t('settings.accountTitle')}</h2>
-            <p className="mt-1 text-sm text-slate-400">
+            <h2 className="text-lg font-semibold text-content">{t('settings.accountTitle')}</h2>
+            <p className="mt-1 text-sm text-content-muted">
               {user?.display_name || t('common.owner')} · {user?.email}
             </p>
           </div>
@@ -78,15 +79,15 @@ export function SettingsPage(): JSX.Element {
 
           <section
             aria-labelledby="language-title"
-            className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5"
+            className="rounded-2xl border border-line bg-elevated/[0.05] p-5"
           >
             <div className="flex items-center gap-2">
               <GlobeIcon className="h-4 w-4 text-accent-soft" />
-              <h2 id="language-title" className="text-sm font-semibold text-slate-100">
+              <h2 id="language-title" className="text-sm font-semibold text-content">
                 {t('settings.languageTitle')}
               </h2>
             </div>
-            <p className="mt-2 text-xs leading-5 text-slate-400">
+            <p className="mt-2 text-xs leading-5 text-content-muted">
               {t('settings.languageDescription')}
             </p>
             <div
@@ -105,8 +106,8 @@ export function SettingsPage(): JSX.Element {
                     className={cn(
                       'flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                       active
-                        ? 'border-accent/30 bg-accent/[0.08] text-slate-100'
-                        : 'border-white/[0.14] bg-white/[0.05] text-slate-300 hover:border-white/15 hover:bg-white/[0.08]',
+                        ? 'border-accent/30 bg-accent/[0.08] text-content'
+                        : 'border-line bg-elevated/[0.05] text-content-muted hover:border-line hover:bg-elevated/[0.08]',
                     )}
                   >
                     <span>{t(`languages.${value}`)}</span>
@@ -118,27 +119,45 @@ export function SettingsPage(): JSX.Element {
           </section>
 
           <section
-            aria-labelledby="about-title"
-            className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5"
+            aria-labelledby="theme-title"
+            className="rounded-2xl border border-line bg-elevated/[0.05] p-5"
           >
             <div className="flex items-center gap-2">
               <SparklesIcon className="h-4 w-4 text-accent-soft" />
-              <h2 id="about-title" className="text-sm font-semibold text-slate-100">
+              <h2 id="theme-title" className="text-sm font-semibold text-content">
+                {t('settings.themeTitle')}
+              </h2>
+            </div>
+            <p className="mt-2 text-xs leading-5 text-content-muted">
+              {t('settings.themeDescription')}
+            </p>
+            <div className="mt-3">
+              <ThemeSwitch />
+            </div>
+          </section>
+
+          <section
+            aria-labelledby="about-title"
+            className="rounded-2xl border border-line bg-elevated/[0.05] p-5"
+          >
+            <div className="flex items-center gap-2">
+              <SparklesIcon className="h-4 w-4 text-accent-soft" />
+              <h2 id="about-title" className="text-sm font-semibold text-content">
                 {t('settings.aboutTitle')}
               </h2>
             </div>
             <dl className="mt-4 space-y-2.5 text-sm">
               <div className="flex items-center justify-between gap-4">
-                <dt className="text-slate-400">{t('settings.version')}</dt>
-                <dd className="font-mono text-xs text-slate-200">{__APP_VERSION__}</dd>
+                <dt className="text-content-muted">{t('settings.version')}</dt>
+                <dd className="font-mono text-xs text-content">{__APP_VERSION__}</dd>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <dt className="text-slate-400">{t('settings.api')}</dt>
-                <dd className="truncate font-mono text-xs text-slate-300">{API_BASE_URL}</dd>
+                <dt className="text-content-muted">{t('settings.api')}</dt>
+                <dd className="truncate font-mono text-xs text-content-muted">{API_BASE_URL}</dd>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <dt className="text-slate-400">{t('settings.provider')}</dt>
-                <dd className="text-xs text-slate-300">
+                <dt className="text-content-muted">{t('settings.provider')}</dt>
+                <dd className="text-xs text-content-muted">
                   {provider === 'mock'
                     ? t('settings.providerMock')
                     : provider === 'openai_compatible'
@@ -151,7 +170,7 @@ export function SettingsPage(): JSX.Element {
                 </dd>
               </div>
             </dl>
-            <p className="mt-4 rounded-xl border border-white/[0.14] bg-ink-950/40 px-3 py-2.5 text-xs leading-5 text-slate-400">
+            <p className="mt-4 rounded-xl border border-line bg-app/40 px-3 py-2.5 text-xs leading-5 text-content-muted">
               {t('settings.installHint')}
             </p>
           </section>

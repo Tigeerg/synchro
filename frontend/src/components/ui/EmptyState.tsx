@@ -24,15 +24,15 @@ export function EmptyState({
       }
     >
       {icon ? (
-        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.08] text-accent-soft">
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-elevated/[0.08] text-accent-soft">
           {icon}
         </div>
       ) : null}
-      <h3 className={compact ? 'text-sm font-medium text-slate-200' : 'text-lg font-semibold text-slate-100'}>
+      <h3 className={compact ? 'text-sm font-medium text-content' : 'text-lg font-semibold text-content'}>
         {title}
       </h3>
       {description ? (
-        <p className="mt-2 max-w-md text-sm leading-6 text-slate-400">{description}</p>
+        <p className="mt-2 max-w-md text-sm leading-6 text-content-muted">{description}</p>
       ) : null}
       {action ? <div className="mt-5">{action}</div> : null}
     </div>

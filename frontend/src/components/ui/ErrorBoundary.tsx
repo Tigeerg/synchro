@@ -23,12 +23,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   render(): ReactNode {
     if (this.state.failed) {
       return (
-        <div className="flex min-h-[100dvh] items-center justify-center bg-ink-950 px-6 text-center text-slate-200">
+        <div className="flex min-h-[100dvh] items-center justify-center bg-app px-6 text-center text-content">
           <div className="max-w-md">
-            <h1 className="text-xl font-semibold text-slate-50">
+            <h1 className="text-xl font-semibold text-content">
               {i18n.t('errorBoundary.title')}
             </h1>
-            <p className="mt-2 text-sm leading-6 text-slate-400">
+            <p className="mt-2 text-sm leading-6 text-content-muted">
               {i18n.t('errorBoundary.description')}
             </p>
             <button

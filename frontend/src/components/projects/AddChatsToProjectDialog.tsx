@@ -161,25 +161,25 @@ export function AddChatsToProjectDialog({
             <span>{loadError}</span>
           </p>
         ) : loaded && filtered.length === 0 ? (
-          <p className="rounded-xl border border-white/[0.14] bg-ink-950/40 px-3 py-2.5 text-sm text-slate-400">
+          <p className="rounded-xl border border-line bg-app/40 px-3 py-2.5 text-sm text-content-muted">
             {chats.length === 0 ? t('project.addChatsNone') : t('project.addChatsEmpty')}
           </p>
         ) : (
-          <div className="max-h-80 overflow-y-auto rounded-xl border border-white/[0.14] bg-ink-900/50">
+          <div className="max-h-80 overflow-y-auto rounded-xl border border-line bg-surface/50">
             {filtered.map((chat) => (
               <label
                 key={chat.id}
-                className="flex cursor-pointer items-start gap-2.5 border-b border-white/[0.10] px-3 py-2.5 last:border-b-0 hover:bg-white/[0.06]"
+                className="flex cursor-pointer items-start gap-2.5 border-b border-line px-3 py-2.5 last:border-b-0 hover:bg-elevated/[0.06]"
               >
                 <input
                   type="checkbox"
                   checked={selected.has(chat.id)}
                   onChange={() => toggle(chat.id)}
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-white/20 bg-ink-900 accent-cyan-400"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-line bg-surface accent-cyan-400"
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-slate-200">{chat.title}</span>
-                  <span className="mt-0.5 block text-[11px] text-slate-400">
+                  <span className="block truncate text-sm text-content">{chat.title}</span>
+                  <span className="mt-0.5 block text-[11px] text-content-muted">
                     {chat.project_name
                       ? t('project.addChatsFrom', { name: chat.project_name })
                       : t('project.addChatsStandalone')}

@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.24.0"
+    version: str = "0.25.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -84,6 +84,11 @@ class Settings(BaseSettings):
     memory_summarize_after: int = 8
     memory_auto_summary: bool = True
     max_message_chars: int = 100_000
+
+    # Total per-request character budget for extracted text of attached project
+    # files injected into the system context (Step 2.7.2). Exceeding it truncates
+    # the block with the "…обрезано" marker.
+    attachment_context_chars: int = 20_000
 
     # Project workspace (files) storage.
     workspace_dir: str = "./workspace"

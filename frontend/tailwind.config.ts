@@ -5,6 +5,8 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        // Legacy near-black scale kept for high-contrast-on-accent text (always
+        // readable in both themes). New surfaces use the semantic tokens below.
         ink: {
           950: '#05080b',
           900: '#0b1118',
@@ -14,16 +16,28 @@ const config: Config = {
           700: '#22333f',
           600: '#263b49',
         },
+        // Semantic tokens backed by CSS variables (index.css). Each resolves to
+        // `rgb(<token> / alpha)` so opacity variants work in both themes.
+        app: 'rgb(var(--bg) / <alpha-value>)',
+        surface: 'rgb(var(--surface) / <alpha-value>)',
+        'surface-muted': 'rgb(var(--surface-muted) / <alpha-value>)',
+        elevated: 'rgb(var(--elevated) / <alpha-value>)',
+        line: 'rgb(var(--line) / <alpha-value>)',
+        content: 'rgb(var(--content) / <alpha-value>)',
+        'content-muted': 'rgb(var(--content-muted) / <alpha-value>)',
+        'content-strong': 'rgb(var(--content-strong) / <alpha-value>)',
         accent: {
-          DEFAULT: '#22d3ee',
-          soft: '#67e8f9',
+          DEFAULT: 'rgb(var(--accent) / <alpha-value>)',
+          soft: 'rgb(var(--accent-soft) / <alpha-value>)',
           deep: '#0891b2',
         },
         mint: {
-          DEFAULT: '#34d399',
-          soft: '#6ee7b7',
+          DEFAULT: 'rgb(var(--mint) / <alpha-value>)',
+          soft: 'rgb(var(--mint-soft) / <alpha-value>)',
           deep: '#059669',
         },
+        warning: 'rgb(var(--warning) / <alpha-value>)',
+        danger: 'rgb(var(--danger) / <alpha-value>)',
       },
       fontFamily: {
         sans: [

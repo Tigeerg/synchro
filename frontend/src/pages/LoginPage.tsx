@@ -179,7 +179,7 @@ export function LoginPage(): JSX.Element {
         <div className="mt-6">
           <p
             id="oauth-login-label"
-            className="mb-3 text-center text-xs uppercase tracking-wider text-slate-400"
+            className="mb-3 text-center text-xs uppercase tracking-wider text-content-muted"
           >
             {t('auth.oauth.or')}
           </p>

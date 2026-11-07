@@ -6,6 +6,7 @@ import { WorkspaceLayout } from './components/layout/WorkspaceLayout'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { WorkspaceProvider } from './workspace/WorkspaceContext'
+import { ThemeProvider } from './theme/ThemeProvider'
 
 // Heavy screens are split into their own chunks. The login flow stays eager so
 // the first screen never waits for the chat, projects or settings code.
@@ -33,7 +34,8 @@ const AdminDiagnosticsPage = lazy(() =>
 
 export function App(): JSX.Element {
   return (
-    <Routes>
+    <ThemeProvider>
+      <Routes>
       <Route
         path="/login"
         element={
@@ -69,5 +71,6 @@ export function App(): JSX.Element {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </ThemeProvider>
   )
 }

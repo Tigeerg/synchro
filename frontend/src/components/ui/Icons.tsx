@@ -359,3 +359,11 @@ export function ActivityIcon(props: IconProps): JSX.Element {
     </IconBase>
   )
 }
+
+export function PaperclipIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 6.28l-8.06 8.06a2 2 0 1 1-2.83-2.83L12.5 6" />
+    </IconBase>
+  )
+}

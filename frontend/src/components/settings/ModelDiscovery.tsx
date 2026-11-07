@@ -216,13 +216,13 @@ export function ModelDiscovery({
   }
 
   return (
-    <div className="space-y-2 rounded-xl border border-white/[0.14] bg-ink-950/40 p-3">
+    <div className="space-y-2 rounded-xl border border-line bg-app/40 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-200">
+          <p className="text-sm font-medium text-content">
             {t('providers.form.discoverTitle')}
           </p>
-          <p className="mt-0.5 text-xs leading-5 text-slate-400">
+          <p className="mt-0.5 text-xs leading-5 text-content-muted">
             {canLoad
               ? t('providers.form.discoverHint')
               : t('providers.form.discoverNeedsCredentials')}
@@ -252,19 +252,19 @@ export function ModelDiscovery({
 
       {loaded ? (
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-content-muted">
             <span>
               {t('providers.form.discoverCount', { count: visibleItems.length })} ·{' '}
               {t('providers.form.discoverSelected', { count: selectedModels.length })}
             </span>
-            <div className="flex items-center gap-1 rounded-lg border border-white/[0.14] p-0.5">
+            <div className="flex items-center gap-1 rounded-lg border border-line p-0.5">
               <button
                 type="button"
                 aria-pressed={!showAll}
                 onClick={() => setShowAll(false)}
                 className={cn(
                   'rounded-md px-2 py-1 transition-colors',
-                  !showAll ? 'bg-white/[0.12] text-slate-100' : 'text-slate-400 hover:text-slate-200',
+                  !showAll ? 'bg-elevated/[0.12] text-content' : 'text-content-muted hover:text-content',
                 )}
               >
                 {t('providers.form.discoverOnlyChat')}
@@ -275,7 +275,7 @@ export function ModelDiscovery({
                 onClick={() => setShowAll(true)}
                 className={cn(
                   'rounded-md px-2 py-1 transition-colors',
-                  showAll ? 'bg-white/[0.12] text-slate-100' : 'text-slate-400 hover:text-slate-200',
+                  showAll ? 'bg-elevated/[0.12] text-content' : 'text-content-muted hover:text-content',
                 )}
               >
                 {t('providers.form.discoverAllModels')}
@@ -284,7 +284,7 @@ export function ModelDiscovery({
           </div>
 
           {!showAll ? (
-            <p className="text-[11px] leading-5 text-slate-400">
+            <p className="text-[11px] leading-5 text-content-muted">
               {t('providers.form.discoverOnlyChatHint')}
             </p>
           ) : null}
@@ -294,14 +294,14 @@ export function ModelDiscovery({
               <button
                 type="button"
                 onClick={() => changeSelection(selectableVisible.map((item) => item.id))}
-                className="rounded-lg px-2 py-1 text-accent-soft transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="rounded-lg px-2 py-1 text-accent-soft transition-colors hover:bg-elevated/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {t('providers.form.discoverSelectAll')}
               </button>
               <button
                 type="button"
                 onClick={() => changeSelection([])}
-                className="rounded-lg px-2 py-1 text-slate-400 transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="rounded-lg px-2 py-1 text-content-muted transition-colors hover:bg-elevated/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {t('providers.form.discoverClear')}
               </button>
@@ -309,7 +309,7 @@ export function ModelDiscovery({
             <div className="flex items-center gap-1.5">
               <label
                 htmlFor="model-discovery-sort"
-                className="shrink-0 text-[11px] uppercase tracking-wide text-slate-400"
+                className="shrink-0 text-[11px] uppercase tracking-wide text-content-muted"
               >
                 {t('providers.form.discoverSortLabel')}
               </label>
@@ -318,7 +318,7 @@ export function ModelDiscovery({
                 value={sortMode}
                 onChange={(event) => setSortMode(event.target.value as ModelSortMode)}
                 aria-label={t('providers.form.discoverSortLabel')}
-                className="h-8 appearance-none rounded-lg border border-white/[0.14] bg-ink-850 py-0 pl-2.5 pr-7 text-xs text-slate-200 transition-colors hover:border-white/15 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
+                className="h-8 appearance-none rounded-lg border border-line bg-surface-muted py-0 pl-2.5 pr-7 text-xs text-content transition-colors hover:border-line focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
               >
                 {MODEL_SORT_MODES.map((mode) => (
                   <option key={mode} value={mode}>
@@ -338,9 +338,9 @@ export function ModelDiscovery({
             className={cn(controlClassName, 'h-9')}
           />
 
-          <div className="max-h-64 overflow-y-auto rounded-xl border border-white/[0.14] bg-ink-900/50">
+          <div className="max-h-64 overflow-y-auto rounded-xl border border-line bg-surface/50">
             {sorted.length === 0 ? (
-              <p className="px-3 py-3 text-xs text-slate-400">
+              <p className="px-3 py-3 text-xs text-content-muted">
                 {t('providers.form.discoverEmpty')}
               </p>
             ) : (
@@ -352,7 +352,7 @@ export function ModelDiscovery({
                   <label
                     key={item.id}
                     className={cn(
-                      'flex cursor-pointer items-center gap-2.5 border-b border-white/[0.10] px-3 py-2 last:border-b-0 hover:bg-white/[0.06]',
+                      'flex cursor-pointer items-center gap-2.5 border-b border-line px-3 py-2 last:border-b-0 hover:bg-elevated/[0.06]',
                       !selectable && 'cursor-default opacity-70',
                     )}
                   >
@@ -361,25 +361,25 @@ export function ModelDiscovery({
                       checked={selected.has(item.id)}
                       disabled={!selectable}
                       onChange={() => toggle(item.id)}
-                      className="h-4 w-4 shrink-0 rounded border-white/20 bg-ink-900 accent-cyan-400"
+                      className="h-4 w-4 shrink-0 rounded border-line bg-surface accent-cyan-400"
                     />
                     <span
-                      className="min-w-0 flex-1 truncate font-mono text-xs text-slate-200"
+                      className="min-w-0 flex-1 truncate font-mono text-xs text-content"
                       title={item.id}
                     >
                       {item.id}
                     </span>
                     {category ? (
-                      <span className="shrink-0 rounded-md border border-white/[0.14] bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400">
+                      <span className="shrink-0 rounded-md border border-line bg-elevated/[0.06] px-1.5 py-0.5 text-[10px] text-content-muted">
                         {category}
                       </span>
                     ) : null}
                     {item.provider ? (
-                      <span className="shrink-0 text-[10px] text-slate-400">
+                      <span className="shrink-0 text-[10px] text-content-muted">
                         {formatModelProvider(item.provider)}
                       </span>
                     ) : null}
-                    <span className="shrink-0 text-[10px] text-slate-400">
+                    <span className="shrink-0 text-[10px] text-content-muted">
                       {price ?? t('providers.form.discoverNoPrice')}
                     </span>
                   </label>

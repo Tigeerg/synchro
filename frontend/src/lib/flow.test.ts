@@ -23,6 +23,7 @@ function project(overrides: Partial<ProjectDetail> = {}): ProjectDetail {
     name: 'Project',
     description: null,
     color: null,
+    mode: 'files',
     preset_key: 'personal_assistant',
     default_agent_key: 'curator',
     agent_keys: ['curator', 'secretary'],

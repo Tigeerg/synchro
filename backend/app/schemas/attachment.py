@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel
+
+# Private contract: a project file attached to a conversation. `extract_status`
+# mirrors the workspace file but maps the internal "unsupported" state to the
+# public "none" values allowed by the frozen AttachmentRead type.
+ExtractStatus = Literal["none", "pending", "ready", "failed"]
+
+
+def normalize_extract_status(raw: str) -> ExtractStatus:
+    if raw == "unsupported":
+        return "none"
+    if raw in ("pending", "ready", "failed"):
+        return raw  # type: ignore[return-value]
+    return "none"
+
+
+class AttachmentRead(BaseModel):
+    id: uuid.UUID
+    file_id: uuid.UUID
+    name: str
+    path: str
+    size_bytes: int
+    extract_status: ExtractStatus
+    created_at: datetime
+
+
+class AttachmentList(BaseModel):
+    items: list[AttachmentRead]
+
+
+class AttachmentCreate(BaseModel):
+    file_id: uuid.UUID

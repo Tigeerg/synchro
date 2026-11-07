@@ -91,11 +91,11 @@ export function ProjectFilesSection({ projectId }: { projectId: string }): JSX.E
     <section aria-labelledby="project-files-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h2 id="project-files-title" className="text-sm font-semibold text-slate-100">
+          <h2 id="project-files-title" className="text-sm font-semibold text-content">
             {t('project.files.title')}
           </h2>
           {limits ? (
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-content-muted">
               {t('project.files.storageUsed', {
                 used: formatFileSize(usedBytes),
                 total: formatFileSize(limits.max_project_bytes),
@@ -103,7 +103,7 @@ export function ProjectFilesSection({ projectId }: { projectId: string }): JSX.E
             </span>
           ) : null}
         </div>
-        <span className="text-[11px] text-slate-400">
+        <span className="text-[11px] text-content-muted">
           {t('project.files.count', {
             count: total,
             formattedCount: formatNumber(total),

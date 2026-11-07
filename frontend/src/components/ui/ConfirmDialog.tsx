@@ -50,7 +50,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p className="text-sm leading-6 text-slate-300">{description}</p>
+      <p className="text-sm leading-6 text-content-muted">{description}</p>
     </Modal>
   )
 }

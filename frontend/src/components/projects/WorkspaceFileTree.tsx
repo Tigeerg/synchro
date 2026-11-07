@@ -59,10 +59,10 @@ export function WorkspaceFileTree({
 
       {folders.map((folder) => (
         <div key={folder.name} aria-label={t('project.files.folderAria', { name: folder.name })}>
-          <div className="mb-1.5 flex items-center gap-1.5 px-1 text-xs font-medium text-slate-400">
+          <div className="mb-1.5 flex items-center gap-1.5 px-1 text-xs font-medium text-content-muted">
             <FolderIcon className="h-4 w-4 text-accent-soft" />
             <span className="truncate">{folder.name}</span>
-            <span className="text-slate-400">{formatNumber(folder.files.length)}</span>
+            <span className="text-content-muted">{formatNumber(folder.files.length)}</span>
           </div>
           <ul className="space-y-1.5">
             {folder.files.map((file) => (

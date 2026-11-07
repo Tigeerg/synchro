@@ -12,8 +12,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.models.attachment import ConversationAttachment
 from app.models.chat import Conversation, Message, MessageRole
 from app.models.user import User
+from app.models.workspace import WorkspaceFile
 from app.schemas.chat import ChatRequest
 from app.services.ai.base import (
     ChatProvider,
@@ -28,6 +30,7 @@ from app.services.errors import PayloadTooLargeError
 from app.services.memory import build_context
 from app.services.provider_resolution import resolve_conversation_provider
 from app.services.tool_runs import record_tool_run
+from app.services.workspace_extract import build_extracted_text
 from app.skills.handlers import SkillContext, SkillError, SkillResult, get_handler
 from app.skills.registry import Skill, get_skill, skills_for_agent
 
@@ -39,6 +42,11 @@ MAX_TOOL_ROUNDS = 5
 MAX_TOOL_SUMMARY_CHARS = 200
 MAX_TOOL_MESSAGE_CHARS = 4_000
 MAX_RAW_ARGUMENTS_CHARS = 1_000
+
+# Step 2.7.2: a block of extracted text of attached project files in the system
+# context, capped by Setting.attachment_context_chars.
+ATTACHMENT_CONTEXT_HEADER = "Файлы проекта:"
+ATTACHMENT_CONTEXT_TRUNC_MARKER = "…обрезано"
 
 CHAT_TITLE_PROMPT = (
     "Составь короткий заголовок (2–6 слов, до 60 символов) для чата по первому "
@@ -111,6 +119,50 @@ class ToolOutcome:
     summary: str
 
 
+async def build_attachments_context(
+    session: AsyncSession, conversation: Conversation, settings: Settings
+) -> str:
+    """Build the "Файлы проекта:" context block from a chat's ready attachments.
+
+    Returns the block for model context, or ``""`` when the chat has no
+    attachments with extracted text (or the char budget is turned off). The
+    block is capped by ``settings.attachment_context_chars``; overflow truncates
+    with the "…обрезано" marker.
+    """
+    limit = settings.attachment_context_chars
+    if limit <= 0:
+        return ""
+    rows = (
+        await session.execute(
+            select(ConversationAttachment, WorkspaceFile)
+            .join(WorkspaceFile, WorkspaceFile.id == ConversationAttachment.file_id)
+            .where(
+                ConversationAttachment.conversation_id == conversation.id,
+                ConversationAttachment.user_id == conversation.user_id,
+                WorkspaceFile.extract_status == "ready",
+            )
+            .order_by(ConversationAttachment.created_at)
+        )
+    ).all()
+
+    parts: list[str] = []
+    budget = limit
+    for _attachment, file_row in rows:
+        view = build_extracted_text(file_row)
+        text = view.text
+        if not text:
+            continue
+        block = f"--- {file_row.path} ---\n{text}"
+        if len(block) > budget:
+            parts.append(block[:budget] + ATTACHMENT_CONTEXT_TRUNC_MARKER)
+            break
+        parts.append(block)
+        budget -= len(block)
+    if not parts:
+        return ""
+    return ATTACHMENT_CONTEXT_HEADER + "\n" + "\n\n".join(parts)
+
+
 async def prepare_chat(
     session: AsyncSession,
     settings: Settings,
@@ -161,6 +213,9 @@ async def prepare_chat(
     await session.refresh(user_message)
 
     context = await build_context(session, conversation, settings)
+    attachments_context = await build_attachments_context(session, conversation, settings)
+    if attachments_context:
+        context.append(ProviderMessage(role="system", content=attachments_context))
     return PreparedChat(
         conversation_id=str(conversation.id),
         user_message_id=str(user_message.id),

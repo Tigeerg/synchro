@@ -1,10 +1,13 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { AttachmentRead } from '../../api/types'
 import type { QueuedMessage } from '../../hooks/useChatStream'
 import { cn } from '../../lib/cn'
 import { MAX_MESSAGE_LENGTH } from '../../lib/constants'
 import { Button } from '../ui/Button'
-import { MicIcon, SendIcon, StopIcon } from '../ui/Icons'
+import { MicIcon, PaperclipIcon, SendIcon, StopIcon } from '../ui/Icons'
+import { AttachChips } from './AttachChips'
+import { AttachFileDialog } from './AttachFileDialog'
 import { QueueChips } from './QueueChips'
 
 interface ComposerProps {
@@ -21,6 +24,15 @@ interface ComposerProps {
   onToggleMic?: () => void
   queue?: QueuedMessage[]
   onCancelQueueItem?: (id: string) => void
+  /** True when this chat belongs to a project — only then can files be attached. */
+  canAttach?: boolean
+  projectId?: string | null
+  attachments?: AttachmentRead[]
+  attachingId?: string | null
+  detachingId?: string | null
+  attachmentsError?: string | null
+  onAttach?: (fileId: string) => void
+  onDetach?: (attachmentId: string) => void
 }
 
 const MAX_TEXTAREA_HEIGHT = 200
@@ -39,9 +51,18 @@ export function Composer({
   onToggleMic,
   queue = [],
   onCancelQueueItem,
+  canAttach = false,
+  projectId = null,
+  attachments = [],
+  attachingId = null,
+  detachingId = null,
+  attachmentsError = null,
+  onAttach,
+  onDetach,
 }: ComposerProps): JSX.Element {
   const { t } = useTranslation()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const [attachOpen, setAttachOpen] = useState(false)
   const canSend = Boolean(value.trim()) && !disabled && !listening
   const micLabel = !micSupported
     ? t('flow.voice.micUnsupported')
@@ -74,7 +95,7 @@ export function Composer({
   }
 
   return (
-    <div className="border-t border-white/[0.14] bg-gradient-to-t from-ink-950 via-ink-950/95 to-ink-950/70">
+    <div className="border-t border-line bg-gradient-to-t from-app via-app/95 to-app/70">
       <form
         className="mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6"
         onSubmit={(event) => {
@@ -92,7 +113,7 @@ export function Composer({
             {micError}
           </p>
         ) : null}
-        <div className="rounded-2xl border border-white/[0.14] bg-ink-900/90 p-1.5 shadow-[0_18px_50px_-30px_rgba(0,0,0,0.9)] transition-colors focus-within:border-accent/40">
+        <div className="rounded-2xl border border-line bg-surface/90 p-1.5 shadow-[0_18px_50px_-30px_rgba(0,0,0,0.9)] transition-colors focus-within:border-accent/40">
           <label htmlFor="composer" className="sr-only">
             {t('composer.label')}
           </label>
@@ -106,10 +127,23 @@ export function Composer({
             maxLength={MAX_MESSAGE_LENGTH}
             disabled={disabled}
             placeholder={placeholder}
-            className="max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-6 text-slate-100 placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
+            className="max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-6 text-content placeholder:text-content-muted focus:outline-none disabled:cursor-not-allowed"
           />
           <div className="flex items-center justify-between gap-2 px-1 pb-0.5">
             <div className="flex min-w-0 items-center gap-1">
+              {canAttach ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setAttachOpen(true)}
+                  disabled={!onAttach || streaming || disabled}
+                  aria-label={t('attach.attachFile')}
+                  title={t('attach.attachFile')}
+                  className="h-8 w-8 shrink-0 rounded-lg"
+                >
+                  <PaperclipIcon className="h-4 w-4" />
+                </Button>
+              ) : null}
               {micVisible && onToggleMic ? (
                 <Button
                   variant="ghost"
@@ -127,14 +161,14 @@ export function Composer({
                   <MicIcon className={cn('h-4 w-4', listening && 'animate-pulse')} />
                 </Button>
               ) : null}
-              <p className="hidden px-2 text-[11px] text-slate-400 sm:block" aria-live="polite">
+              <p className="hidden px-2 text-[11px] text-content-muted sm:block" aria-live="polite">
                 {listening
                   ? t('flow.voice.listening')
                   : streaming
                     ? t('composer.typing')
                     : t('composer.hint')}
               </p>
-              <p className="px-2 text-[11px] text-slate-400 sm:hidden" aria-live="polite">
+              <p className="px-2 text-[11px] text-content-muted sm:hidden" aria-live="polite">
                 {listening
                   ? t('flow.voice.listeningShort')
                   : streaming
@@ -177,8 +211,26 @@ export function Composer({
             </div>
           </div>
           <QueueChips queue={queue} onCancel={onCancelQueueItem ?? (() => {})} />
+          {canAttach ? (
+            <AttachChips
+              attachments={attachments}
+              detachingId={detachingId}
+              onDetach={onDetach ?? (() => {})}
+            />
+          ) : null}
         </div>
       </form>
+      {canAttach && attachOpen ? (
+        <AttachFileDialog
+          open={attachOpen}
+          onClose={() => setAttachOpen(false)}
+          projectId={projectId}
+          attachedIds={attachments.map((attachment) => attachment.file_id)}
+          attachingId={attachingId}
+          error={attachmentsError}
+          onAttach={onAttach ?? (() => {})}
+        />
+      ) : null}
     </div>
   )
 }

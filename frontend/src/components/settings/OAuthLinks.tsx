@@ -111,15 +111,15 @@ export function OAuthLinks(): JSX.Element {
   return (
     <section
       aria-labelledby="oauth-title"
-      className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5"
+      className="rounded-2xl border border-line bg-elevated/[0.05] p-5"
     >
       <div className="flex items-center gap-2">
         <KeyIcon className="h-4 w-4 text-accent-soft" />
-        <h2 id="oauth-title" className="text-sm font-semibold text-slate-100">
+        <h2 id="oauth-title" className="text-sm font-semibold text-content">
           {t('settings.oauth.title')}
         </h2>
       </div>
-      <p className="mt-2 text-xs leading-5 text-slate-400">
+      <p className="mt-2 text-xs leading-5 text-content-muted">
         {t('settings.oauth.description')}
       </p>
 
@@ -142,7 +142,7 @@ export function OAuthLinks(): JSX.Element {
       ) : null}
 
       {loading ? (
-        <p className="mt-4 text-sm text-slate-400">{t('settings.oauth.loading')}</p>
+        <p className="mt-4 text-sm text-content-muted">{t('settings.oauth.loading')}</p>
       ) : (
         <div className="mt-3 space-y-2">
           {providers.map(({ provider, enabled }) => {
@@ -151,28 +151,28 @@ export function OAuthLinks(): JSX.Element {
             return (
               <div
                 key={provider}
-                className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.14] bg-white/[0.04] px-3 py-2.5"
+                className="flex items-center justify-between gap-3 rounded-xl border border-line bg-elevated/[0.04] px-3 py-2.5"
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate text-sm text-slate-100">{name}</span>
+                  <span className="truncate text-sm text-content">{name}</span>
                   {link ? (
                     <span className="inline-flex shrink-0 items-center gap-1 text-xs text-mint-soft">
                       <CheckIcon className="h-3.5 w-3.5" />
                       {t('settings.oauth.connected')}
                     </span>
                   ) : enabled ? (
-                    <span className="shrink-0 text-xs text-slate-400">
+                    <span className="shrink-0 text-xs text-content-muted">
                       {t('settings.oauth.notConnected')}
                     </span>
                   ) : (
-                    <span className="shrink-0 text-xs text-slate-500">
+                    <span className="shrink-0 text-xs text-content-muted">
                       {t('settings.oauth.disabled')}
                     </span>
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {link?.email ? (
-                    <span className="hidden truncate text-xs text-slate-400 sm:block">
+                    <span className="hidden truncate text-xs text-content-muted sm:block">
                       {link.email}
                     </span>
                   ) : null}

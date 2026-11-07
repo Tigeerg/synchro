@@ -69,7 +69,7 @@ export function RegisterPage(): JSX.Element {
       }
     >
       <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4" noValidate>
-        <div className="rounded-xl border border-accent/15 bg-accent/[0.06] px-3 py-2 text-xs leading-5 text-slate-300">
+        <div className="rounded-xl border border-accent/15 bg-accent/[0.06] px-3 py-2 text-xs leading-5 text-content-muted">
           {t('auth.register.note')}
         </div>
 

@@ -8,7 +8,7 @@ const toggleClasses = (active: boolean) =>
     'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
     active
       ? 'border-accent/30 bg-accent/10 text-accent-soft'
-      : 'border-white/[0.14] bg-white/[0.05] text-slate-400 hover:text-slate-200',
+      : 'border-line bg-elevated/[0.05] text-content-muted hover:text-content',
   )
 
 export function ConversationFilters(): JSX.Element {
@@ -44,7 +44,7 @@ export function ConversationFilters(): JSX.Element {
           onClick={() => setFilters({ pinnedOnly: false, showArchived: false })}
           aria-label={t('filters.reset')}
           title={t('filters.reset')}
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-content-muted transition-colors hover:bg-elevated/5 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <CloseIcon className="h-3.5 w-3.5" />
         </button>

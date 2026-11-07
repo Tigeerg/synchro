@@ -86,4 +86,34 @@ describe('Composer send queue', () => {
     fireEvent.click(cancelButtons[0] as HTMLButtonElement)
     expect(onCancel).toHaveBeenCalledWith('q-1')
   })
+
+  it('hides the attach button when the chat has no project', () => {
+    const { queryByRole } = render(
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming={false}
+        canAttach={false}
+      />,
+    )
+    expect(queryByRole('button', { name: 'Attach file' })).toBeNull()
+  })
+
+  it('shows the attach button in a project chat', () => {
+    const { getByRole } = render(
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming={false}
+        canAttach
+        projectId="project-1"
+        attachments={[]}
+      />,
+    )
+    expect(getByRole('button', { name: 'Attach file' })).toBeDefined()
+  })
 })

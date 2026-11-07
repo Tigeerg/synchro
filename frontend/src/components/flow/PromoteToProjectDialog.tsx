@@ -180,10 +180,10 @@ export function PromoteToProjectDialog({
       }
     >
       <div className="space-y-4">
-        <p className="text-sm leading-6 text-slate-400">{t('flow.promoteHint')}</p>
+        <p className="text-sm leading-6 text-content-muted">{t('flow.promoteHint')}</p>
 
         {projectsLoading ? (
-          <div className="flex items-center gap-2 py-2 text-sm text-slate-400">
+          <div className="flex items-center gap-2 py-2 text-sm text-content-muted">
             <Spinner size="sm" />
             {t('flow.promoteLoadingProjects')}
           </div>
@@ -200,9 +200,9 @@ export function PromoteToProjectDialog({
         ) : null}
 
         {emptyProjects ? (
-          <div className="space-y-3 rounded-xl border border-white/[0.14] bg-white/[0.05] px-4 py-5 text-center">
-            <p className="text-sm font-medium text-slate-200">{t('flow.promoteEmptyTitle')}</p>
-            <p className="text-sm leading-6 text-slate-400">{t('flow.promoteEmpty')}</p>
+          <div className="space-y-3 rounded-xl border border-line bg-elevated/[0.05] px-4 py-5 text-center">
+            <p className="text-sm font-medium text-content">{t('flow.promoteEmptyTitle')}</p>
+            <p className="text-sm leading-6 text-content-muted">{t('flow.promoteEmpty')}</p>
             <Button
               variant="secondary"
               size="sm"
@@ -220,7 +220,7 @@ export function PromoteToProjectDialog({
           <div className="space-y-1.5">
             <label
               htmlFor={`${formId}-project`}
-              className="block text-sm font-medium text-slate-200"
+              className="block text-sm font-medium text-content"
             >
               {t('flow.promoteProjectLabel')}
             </label>
@@ -242,11 +242,11 @@ export function PromoteToProjectDialog({
 
         {projectId && !emptyProjects ? (
           <div className="space-y-1.5">
-            <label htmlFor={`${formId}-role`} className="block text-sm font-medium text-slate-200">
+            <label htmlFor={`${formId}-role`} className="block text-sm font-medium text-content">
               {t('flow.promoteRoleLabel')}
             </label>
             {detailLoading ? (
-              <div className="flex h-11 items-center gap-2 text-sm text-slate-400">
+              <div className="flex h-11 items-center gap-2 text-sm text-content-muted">
                 <Spinner size="sm" />
                 {t('common.loading')}
               </div>
@@ -272,7 +272,7 @@ export function PromoteToProjectDialog({
             ) : detail && detail.agents.length === 0 ? (
               <p className="text-xs text-amber-200">{t('flow.promoteNoRoles')}</p>
             ) : (
-              <p className="text-xs text-slate-400">{t('flow.promoteRoleHint')}</p>
+              <p className="text-xs text-content-muted">{t('flow.promoteRoleHint')}</p>
             )}
           </div>
         ) : null}

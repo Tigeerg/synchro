@@ -40,7 +40,7 @@ export function ChatTabs({ tabs, activeId, onSelect, onClose }: ChatTabsProps): 
       role="tablist"
       aria-orientation="horizontal"
       aria-label={t('sidebar.chatsHeading')}
-      className="no-scrollbar hidden shrink-0 items-end gap-0.5 overflow-x-auto border-b border-white/[0.14] bg-ink-900/40 px-2 pt-1 sm:flex"
+      className="no-scrollbar hidden shrink-0 items-end gap-0.5 overflow-x-auto border-b border-line bg-surface/40 px-2 pt-1 sm:flex"
     >
       {tabs.map((tab) => {
         const active = tab.id === activeId
@@ -52,8 +52,8 @@ export function ChatTabs({ tabs, activeId, onSelect, onClose }: ChatTabsProps): 
             className={cn(
               'relative flex min-w-0 max-w-[11rem] items-stretch rounded-t-lg border border-b-0 transition-colors',
               active
-                ? 'border-white/[0.16] bg-ink-800 text-slate-50 shadow-[0_-8px_18px_-14px_rgba(0,0,0,0.95)] before:pointer-events-none before:absolute before:inset-x-1.5 before:top-0 before:h-[2px] before:bg-gradient-to-r before:from-accent before:to-mint/70'
-                : 'border-transparent bg-white/[0.03] text-slate-400 hover:bg-white/[0.07] hover:text-slate-200',
+                ? 'border-line bg-surface-muted text-content shadow-[0_-8px_18px_-14px_rgba(0,0,0,0.95)] before:pointer-events-none before:absolute before:inset-x-1.5 before:top-0 before:h-[2px] before:bg-gradient-to-r before:from-accent before:to-mint/70'
+                : 'border-transparent bg-elevated/[0.03] text-content-muted hover:bg-elevated/[0.07] hover:text-content',
             )}
           >
             <button
@@ -84,7 +84,7 @@ export function ChatTabs({ tabs, activeId, onSelect, onClose }: ChatTabsProps): 
               aria-label={t('chat.closeTabAria', { title: label })}
               title={t('chat.closeTabAria', { title: label })}
               onClick={() => onClose(tab.id)}
-              className="flex shrink-0 items-center px-1.5 text-slate-400 transition-colors hover:text-slate-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
+              className="flex shrink-0 items-center px-1.5 text-content-muted transition-colors hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
             >
               <CloseIcon className="h-3 w-3" />
             </button>

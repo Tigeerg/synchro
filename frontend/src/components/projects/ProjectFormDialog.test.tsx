@@ -36,6 +36,7 @@ function savedProject(color: string | null): ProjectDetail {
     name: 'Finance',
     description: null,
     color,
+    mode: 'files',
     preset_key: 'personal_assistant',
     default_agent_key: 'curator',
     agent_keys: ['curator'],
@@ -85,6 +86,18 @@ describe('ProjectFormDialog color selection', () => {
     expect(createMock).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Finance', color: cursor.value }),
     )
+  })
+
+  it('sends the selected project mode in the payload', async () => {
+    const view = renderForm()
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Finance' },
+    })
+    fireEvent.change(view.getByLabelText('Project mode'), { target: { value: 'rules' } })
+    fireEvent.click(view.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ mode: 'rules' }))
   })
 
   it('builds the create payload with color null when “No color” is selected', async () => {

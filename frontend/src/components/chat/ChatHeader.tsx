@@ -25,7 +25,7 @@ export function ChatHeader({
   const { t } = useTranslation()
 
   return (
-    <header className="relative z-30 shrink-0 border-b border-white/[0.14] bg-ink-900/55 backdrop-blur-xl">
+    <header className="relative z-30 shrink-0 border-b border-line bg-surface/55 backdrop-blur-xl">
       <div className="flex items-center gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-4">
         <Button
           variant="ghost"

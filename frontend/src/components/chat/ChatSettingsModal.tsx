@@ -111,13 +111,13 @@ export function ChatSettingsModal({
 
         <SettingsSection title={t('chat.settingsUsage')}>
           {usage ? (
-            <div className="flex items-center gap-2 text-sm text-slate-300">
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/[0.14] bg-white/[0.06] px-2 py-1">
+            <div className="flex items-center gap-2 text-sm text-content-muted">
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-elevated/[0.06] px-2 py-1">
                 <GlobeIcon className="h-3.5 w-3.5" />
                 {usageDetailLabel(usage)}
               </span>
               {provider ? (
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-content-muted">
                   {t('chat.providerTitle', {
                     name: provider.name,
                     kind: t(providerKindKey(provider.kind)),
@@ -126,7 +126,7 @@ export function ChatSettingsModal({
               ) : null}
             </div>
           ) : (
-            <p className="text-sm text-slate-400">{t('chat.settingsUsageEmpty')}</p>
+            <p className="text-sm text-content-muted">{t('chat.settingsUsageEmpty')}</p>
           )}
         </SettingsSection>
 
@@ -155,7 +155,7 @@ export function ChatSettingsModal({
 
         <SettingsSection
           title={t('chat.autoScrollEnabled')}
-          className="rounded-xl border border-white/[0.14] bg-ink-950/40 p-3"
+          className="rounded-xl border border-line bg-app/40 p-3"
         >
           <AutoscrollToggle enabled={autoScroll} onChange={onAutoScroll} />
         </SettingsSection>

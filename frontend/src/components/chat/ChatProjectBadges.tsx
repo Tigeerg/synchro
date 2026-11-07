@@ -40,7 +40,7 @@ export function ChatProjectBadges({
         to={`/projects/${projectId}`}
         className={cn(
           'inline-flex max-w-[180px] shrink-0 items-center gap-1 rounded-full border bg-accent/[0.08] px-2 py-0.5 text-[10px] transition-colors hover:bg-accent/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-          color ? 'border-white/[0.18]' : 'border-accent/20',
+          color ? 'border-line' : 'border-accent/20',
         )}
         style={
           color
@@ -73,7 +73,7 @@ export function ChatProjectBadges({
               value={agentKey}
               onChange={(event) => onAgentChange(event.target.value)}
               disabled={disabled}
-              className="h-6 max-w-[170px] appearance-none rounded-full border border-white/[0.16] bg-ink-850 py-0 pl-2 pr-6 text-[10px] text-slate-300 transition-colors hover:border-white/15 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
+              className="h-6 max-w-[170px] appearance-none rounded-full border border-line bg-surface-muted py-0 pl-2 pr-6 text-[10px] text-content-muted transition-colors hover:border-line focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
             >
               {!hasCurrentOption && agentKey ? (
                 <option value={agentKey}>{agentName(catalogAgents, agentKey)}</option>
@@ -84,11 +84,11 @@ export function ChatProjectBadges({
                 </option>
               ))}
             </select>
-            <ChevronDownIcon className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400" />
+            <ChevronDownIcon className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-content-muted" />
           </div>
         ) : (
           <span
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.16] bg-white/[0.06] px-2 py-0.5 text-[10px] text-slate-300"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-elevated/[0.06] px-2 py-0.5 text-[10px] text-content-muted"
             title={currentAgent?.description ?? agentName(catalogAgents, agentKey)}
           >
             <UserIcon className="h-3 w-3" />

@@ -27,7 +27,7 @@ export function ProjectCard({
     <Link
       to={`/projects/${project.id}`}
       aria-label={t('projects.openAria', { name: project.name })}
-      className="group relative flex min-h-40 flex-col rounded-2xl border border-white/[0.14] bg-white/[0.05] p-4 transition-colors hover:border-accent/25 hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:p-5"
+      className="group relative flex min-h-40 flex-col rounded-2xl border border-line bg-elevated/[0.05] p-4 transition-colors hover:border-accent/25 hover:bg-elevated/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:p-5"
     >
       {project.color ? (
         <span
@@ -55,16 +55,16 @@ export function ProjectCard({
           <FolderIcon className="h-5 w-5" />
         </div>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold text-slate-100">{project.name}</h2>
-          <p className="mt-0.5 truncate text-[11px] text-slate-400">
+          <h2 className="truncate text-sm font-semibold text-content">{project.name}</h2>
+          <p className="mt-0.5 truncate text-[11px] text-content-muted">
             {preset?.name ?? project.preset_key}
           </p>
-          <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400">
+          <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-elevated/[0.06] px-1.5 py-0.5 text-[10px] text-content-muted">
             <GlobeIcon className="h-3 w-3 shrink-0" />
             <span className="truncate">{provider?.name ?? t('project.apiDefault')}</span>
           </p>
         </div>
-        <span className="shrink-0 rounded-lg bg-white/[0.08] px-2 py-1 text-[10px] text-slate-400">
+        <span className="shrink-0 rounded-lg bg-elevated/[0.08] px-2 py-1 text-[10px] text-content-muted">
           {t('common.chatCount', {
             count: project.conversation_count,
             formattedCount: formatNumber(project.conversation_count),
@@ -73,7 +73,7 @@ export function ProjectCard({
       </div>
 
       {project.description ? (
-        <p className="mt-3 line-clamp-2 text-sm leading-6 text-slate-400">{project.description}</p>
+        <p className="mt-3 line-clamp-2 text-sm leading-6 text-content-muted">{project.description}</p>
       ) : null}
 
       <div className="mt-auto pt-4">

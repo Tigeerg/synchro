@@ -28,12 +28,12 @@ export function ClientsSection({
   const rows = topClients(users)
 
   return (
-    <section aria-labelledby="diagnostics-clients" className="rounded-2xl border border-white/[0.14] bg-white/[0.05]">
-      <div className="flex flex-wrap items-baseline justify-between gap-1 border-b border-white/[0.08] px-4 py-3">
-        <h3 id="diagnostics-clients" className="text-sm font-semibold text-slate-100">
+    <section aria-labelledby="diagnostics-clients" className="rounded-2xl border border-line bg-elevated/[0.05]">
+      <div className="flex flex-wrap items-baseline justify-between gap-1 border-b border-line px-4 py-3">
+        <h3 id="diagnostics-clients" className="text-sm font-semibold text-content">
           {t('diagClients.title')}
         </h3>
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-content-muted">
           {t('diagClients.subtitle')} · {t('diagClients.periodLabel', { period: periodLabel })}
         </p>
       </div>
@@ -44,14 +44,14 @@ export function ClientsSection({
             {t('diagClients.errorTitle')}: {error}
           </p>
         ) : loading && rows.length === 0 ? (
-          <p className="text-sm text-slate-400">{t('diagClients.loading')}</p>
+          <p className="text-sm text-content-muted">{t('diagClients.loading')}</p>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-slate-400">{t('diagClients.empty')}</p>
+          <p className="text-sm text-content-muted">{t('diagClients.empty')}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[520px] text-left text-sm">
               <thead>
-                <tr className="border-b border-white/[0.08] text-[11px] uppercase tracking-wide text-slate-500">
+                <tr className="border-b border-line text-[11px] uppercase tracking-wide text-content-muted">
                   <th scope="col" className="px-4 py-2 font-medium">{t('diagClients.colClient')}</th>
                   <th scope="col" className="px-4 py-2 text-right font-medium">{t('diagClients.colMessages')}</th>
                   <th scope="col" className="px-4 py-2 text-right font-medium">{t('diagClients.colTokens')}</th>
@@ -64,24 +64,24 @@ export function ClientsSection({
                   return (
                     <tr
                       key={row.user_id}
-                      className={isLeader ? 'border-b border-white/[0.08] bg-accent/[0.08] last:border-0' : 'border-b border-white/[0.05] last:border-0'}
+                      className={isLeader ? 'border-b border-line bg-accent/[0.08] last:border-0' : 'border-b border-line last:border-0'}
                     >
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2">
-                          <p className="font-medium text-slate-200">{userName(row.email, row.display_name)}</p>
+                          <p className="font-medium text-content">{userName(row.email, row.display_name)}</p>
                           {isLeader ? (
                             <span className="rounded-full bg-accent/[0.18] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent-soft">
                               {t('diagClients.leader')}
                             </span>
                           ) : null}
                         </div>
-                        <p className="text-xs text-slate-500">{row.email}</p>
+                        <p className="text-xs text-content-muted">{row.email}</p>
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-slate-300">{formatNumber(row.messages)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-slate-300">
+                      <td className="px-4 py-2.5 text-right tabular-nums text-content-muted">{formatNumber(row.messages)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-content-muted">
                         {formatTokens(sumTokens(row.input_tokens, row.output_tokens))}
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-slate-200">{formatRub(row.cost_rub)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-content">{formatRub(row.cost_rub)}</td>
                     </tr>
                   )
                 })}
@@ -91,7 +91,7 @@ export function ClientsSection({
         )}
 
         {fallbackUsed && fallbackDays != null ? (
-          <p className="mt-3 text-[11px] text-slate-500">
+          <p className="mt-3 text-[11px] text-content-muted">
             {t('diagClients.fallbackNote', { days: formatNumber(fallbackDays) })}
           </p>
         ) : null}

@@ -26,7 +26,7 @@ function DisplayedText({ text }: { text: string }): JSX.Element {
 
   return (
     <div className="space-y-3">
-      <pre className="max-h-[55dvh] overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-white/10 bg-ink-950/60 px-3 py-2 font-mono text-[13px] leading-relaxed text-slate-300">
+      <pre className="max-h-[55dvh] overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-line bg-app/60 px-3 py-2 font-mono text-[13px] leading-relaxed text-content-muted">
         {expanded ? text : truncateText(text)}
       </pre>
       {long ? (
@@ -79,10 +79,10 @@ export function ExtractTextViewer({
             {error}
           </p>
         ) : !result || !result.text ? (
-          <p className="text-sm text-slate-400">{t('extract.noText')}</p>
+          <p className="text-sm text-content-muted">{t('extract.noText')}</p>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-content-muted">
               <span className="font-medium text-emerald-300">
                 {t('extract.redactions', { count: result.redactions })}
               </span>

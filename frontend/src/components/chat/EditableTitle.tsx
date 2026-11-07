@@ -71,7 +71,7 @@ export function EditableTitle({ title, onSave }: EditableTitleProps): JSX.Elemen
           maxLength={200}
           disabled={saving}
           aria-label={t('chat.chatTitleAria')}
-          className="min-w-0 flex-1 rounded-lg border border-accent/40 bg-ink-950/80 px-2 py-1 text-base font-semibold text-slate-100 focus:outline-none focus:ring-2 focus:ring-accent/25"
+          className="min-w-0 flex-1 rounded-lg border border-accent/40 bg-app/80 px-2 py-1 text-base font-semibold text-content focus:outline-none focus:ring-2 focus:ring-accent/25"
         />
         {saving ? <Spinner size="sm" /> : null}
       </div>
@@ -86,10 +86,10 @@ export function EditableTitle({ title, onSave }: EditableTitleProps): JSX.Elemen
         className="group flex min-w-0 max-w-full items-center gap-2 rounded-lg px-1 py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         title={t('chat.editTitle')}
       >
-        <span className="truncate text-base font-semibold text-slate-100 sm:text-lg">
+        <span className="truncate text-base font-semibold text-content sm:text-lg">
           {title || t('common.untitled')}
         </span>
-        <PencilIcon className="h-3.5 w-3.5 shrink-0 text-slate-400 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+        <PencilIcon className="h-3.5 w-3.5 shrink-0 text-content-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
       </button>
     </h1>
   )

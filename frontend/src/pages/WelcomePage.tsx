@@ -57,7 +57,7 @@ export function WelcomePage(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2.5 sm:px-5">
+      <header className="flex items-center gap-2 border-b border-line px-3 py-2.5 sm:px-5">
         <Button
           variant="ghost"
           size="icon"
@@ -67,10 +67,10 @@ export function WelcomePage(): JSX.Element {
         >
           <MenuIcon />
         </Button>
-        <span className="text-sm font-medium text-slate-200">{t('welcome.home')}</span>
+        <span className="text-sm font-medium text-content">{t('welcome.home')}</span>
         <Link
           to="/settings"
-          className="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-xl text-content-muted transition-colors hover:bg-elevated/5 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           aria-label={t('welcome.settingsAria')}
         >
           <SettingsIcon />
@@ -81,10 +81,10 @@ export function WelcomePage(): JSX.Element {
         <div className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
           <div className="flex flex-col items-center text-center">
             <LogoMarkLarge />
-            <h1 className="mt-6 text-balance text-3xl font-semibold tracking-tight text-slate-50 sm:text-4xl">
+            <h1 className="mt-6 text-balance text-3xl font-semibold tracking-tight text-content sm:text-4xl">
               {t('welcome.title')}
             </h1>
-            <p className="mt-4 max-w-2xl text-base leading-7 text-slate-400">
+            <p className="mt-4 max-w-2xl text-base leading-7 text-content-muted">
               {t('welcome.subtitle')}
             </p>
             <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
@@ -122,15 +122,15 @@ export function WelcomePage(): JSX.Element {
             {FEATURES.map((feature) => (
               <div
                 key={feature.titleKey}
-                className="rounded-2xl border border-white/[0.14] bg-white/[0.05] p-5"
+                className="rounded-2xl border border-line bg-elevated/[0.05] p-5"
               >
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-accent/15 bg-accent/[0.07] text-accent-soft">
                   {feature.icon}
                 </div>
-                <h2 className="mt-4 text-sm font-semibold text-slate-100">
+                <h2 className="mt-4 text-sm font-semibold text-content">
                   {t(feature.titleKey)}
                 </h2>
-                <p className="mt-1.5 text-sm leading-6 text-slate-400">{t(feature.textKey)}</p>
+                <p className="mt-1.5 text-sm leading-6 text-content-muted">{t(feature.textKey)}</p>
               </div>
             ))}
           </div>
@@ -138,10 +138,10 @@ export function WelcomePage(): JSX.Element {
           {recent.length > 0 ? (
             <section className="mt-12" aria-labelledby="recent-chats">
               <div className="flex items-center gap-2">
-                <h2 id="recent-chats" className="text-sm font-medium text-slate-200">
+                <h2 id="recent-chats" className="text-sm font-medium text-content">
                   {t('welcome.recentChats')}
                 </h2>
-                <ArchiveIcon className="h-3.5 w-3.5 text-slate-400" />
+                <ArchiveIcon className="h-3.5 w-3.5 text-content-muted" />
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 {recent.map((conversation) => (
@@ -154,7 +154,7 @@ export function WelcomePage(): JSX.Element {
               </div>
             </section>
           ) : (
-            <p className="mt-12 text-center text-sm text-slate-400">{t('welcome.emptyHistory')}</p>
+            <p className="mt-12 text-center text-sm text-content-muted">{t('welcome.emptyHistory')}</p>
           )}
         </div>
       </div>
@@ -166,7 +166,7 @@ function LogoMarkLarge(): JSX.Element {
   return (
     <div className="relative">
       <div className="absolute inset-0 rounded-3xl bg-accent/20 blur-2xl" aria-hidden="true" />
-      <div className="relative flex h-20 w-20 items-center justify-center rounded-3xl border border-white/10 bg-ink-900 shadow-glow">
+      <div className="relative flex h-20 w-20 items-center justify-center rounded-3xl border border-line bg-surface shadow-glow">
         <LogoMark className="h-12 w-12" />
       </div>
     </div>

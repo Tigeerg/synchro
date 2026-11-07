@@ -52,7 +52,7 @@ export function FlowHeader({
       : t('flow.voice.enable')
 
   return (
-    <header className="shrink-0 border-b border-white/[0.14] bg-ink-900/55 backdrop-blur-xl">
+    <header className="shrink-0 border-b border-line bg-surface/55 backdrop-blur-xl">
       <div className="flex items-center gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-4">
         <Button
           variant="ghost"
@@ -69,8 +69,8 @@ export function FlowHeader({
             <FlowIcon className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold text-slate-50">{t('flow.title')}</h1>
-            <p className="hidden truncate text-[11px] text-slate-400 sm:block">{t('flow.subtitle')}</p>
+            <h1 className="truncate text-sm font-semibold text-content">{t('flow.title')}</h1>
+            <p className="hidden truncate text-[11px] text-content-muted sm:block">{t('flow.subtitle')}</p>
           </div>
         </div>
 
@@ -108,7 +108,7 @@ export function FlowHeader({
             disabled={streaming}
             aria-label={t('flow.reset')}
             title={t('flow.reset')}
-            className="text-slate-400 hover:bg-red-500/10 hover:text-red-300"
+            className="text-content-muted hover:bg-red-500/10 hover:text-red-300"
           >
             <RefreshIcon />
           </Button>

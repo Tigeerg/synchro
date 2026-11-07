@@ -3,6 +3,8 @@ import { errorFromResponse } from './errors'
 import type {
   AgentList,
   AnalyticsResponse,
+  AttachmentList,
+  AttachmentRead,
   AuthResponse,
   DiagnosticsHistory,
   DiagnosticsLog,
@@ -308,6 +310,29 @@ export const conversationsApi = {
     return request<ToolRunList>(
       `/conversations/${encodeURIComponent(id)}/tool-runs`,
       signalInit(signal),
+    )
+  },
+}
+
+export const attachmentsApi = {
+  list(conversationId: string, signal?: AbortSignal): Promise<AttachmentList> {
+    return request<AttachmentList>(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments`,
+      signalInit(signal),
+    )
+  },
+
+  attach(conversationId: string, fileId: string): Promise<AttachmentRead> {
+    return request<AttachmentRead>(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments`,
+      { method: 'POST', body: JSON.stringify({ file_id: fileId }) },
+    )
+  },
+
+  remove(conversationId: string, attachmentId: string): Promise<void> {
+    return request<void>(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}`,
+      { method: 'DELETE' },
     )
   },
 }

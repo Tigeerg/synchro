@@ -32,10 +32,10 @@ interface HistoryCardProps {
 function HistoryCard({ title, domain, domainMax, lines, samples, periodHours, summary, note, tone = 'neutral' }: HistoryCardProps): JSX.Element {
   const { t } = useTranslation()
   return (
-    <div className={`rounded-2xl border bg-white/[0.04] p-4 ${toneBorderClass(tone)}`}>
+    <div className={`rounded-2xl border bg-elevated/[0.04] p-4 ${toneBorderClass(tone)}`}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h4 className="text-sm font-semibold text-slate-100">{title}</h4>
-        <span className="flex items-center gap-2 text-xs text-slate-400">
+        <h4 className="text-sm font-semibold text-content">{title}</h4>
+        <span className="flex items-center gap-2 text-xs text-content-muted">
           <span className={toneTextClass(tone)}>{t(toneLabelKey(tone))}</span>
           <span>{summary}</span>
         </span>
@@ -48,7 +48,7 @@ function HistoryCard({ title, domain, domainMax, lines, samples, periodHours, su
         periodHours={periodHours}
         ariaLabel={`${title} — ${summary}`}
       />
-      {note ? <div className="mt-3 space-y-1 text-[11px] leading-relaxed text-slate-500">{note}</div> : null}
+      {note ? <div className="mt-3 space-y-1 text-[11px] leading-relaxed text-content-muted">{note}</div> : null}
     </div>
   )
 }
@@ -123,15 +123,15 @@ export function HistorySection({
   ]
 
   return (
-    <section aria-labelledby="diagnostics-history" className="rounded-2xl border border-white/[0.14] bg-white/[0.05]">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3">
-        <h3 id="diagnostics-history" className="text-sm font-semibold text-slate-100">
+    <section aria-labelledby="diagnostics-history" className="rounded-2xl border border-line bg-elevated/[0.05]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <h3 id="diagnostics-history" className="text-sm font-semibold text-content">
           {t('diagHist.title')}
         </h3>
         <div
           role="group"
           aria-label={t('diagHist.periodLabel')}
-          className="flex rounded-xl border border-white/[0.14] p-0.5"
+          className="flex rounded-xl border border-line p-0.5"
         >
           {HISTORY_HOURS.map((hours) => {
             const active = hours === period
@@ -145,8 +145,8 @@ export function HistorySection({
                 className={cn(
                   'rounded-[10px] px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                   active
-                    ? 'bg-accent/[0.14] text-slate-50'
-                    : 'text-slate-400 hover:text-slate-200',
+                    ? 'bg-accent/[0.14] text-content'
+                    : 'text-content-muted hover:text-content',
                 )}
               >
                 {t(periodLabelKey(hours))}
@@ -162,9 +162,9 @@ export function HistorySection({
             {t('diagHist.errorTitle')}: {error}
           </p>
         ) : !history && loading ? (
-          <p className="text-sm text-slate-400">{t('diagHist.loading')}</p>
+          <p className="text-sm text-content-muted">{t('diagHist.loading')}</p>
         ) : !hasData ? (
-          <p className="text-sm text-slate-400">{t('diagHist.empty')}</p>
+          <p className="text-sm text-content-muted">{t('diagHist.empty')}</p>
         ) : (
           <>
           <div className="grid gap-4 md:grid-cols-2">
@@ -212,7 +212,7 @@ export function HistorySection({
             />
           </div>
           {hostCpu > 0 ? (
-            <p className="mt-3 text-[11px] text-slate-500">
+            <p className="mt-3 text-[11px] text-content-muted">
               {t('diagHist.cpuCapacity', { cpu: formatNumber(hostCpu) })}
             </p>
           ) : null}

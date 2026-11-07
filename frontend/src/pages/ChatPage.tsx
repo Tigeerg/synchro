@@ -18,6 +18,7 @@ import { useChatStream } from '../hooks/useChatStream'
 import { useChatTabs } from '../hooks/useChatTabs'
 import { useConversation } from '../hooks/useConversation'
 import { useConversationActions } from '../hooks/useConversationActions'
+import { useConversationAttachments } from '../hooks/useConversationAttachments'
 import { useConversationCache } from '../hooks/useConversationCache'
 import { useConversationUsage } from '../hooks/useConversationUsage'
 import { useFlowActions } from '../hooks/useFlowActions'
@@ -67,6 +68,7 @@ export function ChatPage(): JSX.Element {
     conversationId,
     conversationCache,
   )
+  const attachments = useConversationAttachments(conversationId)
   const chatTabs = useChatTabs(user?.id ?? null)
   const usage = useConversationUsage(conversationId, conversation?.message_count)
   const projectState = useProject(conversation?.project_id ?? undefined)
@@ -613,7 +615,7 @@ export function ChatPage(): JSX.Element {
             type="button"
             onClick={() => scrollToBottom()}
             aria-label={t('chat.scrollToLatest')}
-            className="absolute bottom-4 right-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-ink-800/95 text-slate-300 shadow-panel backdrop-blur transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="absolute bottom-4 right-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface-muted/95 text-content-muted shadow-panel backdrop-blur transition-colors hover:bg-surface-muted hover:text-content-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <ArrowDownIcon className="h-4 w-4" />
           </button>
@@ -633,6 +635,18 @@ export function ChatPage(): JSX.Element {
         listening={voice.listening}
         micError={voice.recognitionErrorKey ? t(voice.recognitionErrorKey) : null}
         onToggleMic={voice.toggleRecognition}
+        canAttach={conversation.project_id != null}
+        projectId={conversation.project_id}
+        attachments={attachments.attachments}
+        attachingId={attachments.attachingId}
+        detachingId={attachments.detachingId}
+        attachmentsError={attachments.error}
+        onAttach={(fileId) => {
+          void attachments.attach(fileId)
+        }}
+        onDetach={(attachmentId) => {
+          void attachments.detach(attachmentId)
+        }}
       />
 
       <ChatDialogs

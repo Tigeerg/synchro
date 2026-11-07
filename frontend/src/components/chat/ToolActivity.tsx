@@ -19,7 +19,7 @@ export function ToolActivity({ event }: { event: StreamToolEvent }): JSX.Element
     <div
       role="status"
       aria-live="polite"
-      className="mb-2 flex min-w-0 items-center gap-2 rounded-lg border border-white/[0.14] bg-white/[0.05] px-2.5 py-1.5 text-xs text-slate-400"
+      className="mb-2 flex min-w-0 items-center gap-2 rounded-lg border border-line bg-elevated/[0.05] px-2.5 py-1.5 text-xs text-content-muted"
     >
       <span
         aria-hidden="true"
@@ -32,7 +32,7 @@ export function ToolActivity({ event }: { event: StreamToolEvent }): JSX.Element
       />
       <span className="truncate">{label}</span>
       {event.status !== 'running' && event.summary ? (
-        <span className="truncate text-slate-400">— {event.summary}</span>
+        <span className="truncate text-content-muted">— {event.summary}</span>
       ) : null}
     </div>
   )

@@ -18,7 +18,7 @@ export function ChatSkeleton({ onOpenSidebar }: ChatSkeletonProps): JSX.Element 
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2 lg:hidden">
+      <div className="flex items-center gap-2 border-b border-line px-3 py-2 lg:hidden">
         <Button
           variant="ghost"
           size="icon"
@@ -27,7 +27,7 @@ export function ChatSkeleton({ onOpenSidebar }: ChatSkeletonProps): JSX.Element 
         >
           <MenuIcon />
         </Button>
-        <div className="h-4 w-40 animate-pulse rounded bg-white/10" aria-hidden="true" />
+        <div className="h-4 w-40 animate-pulse rounded bg-elevated/10" aria-hidden="true" />
       </div>
       <div
         className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
@@ -39,7 +39,7 @@ export function ChatSkeleton({ onOpenSidebar }: ChatSkeletonProps): JSX.Element 
             <div
               key={index}
               className={cn(
-                'h-10 animate-pulse rounded-xl bg-white/[0.08]',
+                'h-10 animate-pulse rounded-xl bg-elevated/[0.08]',
                 index % 2 === 1 ? 'ml-auto w-3/4' : 'w-2/3',
               )}
             />
@@ -67,7 +67,7 @@ export function ChatErrorState({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2 lg:hidden">
+      <div className="flex items-center gap-2 border-b border-line px-3 py-2 lg:hidden">
         <Button
           variant="ghost"
           size="icon"

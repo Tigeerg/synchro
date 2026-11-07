@@ -31,17 +31,17 @@ export function WorkspaceFileRow({
 
   return (
     <li
-      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-white/[0.05] px-3 py-2"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-elevated/[0.05] px-3 py-2"
       aria-label={t('project.files.fileAria', {
         name: file.name,
         size: formatFileSize(file.size_bytes),
       })}
     >
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm text-slate-200" title={file.path}>
+        <p className="truncate text-sm text-content" title={file.path}>
           {file.name}
         </p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-content-muted">
           <span>
             {formatFileSize(file.size_bytes)} · {formatRelativeDate(file.created_at)}
           </span>

@@ -8,6 +8,7 @@ import type {
   Preset,
   ProjectCreate,
   ProjectDetail,
+  ProjectMode,
   ProjectUpdate,
   ProviderProfile,
 } from '../../api/types'
@@ -59,6 +60,7 @@ export function ProjectFormDialog({
   const [selectedAgentKeys, setSelectedAgentKeys] = useState<string[]>([])
   const [defaultAgentKey, setDefaultAgentKey] = useState('')
   const [providerProfileId, setProviderProfileId] = useState('')
+  const [mode, setMode] = useState<ProjectMode>('files')
   const [color, setColor] = useState<string | null>(null)
   const [agentModels, setAgentModels] = useState<Record<string, string>>({})
   const [nameError, setNameError] = useState(false)
@@ -77,6 +79,7 @@ export function ProjectFormDialog({
       setSelectedAgentKeys(project.agent_keys)
       setDefaultAgentKey(project.default_agent_key)
       setProviderProfileId(project.provider_profile_id ?? '')
+      setMode(project.mode ?? 'files')
       setColor(project.color ?? null)
       setAgentModels(
         pruneAgentModelsByAvailable(
@@ -93,6 +96,7 @@ export function ProjectFormDialog({
       setSelectedAgentKeys(selection.agentKeys)
       setDefaultAgentKey(selection.defaultAgentKey)
       setProviderProfileId('')
+      setMode('files')
       setColor(null)
       setAgentModels({})
     }
@@ -163,6 +167,7 @@ export function ProjectFormDialog({
       agent_keys: selectedAgentKeys,
       default_agent_key: defaultAgentKey || selectedAgentKeys[0],
       provider_profile_id: providerProfileId || null,
+      mode,
       color: color ?? null,
       agent_models: compactAgentModels(agentModels),
     }
@@ -244,23 +249,23 @@ export function ProjectFormDialog({
         />
 
         <fieldset className="space-y-1.5">
-          <legend className="text-sm font-medium text-slate-200">
+          <legend className="text-sm font-medium text-content">
             {t('projects.create.colorLabel')}
           </legend>
-          <p className="text-xs text-slate-400">{t('projects.create.colorHint')}</p>
+          <p className="text-xs text-content-muted">{t('projects.create.colorHint')}</p>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setColor(null)}
               aria-pressed={color === null}
               className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs text-slate-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs text-content-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                 color === null
-                  ? 'border-accent/40 bg-accent/[0.12] text-slate-100'
-                  : 'border-white/[0.14] bg-white/[0.05] hover:bg-white/[0.08]',
+                  ? 'border-accent/40 bg-accent/[0.12] text-content'
+                  : 'border-line bg-elevated/[0.05] hover:bg-elevated/[0.08]',
               )}
             >
-              <span className="h-3 w-3 rounded-full border border-white/25 bg-transparent" />
+              <span className="h-3 w-3 rounded-full border border-line bg-transparent" />
               {t('projects.create.colorNone')}
             </button>
             {PROJECT_COLORS.map((option) => {
@@ -286,7 +291,7 @@ export function ProjectFormDialog({
         </fieldset>
 
         <div className="space-y-1.5">
-          <label htmlFor={`${formId}-preset`} className="block text-sm font-medium text-slate-200">
+          <label htmlFor={`${formId}-preset`} className="block text-sm font-medium text-content">
             {t('projects.create.presetLabel')}
           </label>
           <select
@@ -301,13 +306,13 @@ export function ProjectFormDialog({
               </option>
             ))}
           </select>
-          <p className="text-xs text-slate-400">{t('projects.create.presetHint')}</p>
+          <p className="text-xs text-content-muted">{t('projects.create.presetHint')}</p>
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor={`${formId}-provider`}
-            className="block text-sm font-medium text-slate-200"
+            className="block text-sm font-medium text-content"
           >
             {t('projects.create.providerLabel')}
           </label>
@@ -326,7 +331,24 @@ export function ProjectFormDialog({
               </option>
             ))}
           </select>
-          <p className="text-xs text-slate-400">{t('projects.create.providerHint')}</p>
+          <p className="text-xs text-content-muted">{t('projects.create.providerHint')}</p>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor={`${formId}-mode`} className="block text-sm font-medium text-content">
+            {t('projects.create.modeLabel')}
+          </label>
+          <select
+            id={`${formId}-mode`}
+            value={mode}
+            onChange={(event) => setMode(event.target.value as ProjectMode)}
+            className={cn(controlClassName, 'h-11 py-0')}
+          >
+            <option value="files">{t('projects.create.modes.files')}</option>
+            <option value="code">{t('projects.create.modes.code')}</option>
+            <option value="rules">{t('projects.create.modes.rules')}</option>
+          </select>
+          <p className="text-xs text-content-muted">{t('projects.create.modeHint')}</p>
         </div>
 
         <ProjectAgentPicker
@@ -339,18 +361,18 @@ export function ProjectFormDialog({
         />
 
         <fieldset className="space-y-1.5">
-          <legend className="text-sm font-medium text-slate-200">
+          <legend className="text-sm font-medium text-content">
             {t('projects.create.roleModelsLabel')}
           </legend>
-          <p className="text-xs text-slate-400">{t('projects.create.roleModelsHint')}</p>
-          <div className="grid max-h-64 gap-1.5 overflow-y-auto rounded-xl border border-white/[0.14] bg-ink-950/40 p-2">
+          <p className="text-xs text-content-muted">{t('projects.create.roleModelsHint')}</p>
+          <div className="grid max-h-64 gap-1.5 overflow-y-auto rounded-xl border border-line bg-app/40 p-2">
             {selectedAgentKeys.map((key) => {
               const selectId = `${formId}-role-model-${key}`
               return (
                 <div key={key} className="flex flex-col gap-1 sm:flex-row sm:items-center">
                   <label
                     htmlFor={selectId}
-                    className="min-w-0 flex-1 truncate text-sm text-slate-300"
+                    className="min-w-0 flex-1 truncate text-sm text-content-muted"
                   >
                     {agentName(agents, key)}
                   </label>
@@ -374,7 +396,7 @@ export function ProjectFormDialog({
             })}
           </div>
           {!providerProfileId ? (
-            <p className="text-xs text-slate-400">{t('projects.create.roleModelsNoProvider')}</p>
+            <p className="text-xs text-content-muted">{t('projects.create.roleModelsNoProvider')}</p>
           ) : null}
         </fieldset>
 

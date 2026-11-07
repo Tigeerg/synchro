@@ -36,7 +36,7 @@ export function toneTextClass(tone: MetricTone): string {
     case 'danger':
       return 'text-red-400'
     default:
-      return 'text-slate-400'
+      return 'text-content-muted'
   }
 }
 
@@ -50,7 +50,7 @@ export function toneBorderClass(tone: MetricTone): string {
     case 'danger':
       return 'border-red-500/40'
     default:
-      return 'border-white/[0.14]'
+      return 'border-line'
   }
 }
 

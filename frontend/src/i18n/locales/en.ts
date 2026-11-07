@@ -154,6 +154,11 @@ export const en: TranslationCatalog = {
     ru: 'Русский',
     en: 'English',
   },
+  theme: {
+    system: 'System',
+    dark: 'Dark',
+    light: 'Light',
+  },
   welcome: {
     home: 'Home',
     settingsAria: 'Settings',
@@ -216,6 +221,13 @@ export const en: TranslationCatalog = {
       colorLabel: 'Project color',
       colorHint: 'A color helps tell projects apart.',
       colorNone: 'No color',
+      modeLabel: 'Project mode',
+      modeHint: 'Defines what the project works with: files, code or rules.',
+      modes: {
+        files: 'Files',
+        code: 'Code',
+        rules: 'Rules',
+      },
       submit: 'Create project',
     },
     edit: {
@@ -487,6 +499,25 @@ export const en: TranslationCatalog = {
     queueCancel: 'Cancel queued message',
     queuePreview: 'Queued behind',
   },
+  attach: {
+    attachFile: 'Attach file',
+    chipsLabel: 'Attached files',
+    detachAria: 'Detach “{{name}}”',
+    dialog: {
+      title: 'Attach a file',
+      description: 'Pick a file from the project. You can send while its text is being extracted.',
+      search: 'Search by name or path',
+      empty: 'No files in this project yet',
+      noResults: 'Nothing matches the search',
+      alreadyAttached: 'Already attached',
+      loading: 'Loading files…',
+    },
+    status: {
+      pending: 'Preparing',
+      ready: 'Ready',
+      failed: 'Failed',
+    },
+  },
   filters: {
     pinned: 'Pinned',
     archive: 'Archive',
@@ -550,6 +581,9 @@ export const en: TranslationCatalog = {
     languageDescription:
       'Choose the language Synchro uses. Your choice is saved on this device.',
     languageGroup: 'Interface language selection',
+    themeTitle: 'Theme',
+    themeDescription: 'System follows your device settings. The choice is saved on this device.',
+    themeGroup: 'Theme selection',
     voiceTitle: 'Speech voice',
     voiceDescription:
       'Choose the voice, speed and pitch. Settings are saved on this device and apply to Flow replies.',

@@ -20,6 +20,11 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Project mode: files | code | rules. Descriptive on this Step; validated at
+    # the API boundary to the frozen set.
+    mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="files", server_default="files"
+    )
     color: Mapped[str | None] = mapped_column(String(20), nullable=True)
     preset_key: Mapped[str] = mapped_column(String(64), nullable=False)
     default_agent_key: Mapped[str] = mapped_column(String(64), nullable=False)

@@ -31,11 +31,37 @@ export const DARK_THEME: DarkThemeToken = {
   bg: '#05080b',
   surface: '#0b1118',
   surfaceMuted: '#0f1720',
-  text: '#f1f5f9',
+  text: '#e2e8f0',
   textMuted: '#94a3b8',
   accent: '#22d3ee',
   danger: '#f87171',
-  border: '#282b2d',
+  border: '#2c3138',
+}
+
+export interface LightThemeToken {
+  bg: string
+  surface: string
+  surfaceMuted: string
+  text: string
+  textMuted: string
+  accent: string
+  danger: string
+  border: string
+}
+
+/**
+ * Light-theme tokens from design-system.md §3 (pastel-gray palette). Accent is
+ * the deeper cyan so links and icons keep a strong 3:1 contrast on white.
+ */
+export const LIGHT_THEME: LightThemeToken = {
+  bg: '#f6f7f8',
+  surface: '#ffffff',
+  surfaceMuted: '#eef0f2',
+  text: '#1f2933',
+  textMuted: '#5b6570',
+  accent: '#0891b2',
+  danger: '#b91c1c',
+  border: '#d9dde2',
 }
 
 /** WCAG minimums. */

@@ -97,7 +97,7 @@ export function ProjectPage(): JSX.Element {
   if (loading && !project) {
     return (
       <ProjectFrame>
-        <div className="flex flex-1 items-center justify-center gap-3 text-sm text-slate-400">
+        <div className="flex flex-1 items-center justify-center gap-3 text-sm text-content-muted">
           <Spinner size="sm" />
           {t('project.loading')}
         </div>
@@ -157,8 +157,8 @@ export function ProjectPage(): JSX.Element {
 
           <ProjectFilesSection projectId={project.id} />
 
-          <section className="mt-8 flex flex-col gap-3 border-t border-white/[0.14] pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <p className="max-w-xl text-xs leading-5 text-slate-400">{t('project.deleteHint')}</p>
+          <section className="mt-8 flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="max-w-xl text-xs leading-5 text-content-muted">{t('project.deleteHint')}</p>
             <Button
               variant="danger"
               size="sm"
@@ -218,7 +218,7 @@ function ProjectFrame({ children }: { children: ReactNode }): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2.5 sm:px-5">
+      <header className="flex items-center gap-2 border-b border-line px-3 py-2.5 sm:px-5">
         <Button
           variant="ghost"
           size="icon"
@@ -230,7 +230,7 @@ function ProjectFrame({ children }: { children: ReactNode }): JSX.Element {
         </Button>
         <Link
           to="/projects"
-          className="inline-flex h-9 items-center gap-1 rounded-xl px-2 text-sm text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="inline-flex h-9 items-center gap-1 rounded-xl px-2 text-sm text-content-muted transition-colors hover:bg-elevated/5 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <ChevronLeftIcon className="h-4 w-4" />
           {t('project.back')}

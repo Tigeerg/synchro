@@ -24,7 +24,7 @@ export function SidebarSearch(): JSX.Element {
 
   return (
     <div className="relative">
-      <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-content-muted" />
       <input
         type="search"
         value={search}
@@ -32,14 +32,14 @@ export function SidebarSearch(): JSX.Element {
         placeholder={t('sidebar.searchPlaceholder')}
         aria-label={t('sidebar.searchPlaceholder')}
         maxLength={200}
-        className="h-10 w-full rounded-xl border border-white/[0.16] bg-ink-950/60 pl-9 pr-9 text-sm text-slate-200 placeholder:text-slate-400 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
+        className="h-10 w-full rounded-xl border border-line bg-app/60 pl-9 pr-9 text-sm text-content placeholder:text-content-muted focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
       />
       {search ? (
         <button
           type="button"
           onClick={() => setSearch('')}
           aria-label={t('sidebar.clearSearch')}
-          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-white/5 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-content-muted hover:bg-elevated/5 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <CloseIcon className="h-3.5 w-3.5" />
         </button>

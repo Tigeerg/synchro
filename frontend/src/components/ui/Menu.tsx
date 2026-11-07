@@ -62,7 +62,7 @@ export function Menu({
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'inline-flex items-center justify-center rounded-xl text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+          'inline-flex items-center justify-center rounded-xl text-content-muted transition-colors hover:bg-elevated/[0.06] hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
           triggerClassName ?? 'h-9 w-9',
         )}
       >
@@ -73,7 +73,7 @@ export function Menu({
           role="menu"
           aria-label={label}
           className={cn(
-            'absolute z-30 min-w-52 rounded-xl border border-white/10 bg-ink-850 p-1.5 shadow-panel animate-fade-in',
+            'absolute z-30 min-w-52 rounded-xl border border-line bg-surface-muted p-1.5 shadow-panel animate-fade-in',
             align === 'right' ? 'right-0' : 'left-0',
             direction === 'down' ? 'top-full mt-2' : 'bottom-full mb-2',
             panelClassName,
@@ -105,7 +105,7 @@ export function MenuItem({ children, icon, onClick, danger = false, disabled = f
         'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         danger
           ? 'text-red-300 hover:bg-red-500/10'
-          : 'text-slate-200 hover:bg-white/[0.06] hover:text-white',
+          : 'text-content hover:bg-elevated/[0.06] hover:text-content-strong',
       )}
     >
       {icon ? <span className="text-current [&>svg]:h-4 [&>svg]:w-4">{icon}</span> : null}

@@ -187,12 +187,16 @@ export interface ToolRunList {
   total: number
 }
 
+export type ProjectMode = 'files' | 'code' | 'rules'
+
 export interface Project {
   id: string
   name: string
   description: string | null
   /** Project accent color (`#rrggbb`) used to tell projects apart in the UI. */
   color: string | null
+  /** Project mode: what the project works with (files / code / rules). Defaults to `files`. */
+  mode: ProjectMode
   preset_key: string
   default_agent_key: string
   agent_keys: string[]
@@ -219,6 +223,7 @@ export interface ProjectCreate {
   description?: string | null
   /** Project accent color (`#rrggbb`) or null to use the neutral default. */
   color?: string | null
+  mode?: ProjectMode
   preset_key: string
   agent_keys?: string[]
   default_agent_key?: string
@@ -444,6 +449,23 @@ export interface WorkspaceFileList {
   total: number
   used_bytes: number
   limits: WorkspaceFileLimits
+}
+
+export type AttachmentExtractStatus = 'none' | 'pending' | 'ready' | 'failed'
+
+/** A project file attached to a conversation (binding lives on the conversation, not a message). */
+export interface AttachmentRead {
+  id: string
+  file_id: string
+  name: string
+  path: string
+  size_bytes: number
+  extract_status: AttachmentExtractStatus
+  created_at: string
+}
+
+export interface AttachmentList {
+  items: AttachmentRead[]
 }
 
 export interface AnalyticsPeriod {

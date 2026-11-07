@@ -18,12 +18,12 @@ export function AutoscrollToggle({ enabled, onChange }: AutoscrollToggleProps): 
       onClick={() => onChange(!enabled)}
       className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
-      <span className="text-sm text-slate-300">{t('chat.autoScrollHint')}</span>
+      <span className="text-sm text-content-muted">{t('chat.autoScrollHint')}</span>
       <span
         className={
           enabled
             ? 'relative h-6 w-11 shrink-0 rounded-full bg-accent transition-colors'
-            : 'relative h-6 w-11 shrink-0 rounded-full bg-white/[0.14] transition-colors'
+            : 'relative h-6 w-11 shrink-0 rounded-full bg-elevated/[0.14] transition-colors'
         }
       >
         <span

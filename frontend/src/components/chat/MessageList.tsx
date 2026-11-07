@@ -85,11 +85,11 @@ export function MessageList({
           {[0, 1, 2].map((index) => (
             <div key={index} className={index % 2 === 0 ? 'flex justify-end' : 'flex gap-3'}>
               {index % 2 === 1 ? (
-                <div className="h-8 w-8 shrink-0 animate-pulse rounded-xl bg-white/[0.06]" />
+                <div className="h-8 w-8 shrink-0 animate-pulse rounded-xl bg-elevated/[0.06]" />
               ) : null}
-              <div className="w-2/3 space-y-2 rounded-2xl border border-white/[0.05] bg-white/[0.05] p-4">
-                <div className="h-3 w-full animate-pulse rounded bg-white/[0.07]" />
-                <div className="h-3 w-4/5 animate-pulse rounded bg-white/[0.05]" />
+              <div className="w-2/3 space-y-2 rounded-2xl border border-line bg-elevated/[0.05] p-4">
+                <div className="h-3 w-full animate-pulse rounded bg-elevated/[0.07]" />
+                <div className="h-3 w-4/5 animate-pulse rounded bg-elevated/[0.05]" />
               </div>
             </div>
           ))}
@@ -110,7 +110,7 @@ export function MessageList({
                     key={suggestionKey}
                     type="button"
                     onClick={() => onSuggestion(suggestion)}
-                    className="rounded-xl border border-white/[0.14] bg-white/[0.05] px-3 py-2 text-left text-sm text-slate-300 transition-colors hover:border-accent/25 hover:bg-accent/[0.05] hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="rounded-xl border border-line bg-elevated/[0.05] px-3 py-2 text-left text-sm text-content-muted transition-colors hover:border-accent/25 hover:bg-accent/[0.05] hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     {suggestion}
                   </button>
@@ -129,11 +129,11 @@ export function MessageList({
 
         {streaming || streamText || tool || streamError || stopped ? (
           <div className="flex animate-fade-up gap-3" aria-label={t('chat.assistantMessageAria')}>
-            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-gradient-to-br from-accent/20 to-mint/10 text-accent-soft">
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-line bg-gradient-to-br from-accent/20 to-mint/10 text-accent-soft">
               <SparklesIcon className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="rounded-2xl rounded-tl-md border border-white/[0.14] bg-white/[0.06] px-4 py-3">
+              <div className="rounded-2xl rounded-tl-md border border-line bg-elevated/[0.06] px-4 py-3">
                 {tool ? <ToolActivity event={tool} /> : null}
                 {streamText ? (
                   <div>
@@ -164,7 +164,7 @@ export function MessageList({
                 ) : null}
 
                 {!streaming && streamText && !streamError && !stopped ? (
-                  <p className="mt-2 text-xs text-slate-400">{t('chat.draft')}</p>
+                  <p className="mt-2 text-xs text-content-muted">{t('chat.draft')}</p>
                 ) : null}
               </div>
               {streaming ? (

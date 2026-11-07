@@ -15,7 +15,7 @@ export function LanguageSwitch({ className }: LanguageSwitchProps): JSX.Element 
       role="group"
       aria-label={t('settings.languageGroup')}
       className={cn(
-        'inline-flex items-center rounded-lg border border-white/[0.16] bg-ink-950/50 p-0.5',
+        'inline-flex items-center rounded-lg border border-line bg-app/50 p-0.5',
         className,
       )}
     >
@@ -30,8 +30,8 @@ export function LanguageSwitch({ className }: LanguageSwitchProps): JSX.Element 
             className={cn(
               'rounded-md px-2 py-1 text-[11px] font-semibold uppercase tracking-wide transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
               active
-                ? 'bg-white/10 text-slate-100'
-                : 'text-slate-400 hover:bg-white/5 hover:text-slate-200',
+                ? 'bg-elevated/10 text-content'
+                : 'text-content-muted hover:bg-elevated/5 hover:text-content',
             )}
           >
             {value.toUpperCase()}

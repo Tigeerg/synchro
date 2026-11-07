@@ -52,7 +52,7 @@ export function SettingsRoleSection({
             onAgentChange={(agentKey) => void onPatch({ agent_key: agentKey })}
           />
         ) : (
-          <p className="text-sm text-slate-400">{t('chat.projectNone')}</p>
+          <p className="text-sm text-content-muted">{t('chat.projectNone')}</p>
         )}
       </SettingsSection>
     )

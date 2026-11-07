@@ -20,7 +20,7 @@ export function CreatedKeyPanel({ name, keyValue, onDismiss }: CreatedKeyPanelPr
       </div>
       <p className="mt-1 text-xs text-mint-soft/80">{t('devices.createdDescription')}</p>
       <div className="mt-3 flex items-center gap-2">
-        <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-white/10 bg-ink-950/70 px-3 py-2 font-mono text-xs text-slate-200">
+        <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-line bg-app/70 px-3 py-2 font-mono text-xs text-content">
           {keyValue}
         </code>
         <CopyButton text={keyValue} showLabel />

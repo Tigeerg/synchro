@@ -20,7 +20,7 @@ export function ChatActionError({ message, onDismiss }: ChatActionErrorProps): J
         type="button"
         onClick={onDismiss}
         aria-label={t('common.hideError')}
-        className="rounded p-0.5 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="rounded p-0.5 hover:bg-elevated/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         <CloseIcon className="h-4 w-4" />
       </button>

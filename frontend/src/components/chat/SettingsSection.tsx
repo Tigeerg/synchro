@@ -20,12 +20,12 @@ export function SettingsSection({
       {icon ? (
         <div className="flex items-center gap-1.5">
           {icon}
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
             {title}
           </h3>
         </div>
       ) : (
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">{title}</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-content-muted">{title}</h3>
       )}
       {children}
     </section>

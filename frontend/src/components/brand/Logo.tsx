@@ -55,7 +55,7 @@ export function Logo({
           Synchro
         </span>
         {!compact ? (
-          <span className="mt-1 text-[10px] uppercase tracking-[0.2em] text-slate-400">
+          <span className="mt-1 text-[10px] uppercase tracking-[0.2em] text-content-muted">
             {t('brand.tagline')}
           </span>
         ) : null}

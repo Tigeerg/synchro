@@ -37,7 +37,7 @@ export function ProjectsPage(): JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-white/[0.14] px-3 py-2.5 sm:px-5">
+      <header className="flex items-center gap-2 border-b border-line px-3 py-2.5 sm:px-5">
         <Button
           variant="ghost"
           size="icon"
@@ -47,7 +47,7 @@ export function ProjectsPage(): JSX.Element {
         >
           <MenuIcon />
         </Button>
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold text-slate-100">
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold text-content">
           {t('projects.title')}
         </h1>
         <Button
@@ -63,7 +63,7 @@ export function ProjectsPage(): JSX.Element {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl px-3 py-5 sm:px-6 sm:py-8">
-          <p className="max-w-2xl text-sm leading-6 text-slate-400">{t('projects.description')}</p>
+          <p className="max-w-2xl text-sm leading-6 text-content-muted">{t('projects.description')}</p>
 
           {catalogError ? (
             <div
@@ -91,11 +91,11 @@ export function ProjectsPage(): JSX.Element {
                 {Array.from({ length: 3 }, (_, index) => (
                   <div
                     key={index}
-                    className="min-h-40 animate-pulse rounded-2xl border border-white/[0.05] bg-white/[0.05] p-5"
+                    className="min-h-40 animate-pulse rounded-2xl border border-line bg-elevated/[0.05] p-5"
                   >
-                    <div className="h-4 w-1/2 rounded bg-white/10" />
-                    <div className="mt-3 h-3 w-3/4 rounded bg-white/[0.06]" />
-                    <div className="mt-2 h-3 w-2/3 rounded bg-white/[0.06]" />
+                    <div className="h-4 w-1/2 rounded bg-elevated/10" />
+                    <div className="mt-3 h-3 w-3/4 rounded bg-elevated/[0.06]" />
+                    <div className="mt-2 h-3 w-2/3 rounded bg-elevated/[0.06]" />
                   </div>
                 ))}
               </div>
@@ -125,7 +125,7 @@ export function ProjectsPage(): JSX.Element {
                       {t('projects.newProject')}
                     </Button>
                   ) : catalogLoading ? (
-                    <span className="inline-flex items-center gap-2 text-sm text-slate-400">
+                    <span className="inline-flex items-center gap-2 text-sm text-content-muted">
                       <Spinner size="sm" />
                       {t('common.loading')}
                     </span>

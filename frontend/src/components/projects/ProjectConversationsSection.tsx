@@ -34,10 +34,10 @@ export function ProjectConversationsSection({
   return (
     <section aria-labelledby="project-conversations-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="project-conversations-title" className="text-sm font-semibold text-slate-100">
+        <h2 id="project-conversations-title" className="text-sm font-semibold text-content">
           {t('project.conversationsTitle')}
         </h2>
-        <span className="text-[11px] text-slate-400">
+        <span className="text-[11px] text-content-muted">
           {t('common.chatCount', {
             count: conversations.total,
             formattedCount: formatNumber(conversations.total),
@@ -47,14 +47,14 @@ export function ProjectConversationsSection({
 
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="space-y-1.5 sm:w-64">
-          <label htmlFor="project-agent-select" className="block text-xs text-slate-400">
+          <label htmlFor="project-agent-select" className="block text-xs text-content-muted">
             {t('project.agentLabel')}
           </label>
           <select
             id="project-agent-select"
             value={agentKey}
             onChange={(event) => onAgentKeyChange(event.target.value)}
-            className="h-10 w-full rounded-xl border border-white/10 bg-ink-900/80 px-3 text-sm text-slate-100 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
+            className="h-10 w-full rounded-xl border border-line bg-surface/80 px-3 text-sm text-content focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
           >
             {project.agents.map((agent) => (
               <option key={agent.key} value={agent.key}>

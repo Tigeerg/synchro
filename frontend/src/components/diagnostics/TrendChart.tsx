@@ -89,7 +89,7 @@ export function TrendChart({
       <div className="flex gap-2">
         <div
           aria-hidden="true"
-          className="flex w-9 shrink-0 flex-col items-end justify-between pb-1 pt-0.5 text-[10px] leading-none text-slate-500"
+          className="flex w-9 shrink-0 flex-col items-end justify-between pb-1 pt-0.5 text-[10px] leading-none text-content-muted"
         >
           <span>{yMaxLabel}</span>
           <span>0</span>
@@ -181,7 +181,7 @@ export function TrendChart({
           {hundredLineTop != null ? (
             <span
               aria-hidden="true"
-              className="absolute left-0 -translate-y-1/2 text-[10px] leading-none text-slate-500"
+              className="absolute left-0 -translate-y-1/2 text-[10px] leading-none text-content-muted"
               style={{ top: `${hundredLineTop}%` }}
             >
               100%
@@ -192,7 +192,7 @@ export function TrendChart({
             <div
               role="tooltip"
               className={cn(
-                'pointer-events-none absolute top-0 z-10 whitespace-nowrap rounded-lg border border-white/[0.14] bg-ink-950/95 px-2 py-1 shadow-lg',
+                'pointer-events-none absolute top-0 z-10 whitespace-nowrap rounded-lg border border-line bg-app/95 px-2 py-1 shadow-lg',
                 activeLeftPct <= 15
                   ? 'left-0'
                   : activeLeftPct >= 85
@@ -201,9 +201,9 @@ export function TrendChart({
               )}
               style={{ left: activeLeftPct > 15 && activeLeftPct < 85 ? `${activeLeftPct}%` : undefined }}
             >
-              <p className="text-[11px] font-semibold text-slate-100">{tooltipTime}</p>
+              <p className="text-[11px] font-semibold text-content">{tooltipTime}</p>
               {lines.map((line) => (
-                <p key={line.key} className="flex items-center gap-1.5 text-[11px] text-slate-200">
+                <p key={line.key} className="flex items-center gap-1.5 text-[11px] text-content">
                   <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ background: line.color }} />
                   <span className="tabular-nums">{formatValueLabel(line.getValue(activeSample), domain)}</span>
                 </p>
@@ -216,7 +216,7 @@ export function TrendChart({
       {tickIndices.length > 0 ? (
         <div
           aria-hidden="true"
-          className="mt-1 flex items-center justify-between text-[10px] leading-none text-slate-500"
+          className="mt-1 flex items-center justify-between text-[10px] leading-none text-content-muted"
         >
           {tickIndices.map((index) => (
             <span key={index} className="tabular-nums">

@@ -21,7 +21,7 @@ export function SidebarErrorNotice({
       <button
         type="button"
         onClick={onDismiss}
-        className="shrink-0 rounded p-0.5 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="shrink-0 rounded p-0.5 hover:bg-elevated/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         aria-label={t('common.hideError')}
       >
         <CloseIcon className="h-3.5 w-3.5" />

@@ -66,6 +66,6 @@ describe('tone presentation helpers', () => {
     expect(toneBorderClass('ok')).toContain('emerald')
     expect(toneBorderClass('warn')).toContain('amber')
     expect(toneBorderClass('danger')).toContain('red')
-    expect(toneBorderClass('neutral')).toContain('white')
+    expect(toneBorderClass('neutral')).toContain('line')
   })
 })

@@ -97,13 +97,13 @@ export function TagPicker({ open, conversation, onClose, onUpdated }: TagPickerP
         ) : null}
 
         {tagsLoading ? (
-          <div className="flex items-center gap-2 py-4 text-sm text-slate-400">
+          <div className="flex items-center gap-2 py-4 text-sm text-content-muted">
             <Spinner size="sm" /> {t('tags.loading')}
           </div>
         ) : tagsError ? (
           <p className="text-sm text-red-300">{tagsError}</p>
         ) : tags.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-white/10 px-3 py-4 text-sm text-slate-400">
+          <p className="rounded-xl border border-dashed border-line px-3 py-4 text-sm text-content-muted">
             {t('tags.empty')}
           </p>
         ) : (
@@ -120,8 +120,8 @@ export function TagPicker({ open, conversation, onClose, onUpdated }: TagPickerP
                   className={cn(
                     'flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors disabled:opacity-60',
                     attached
-                      ? 'border-accent/30 bg-accent/[0.08] text-slate-100'
-                      : 'border-white/[0.14] bg-white/[0.05] text-slate-300 hover:border-white/15 hover:bg-white/[0.08]',
+                      ? 'border-accent/30 bg-accent/[0.08] text-content'
+                      : 'border-line bg-elevated/[0.05] text-content-muted hover:border-line hover:bg-elevated/[0.08]',
                   )}
                 >
                   <span
@@ -136,7 +136,7 @@ export function TagPicker({ open, conversation, onClose, onUpdated }: TagPickerP
                       <CheckIcon className="h-3.5 w-3.5" /> {t('tags.selected')}
                     </span>
                   ) : (
-                    <span className="text-[11px] text-slate-400">{t('tags.add')}</span>
+                    <span className="text-[11px] text-content-muted">{t('tags.add')}</span>
                   )}
                 </button>
               )
@@ -144,9 +144,9 @@ export function TagPicker({ open, conversation, onClose, onUpdated }: TagPickerP
           </div>
         )}
 
-        <div className="rounded-xl border border-white/[0.14] bg-ink-950/40 p-3">
-          <div className="mb-2 flex items-center gap-2 text-sm font-medium text-slate-200">
-            <TagIcon className="h-4 w-4 text-slate-400" />
+        <div className="rounded-xl border border-line bg-app/40 p-3">
+          <div className="mb-2 flex items-center gap-2 text-sm font-medium text-content">
+            <TagIcon className="h-4 w-4 text-content-muted" />
             {t('tags.newTag')}
           </div>
           <div className="flex items-end gap-2">
@@ -179,7 +179,7 @@ export function TagPicker({ open, conversation, onClose, onUpdated }: TagPickerP
             </Button>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] text-slate-400">{t('tags.color')}</span>
+            <span className="text-[11px] text-content-muted">{t('tags.color')}</span>
             {TAG_COLORS.map((value, index) => (
               <button
                 key={value}

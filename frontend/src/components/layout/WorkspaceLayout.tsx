@@ -38,7 +38,7 @@ export function WorkspaceLayout(): JSX.Element {
 
   return (
     <ShellContext.Provider value={shellValue}>
-      <div className="relative flex h-[100dvh] w-full overflow-hidden bg-ink-950 text-slate-200">
+      <div className="relative flex h-[100dvh] w-full overflow-hidden bg-app text-content">
         <a
           href="#main-content"
           className="sr-only z-[60] rounded-lg bg-accent px-3 py-2 text-sm font-medium text-ink-950 focus:not-sr-only focus:fixed focus:left-3 focus:top-3"

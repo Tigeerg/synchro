@@ -3,12 +3,15 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.provider_profiles import ProviderProfileRead
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+ProjectMode = Literal["files", "code", "rules"]
 
 
 def _clean_color(value: str | None) -> str | None:
@@ -56,6 +59,7 @@ class ProjectCreate(BaseModel):
     default_agent_key: str | None = Field(default=None, max_length=64)
     provider_profile_id: uuid.UUID | None = None
     agent_models: dict[str, str] = Field(default_factory=dict)
+    mode: ProjectMode = "files"
 
     @field_validator("name")
     @classmethod
@@ -85,6 +89,7 @@ class ProjectUpdate(BaseModel):
     default_agent_key: str | None = Field(default=None, max_length=64)
     provider_profile_id: uuid.UUID | None = None
     agent_models: dict[str, str] | None = None
+    mode: ProjectMode | None = None
 
     @field_validator("name")
     @classmethod
@@ -133,6 +138,7 @@ class ProjectRead(BaseModel):
     agent_keys: list[str]
     provider_profile_id: uuid.UUID | None = None
     agent_models: dict[str, str]
+    mode: ProjectMode = "files"
     conversation_count: int
     created_at: datetime
     updated_at: datetime

@@ -142,6 +142,7 @@ def project_to_read(project: Project, conversation_count: int) -> ProjectRead:
         agent_keys=list(project.agent_keys),
         provider_profile_id=project.provider_profile_id,
         agent_models=dict(project.agent_models or {}),
+        mode=project.mode,
         conversation_count=conversation_count,
         created_at=project.created_at,
         updated_at=project.updated_at,
@@ -227,6 +228,7 @@ async def create_project(
         agent_keys=keys,
         agent_models=agent_models,
         provider_profile_id=payload.provider_profile_id,
+        mode=payload.mode,
     )
     session.add(project)
     await session.commit()
@@ -274,6 +276,8 @@ async def update_project(
         project.description = data["description"]
     if "color" in data:
         project.color = data["color"]
+    if "mode" in data:
+        project.mode = data["mode"]
     if "provider_profile_id" in data:
         provider_profile_id = data["provider_profile_id"]
         if provider_profile_id is not None:

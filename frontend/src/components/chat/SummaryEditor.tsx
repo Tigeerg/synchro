@@ -35,12 +35,12 @@ export function SummaryEditor({ summary, onSave }: SummaryEditorProps): JSX.Elem
 
   if (!editing) {
     return summary ? (
-      <p className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl border border-white/[0.14] bg-ink-950/40 px-3 py-2.5 text-sm leading-6 text-slate-300">
+      <p className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl border border-line bg-app/40 px-3 py-2.5 text-sm leading-6 text-content-muted">
         {summary}
       </p>
     ) : (
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-slate-400">{t('summary.noSummary')}</p>
+        <p className="text-sm text-content-muted">{t('summary.noSummary')}</p>
         <Button
           variant="ghost"
           size="sm"
@@ -62,9 +62,9 @@ export function SummaryEditor({ summary, onSave }: SummaryEditorProps): JSX.Elem
         rows={5}
         aria-label={t('summary.textAria')}
         placeholder={t('summary.placeholder')}
-        className="min-h-[120px] bg-ink-950/60 text-sm"
+        className="min-h-[120px] bg-app/60 text-sm"
       />
-      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-content-muted">
         <span>{t('summary.emptyHint')}</span>
         <span>
           {draft.length} / {MAX_SUMMARY_LENGTH}

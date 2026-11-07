@@ -20,7 +20,7 @@ export function QueueChips({ queue, onCancel }: QueueChipsProps): JSX.Element | 
 
   return (
     <div className="mt-2 space-y-1.5">
-      <p className="px-1 text-[11px] font-medium text-slate-400">{t('composer.queueCount', { count: queue.length })}</p>
+      <p className="px-1 text-[11px] font-medium text-content-muted">{t('composer.queueCount', { count: queue.length })}</p>
       <ul className="flex flex-wrap gap-1.5" aria-label={t('composer.queueCount', { count: queue.length })}>
         <li>
           <span className="inline-flex max-w-full items-center gap-1 rounded-lg border border-accent/25 bg-accent/10 px-2 py-1 text-xs leading-4 text-accent-100">
@@ -30,7 +30,7 @@ export function QueueChips({ queue, onCancel }: QueueChipsProps): JSX.Element | 
         </li>
         {rest.map((item) => (
           <li key={item.id} className="max-w-full">
-            <span className="inline-flex max-w-full items-center gap-1 rounded-lg border border-white/10 bg-ink-800/80 py-0.5 pl-2 pr-0.5 text-xs leading-4 text-slate-300">
+            <span className="inline-flex max-w-full items-center gap-1 rounded-lg border border-line bg-surface-muted/80 py-0.5 pl-2 pr-0.5 text-xs leading-4 text-content-muted">
               <span
                 className="truncate"
                 title={item.content}

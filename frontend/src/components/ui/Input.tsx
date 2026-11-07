@@ -2,7 +2,7 @@ import { forwardRef, useId, type InputHTMLAttributes, type TextareaHTMLAttribute
 import { cn } from '../../lib/cn'
 
 export const controlClassName =
-  'w-full rounded-xl border border-white/10 bg-ink-900/80 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-400 transition-colors hover:border-white/15 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60'
+  'w-full rounded-xl border border-line bg-surface/80 px-3.5 py-2.5 text-sm text-content placeholder:text-content-muted transition-colors hover:border-line focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60'
 
 interface FieldShellProps {
   label?: string
@@ -16,7 +16,7 @@ function FieldShell({ label, hint, error, htmlFor, children }: FieldShellProps):
   return (
     <div className="space-y-1.5">
       {label ? (
-        <label htmlFor={htmlFor} className="block text-sm font-medium text-slate-200">
+        <label htmlFor={htmlFor} className="block text-sm font-medium text-content">
           {label}
         </label>
       ) : null}
@@ -26,7 +26,7 @@ function FieldShell({ label, hint, error, htmlFor, children }: FieldShellProps):
           {error}
         </p>
       ) : hint ? (
-        <p id={`${htmlFor}-hint`} className="text-xs text-slate-400">
+        <p id={`${htmlFor}-hint`} className="text-xs text-content-muted">
           {hint}
         </p>
       ) : null}
