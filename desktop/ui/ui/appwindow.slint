@@ -1,0 +1,39 @@
+import { VerticalBox, HorizontalBox, Button } from "std-widgets.slint";
+
+export component AppWindow inherits Window {
+    title: "Synchro Desktop";
+    width: 520px;
+    height: 360px;
+
+    in-out property <string> status: "Не подключено";
+    in-out property <string> detail: "Агент не подключён к серверу";
+    callback stop-requested();
+
+    VerticalBox {
+        padding: 20px;
+        spacing: 14px;
+
+        Text {
+            text: "Synchro";
+            font-size: 24px;
+            font-weight: 700;
+        }
+        Text {
+            text: root.status;
+            font-size: 16px;
+        }
+        Text {
+            text: root.detail;
+            wrap: word-wrap;
+            color: #6b7280;
+        }
+        HorizontalBox {
+            alignment: start;
+            spacing: 10px;
+            Button {
+                text: "Стоп-кран";
+                clicked => { root.stop-requested(); }
+            }
+        }
+    }
+}
