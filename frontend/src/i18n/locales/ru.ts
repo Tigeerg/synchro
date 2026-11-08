@@ -268,8 +268,8 @@ export const ru = {
     edit: 'Изменить проект',
     loadMore: 'Показать ещё',
     conversationsTitle: 'Диалоги проекта',
-    newDialog: 'Новый диалог',
-    addExisting: 'Добавить чат',
+    newDialog: 'Новый чат в проекте',
+    addExisting: 'Добавить существующие чаты',
     addChatsTitle: 'Добавить чаты в проект',
     addChatsDescription:
       'Выберите существующие чаты — они получат правила и роль проекта «{{name}}».',

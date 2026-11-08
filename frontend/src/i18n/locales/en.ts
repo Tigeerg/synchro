@@ -272,8 +272,8 @@ export const en: TranslationCatalog = {
     edit: 'Edit project',
     loadMore: 'Show more',
     conversationsTitle: 'Project conversations',
-    newDialog: 'New conversation',
-    addExisting: 'Add chat',
+    newDialog: 'New chat in project',
+    addExisting: 'Add existing chats',
     addChatsTitle: 'Add chats to the project',
     addChatsDescription:
       'Pick existing chats — they will use the rules and role of “{{name}}”.',
