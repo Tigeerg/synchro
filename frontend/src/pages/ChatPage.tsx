@@ -90,17 +90,28 @@ export function ChatPage(): JSX.Element {
   const messages = useMessages(conversationId, conversationCache)
   const branchesState = useBranches(conversationId)
   const stream = useChatStream()
-  const closeDeletedTab = useCallback(
-    (id: string): void => {
+  const handleCloseTab = useCallback(
+    (id: string) => {
+      // Pick the destination from the current list before closing so navigation
+      // targets the adjacent tab; closing an inactive tab never navigates.
+      const nextTab = nextTabAfterClose(chatTabs.tabs, id)
       chatTabs.close(id)
+      if (id !== conversationId) {
+        return
+      }
+      if (nextTab) {
+        navigate(`/c/${nextTab.id}`)
+      } else {
+        navigate('/')
+      }
     },
-    [chatTabs.close],
+    [chatTabs.tabs, chatTabs.close, conversationId, navigate],
   )
   const actions = useConversationActions({
     conversation,
     apply,
     resetStream: stream.reset,
-    onDeleted: closeDeletedTab,
+    onDeleted: handleCloseTab,
   })
   const scrollRef = useRef<HTMLDivElement>(null)
   const restoreHandledRef = useRef<string | null>(null)
@@ -471,24 +482,6 @@ export function ChatPage(): JSX.Element {
       }
     },
     [conversationId, navigate],
-  )
-
-  const handleCloseTab = useCallback(
-    (id: string) => {
-      // Pick the destination from the current list before closing so navigation
-      // targets the adjacent tab; closing an inactive tab never navigates.
-      const nextTab = nextTabAfterClose(chatTabs.tabs, id)
-      chatTabs.close(id)
-      if (id !== conversationId) {
-        return
-      }
-      if (nextTab) {
-        navigate(`/c/${nextTab.id}`)
-      } else {
-        navigate('/')
-      }
-    },
-    [chatTabs.tabs, conversationId, navigate],
   )
 
   useEffect(() => {

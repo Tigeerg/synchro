@@ -110,10 +110,15 @@ export function useConversationActions({
     try {
       await conversationsApi.remove(conversation.id)
       removeConversation(conversation.id)
-      onDeleted?.(conversation.id)
       setDeleteOpen(false)
       setDeleting(false)
-      navigate('/', { replace: true })
+      if (onDeleted) {
+        // The page decides navigation (usually the adjacent tab) so the tab bar
+        // stays mounted instead of dropping to the empty welcome screen.
+        onDeleted(conversation.id)
+      } else {
+        navigate('/', { replace: true })
+      }
     } catch (caught) {
       setActionError(toUserMessage(caught))
       setDeleting(false)
