@@ -10,6 +10,7 @@ import { AuthShell } from '../components/auth/AuthShell'
 import { Button } from '../components/ui/Button'
 import { AlertIcon } from '../components/ui/Icons'
 import { Input } from '../components/ui/Input'
+import { Modal } from '../components/ui/Modal'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -23,6 +24,7 @@ export function LoginPage(): JSX.Element {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [forgotOpen, setForgotOpen] = useState(false)
   const [providers, setProviders] = useState<{ provider: OAuthProviderId; enabled: boolean }[]>([])
   const [oauthBusy, setOauthBusy] = useState<OAuthProviderId | null>(null)
 
@@ -173,7 +175,27 @@ export function LoginPage(): JSX.Element {
         <Button type="submit" variant="primary" className="w-full" loading={loading}>
           {t('auth.login.submit')}
         </Button>
+        <button
+          type="button"
+          onClick={() => setForgotOpen(true)}
+          className="w-full text-center text-sm text-content-muted underline-offset-4 hover:text-content hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {t('auth.login.forgot')}
+        </button>
       </form>
+
+      <Modal
+        open={forgotOpen}
+        onClose={() => setForgotOpen(false)}
+        title={t('auth.login.forgotTitle')}
+        footer={
+          <Button variant="primary" onClick={() => setForgotOpen(false)}>
+            {t('auth.login.forgotClose')}
+          </Button>
+        }
+      >
+        <p className="text-sm text-content-muted">{t('auth.login.forgotText')}</p>
+      </Modal>
 
       {enabledProviders.length > 0 ? (
         <div className="mt-6">

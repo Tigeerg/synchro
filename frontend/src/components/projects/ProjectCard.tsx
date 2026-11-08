@@ -1,26 +1,20 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import type { Agent, Preset, Project, ProviderProfile } from '../../api/types'
+import type { Project, ProviderProfile } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatNumber } from '../../lib/format'
 import { FolderIcon, GlobeIcon } from '../ui/Icons'
-import { AgentChips } from './AgentChips'
 
 interface ProjectCardProps {
   project: Project
-  presets: Preset[]
-  agents: Agent[]
   providerProfiles: ProviderProfile[]
 }
 
 export function ProjectCard({
   project,
-  presets,
-  agents,
   providerProfiles,
 }: ProjectCardProps): JSX.Element {
   const { t } = useTranslation()
-  const preset = presets.find((item) => item.key === project.preset_key)
   const provider = providerProfiles.find((item) => item.id === project.provider_profile_id)
 
   return (
@@ -56,9 +50,6 @@ export function ProjectCard({
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold text-content">{project.name}</h2>
-          <p className="mt-0.5 truncate text-[11px] text-content-muted">
-            {preset?.name ?? project.preset_key}
-          </p>
           <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-elevated/[0.06] px-1.5 py-0.5 text-[10px] text-content-muted">
             <GlobeIcon className="h-3 w-3 shrink-0" />
             <span className="truncate">{provider?.name ?? t('project.apiDefault')}</span>
@@ -75,15 +66,6 @@ export function ProjectCard({
       {project.description ? (
         <p className="mt-3 line-clamp-2 text-sm leading-6 text-content-muted">{project.description}</p>
       ) : null}
-
-      <div className="mt-auto pt-4">
-        <AgentChips
-          agentKeys={project.agent_keys}
-          agents={agents}
-          max={4}
-          showDefault={false}
-        />
-      </div>
     </Link>
   )
 }

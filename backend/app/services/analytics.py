@@ -352,7 +352,7 @@ async def get_analytics(
         )
         for entry in presets.values()
     ]
-    preset_list.sort(key=lambda p: (-p.cost_rub, p.preset_key))
+    preset_list.sort(key=lambda p: (-p.cost_rub, p.preset_key or ""))
 
     model_list = [
         AnalyticsModel(**entry)

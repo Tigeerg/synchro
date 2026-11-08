@@ -524,18 +524,23 @@ async def test_thematic_chat_can_select_profile(client: httpx.AsyncClient, owner
     assert body["model"] == "model-a"
 
 
-async def test_create_project_chat_rejects_profile(client: httpx.AsyncClient, owner: dict) -> None:
+async def test_project_chat_uses_payload_profile(client: httpx.AsyncClient, owner: dict) -> None:
     profile = await create_mock_profile(
         client, owner["headers"], name="Standalone", models=["model-a"]
     )
     project = await create_project(client, owner["headers"])
 
+    # A project is a folder; the chat keeps its own (payload) provider snapshot.
     response = await client.post(
         "/api/v1/conversations",
         json={"project_id": project["id"], "provider_profile_id": profile["id"]},
         headers=owner["headers"],
     )
-    assert response.status_code == 422
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["project_id"] == project["id"]
+    assert body["provider_profile_id"] == profile["id"]
+    assert body["model"] == "model-a"
 
 
 async def test_create_with_foreign_profile_is_rejected(

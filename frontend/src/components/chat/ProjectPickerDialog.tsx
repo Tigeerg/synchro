@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { conversationsApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
-import type { Agent, Conversation, Project } from '../../api/types'
+import type { Conversation, Project } from '../../api/types'
 import { Button } from '../ui/Button'
 import { AlertIcon } from '../ui/Icons'
 import { controlClassName } from '../ui/Input'
@@ -13,7 +13,6 @@ interface ProjectPickerDialogProps {
   open: boolean
   conversation: Conversation
   projects: Project[]
-  agents: Agent[]
   onClose: () => void
   onSaved: (conversation: Conversation) => void
 }
@@ -22,13 +21,11 @@ export function ProjectPickerDialog({
   open,
   conversation,
   projects,
-  agents,
   onClose,
   onSaved,
 }: ProjectPickerDialogProps): JSX.Element {
   const { t } = useTranslation()
   const [projectId, setProjectId] = useState('')
-  const [agentKey, setAgentKey] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -42,20 +39,9 @@ export function ProjectPickerDialog({
       return
     }
     setProjectId(conversation.project_id ?? '')
-    setAgentKey(conversation.agent_key ?? '')
     setSubmitting(false)
     setError(null)
-  }, [conversation.agent_key, conversation.project_id, open])
-
-  useEffect(() => {
-    if (!selected) {
-      setAgentKey('')
-      return
-    }
-    setAgentKey((current) =>
-      selected.agent_keys.includes(current) ? current : selected.default_agent_key,
-    )
-  }, [selected])
+  }, [conversation.project_id, open])
 
   async function handleSubmit(): Promise<void> {
     if (submitting) {
@@ -64,11 +50,9 @@ export function ProjectPickerDialog({
     setSubmitting(true)
     setError(null)
     try {
-      const payload = {
+      const updated = await conversationsApi.update(conversation.id, {
         project_id: projectId || null,
-        ...(projectId && agentKey ? { agent_key: agentKey } : {}),
-      }
-      const updated = await conversationsApi.update(conversation.id, payload)
+      })
       onSaved(updated)
       onClose()
     } catch (caught) {
@@ -131,32 +115,10 @@ export function ProjectPickerDialog({
                   </option>
                 ))}
               </select>
+              {selected ? (
+                <p className="text-xs leading-5 text-content-muted">{t('chat.projectPickHint')}</p>
+              ) : null}
             </div>
-
-            {selected ? (
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="chat-project-role"
-                  className="block text-sm font-medium text-content"
-                >
-                  {t('chat.projectRoleLabel')}
-                </label>
-                <select
-                  id="chat-project-role"
-                  value={agentKey}
-                  onChange={(event) => setAgentKey(event.target.value)}
-                  className={controlClassName}
-                  disabled={submitting}
-                >
-                  {selected.agent_keys.map((key) => (
-                    <option key={key} value={key}>
-                      {agents.find((agent) => agent.key === key)?.name ?? key}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-xs leading-5 text-content-muted">{t('chat.projectRoleHint')}</p>
-              </div>
-            ) : null}
           </>
         )}
 

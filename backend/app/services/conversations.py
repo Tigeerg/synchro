@@ -142,29 +142,16 @@ async def create_conversation(
     session: AsyncSession, settings: Settings, user: User, payload: ConversationCreate
 ) -> ConversationRead:
     project: Project | None = None
+    if payload.project_id is not None:
+        project = await get_owned_project(session, user, payload.project_id)
+
+    # Source of preset/role/prompt/model is the chat payload; a project is only
+    # a grouping (a folder), so nothing is inherited from it here.
     preset_key: str | None = None
     agent_key = payload.agent_key
     system_prompt = payload.system_prompt
-    profile = None
-    if payload.project_id is not None:
-        if payload.preset_key is not None:
-            # A project chat always takes its preset from the project.
-            raise ValidationError("preset_key cannot be combined with project_id")
-        if payload.provider_profile_id is not None:
-            # A project chat always takes its provider from the project.
-            raise ValidationError("provider_profile_id cannot be combined with project_id")
-        project = await get_owned_project(session, user, payload.project_id)
-        if agent_key is None:
-            agent_key = project.default_agent_key
-        elif agent_key not in project.agent_keys:
-            raise ValidationError(f"agent is not available in this project: {agent_key}")
-        # Project chats always run on the preset + role prompt. A custom
-        # system prompt would silently bypass the project rules.
-        system_prompt = compose_project_prompt(project, agent_key)
-        # Snapshot the project's active provider into the chat. A later project
-        # switch must not change how this conversation behaves.
-        profile = await resolve_project_profile(session, user, project)
-    elif payload.preset_key is not None:
+
+    if payload.preset_key is not None:
         preset = get_preset(payload.preset_key)
         if preset is None:
             raise ValidationError(f"unknown preset key: {payload.preset_key}")
@@ -176,28 +163,28 @@ async def create_conversation(
         agent = get_agent(agent_key)
         if agent is None:
             raise ValidationError(f"unknown agent key: {agent_key}")
-        # A thematic chat is bound to the preset + role prompt. Any explicit
-        # agent from the catalog is allowed, including roles the preset does
-        # not list by default. A client system prompt is ignored so it cannot
-        # bypass the preset instructions.
+        # A preset chat is bound to the preset + role prompt. A client system
+        # prompt is ignored so it cannot bypass the preset instructions.
         system_prompt = build_system_prompt(preset, agent)
     elif agent_key is not None:
-        raise ValidationError("agent_key requires project_id or preset_key")
+        raise ValidationError("agent_key requires preset_key")
 
-    if project is None and payload.provider_profile_id is not None:
-        # A standalone chat may pick its own API provider. Disabled or foreign
-        # profiles are refused instead of silently falling back.
+    # Provider: an explicit chat profile wins; otherwise inherit the project's
+    # provider (infrastructure); otherwise the user default / global resolution.
+    profile = None
+    if payload.provider_profile_id is not None:
         profile = await find_profile(
             session, user.id, payload.provider_profile_id, enabled_only=True
         )
         if profile is None:
             raise ValidationError("provider profile is not available")
+    elif project is not None:
+        profile = await resolve_project_profile(session, user, project)
 
     default_model = profile.default_model if profile is not None else settings.default_model
-    role_model = dict(project.agent_models or {}).get(agent_key) if project is not None else None
     model = validate_model(
         settings,
-        payload.model or role_model or default_model,
+        payload.model or default_model,
         list(profile.models) if profile is not None else None,
     )
 
@@ -306,22 +293,27 @@ async def update_conversation(
             if conversation.mode == CONVERSATION_MODE_FLOW:
                 raise ConflictError("Flow chat cannot be moved to a project")
             new_project = await get_owned_project(session, user, target_project_id)
-            requested_agent = data.get("agent_key")
-            agent_key = requested_agent or conversation.agent_key
-            if not agent_key or agent_key not in new_project.agent_keys:
-                agent_key = new_project.default_agent_key
             new_profile = await resolve_project_profile(session, user, new_project)
             data["project_id"] = new_project.id
             data["preset_key"] = None
-            data["agent_key"] = agent_key
-            data["system_prompt"] = compose_project_prompt(new_project, agent_key)
             data["provider_profile_id"] = new_profile.id if new_profile is not None else None
-            if "model" not in data:
-                role_model = dict(new_project.agent_models or {}).get(agent_key)
-                if role_model is not None:
-                    data["model"] = role_model
-                elif new_profile is not None and conversation.model not in new_profile.models:
-                    data["model"] = new_profile.default_model
+            if new_project.preset_key is None:
+                # A folder project has no roles; the chat stays a plain assistant.
+                data["agent_key"] = None
+                data["system_prompt"] = None
+            else:
+                requested_agent = data.get("agent_key")
+                agent_key = requested_agent or conversation.agent_key
+                if not agent_key or agent_key not in new_project.agent_keys:
+                    agent_key = new_project.default_agent_key
+                data["agent_key"] = agent_key
+                data["system_prompt"] = compose_project_prompt(new_project, agent_key)
+                if "model" not in data:
+                    role_model = dict(new_project.agent_models or {}).get(agent_key)
+                    if role_model is not None:
+                        data["model"] = role_model
+                    elif new_profile is not None and conversation.model not in new_profile.models:
+                        data["model"] = new_profile.default_model
 
     if provider_changed:
         if conversation.project_id is not None:

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { conversationsApi, projectsApi } from '../api/endpoints'
@@ -38,7 +38,6 @@ export function ProjectPage(): JSX.Element {
   } = useWorkspace()
   const { project, loading, error, reload, apply } = useProject(projectId)
   const conversations = useConversations({ ...EMPTY_FILTERS, projectId: projectId ?? '' })
-  const [agentKey, setAgentKey] = useState('')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
@@ -46,12 +45,6 @@ export function ProjectPage(): JSX.Element {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (project) {
-      setAgentKey(project.default_agent_key)
-    }
-  }, [project])
 
   async function handleCreateConversation(): Promise<void> {
     if (!project || creating) {
@@ -64,7 +57,6 @@ export function ProjectPage(): JSX.Element {
       const created = await conversationsApi.create({
         ...(model ? { model } : {}),
         project_id: project.id,
-        ...(agentKey ? { agent_key: agentKey } : {}),
       })
       await Promise.allSettled([conversations.refresh(), refreshConversations()])
       setCreating(false)
@@ -145,12 +137,9 @@ export function ProjectPage(): JSX.Element {
           <ProjectOverview project={project} onEdit={() => setEditOpen(true)} />
 
           <ProjectConversationsSection
-            project={project}
             conversations={conversations}
-            agentKey={agentKey}
             creating={creating}
             createError={createError}
-            onAgentKeyChange={setAgentKey}
             onCreate={() => void handleCreateConversation()}
             onAddExisting={() => setAddChatsOpen(true)}
           />

@@ -130,7 +130,7 @@ export function PromoteToProjectDialog({
   }, [open, projectId])
 
   const canSubmit =
-    !submitting && Boolean(projectId) && Boolean(detail) && isPromoteReady(projectId, agentKey)
+    !submitting && Boolean(projectId) && Boolean(detail) && isPromoteReady(projectId)
 
   async function handleSubmit(): Promise<void> {
     if (!canSubmit) {

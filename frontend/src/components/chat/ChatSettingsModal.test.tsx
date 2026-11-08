@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Conversation, Model } from '../../api/types'
+import type { Agent, Conversation, Model } from '../../api/types'
 import i18n from '../../i18n'
 import { pickBestVoice, readVoiceSettings } from '../../lib/voiceSettings'
 import { ChatSettingsModal } from './ChatSettingsModal'
@@ -55,6 +55,7 @@ describe('ChatSettingsModal flow mode', () => {
         modelsLoading={false}
         providerProfiles={[]}
         preset={null}
+        presets={[]}
         projectAgents={[]}
         catalogAgents={[]}
         streaming={false}
@@ -79,7 +80,7 @@ describe('ChatSettingsModal flow mode', () => {
   })
 
   it('shows the role and pin blocks in regular chat mode', () => {
-    const { getByText } = render(
+    const { getByText, getByLabelText } = render(
       <ChatSettingsModal
         open
         onClose={() => {}}
@@ -88,6 +89,7 @@ describe('ChatSettingsModal flow mode', () => {
         modelsLoading={false}
         providerProfiles={[]}
         preset={null}
+        presets={[]}
         projectAgents={[]}
         catalogAgents={[]}
         streaming={false}
@@ -99,7 +101,7 @@ describe('ChatSettingsModal flow mode', () => {
       />,
     )
 
-    expect(getByText('Conversation role')).toBeDefined()
+    expect(getByLabelText(i18n.t('chat.presetLabel'))).toBeDefined()
     expect(getByText('Pinned and archived')).toBeDefined()
   })
 })
@@ -124,6 +126,7 @@ describe('ChatSettingsModal session compression', () => {
         modelsLoading={false}
         providerProfiles={[]}
         preset={null}
+        presets={[]}
         projectAgents={[]}
         catalogAgents={[]}
         streaming={streaming}
@@ -205,6 +208,7 @@ describe('ChatSettingsModal flow style and voice', () => {
         modelsLoading={false}
         providerProfiles={[]}
         preset={null}
+        presets={[]}
         projectAgents={[]}
         catalogAgents={[]}
         streaming={false}
@@ -255,5 +259,144 @@ describe('ChatSettingsModal flow style and voice', () => {
     ).map((option) => option.value)
     expect(options).toContain('ru-1')
     expect(options).not.toContain('en-1')
+  })
+})
+
+describe('ChatSettingsModal preset selection', () => {
+  const presetA = {
+    key: 'pA',
+    name: 'Preset A',
+    description: '',
+    instructions: '',
+    default_agent_keys: ['agent-1'],
+  }
+  const presetB = {
+    key: 'pB',
+    name: 'Preset B',
+    description: '',
+    instructions: '',
+    default_agent_keys: ['agent-2'],
+  }
+  const presetAgents: Agent[] = [
+    { key: 'agent-1', name: 'Agent 1', description: '', model_tier: 'reasoning', skills: [] },
+    { key: 'agent-2', name: 'Agent 2', description: '', model_tier: 'reasoning', skills: [] },
+  ]
+
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('patches preset_key when a new preset is chosen', async () => {
+    const onPatch = vi.fn(async () => true)
+    const view = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', agent_key: null })}
+        models={[model]}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={null}
+        presets={[presetA]}
+        projectAgents={[]}
+        catalogAgents={presetAgents}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={onPatch}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    fireEvent.change(view.getByLabelText(i18n.t('chat.presetLabel')), {
+      target: { value: 'pA' },
+    })
+    await waitFor(() => expect(onPatch).toHaveBeenCalledWith({ preset_key: 'pA', agent_key: null }))
+  })
+
+  it('resets an incompatible agent_key when the preset changes', async () => {
+    const onPatch = vi.fn(async () => true)
+    const view = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', preset_key: 'pB', agent_key: 'agent-other' })}
+        models={[model]}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={presetB}
+        presets={[presetB, presetA]}
+        projectAgents={[]}
+        catalogAgents={presetAgents}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={onPatch}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    fireEvent.change(view.getByLabelText(i18n.t('chat.presetLabel')), {
+      target: { value: 'pA' },
+    })
+    await waitFor(() =>
+      expect(onPatch).toHaveBeenCalledWith({ preset_key: 'pA', agent_key: null }),
+    )
+  })
+
+  it('patches agent_key when a role within the preset is chosen', async () => {
+    const onPatch = vi.fn(async () => true)
+    const view = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', preset_key: 'pA', agent_key: null })}
+        models={[model]}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={presetA}
+        presets={[presetA]}
+        projectAgents={[]}
+        catalogAgents={presetAgents}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={onPatch}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    fireEvent.change(view.getByLabelText(i18n.t('chat.agentLabel')), {
+      target: { value: 'agent-1' },
+    })
+    await waitFor(() => expect(onPatch).toHaveBeenCalledWith({ agent_key: 'agent-1' }))
+  })
+
+  it('clears the preset (preset_key null) when “no preset” is selected', async () => {
+    const onPatch = vi.fn(async () => true)
+    const view = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', preset_key: 'pA', agent_key: 'agent-1' })}
+        models={[model]}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={presetA}
+        presets={[presetA]}
+        projectAgents={[]}
+        catalogAgents={presetAgents}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={onPatch}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    fireEvent.change(view.getByLabelText(i18n.t('chat.presetLabel')), {
+      target: { value: '' },
+    })
+    await waitFor(() => expect(onPatch).toHaveBeenCalledWith({ preset_key: null }))
   })
 })

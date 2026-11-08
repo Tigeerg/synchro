@@ -31,8 +31,10 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_system: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
-    preset_key: Mapped[str] = mapped_column(String(64), nullable=False)
-    default_agent_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    # A project is a folder/group of chats; its preset/role are configured per
+    # chat. A project without a preset has no roles (agent_keys == []).
+    preset_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    default_agent_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Free-form project rules injected into a project chat's system context
     # (Step 2.7.2). Owned by the user through the project row.
     instructions: Mapped[str | None] = mapped_column(Text, nullable=True)

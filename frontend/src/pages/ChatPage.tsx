@@ -819,7 +819,6 @@ export function ChatPage(): JSX.Element {
           open={projectOpen}
           conversation={conversation}
           projects={projects}
-          agents={catalogAgents}
           onClose={() => setProjectOpen(false)}
           onSaved={(updated) => {
             apply(updated)
@@ -837,6 +836,7 @@ export function ChatPage(): JSX.Element {
         modelsLoading={chatProvider ? false : modelsLoading}
         providerProfiles={providerProfiles}
         preset={chatPreset ?? null}
+        presets={presets}
         projectAgents={projectState.project?.agents ?? []}
         catalogAgents={catalogAgents}
         streaming={stream.streaming}

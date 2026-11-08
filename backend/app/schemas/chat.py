@@ -76,12 +76,13 @@ class ConversationCreate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     model: str | None = Field(default=None, max_length=120)
     system_prompt: str | None = Field(default=None, max_length=20_000)
+    # A project is a folder of chats; preset/role live on the chat itself, so
+    # preset_key/agent_key are valid with or without project_id.
     project_id: uuid.UUID | None = None
     agent_key: str | None = Field(default=None, max_length=64)
-    # Only valid without project_id: creates a standalone thematic chat.
     preset_key: str | None = Field(default=None, max_length=64)
-    # Only valid without project_id: a chat-level API snapshot. Project chats
-    # always inherit the project's provider.
+    # Chat-level API snapshot; without it the chat inherits the project's
+    # provider, else the user default / global provider.
     provider_profile_id: uuid.UUID | None = None
 
 

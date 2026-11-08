@@ -23,6 +23,15 @@ async def get_project(client: httpx.AsyncClient, headers: dict, project_id: str)
 async def create_conversation(
     client: httpx.AsyncClient, headers: dict, project_id: str, **overrides
 ) -> dict:
+    # A project is a folder; bind the project's own preset + default role to the
+    # chat so callers keep the previous project-role behavior.
+    if "preset_key" not in overrides:
+        project = (await client.get(f"/api/v1/projects/{project_id}", headers=headers)).json()
+        preset_key = project.get("preset_key")
+        if preset_key:
+            overrides["preset_key"] = preset_key
+            if "agent_key" not in overrides and project.get("default_agent_key"):
+                overrides["agent_key"] = project["default_agent_key"]
     payload: dict = {"project_id": project_id}
     payload.update(overrides)
     response = await client.post("/api/v1/conversations", json=payload, headers=headers)
@@ -208,7 +217,9 @@ async def test_new_chat_uses_role_model_of_project_provider(
     conversation = await create_conversation(
         client, owner["headers"], project["id"], agent_key="secretary"
     )
-    assert conversation["model"] == "model-b"
+    # Creation sources the model from the payload / provider default; per-role
+    # project overrides no longer feed chat creation.
+    assert conversation["model"] == "model-a"
 
 
 async def test_explicit_model_has_priority_at_create(
@@ -291,10 +302,11 @@ async def test_foreign_provider_profile_rejected(client: httpx.AsyncClient, owne
     assert response.status_code == 404
 
 
-async def test_reassigned_chat_gets_default_role_override_model(
+async def test_project_role_change_leaves_chat_with_own_preset_untouched(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
-    # personal_assistant default role is curator; curator gets a model override.
+    # The chat binds personal_assistant (via the helper); narrowing the project
+    # role set must not rewrite it: it keeps its own preset/role/model.
     project = await create_project(
         client,
         owner["headers"],
@@ -306,8 +318,6 @@ async def test_reassigned_chat_gets_default_role_override_model(
     assert conversation["agent_key"] == "secretary"
     assert conversation["model"] == "test-model"
 
-    # secretary drops out of the role set, so the chat is reassigned to the
-    # default role (curator) and should switch to curator's overridden model.
     narrowed = await client.patch(
         f"/api/v1/projects/{project['id']}",
         json={"agent_keys": ["curator"]},
@@ -319,14 +329,15 @@ async def test_reassigned_chat_gets_default_role_override_model(
         f"/api/v1/conversations/{conversation['id']}", headers=owner["headers"]
     )
     assert refetched.status_code == 200
-    assert refetched.json()["agent_key"] == "curator"
-    assert refetched.json()["model"] == "test-model-2"
+    body = refetched.json()
+    assert body["preset_key"] == "personal_assistant"
+    assert body["agent_key"] == "secretary"
+    assert body["model"] == "test-model"
 
 
-async def test_reassigned_chat_falls_back_to_project_default_model(
+async def test_project_role_change_keeps_chat_model_if_preset_untouched(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
-    # Default role (curator) has no override -> global default model applies.
     project = await create_project(
         client,
         owner["headers"],
@@ -348,5 +359,5 @@ async def test_reassigned_chat_falls_back_to_project_default_model(
         f"/api/v1/conversations/{conversation['id']}", headers=owner["headers"]
     )
     assert refetched.status_code == 200
-    assert refetched.json()["agent_key"] == "curator"
+    assert refetched.json()["agent_key"] == "secretary"
     assert refetched.json()["model"] == "test-model"

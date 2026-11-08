@@ -8,6 +8,7 @@ import { cn } from '../../lib/cn'
 import { formatNumber, formatRub } from '../../lib/format'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
+import { ResetPasswordDialog } from './ResetPasswordDialog'
 
 /**
  * Parse a monthly-limit input: empty means "no limit" (null), a non-negative
@@ -60,6 +61,7 @@ function QuotaRow({ quota, saving, onSave }: QuotaRowProps): JSX.Element {
   const { t } = useTranslation()
   const [editing, setEditing] = useState(false)
   const [savedFlash, setSavedFlash] = useState(false)
+  const [resetOpen, setResetOpen] = useState(false)
   const [tokenInput, setTokenInput] = useState('')
   const [costInput, setCostInput] = useState('')
   const [tokenError, setTokenError] = useState(false)
@@ -237,6 +239,23 @@ function QuotaRow({ quota, saving, onSave }: QuotaRowProps): JSX.Element {
           {t('admin.quotas.edit')}
         </Button>
       )}
+      <ResetPasswordDialog
+        open={resetOpen}
+        onClose={() => setResetOpen(false)}
+        userId={quota.user_id}
+        email={quota.email}
+      />
+      {!editing ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setResetOpen(true)}
+          className="shrink-0 self-start"
+          aria-label={t('admin.resetPassword.labelAria', { email: quota.email })}
+        >
+          {t('admin.resetPassword.label')}
+        </Button>
+      ) : null}
     </div>
   )
 }

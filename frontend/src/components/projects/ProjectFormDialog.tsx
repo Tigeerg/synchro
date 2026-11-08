@@ -9,7 +9,6 @@ import type {
   ProjectCreate,
   ProjectDetail,
   ProjectMode,
-  ProjectUpdate,
   ProviderProfile,
 } from '../../api/types'
 import { cn } from '../../lib/cn'
@@ -17,25 +16,17 @@ import {
   MAX_PROJECT_INSTRUCTIONS,
   PROJECT_COLORS,
 } from '../../lib/constants'
-import {
-  compactAgentModels,
-  pruneAgentModelsByAvailable,
-  pruneAgentModelsByRoles,
-  roleModelOptions,
-} from '../../lib/projectModels'
-import { agentName, presetAgentSelection } from '../../lib/projects'
 import { selectableProviderProfiles } from '../../lib/providers'
 import { Button } from '../ui/Button'
 import { controlClassName, Input, Textarea } from '../ui/Input'
 import { Modal } from '../ui/Modal'
-import { ProjectAgentPicker } from './ProjectAgentPicker'
 
 interface ProjectFormDialogProps {
   open: boolean
   presets: Preset[]
   agents: Agent[]
   providerProfiles: ProviderProfile[]
-  /** Global server models, used as the role-model fallback when no API profile is selected. */
+  /** Global server models, used only when a matching API profile would need a role-model fallback. */
   models: Model[]
   project?: ProjectDetail | null
   onClose: () => void
@@ -44,10 +35,10 @@ interface ProjectFormDialogProps {
 
 export function ProjectFormDialog({
   open,
-  presets,
-  agents,
+  presets: _presets,
+  agents: _agents,
   providerProfiles,
-  models,
+  models: _models,
   project = null,
   onClose,
   onSaved,
@@ -58,13 +49,9 @@ export function ProjectFormDialog({
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [instructions, setInstructions] = useState('')
-  const [presetKey, setPresetKey] = useState('')
-  const [selectedAgentKeys, setSelectedAgentKeys] = useState<string[]>([])
-  const [defaultAgentKey, setDefaultAgentKey] = useState('')
   const [providerProfileId, setProviderProfileId] = useState('')
   const [mode, setMode] = useState<ProjectMode>('files')
   const [color, setColor] = useState<string | null>(null)
-  const [agentModels, setAgentModels] = useState<Record<string, string>>({})
   const [nameError, setNameError] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -78,74 +65,26 @@ export function ProjectFormDialog({
       setName(project.name)
       setDescription(project.description ?? '')
       setInstructions(project.instructions ?? '')
-      setPresetKey(project.preset_key)
-      setSelectedAgentKeys(project.agent_keys)
-      setDefaultAgentKey(project.default_agent_key)
       setProviderProfileId(project.provider_profile_id ?? '')
       setMode(project.mode ?? 'files')
       setColor(project.color ?? null)
-      setAgentModels(
-        pruneAgentModelsByAvailable(
-          project.agent_models ?? {},
-          roleModelOptions(project.provider_profile_id ?? '', providerProfiles, models),
-        ),
-      )
     } else {
-      const preset = presets[0]
-      const selection = presetAgentSelection(preset)
       setName('')
       setDescription('')
       setInstructions('')
-      setPresetKey(preset?.key ?? '')
-      setSelectedAgentKeys(selection.agentKeys)
-      setDefaultAgentKey(selection.defaultAgentKey)
       setProviderProfileId('')
       setMode('files')
       setColor(null)
-      setAgentModels({})
     }
     setNameError(false)
     setFormError(null)
     setSubmitError(null)
     setSubmitting(false)
-  }, [open, presets, project])
-
-  function handlePresetChange(key: string): void {
-    const preset = presets.find((item) => item.key === key)
-    const selection = presetAgentSelection(preset)
-    setPresetKey(key)
-    setSelectedAgentKeys(selection.agentKeys)
-    setDefaultAgentKey(selection.defaultAgentKey)
-    setAgentModels((current) => pruneAgentModelsByRoles(current, selection.agentKeys))
-    setFormError(null)
-  }
+  }, [open, project])
 
   function handleProviderChange(id: string): void {
     setProviderProfileId(id)
-    setAgentModels((current) =>
-      pruneAgentModelsByAvailable(current, roleModelOptions(id, providerProfiles, models)),
-    )
     setFormError(null)
-  }
-
-  function handleRoleModelChange(key: string, model: string): void {
-    setAgentModels((current) => ({ ...current, [key]: model }))
-  }
-
-  function toggleAgent(key: string): void {
-    if (selectedAgentKeys.includes(key)) {
-      if (selectedAgentKeys.length === 1) {
-        return
-      }
-      const next = selectedAgentKeys.filter((item) => item !== key)
-      setSelectedAgentKeys(next)
-      setAgentModels((current) => pruneAgentModelsByRoles(current, next))
-      if (defaultAgentKey === key) {
-        setDefaultAgentKey(next[0] ?? '')
-      }
-      return
-    }
-    setSelectedAgentKeys([...selectedAgentKeys, key])
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -156,10 +95,6 @@ export function ProjectFormDialog({
       setFormError(null)
       return
     }
-    if (!presetKey || selectedAgentKeys.length === 0) {
-      setFormError(t('projects.create.agentsRequired'))
-      return
-    }
     setNameError(false)
     setFormError(null)
     setSubmitError(null)
@@ -168,17 +103,14 @@ export function ProjectFormDialog({
       name: trimmedName,
       description: description.trim() ? description.trim() : null,
       instructions: instructions.trim() ? instructions.trim() : null,
-      preset_key: presetKey,
-      agent_keys: selectedAgentKeys,
-      default_agent_key: defaultAgentKey || selectedAgentKeys[0],
+      preset_key: null,
       provider_profile_id: providerProfileId || null,
       mode,
       color: color ?? null,
-      agent_models: compactAgentModels(agentModels),
     }
     try {
       const saved = project
-        ? await projectsApi.update(project.id, payload as ProjectUpdate)
+        ? await projectsApi.update(project.id, payload)
         : await projectsApi.create(payload)
       onSaved(saved)
       onClose()
@@ -189,8 +121,7 @@ export function ProjectFormDialog({
     }
   }
 
-  const canSubmit =
-    !submitting && name.trim().length > 0 && Boolean(presetKey) && selectedAgentKeys.length > 0
+  const canSubmit = !submitting && name.trim().length > 0
   const selectableProviders = selectableProviderProfiles(
     providerProfiles,
     project?.provider_profile_id,
@@ -318,25 +249,6 @@ export function ProjectFormDialog({
         </fieldset>
 
         <div className="space-y-1.5">
-          <label htmlFor={`${formId}-preset`} className="block text-sm font-medium text-content">
-            {t('projects.create.presetLabel')}
-          </label>
-          <select
-            id={`${formId}-preset`}
-            value={presetKey}
-            onChange={(event) => handlePresetChange(event.target.value)}
-            className={cn(controlClassName, 'h-11 py-0')}
-          >
-            {presets.map((preset) => (
-              <option key={preset.key} value={preset.key}>
-                {preset.name}
-              </option>
-            ))}
-          </select>
-          <p className="text-xs text-content-muted">{t('projects.create.presetHint')}</p>
-        </div>
-
-        <div className="space-y-1.5">
           <label
             htmlFor={`${formId}-provider`}
             className="block text-sm font-medium text-content"
@@ -377,55 +289,6 @@ export function ProjectFormDialog({
           </select>
           <p className="text-xs text-content-muted">{t('projects.create.modeHint')}</p>
         </div>
-
-        <ProjectAgentPicker
-          agents={agents}
-          selectedAgentKeys={selectedAgentKeys}
-          defaultAgentKey={defaultAgentKey}
-          idPrefix={formId}
-          onToggle={toggleAgent}
-          onDefaultChange={setDefaultAgentKey}
-        />
-
-        <fieldset className="space-y-1.5">
-          <legend className="text-sm font-medium text-content">
-            {t('projects.create.roleModelsLabel')}
-          </legend>
-          <p className="text-xs text-content-muted">{t('projects.create.roleModelsHint')}</p>
-          <div className="grid max-h-64 gap-1.5 overflow-y-auto rounded-xl border border-line bg-app/40 p-2">
-            {selectedAgentKeys.map((key) => {
-              const selectId = `${formId}-role-model-${key}`
-              return (
-                <div key={key} className="flex flex-col gap-1 sm:flex-row sm:items-center">
-                  <label
-                    htmlFor={selectId}
-                    className="min-w-0 flex-1 truncate text-sm text-content-muted"
-                  >
-                    {agentName(agents, key)}
-                  </label>
-                  <select
-                    id={selectId}
-                    value={agentModels[key] ?? ''}
-                    onChange={(event) => handleRoleModelChange(key, event.target.value)}
-                    className={cn(controlClassName, 'h-9 py-0 text-sm')}
-                  >
-                    <option value="">{t('projects.create.roleModelAsDefault')}</option>
-                    {roleModelOptions(providerProfileId, providerProfiles, models).map(
-                      (model) => (
-                        <option key={model} value={model}>
-                          {model}
-                        </option>
-                      ),
-                    )}
-                  </select>
-                </div>
-              )
-            })}
-          </div>
-          {!providerProfileId ? (
-            <p className="text-xs text-content-muted">{t('projects.create.roleModelsNoProvider')}</p>
-          ) : null}
-        </fieldset>
 
         {formError ? (
           <p role="alert" className="text-sm text-red-300">

@@ -65,9 +65,12 @@ describe('defaultPromoteAgentKey', () => {
 })
 
 describe('isPromoteReady', () => {
-  it('requires both a project and a role', () => {
-    expect(isPromoteReady('project-1', 'curator')).toBe(true)
-    expect(isPromoteReady('', 'curator')).toBe(false)
-    expect(isPromoteReady('project-1', '')).toBe(false)
+  it('requires a target project to promote', () => {
+    expect(isPromoteReady('project-1')).toBe(true)
+    expect(isPromoteReady('')).toBe(false)
+  })
+
+  it('does not require a role: projects without roles promote without one', () => {
+    expect(isPromoteReady('project-1')).toBe(true)
   })
 })

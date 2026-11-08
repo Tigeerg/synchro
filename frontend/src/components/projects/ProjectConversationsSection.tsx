@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next'
-import type { ProjectDetail } from '../../api/types'
 import type { ConversationsState } from '../../hooks/useConversations'
 import { formatNumber } from '../../lib/format'
 import { ConversationItem } from '../chat/ConversationItem'
@@ -9,23 +8,17 @@ import { AlertIcon, PlusIcon } from '../ui/Icons'
 import { Spinner } from '../ui/Spinner'
 
 interface ProjectConversationsSectionProps {
-  project: ProjectDetail
   conversations: ConversationsState
-  agentKey: string
   creating: boolean
   createError: string | null
-  onAgentKeyChange: (key: string) => void
   onCreate: () => void
   onAddExisting: () => void
 }
 
 export function ProjectConversationsSection({
-  project,
   conversations,
-  agentKey,
   creating,
   createError,
-  onAgentKeyChange,
   onCreate,
   onAddExisting,
 }: ProjectConversationsSectionProps): JSX.Element {
@@ -46,23 +39,6 @@ export function ProjectConversationsSection({
       </div>
 
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
-        <div className="space-y-1.5 sm:w-64">
-          <label htmlFor="project-agent-select" className="block text-xs text-content-muted">
-            {t('project.agentLabel')}
-          </label>
-          <select
-            id="project-agent-select"
-            value={agentKey}
-            onChange={(event) => onAgentKeyChange(event.target.value)}
-            className="h-10 w-full rounded-xl border border-line bg-surface/80 px-3 text-sm text-content focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
-          >
-            {project.agents.map((agent) => (
-              <option key={agent.key} value={agent.key}>
-                {agent.name}
-              </option>
-            ))}
-          </select>
-        </div>
         <Button
           variant="primary"
           onClick={onCreate}

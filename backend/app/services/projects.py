@@ -177,6 +177,10 @@ def _detail(
     conversation_count: int,
     provider: ProviderProfileRead | None,
 ) -> ProjectDetail:
+    read = project_to_read(project, conversation_count)
+    if project.preset_key is None:
+        # A folder project has no preset or roles.
+        return ProjectDetail(**read.model_dump(), preset=None, agents=[], provider=provider)
     preset = get_preset(project.preset_key)
     if preset is None:
         raise RuntimeError(
@@ -192,7 +196,7 @@ def _detail(
             )
         agents.append(agent_to_read(agent))
     return ProjectDetail(
-        **project_to_read(project, conversation_count).model_dump(),
+        **read.model_dump(),
         preset=preset_to_read(preset),
         agents=agents,
         provider=provider,
@@ -208,24 +212,33 @@ async def project_detail(session: AsyncSession, project: Project) -> ProjectDeta
 async def create_project(
     session: AsyncSession, user: User, payload: ProjectCreate, settings: Settings
 ) -> ProjectDetail:
-    preset = get_preset(payload.preset_key)
-    if preset is None:
-        raise ValidationError(f"unknown preset key: {payload.preset_key}")
+    # A project without a preset is a plain folder: no roles, no per-role
+    # models. Agent/role payloads are rejected because they need a preset.
+    if payload.preset_key is None:
+        if payload.agent_keys or payload.default_agent_key or payload.agent_models:
+            raise ValidationError("agent keys and per-role models require a preset")
+        keys: list[str] = []
+        default: str | None = None
+        agent_models: dict[str, str] = {}
+    else:
+        preset = get_preset(payload.preset_key)
+        if preset is None:
+            raise ValidationError(f"unknown preset key: {payload.preset_key}")
+        keys, default = _resolve_agent_keys(preset, payload.agent_keys, payload.default_agent_key)
+        profile: ProviderProfile | None = None
+        if payload.provider_profile_id is not None:
+            profile = await get_owned_profile(session, user, payload.provider_profile_id)
+            if not profile.enabled:
+                raise ValidationError("provider profile is disabled")
+        allowed_models = _resolve_allowed_models(profile, settings)
+        agent_models = _validate_agent_models(payload.agent_models, keys, allowed_models)
 
-    keys, default = _resolve_agent_keys(preset, payload.agent_keys, payload.default_agent_key)
-    profile: ProviderProfile | None = None
-    if payload.provider_profile_id is not None:
-        profile = await get_owned_profile(session, user, payload.provider_profile_id)
-        if not profile.enabled:
-            raise ValidationError("provider profile is disabled")
-    allowed_models = _resolve_allowed_models(profile, settings)
-    agent_models = _validate_agent_models(payload.agent_models, keys, allowed_models)
     project = Project(
         user_id=user.id,
         name=payload.name.strip(),
         description=payload.description,
         color=payload.color,
-        preset_key=preset.key,
+        preset_key=payload.preset_key,
         default_agent_key=default,
         agent_keys=keys,
         agent_models=agent_models,
@@ -296,104 +309,118 @@ async def update_project(
         # pick up the project's current profile.
         project.provider_profile_id = provider_profile_id
 
-    preset_changed = data.get("preset_key") is not None and data["preset_key"] != project.preset_key
-    preset = get_preset(project.preset_key)
-    if preset_changed:
-        preset = get_preset(data["preset_key"])
-        if preset is None:
-            raise ValidationError(f"unknown preset key: {data['preset_key']}")
-        project.preset_key = preset.key
-    if preset is None:
-        raise RuntimeError(
-            f"project {project.id} references preset '{project.preset_key}' "
-            "that is missing from the catalog"
-        )
+    # Preset can be cleared (None) or changed to another catalog preset. A
+    # project without a preset is a folder: it has no roles or per-role models.
+    if "preset_key" in data:
+        new_preset_key = data["preset_key"]
+        if new_preset_key is None:
+            preset: Preset | None = None
+            preset_changed = project.preset_key is not None
+            project.preset_key = None
+        else:
+            new_preset = get_preset(new_preset_key)
+            if new_preset is None:
+                raise ValidationError(f"unknown preset key: {new_preset_key}")
+            preset = new_preset
+            preset_changed = preset.key != project.preset_key
+            project.preset_key = preset.key
+    else:
+        preset = get_preset(project.preset_key) if project.preset_key is not None else None
+        preset_changed = False
 
-    if data.get("agent_keys") is not None:
-        keys = _validate_agent_keys(_dedupe(data["agent_keys"]))
-        if not keys:
-            raise ValidationError("agent_keys must contain at least one agent")
-    elif preset_changed:
-        # Switching the preset resets roles to the new preset defaults unless
-        # the caller passes an explicit agent set in the same request.
-        keys = list(preset.default_agent_keys)
+    if preset is None:
+        if data.get("agent_keys") or data.get("default_agent_key") or data.get("agent_models"):
+            raise ValidationError("agent keys and per-role models require a preset")
+        project.agent_keys = []
+        project.default_agent_key = None
+        project.agent_models = {}
+        # Chats carry their own preset/role; clearing the project preset does
+        # not rewrite their prompts.
     else:
-        keys = list(project.agent_keys)
-    if data.get("default_agent_key") is not None:
-        default = data["default_agent_key"].strip()
-        if get_agent(default) is None:
-            raise ValidationError(f"unknown agent key: {default}")
-        if default not in keys:
-            keys.append(default)
-    elif preset_changed:
-        preferred = preset.default_agent_keys[0]
-        default = preferred if preferred in keys else keys[0]
-    else:
-        default = project.default_agent_key
-        if default not in keys:
+        if data.get("agent_keys") is not None:
+            keys = _validate_agent_keys(_dedupe(data["agent_keys"]))
+            if not keys:
+                raise ValidationError("agent_keys must contain at least one agent")
+        elif preset_changed:
+            # Switching the preset resets roles to the new preset defaults unless
+            # the caller passes an explicit agent set in the same request.
+            keys = list(preset.default_agent_keys)
+        else:
+            keys = list(project.agent_keys)
+        if data.get("default_agent_key") is not None:
+            default = data["default_agent_key"].strip()
+            if get_agent(default) is None:
+                raise ValidationError(f"unknown agent key: {default}")
+            if default not in keys:
+                keys.append(default)
+        elif preset_changed:
             preferred = preset.default_agent_keys[0]
             default = preferred if preferred in keys else keys[0]
-
-    project.agent_keys = keys
-    project.default_agent_key = default
-
-    # agent_models keys must stay inside agent_keys and models within the chosen
-    # provider (or the global list when no provider is selected). An explicit
-    # payload is validated strictly; a preset/roles/provider change re-filters
-    # stale entries silently.
-    provider_change = (
-        data.get("agent_keys") is not None or preset_changed or "provider_profile_id" in data
-    )
-    if not provider_change and "agent_models" not in data:
-        pass
-    else:
-        profile = await find_profile(session, user.id, project.provider_profile_id)
-        allowed_models = _resolve_allowed_models(profile, settings)
-        if "agent_models" in data:
-            project.agent_models = _validate_agent_models(
-                data["agent_models"], keys, allowed_models
-            )
         else:
-            project.agent_models = _filter_agent_models(
-                dict(project.agent_models or {}), keys, allowed_models
-            )
+            default = project.default_agent_key
+            if default is None or default not in keys:
+                preferred = preset.default_agent_keys[0]
+                default = preferred if preferred in keys else keys[0]
 
-    # A preset or role-set change must not leave existing project chats on a
-    # stale prompt or on a role the project no longer offers.
-    if preset_changed or data.get("agent_keys") is not None:
-        # Model fallback when a chat is reassigned to another role: the role's
-        # override wins; otherwise fall back to the project provider default.
-        project_profile = await find_profile(session, user.id, project.provider_profile_id)
-        model_allowed = _resolve_allowed_models(project_profile, settings)
-        model_fallback = (
-            project_profile.default_model if project_profile is not None else settings.default_model
+        project.agent_keys = keys
+        project.default_agent_key = default
+
+        # agent_models keys must stay inside agent_keys and models within the
+        # chosen provider (or the global list when no provider is selected).
+        provider_change = (
+            data.get("agent_keys") is not None or preset_changed or "provider_profile_id" in data
         )
-        conversations = list(
-            await session.scalars(
-                select(Conversation).where(
-                    Conversation.project_id == project.id,
-                    Conversation.user_id == user.id,
+        if not provider_change and "agent_models" not in data:
+            pass
+        else:
+            profile = await find_profile(session, user.id, project.provider_profile_id)
+            allowed_models = _resolve_allowed_models(profile, settings)
+            if "agent_models" in data:
+                project.agent_models = _validate_agent_models(
+                    data["agent_models"], keys, allowed_models
+                )
+            else:
+                project.agent_models = _filter_agent_models(
+                    dict(project.agent_models or {}), keys, allowed_models
+                )
+
+        # A preset or role-set change must not leave legacy project chats on a
+        # stale prompt or on a role the project no longer offers. A chat that
+        # binds its own preset stays untouched.
+        if preset_changed or data.get("agent_keys") is not None:
+            project_profile = await find_profile(session, user.id, project.provider_profile_id)
+            model_allowed = _resolve_allowed_models(project_profile, settings)
+            model_fallback = (
+                project_profile.default_model
+                if project_profile is not None
+                else settings.default_model
+            )
+            conversations = list(
+                await session.scalars(
+                    select(Conversation).where(
+                        Conversation.project_id == project.id,
+                        Conversation.user_id == user.id,
+                    )
                 )
             )
-        )
-        for conversation in conversations:
-            current_key = conversation.agent_key
-            if not preset_changed and current_key in keys:
-                continue
-            agent_key = current_key if current_key in keys else default
-            agent = get_agent(agent_key)
-            if agent is None:
-                raise RuntimeError(
-                    f"project {project.id} references agent '{agent_key}' "
-                    "that is missing from the catalog"
-                )
-            # A reassigned chat also re-derives its model so it does not keep
-            # the model of the role it no longer holds.
-            role_model = dict(project.agent_models or {}).get(agent_key)
-            candidate = role_model or model_fallback
-            conversation.agent_key = agent_key
-            conversation.system_prompt = build_system_prompt(preset, agent)
-            conversation.model = candidate if candidate in model_allowed else model_fallback
+            for conversation in conversations:
+                if conversation.preset_key is not None:
+                    continue
+                current_key = conversation.agent_key
+                if not preset_changed and current_key in keys:
+                    continue
+                agent_key = current_key if current_key in keys else default
+                agent = get_agent(agent_key)
+                if agent is None:
+                    raise RuntimeError(
+                        f"project {project.id} references agent '{agent_key}' "
+                        "that is missing from the catalog"
+                    )
+                role_model = dict(project.agent_models or {}).get(agent_key)
+                candidate = role_model or model_fallback
+                conversation.agent_key = agent_key
+                conversation.system_prompt = build_system_prompt(preset, agent)
+                conversation.model = candidate if candidate in model_allowed else model_fallback
 
     project.updated_at = datetime.now(UTC)
     await session.commit()

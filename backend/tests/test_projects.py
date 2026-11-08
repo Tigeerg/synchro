@@ -17,6 +17,17 @@ async def create_project(client: httpx.AsyncClient, headers: dict, **overrides) 
 async def create_project_conversation(
     client: httpx.AsyncClient, headers: dict, project_id: str, **overrides
 ) -> dict:
+    # A project is a folder; the chat binds its own preset/role. Default them to
+    # the project's own preset + default role so callers keep the previous
+    # project-role behavior. A project without a preset leaves the chat a plain
+    # assistant.
+    if "preset_key" not in overrides:
+        project = (await client.get(f"/api/v1/projects/{project_id}", headers=headers)).json()
+        preset_key = project.get("preset_key")
+        if preset_key:
+            overrides["preset_key"] = preset_key
+            if "agent_key" not in overrides and project.get("default_agent_key"):
+                overrides["agent_key"] = project["default_agent_key"]
     payload: dict = {"model": "test-model", "project_id": project_id}
     payload.update(overrides)
     response = await client.post("/api/v1/conversations", json=payload, headers=headers)
@@ -478,7 +489,7 @@ async def test_patch_with_same_preset_keeps_custom_roles(
     assert renamed.json()["default_agent_key"] == "secretary"
 
 
-async def test_preset_change_refreshes_existing_project_chat(
+async def test_project_chat_keeps_own_preset_when_project_preset_changes(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
     project = await create_project(
@@ -488,11 +499,12 @@ async def test_preset_change_refreshes_existing_project_chat(
         agent_keys=["curator"],
         default_agent_key="curator",
     )
-    conversation = await create_project_conversation(client, owner["headers"], project["id"])
-
-    old_preset = get_preset("personal_assistant")
-    new_preset = get_preset("research_learning")
-    assert old_preset is not None and new_preset is not None
+    conversation = await create_project_conversation(
+        client, owner["headers"], project["id"], preset_key="legal", agent_key="lawyer"
+    )
+    legal = get_preset("legal")
+    assert legal is not None
+    assert legal.instructions.strip() in conversation["system_prompt"]
 
     switched = await client.patch(
         f"/api/v1/projects/{project['id']}",
@@ -506,12 +518,13 @@ async def test_preset_change_refreshes_existing_project_chat(
     )
     assert refreshed.status_code == 200
     body = refreshed.json()
-    assert body["agent_key"] == "curator"
-    assert new_preset.instructions.strip() in body["system_prompt"]
-    assert old_preset.instructions.strip() not in body["system_prompt"]
+    # The chat binds its own preset; the project preset change does not rewrite it.
+    assert body["preset_key"] == "legal"
+    assert body["agent_key"] == "lawyer"
+    assert legal.instructions.strip() in body["system_prompt"]
 
 
-async def test_removed_role_reassigns_existing_project_chat(
+async def test_project_chat_keeps_role_when_project_roles_change(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
     project = await create_project(
@@ -521,8 +534,10 @@ async def test_removed_role_reassigns_existing_project_chat(
         agent_keys=["secretary"],
         default_agent_key="secretary",
     )
-    conversation = await create_project_conversation(client, owner["headers"], project["id"])
-    assert conversation["agent_key"] == "secretary"
+    conversation = await create_project_conversation(
+        client, owner["headers"], project["id"], preset_key="legal", agent_key="lawyer"
+    )
+    assert conversation["agent_key"] == "lawyer"
 
     narrowed = await client.patch(
         f"/api/v1/projects/{project['id']}",
@@ -537,7 +552,5 @@ async def test_removed_role_reassigns_existing_project_chat(
     )
     assert refreshed.status_code == 200
     body = refreshed.json()
-    assert body["agent_key"] == "curator"
-    curator = get_agent("curator")
-    assert curator is not None
-    assert curator.system_prompt.strip() in body["system_prompt"]
+    assert body["preset_key"] == "legal"
+    assert body["agent_key"] == "lawyer"

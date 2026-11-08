@@ -403,6 +403,30 @@ async def test_promote_creates_project_chat_with_summary_and_role(
     assert len(await message_contents(client, owner["headers"], flow["id"])) == 2
 
 
+async def test_promote_into_project_without_preset_creates_plain_chat(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    flow = await get_flow(client, owner["headers"])
+    await client.post(
+        f"/api/v1/conversations/{flow['id']}/messages/stream",
+        json={"content": "Обсудили план на неделю"},
+        headers=owner["headers"],
+    )
+    project = await create_project(client, owner["headers"], preset_key=None)
+
+    response = await client.post(
+        f"/api/v1/conversations/{flow['id']}/promote",
+        json={"project_id": project["id"]},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["project_id"] == project["id"]
+    assert body["agent_key"] is None
+    assert body.get("preset_key") is None
+    assert not body.get("system_prompt")
+
+
 async def test_promote_uses_project_provider_snapshot_and_explicit_role(
     client: httpx.AsyncClient, owner: dict
 ) -> None:

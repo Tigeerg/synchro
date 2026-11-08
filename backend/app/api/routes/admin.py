@@ -10,6 +10,7 @@ from app.api.deps import get_app_settings, get_owner_user, get_session
 from app.core.config import Settings
 from app.models.user import User
 from app.schemas.analytics import AnalyticsResponse
+from app.schemas.auth import AdminPasswordResetRequest, AdminPasswordResetResponse
 from app.schemas.diagnostics import (
     DiagnosticsHistory,
     DiagnosticsLogs,
@@ -17,7 +18,9 @@ from app.schemas.diagnostics import (
 )
 from app.schemas.quota import QuotaList, QuotaRead, QuotaUpdate
 from app.services.analytics import get_analytics
+from app.services.auth import reset_user_password
 from app.services.diagnostics import build_bundle, build_history, build_snapshot, load_service_log
+from app.services.errors import NotFoundError
 from app.services.quotas import list_quotas, update_quota
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -30,6 +33,20 @@ async def get_admin_quotas(
     settings: Settings = Depends(get_app_settings),
 ) -> QuotaList:
     return await list_quotas(session, settings)
+
+
+@router.post("/users/{user_id}/password", response_model=AdminPasswordResetResponse)
+async def post_user_password_reset(
+    user_id: uuid.UUID,
+    payload: AdminPasswordResetRequest,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> AdminPasswordResetResponse:
+    target = await session.get(User, user_id)
+    if target is None:
+        raise NotFoundError("user not found")
+    email, password = await reset_user_password(session, target, payload.new_password)
+    return AdminPasswordResetResponse(email=email, password=password)
 
 
 @router.patch("/users/{user_id}/quotas", response_model=QuotaRead)

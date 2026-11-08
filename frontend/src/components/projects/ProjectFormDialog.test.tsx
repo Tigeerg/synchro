@@ -170,4 +170,15 @@ describe('ProjectFormDialog color selection', () => {
       expect.objectContaining({ instructions: 'Keep answers short.' }),
     )
   })
+
+  it('creates a project without a preset and sends preset_key null', async () => {
+    const view = renderForm()
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Finance' },
+    })
+    fireEvent.click(view.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ preset_key: null }))
+  })
 })

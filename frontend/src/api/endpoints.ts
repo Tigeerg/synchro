@@ -1,6 +1,8 @@
 import { authFetch, publicRequest, request } from './client'
 import { errorFromResponse } from './errors'
 import type {
+  AdminPasswordResetRequest,
+  AdminPasswordResetResponse,
   AgentList,
   AgentTask,
   AgentTaskList,
@@ -660,6 +662,17 @@ export const adminApi = {
     return request<QuotaRead>(
       `/admin/users/${encodeURIComponent(userId)}/quotas`,
       { method: 'PATCH', body: JSON.stringify(payload) },
+    )
+  },
+
+  /** Reset a user's password (owner-only). Without `new_password` the server generates one. */
+  resetPassword(
+    userId: string,
+    payload: AdminPasswordResetRequest = {},
+  ): Promise<AdminPasswordResetResponse> {
+    return request<AdminPasswordResetResponse>(
+      `/admin/users/${encodeURIComponent(userId)}/password`,
+      { method: 'POST', body: JSON.stringify(payload) },
     )
   },
 }

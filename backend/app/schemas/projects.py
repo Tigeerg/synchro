@@ -59,7 +59,10 @@ class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=4_000)
     color: str | None = Field(default=None, max_length=20)
-    preset_key: str = Field(min_length=1, max_length=64)
+    # A project is a folder of chats; the preset is optional. Without it the
+    # project has no roles, so agent_keys/default_agent_key/agent_models are
+    # ignored and must be left empty.
+    preset_key: str | None = Field(default=None, min_length=1, max_length=64)
     agent_keys: list[str] | None = None
     default_agent_key: str | None = Field(default=None, max_length=64)
     provider_profile_id: uuid.UUID | None = None
@@ -141,8 +144,8 @@ class ProjectRead(BaseModel):
     description: str | None
     color: str | None = None
     is_system: bool = False
-    preset_key: str
-    default_agent_key: str
+    preset_key: str | None
+    default_agent_key: str | None
     agent_keys: list[str]
     provider_profile_id: uuid.UUID | None = None
     agent_models: dict[str, str]
@@ -154,7 +157,7 @@ class ProjectRead(BaseModel):
 
 
 class ProjectDetail(ProjectRead):
-    preset: PresetRead
+    preset: PresetRead | None = None
     agents: list[AgentRead]
     provider: ProviderProfileRead | None = None
 

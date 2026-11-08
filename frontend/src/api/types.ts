@@ -206,7 +206,8 @@ export interface Project {
   mode: ProjectMode
   /** Free-form project rules shown to the model (up to 8000 chars). Null when unset. */
   instructions?: string | null
-  preset_key: string
+  /** The preset is defined per chat, not per project. Null when the project has none. */
+  preset_key: string | null
   default_agent_key: string
   agent_keys: string[]
   provider_profile_id: string | null
@@ -235,7 +236,7 @@ export interface ProjectCreate {
   /** Project accent color (`#rrggbb`) or null to use the neutral default. */
   color?: string | null
   mode?: ProjectMode
-  preset_key: string
+  preset_key?: string | null
   agent_keys?: string[]
   default_agent_key?: string
   provider_profile_id?: string | null
@@ -317,7 +318,8 @@ export interface UpdateConversationRequest {
   model?: string
   system_prompt?: string
   project_id?: string | null
-  agent_key?: string
+  preset_key?: string | null
+  agent_key?: string | null
   pinned?: boolean
   archived?: boolean
   provider_profile_id?: string | null
@@ -664,6 +666,17 @@ export interface QuotaList {
 export interface QuotaUpdate {
   monthly_token_limit?: number | null
   monthly_cost_limit?: number | null
+}
+
+/** Admin password reset: without `new_password` the server generates one. */
+export interface AdminPasswordResetRequest {
+  new_password?: string | null
+}
+
+/** Result of an admin password reset: the account email and the effective password. */
+export interface AdminPasswordResetResponse {
+  email: string
+  password: string
 }
 
 export type DiagnosticsLogService = 'backend' | 'web' | 'caddy'

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import secrets
+import string
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -24,7 +26,13 @@ from app.schemas.auth import (
     TokenPairRead,
     UserRead,
 )
-from app.services.errors import AuthenticationError, ConflictError, ForbiddenError, NotFoundError
+from app.services.errors import (
+    AuthenticationError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
 from app.services.provider_profiles import find_profile
 
 # Revoked refresh sessions older than this are purged on each successful login.
@@ -242,6 +250,33 @@ async def change_password(
     )
     await session.commit()
     return token_pair_to_read(pair)
+
+
+def _generate_password(length: int = 16) -> str:
+    """Cryptographically random password from letters, digits and symbols."""
+    alphabet = string.ascii_letters + string.digits + string.punctuation
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+async def reset_user_password(
+    session: AsyncSession, user: User, new_password: str | None
+) -> tuple[str, str]:
+    """Set a user's password as the owner and revoke every existing session.
+
+    Raises ``ValidationError`` (422) when an explicit ``new_password`` is shorter
+    than 10 characters; a ``None`` password is generated internally. Returns the
+    account email and the plaintext password so the caller can show it once.
+    """
+    if new_password is None:
+        new_password = _generate_password()
+    elif len(new_password) < 10:
+        raise ValidationError("password must be at least 10 characters")
+
+    user.password_hash = hash_password(new_password)
+    user.refresh_version = new_refresh_version(user.refresh_version)
+    await _revoke_all_sessions(session, user)
+    await session.commit()
+    return user.email, new_password
 
 
 def _is_expired(value: datetime) -> bool:

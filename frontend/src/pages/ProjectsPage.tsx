@@ -28,7 +28,7 @@ export function ProjectsPage(): JSX.Element {
   } = useWorkspace()
   const [createOpen, setCreateOpen] = useState(false)
 
-  const canCreate = presets.length > 0 && agents.length > 0 && !catalogLoading
+  const canCreate = !catalogLoading
   const showLoading = loading && items.length === 0
 
   function handleCreated(project: ProjectDetail): void {
@@ -147,8 +147,6 @@ export function ProjectsPage(): JSX.Element {
                     <ProjectCard
                       key={project.id}
                       project={project}
-                      presets={presets}
-                      agents={agents}
                       providerProfiles={providerProfiles}
                     />
                   ))}

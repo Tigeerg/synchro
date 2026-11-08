@@ -5,7 +5,6 @@ import type {
   Preset,
   UpdateConversationRequest,
 } from '../../api/types'
-import { ChatPresetBadges } from './ChatPresetBadges'
 import { ChatProjectBadges } from './ChatProjectBadges'
 import { SettingsSection } from './SettingsSection'
 import { useWorkspace } from '../../workspace/WorkspaceContext'
@@ -25,7 +24,7 @@ interface SettingsRoleSectionProps {
  */
 export function SettingsRoleSection({
   conversation,
-  preset,
+  preset: _preset,
   projectAgents,
   catalogAgents,
   streaming,
@@ -54,21 +53,6 @@ export function SettingsRoleSection({
         ) : (
           <p className="text-sm text-content-muted">{t('chat.projectNone')}</p>
         )}
-      </SettingsSection>
-    )
-  }
-
-  if (conversation.preset_key) {
-    return (
-      <SettingsSection title={t('chat.agentAria')}>
-        <ChatPresetBadges
-          presetName={preset?.name ?? conversation.preset_key}
-          defaultAgentKeys={preset?.default_agent_keys ?? []}
-          agentKey={conversation.agent_key}
-          catalogAgents={catalogAgents}
-          disabled={streaming}
-          onAgentChange={(agentKey) => void onPatch({ agent_key: agentKey })}
-        />
       </SettingsSection>
     )
   }

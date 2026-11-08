@@ -50,7 +50,12 @@ async def create_project_conversation(
 
     conversation_response = await client.post(
         "/api/v1/conversations",
-        json={"model": "test-model", "project_id": project["id"]},
+        json={
+            "model": "test-model",
+            "project_id": project["id"],
+            "preset_key": project["preset_key"],
+            "agent_key": project["default_agent_key"],
+        },
         headers=headers,
     )
     assert conversation_response.status_code == 201, conversation_response.text

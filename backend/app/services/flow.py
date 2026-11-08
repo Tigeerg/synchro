@@ -486,11 +486,18 @@ async def promote_flow(
         raise ValidationError("only a flow conversation can be promoted")
 
     project = await get_owned_project(session, user, payload.project_id)
+    # A project is just a folder now: only inherit its preset when it has one.
+    # Projects without a preset produce a plain assistant chat.
     agent_key = payload.agent_key or project.default_agent_key
-    if agent_key not in project.agent_keys:
-        raise ValidationError(f"agent is not available in this project: {agent_key}")
-
-    system_prompt = compose_project_prompt(project, agent_key)
+    if project.preset_key is not None:
+        if agent_key is None:
+            raise ValidationError("agent is required for a project with a preset")
+        if agent_key not in project.agent_keys:
+            raise ValidationError(f"agent is not available in this project: {agent_key}")
+        system_prompt = compose_project_prompt(project, agent_key)
+    else:
+        agent_key = None
+        system_prompt = None
     profile = await resolve_project_profile(session, user, project)
     allowed_models = list(profile.models) if profile is not None else None
     default_model = profile.default_model if profile is not None else settings.default_model
@@ -515,6 +522,7 @@ async def promote_flow(
         user_id=user.id,
         project_id=project.id,
         agent_key=agent_key,
+        preset_key=project.preset_key,
         provider_profile_id=profile.id if profile is not None else None,
         title=_summary_title(summary),
         mode=CONVERSATION_MODE_STANDARD,

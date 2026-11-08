@@ -98,10 +98,12 @@ async def test_thematic_chat_rejects_unknown_preset_and_agent(
     assert unknown_agent.status_code == 422
 
 
-async def test_project_and_preset_together_are_rejected(
+async def test_project_and_chat_preset_can_be_combined(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
     project = await create_project(client, owner["headers"])
+    preset = get_preset("personal_assistant")
+    assert preset is not None
 
     response = await client.post(
         "/api/v1/conversations",
@@ -112,18 +114,26 @@ async def test_project_and_preset_together_are_rejected(
         },
         headers=owner["headers"],
     )
-    assert response.status_code == 422
+    assert response.status_code == 201, response.text
+    body = response.json()
+    # A project is a folder; preset lives on the chat, so both can be combined.
+    assert body["project_id"] == project["id"]
+    assert body["preset_key"] == "personal_assistant"
+    assert body["agent_key"] == preset.default_agent_keys[0]
 
 
-async def test_project_chat_still_derives_preset_from_project(
-    client: httpx.AsyncClient, owner: dict
-) -> None:
+async def test_project_chat_binds_its_own_preset(client: httpx.AsyncClient, owner: dict) -> None:
     project = await create_project(
         client, owner["headers"], preset_key="legal", agent_keys=["lawyer"]
     )
     response = await client.post(
         "/api/v1/conversations",
-        json={"model": "test-model", "project_id": project["id"]},
+        json={
+            "model": "test-model",
+            "project_id": project["id"],
+            "preset_key": "legal",
+            "agent_key": "lawyer",
+        },
         headers=owner["headers"],
     )
     assert response.status_code == 201, response.text
@@ -131,8 +141,8 @@ async def test_project_chat_still_derives_preset_from_project(
 
     assert body["project_id"] == project["id"]
     assert body["agent_key"] == "lawyer"
-    # Project chats derive their preset from the project and report NULL.
-    assert body["preset_key"] is None
+    # The project chat reports the preset it was explicitly given.
+    assert body["preset_key"] == "legal"
 
 
 async def test_thematic_chat_ignores_custom_system_prompt(

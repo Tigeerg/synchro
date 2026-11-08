@@ -83,6 +83,21 @@ class MessageResponse(BaseModel):
     detail: str
 
 
+class AdminPasswordResetRequest(BaseModel):
+    """Owner-initiated password reset. ``new_password`` is optional: when
+    omitted the server generates a random one that is returned exactly once."""
+
+    new_password: str | None = Field(default=None, max_length=128)
+
+
+class AdminPasswordResetResponse(BaseModel):
+    """The account email and the plaintext password, returned once so the UI can
+    show it. The password is the generated one or the owner-supplied one."""
+
+    email: EmailStr
+    password: str
+
+
 class DeviceKeyRead(ORMModel):
     id: uuid.UUID
     name: str

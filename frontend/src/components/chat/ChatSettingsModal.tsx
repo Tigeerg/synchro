@@ -10,6 +10,7 @@ import type {
   UpdateConversationRequest,
 } from '../../api/types'
 import { cn } from '../../lib/cn'
+import { presetRoleOptions } from '../../lib/presetRoles'
 import { speechLocale } from '../../lib/speech'
 import type { SupportedLanguage } from '../../i18n/language'
 import {
@@ -27,6 +28,7 @@ import { ModelSelect } from './ModelSelect'
 import { SettingsRoleSection } from './SettingsRoleSection'
 import { SettingsSection } from './SettingsSection'
 import { SummaryEditor } from './SummaryEditor'
+import { controlClassName } from '../ui/Input'
 
 interface ChatSettingsModalProps {
   open: boolean
@@ -36,6 +38,7 @@ interface ChatSettingsModalProps {
   modelsLoading: boolean
   providerProfiles: ProviderProfile[]
   preset: Preset | null
+  presets: Preset[]
   projectAgents: Agent[]
   catalogAgents: Agent[]
   streaming: boolean
@@ -69,6 +72,7 @@ export function ChatSettingsModal({
   modelsLoading,
   providerProfiles,
   preset,
+  presets,
   projectAgents,
   catalogAgents,
   streaming,
@@ -127,6 +131,24 @@ export function ChatSettingsModal({
     } finally {
       setCompressing(false)
     }
+  }
+
+  function handlePresetChange(key: string): void {
+    if (!key) {
+      void onPatch({ preset_key: null })
+      return
+    }
+    const next = presets.find((item) => item.key === key)
+    const compatible = next?.default_agent_keys.includes(conversation.agent_key ?? '')
+    if (compatible) {
+      void onPatch({ preset_key: key })
+    } else {
+      void onPatch({ preset_key: key, agent_key: null })
+    }
+  }
+
+  function handleAgentChange(key: string): void {
+    void onPatch({ agent_key: key || null })
   }
 
   return (
@@ -206,6 +228,59 @@ export function ChatSettingsModal({
             onChange={(model) => void onPatch({ model })}
           />
         </SettingsSection>
+
+        {!flowMode && !conversation.project_id ? (
+          <SettingsSection title={t('chat.presetLabel')}>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="chat-preset-select"
+                  className="block text-sm font-medium text-content"
+                >
+                  {t('chat.presetLabel')}
+                </label>
+                <select
+                  id="chat-preset-select"
+                  value={conversation.preset_key ?? ''}
+                  onChange={(event) => handlePresetChange(event.target.value)}
+                  className={cn(controlClassName, 'h-11 py-0')}
+                  disabled={streaming}
+                >
+                  <option value="">{t('chat.presetNone')}</option>
+                  {presets.map((item) => (
+                    <option key={item.key} value={item.key}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {preset ? (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="chat-preset-agent-select"
+                    className="block text-sm font-medium text-content"
+                  >
+                    {t('chat.agentLabel')}
+                  </label>
+                  <select
+                    id="chat-preset-agent-select"
+                    value={conversation.agent_key ?? ''}
+                    onChange={(event) => handleAgentChange(event.target.value)}
+                    className={cn(controlClassName, 'h-11 py-0')}
+                    disabled={streaming}
+                  >
+                    <option value="">{t('chat.agentDefault')}</option>
+                    {presetRoleOptions(preset.default_agent_keys, catalogAgents).map((agent) => (
+                      <option key={agent.key} value={agent.key}>
+                        {agent.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+            </div>
+          </SettingsSection>
+        ) : null}
 
         {!flowMode ? (
           <SettingsRoleSection
