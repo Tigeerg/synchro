@@ -32,6 +32,7 @@ import type {
   OAuthLinkList,
   OAuthProviderId,
   OAuthProviderList,
+  PasswordChangeRequest,
   PresetList,
   ProjectCreate,
   ProjectDetail,
@@ -48,6 +49,7 @@ import type {
   SupportedLocale,
   Tag,
   TagList,
+  Tokens,
   ToolRunList,
   UpdateConversationRequest,
   UsageSummary,
@@ -99,6 +101,11 @@ export const authApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     })
+  },
+
+  /** Change the password and return the new token pair that must replace the current session tokens. */
+  changePassword(payload: PasswordChangeRequest): Promise<Tokens> {
+    return request<Tokens>('/auth/password', jsonBody(payload))
   },
 
   logout(): Promise<void> {

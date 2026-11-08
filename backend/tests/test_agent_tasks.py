@@ -35,33 +35,42 @@ async def _create_device(
 # --- WebSocket handshake ------------------------------------------------
 
 
-async def test_hello_ok_returns_device_id(app, client, owner) -> None:
-    device_id, key = await _create_device(client, owner)
-    with TestClient(app).websocket_connect("/api/v1/agent/ws") as ws:
-        ws.send_json(_hello(key))
-        data = ws.receive_json()
-        assert data["type"] == "hello_ok"
-        assert data["protocol_version"] == 1
-        assert data["device_id"] == str(device_id)
+def test_hello_ok_returns_device_id(app, owner) -> None:
+    with TestClient(app) as tc:
+        resp = tc.post("/api/v1/devices", json={"name": "Agent"}, headers=owner["headers"])
+        assert resp.status_code == 201, resp.text
+        body = resp.json()
+        device_id, key = body["device"]["id"], body["key"]
+        with tc.websocket_connect("/api/v1/agent/ws") as ws:
+            ws.send_json(_hello(key))
+            data = ws.receive_json()
+            assert data["type"] == "hello_ok"
+            assert data["protocol_version"] == 1
+            assert data["device_id"] == str(device_id)
 
 
-async def test_invalid_device_key_closes_4401(app) -> None:
-    with TestClient(app).websocket_connect("/api/v1/agent/ws") as ws:
-        ws.send_json(_hello("sk_sync_this_is_not_a_real_key"))
-        with pytest.raises(WebSocketDisconnect) as exc:
-            ws.receive_json()
-        assert exc.value.code == 4401
+def test_invalid_device_key_closes_4401(app) -> None:
+    with TestClient(app) as tc:
+        with tc.websocket_connect("/api/v1/agent/ws") as ws:
+            ws.send_json(_hello("sk_sync_this_is_not_a_real_key"))
+            with pytest.raises(WebSocketDisconnect) as exc:
+                ws.receive_json()
+            assert exc.value.code == 4401
 
 
-async def test_revoked_device_key_closes_4401(app, client, owner) -> None:
-    device_id, key = await _create_device(client, owner)
-    revoked = await client.delete(f"/api/v1/devices/{device_id}", headers=owner["headers"])
-    assert revoked.status_code == 204
-    with TestClient(app).websocket_connect("/api/v1/agent/ws") as ws:
-        ws.send_json(_hello(key))
-        with pytest.raises(WebSocketDisconnect) as exc:
-            ws.receive_json()
-        assert exc.value.code == 4401
+def test_revoked_device_key_closes_4401(app, owner) -> None:
+    with TestClient(app) as tc:
+        resp = tc.post("/api/v1/devices", json={"name": "Agent"}, headers=owner["headers"])
+        assert resp.status_code == 201, resp.text
+        body = resp.json()
+        device_id, key = body["device"]["id"], body["key"]
+        revoked = tc.delete(f"/api/v1/devices/{device_id}", headers=owner["headers"])
+        assert revoked.status_code == 204
+        with tc.websocket_connect("/api/v1/agent/ws") as ws:
+            ws.send_json(_hello(key))
+            with pytest.raises(WebSocketDisconnect) as exc:
+                ws.receive_json()
+            assert exc.value.code == 4401
 
 
 # --- Create-task validation ---------------------------------------------

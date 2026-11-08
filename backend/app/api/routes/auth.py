@@ -23,12 +23,14 @@ from app.schemas.auth import (
     AuthResponse,
     LocaleUpdate,
     LoginRequest,
+    PasswordChangeRequest,
     RefreshRequest,
     RegisterRequest,
     TokenPairRead,
     UserRead,
 )
 from app.services.auth import (
+    change_password,
     login_user,
     logout_user,
     refresh_tokens,
@@ -87,6 +89,18 @@ async def refresh(
 ) -> TokenPairRead:
     rate_limit_or_raise(limiter, rate_limit_key(SCOPE_REFRESH, client_ip(request)))
     return await refresh_tokens(session, settings, payload.refresh_token)
+
+
+@router.post("/password", response_model=TokenPairRead)
+async def password(
+    payload: PasswordChangeRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> TokenPairRead:
+    return await change_password(
+        session, settings, user, payload.current_password, payload.new_password
+    )
 
 
 @router.post("/logout", status_code=204)

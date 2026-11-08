@@ -34,6 +34,11 @@ export interface RegisterRequest {
   locale?: SupportedLocale
 }
 
+export interface PasswordChangeRequest {
+  current_password: string
+  new_password: string
+}
+
 export type OAuthProviderId = 'yandex' | 'mailru' | 'google'
 
 export interface OAuthProvider {

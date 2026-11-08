@@ -6,6 +6,7 @@ import { useAuth } from '../auth/AuthContext'
 import { DevicesSection } from '../components/settings/DevicesSection'
 import { OAuthLinks } from '../components/settings/OAuthLinks'
 import { ProviderProfilesSection } from '../components/settings/ProviderProfilesSection'
+import { SecuritySection } from '../components/settings/SecuritySection'
 import { UsagePanel } from '../components/settings/UsagePanel'
 import { VoiceSettingsSection } from '../components/settings/VoiceSettingsSection'
 import { DataSection } from '../components/settings/DataSection'
@@ -74,6 +75,7 @@ export function SettingsPage(): JSX.Element {
 
           <UsagePanel />
           <ProviderProfilesSection />
+          <SecuritySection />
           <OAuthLinks />
           <DevicesSection />
           <VoiceSettingsSection />

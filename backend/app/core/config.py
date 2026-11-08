@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from functools import lru_cache
 from typing import Annotated, Literal
 
@@ -9,7 +10,25 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "dev-only-change-me-please-32-characters"
 MIN_JWT_SECRET_LENGTH = 32
+MIN_JWT_SECRET_UNIQUE_CHARS = 16
+MIN_JWT_SECRET_ENTROPY = 3.0
 _KNOWN_SECRET_PREFIXES = ("replace-with", "change-me", "dev-only", "changeme", "secret")
+
+
+def shannon_entropy(value: str) -> float:
+    """Estimate per-character entropy in bits using the Shannon formula.
+
+    Guards against low-diversity secrets such as "A"*32, which are long enough
+    for the length check but trivially guessable.
+    """
+    length = len(value)
+    if length == 0:
+        return 0.0
+    counts: dict[str, int] = {}
+    for char in value:
+        counts[char] = counts.get(char, 0) + 1
+    return -sum((count / length) * math.log2(count / length) for count in counts.values())
+
 
 DEFAULT_AI_BASE_URLS: dict[str, str] = {
     "gemini_direct": "https://generativelanguage.googleapis.com/v1beta",
@@ -27,7 +46,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.39.0"
+    version: str = "0.40.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -168,11 +187,15 @@ class Settings(BaseSettings):
     def validate_for_startup(self) -> None:
         if self.is_production:
             secret = self.jwt_secret.get_secret_value().strip()
-            if len(secret) < MIN_JWT_SECRET_LENGTH or secret.lower().startswith(
-                _KNOWN_SECRET_PREFIXES
+            unique_chars = len(set(secret))
+            if (
+                len(secret) < MIN_JWT_SECRET_LENGTH
+                or unique_chars < MIN_JWT_SECRET_UNIQUE_CHARS
+                or shannon_entropy(secret) < MIN_JWT_SECRET_ENTROPY
+                or secret.lower().startswith(_KNOWN_SECRET_PREFIXES)
             ):
                 raise RuntimeError(
-                    "SYNCHRO_JWT_SECRET must be a random value of at least "
+                    "SYNCHRO_JWT_SECRET must be a random, high-entropy value of at least "
                     f"{MIN_JWT_SECRET_LENGTH} characters in production"
                 )
         if self.ai_provider == "openai_compatible" and not self.ai_base_url:

@@ -11,6 +11,20 @@ def test_production_rejects_default_jwt_secret() -> None:
         settings.validate_for_startup()
 
 
+def test_production_rejects_low_entropy_jwt_secret() -> None:
+    settings = Settings(environment="production", jwt_secret="A" * 32)
+    with pytest.raises(RuntimeError, match="SYNCHRO_JWT_SECRET"):
+        settings.validate_for_startup()
+
+
+def test_production_accepts_high_entropy_jwt_secret() -> None:
+    settings = Settings(
+        environment="production",
+        jwt_secret="t7#kG2@vP9!qR4%nM8^aL5&cZ3*bD6$wE1",
+    )
+    settings.validate_for_startup()
+
+
 def test_openai_compatible_requires_base_url() -> None:
     settings = Settings(
         environment="test",

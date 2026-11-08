@@ -699,6 +699,20 @@ export const en: TranslationCatalog = {
       },
     },
   },
+  security: {
+    title: 'Security',
+    description:
+      'Change your password regularly to keep your account safe. The new password must be at least 8 characters long.',
+    currentPassword: 'Current password',
+    newPassword: 'New password',
+    confirmPassword: 'Repeat new password',
+    submit: 'Change password',
+    submitting: 'Changing…',
+    success: 'Password changed. Use the new password next time you sign in.',
+    errorMismatch: 'Passwords do not match.',
+    errorShort: 'The new password must be at least 8 characters long.',
+    errorCurrent: 'The current password is incorrect.',
+  },
   providers: {
     title: 'API and providers',
     description:

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import uuid
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +19,9 @@ from app.core.security import (
 from app.models.user import RefreshSession, User
 from app.schemas.auth import RegisterRequest, SupportedLocale, TokenPairRead, UserRead
 from app.services.errors import AuthenticationError, ConflictError, ForbiddenError
+
+# Revoked refresh sessions older than this are purged on each successful login.
+REVOKED_SESSION_RETENTION_DAYS = 30
 
 
 def token_pair_to_read(pair: TokenPair) -> TokenPairRead:
@@ -81,6 +85,7 @@ async def login_user(
     if not user.is_active:
         raise ForbiddenError("account is disabled")
 
+    await cleanup_expired_sessions(session, user.id)
     tokens = await _issue_tokens(session, user, settings)
     return user, tokens
 
@@ -177,6 +182,59 @@ async def _revoke_all_sessions(session: AsyncSession, user: User) -> None:
         )
         .values(revoked_at=datetime.now(UTC))
     )
+
+
+async def cleanup_expired_sessions(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Purge stale refresh sessions so the table does not grow unbounded.
+
+    Removes every session of the user that is already expired together with
+    revoked sessions older than the retention window. Active (unexpired,
+    unrevoked) sessions are kept.
+    """
+    now = datetime.now(UTC)
+    revoked_cutoff = now - timedelta(days=REVOKED_SESSION_RETENTION_DAYS)
+    await session.execute(
+        delete(RefreshSession).where(
+            RefreshSession.user_id == user_id,
+            or_(
+                RefreshSession.expires_at < now,
+                RefreshSession.revoked_at < revoked_cutoff,
+            ),
+        )
+    )
+
+
+async def change_password(
+    session: AsyncSession,
+    settings: Settings,
+    user: User,
+    current_password: str,
+    new_password: str,
+) -> TokenPairRead:
+    """Verify the current password, update the hash and revoke every session.
+
+    Revoking all sessions (including the one that authenticated this request)
+    logs every other device out; fresh tokens are issued in the response so the
+    caller is not dropped.
+    """
+    if not verify_password(current_password, user.password_hash):
+        raise AuthenticationError("current password is incorrect")
+
+    user.password_hash = hash_password(new_password)
+    user.refresh_version = new_refresh_version(user.refresh_version)
+    await _revoke_all_sessions(session, user)
+
+    pair = create_token_pair(user.id, user.refresh_version, settings)
+    session.add(
+        RefreshSession(
+            user_id=user.id,
+            jti=pair.refresh_jti,
+            expires_at=pair.refresh_expires_at,
+            created_at=datetime.now(UTC),
+        )
+    )
+    await session.commit()
+    return token_pair_to_read(pair)
 
 
 def _is_expired(value: datetime) -> bool:
