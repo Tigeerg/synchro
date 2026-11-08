@@ -3,6 +3,14 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.38.0] - 2026-11-08
+
+### Исправлено
+
+- WebSocket агента (`/api/v1/agent/ws`) теперь проксируется nginx с Upgrade — без этого
+  настольный агент получал `404`.
+- Rust-агент: явный rustls CryptoProvider (ring) и TLS для `wss://`.
+
 ## [0.37.0] - 2026-11-08
 
 ### Добавлено

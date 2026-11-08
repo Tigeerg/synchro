@@ -152,6 +152,8 @@ struct ActiveTask {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Both ring and aws-lc-rs may be present transitively; pick one explicitly.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
