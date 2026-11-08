@@ -81,6 +81,14 @@ def _write(tmp_path: Path, name: str, data: bytes) -> Path:
     return path
 
 
+def _make_zip(tmp_path: Path, name: str, entries: dict[str, bytes]) -> Path:
+    path = tmp_path / name
+    with zipfile.ZipFile(str(path), "w", zipfile.ZIP_DEFLATED) as archive:
+        for entry_name, data in entries.items():
+            archive.writestr(entry_name, data)
+    return path
+
+
 def test_docx_extract_is_ready(tmp_path: Path) -> None:
     file = _write(tmp_path, "doc.docx", make_docx("Hello from DOCX"))
     result = extract_file(file, DEFAULT)
@@ -110,6 +118,75 @@ def test_text_extract_is_ready(tmp_path: Path, ext: str) -> None:
     result = extract_file(file, DEFAULT)
     assert result["status"] == "ready"
     assert "line one" in result["text"]
+
+
+@pytest.mark.parametrize("ext", [".json", ".yaml", ".ini", ".log"])
+def test_more_text_formats_are_ready(tmp_path: Path, ext: str) -> None:
+    file = _write(tmp_path, f"data{ext}", b"alpha: beta\ngamma: delta\n")
+    result = extract_file(file, DEFAULT)
+    assert result["status"] == "ready"
+    assert "alpha" in result["text"]
+
+
+def test_html_text_is_extracted(tmp_path: Path) -> None:
+    file = _write(
+        tmp_path, "page.html", b"<html><body><h1>Title</h1><p>Hello world</p></body></html>"
+    )
+    result = extract_file(file, DEFAULT)
+    assert result["status"] == "ready"
+    assert "Title" in result["text"] and "Hello world" in result["text"]
+
+
+def test_rtf_text_is_extracted(tmp_path: Path) -> None:
+    file = _write(tmp_path, "note.rtf", b"{\\rtf1\\ansi Hello \\b world\\b0 !}")
+    result = extract_file(file, DEFAULT)
+    assert result["status"] == "ready"
+    assert "Hello" in result["text"] and "world" in result["text"]
+
+
+def test_odt_text_is_extracted(tmp_path: Path) -> None:
+    content = (
+        b"<?xml version='1.0'?><office:document-content "
+        b"xmlns:office='urn:oasis:names:tc:opendocument:xmlns:office:1.0' "
+        b"xmlns:text='urn:oasis:names:tc:opendocument:xmlns:text:1.0'>"
+        b"<office:body><office:text><text:p>Hello ODT</text:p>"
+        b"</office:text></office:body></office:document-content>"
+    )
+    file = _make_zip(tmp_path, "doc.odt", {"content.xml": content})
+    result = extract_file(file, DEFAULT)
+    assert result["status"] == "ready"
+    assert "Hello ODT" in result["text"]
+
+
+def test_pptx_text_is_extracted(tmp_path: Path) -> None:
+    slide = (
+        b"<?xml version='1.0'?><p:sld xmlns:p='http://schemas.openxmlformats.org/"
+        b"presentationml/2006/main' xmlns:a='http://schemas.openxmlformats.org/"
+        b"drawingml/2006/main'><p:cSld><p:spTree><p:sp><p:txBody>"
+        b"<a:p><a:r><a:t>Slide title</a:t></a:r></a:p>"
+        b"</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
+    )
+    file = _make_zip(tmp_path, "deck.pptx", {"ppt/slides/slide1.xml": slide})
+    result = extract_file(file, DEFAULT)
+    assert result["status"] == "ready"
+    assert "Slide title" in result["text"]
+
+
+def test_epub_text_is_extracted(tmp_path: Path) -> None:
+    chapter = b"<html><body><p>Chapter one</p></body></html>"
+    file = _make_zip(tmp_path, "book.epub", {"OEBPS/ch1.xhtml": chapter})
+    result = extract_file(file, DEFAULT)
+    assert result["status"] == "ready"
+    assert "Chapter one" in result["text"]
+
+
+def test_is_extractable_matches_supported_formats() -> None:
+    from app.services.document_extract import is_extractable
+
+    for name in ("a.odt", "b.pptx", "c.epub", "d.rtf", "e.html", "f.json", "g.yaml"):
+        assert is_extractable(name), name
+    assert not is_extractable("old.doc")
+    assert not is_extractable("image.png")
 
 
 def test_empty_text_file_is_ready(tmp_path: Path) -> None:

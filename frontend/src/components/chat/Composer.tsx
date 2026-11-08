@@ -26,6 +26,7 @@ interface ComposerProps {
   onCancelQueueItem?: (id: string) => void
   /** True when this chat belongs to a project — only then can files be attached. */
   canAttach?: boolean
+  conversationId?: string | null
   projectId?: string | null
   attachments?: AttachmentRead[]
   attachingId?: string | null
@@ -58,6 +59,7 @@ export function Composer({
   queue = [],
   onCancelQueueItem,
   canAttach = false,
+  conversationId = null,
   projectId = null,
   attachments = [],
   attachingId = null,
@@ -317,6 +319,7 @@ export function Composer({
         <AttachFileDialog
           open={attachOpen}
           onClose={() => setAttachOpen(false)}
+          conversationId={conversationId ?? ''}
           projectId={projectId}
           attachedIds={attachments.map((attachment) => attachment.file_id)}
           attachingId={attachingId}

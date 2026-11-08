@@ -590,6 +590,7 @@ export const ru = {
       pending: 'Готовится',
       ready: 'Готов',
       failed: 'Ошибка',
+      unsupported: 'Без текста',
     },
   },
   filters: {

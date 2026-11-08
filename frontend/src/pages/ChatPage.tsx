@@ -789,6 +789,7 @@ export function ChatPage(): JSX.Element {
         }
         onToggleMic={voice.toggleRecognition}
         canAttach={conversation.mode !== 'flow'}
+        conversationId={conversation.id}
         projectId={conversation.project_id}
         attachments={freeAttachments(attachments.attachments)}
         attachingId={attachments.attachingId}

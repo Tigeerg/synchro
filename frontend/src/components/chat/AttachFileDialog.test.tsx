@@ -10,12 +10,16 @@ vi.mock('../../api/endpoints', () => ({
     list: vi.fn(),
     upload: vi.fn(),
   },
+  attachmentsApi: {
+    files: vi.fn(),
+  },
 }))
 
-import { workspaceApi } from '../../api/endpoints'
+import { attachmentsApi, workspaceApi } from '../../api/endpoints'
 
 const mockedList = vi.mocked(workspaceApi.list)
 const mockedUpload = vi.mocked(workspaceApi.upload)
+const mockedFiles = vi.mocked(attachmentsApi.files)
 
 const listResult = {
   items: [],
@@ -77,6 +81,7 @@ describe('AttachFileDialog upload', () => {
       <AttachFileDialog
         open
         onClose={() => {}}
+        conversationId="conv-1"
         projectId="p1"
         attachedIds={[]}
         attachingId={null}
@@ -105,6 +110,7 @@ describe('AttachFileDialog upload', () => {
       <AttachFileDialog
         open
         onClose={() => {}}
+        conversationId="conv-1"
         projectId="p1"
         attachedIds={[]}
         attachingId={null}
@@ -126,23 +132,33 @@ describe('AttachFileDialog upload', () => {
     expect(onAttach).not.toHaveBeenCalled()
   })
 
-  it('does not offer upload without a project and shows a hint instead', async () => {
+  it('lists already uploaded chat files without a project', async () => {
+    mockedFiles.mockResolvedValue({
+      ...listResult,
+      items: [
+        {
+          ...uploadResult('f-old'),
+          extract_status: 'ready',
+        },
+      ],
+    } as never)
     render(
       <AttachFileDialog
         open
         onClose={() => {}}
+        conversationId="conv-1"
         projectId={null}
         attachedIds={[]}
         attachingId={null}
         error={null}
         onAttach={() => {}}
+        onUpload={async () => true}
       />,
     )
     await act(async () => {
       await Promise.resolve()
     })
-    expect(document.body.querySelector('input[type="file"]')).toBeNull()
-    const status = document.body.querySelector('[role="status"]') as HTMLElement | null
-    expect(status?.textContent ?? '').toContain('Add the chat to a project first')
+    expect(mockedFiles).toHaveBeenCalledWith('conv-1')
+    await waitFor(() => expect(document.body.textContent).toContain('a.txt'))
   })
 })

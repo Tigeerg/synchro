@@ -389,6 +389,13 @@ export const attachmentsApi = {
     )
   },
 
+  files(conversationId: string, signal?: AbortSignal): Promise<WorkspaceFileList> {
+    return request<WorkspaceFileList>(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/files`,
+      signalInit(signal),
+    )
+  },
+
   attach(conversationId: string, fileId: string): Promise<AttachmentRead> {
     return request<AttachmentRead>(
       `/conversations/${encodeURIComponent(conversationId)}/attachments`,

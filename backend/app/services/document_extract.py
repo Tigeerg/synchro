@@ -9,6 +9,7 @@ output path; the caller owns cleanup of that temp file.
 from __future__ import annotations
 
 import json
+import re
 import stat
 import sys
 import zipfile
@@ -17,7 +18,31 @@ from pathlib import Path
 
 # Extensions whose content is parsed. ``file`` is the entry point used by the
 # subprocess; anything else is reported as unsupported (RAR explicitly).
-_SUPPORTED = {".docx", ".pdf", ".xlsx", ".txt", ".md", ".csv", ".zip"}
+_SUPPORTED = {
+    ".docx",
+    ".pdf",
+    ".xlsx",
+    ".pptx",
+    ".odt",
+    ".ods",
+    ".odp",
+    ".epub",
+    ".rtf",
+    ".html",
+    ".htm",
+    ".txt",
+    ".md",
+    ".csv",
+    ".json",
+    ".xml",
+    ".yaml",
+    ".yml",
+    ".ini",
+    ".conf",
+    ".cfg",
+    ".log",
+    ".zip",
+}
 
 # Text-like entries read out of a ZIP archive; everything else is skipped.
 _ZIP_TEXT_EXTS = {
@@ -37,7 +62,24 @@ _ZIP_TEXT_EXTS = {
 _PDF_TEXT = ".pdf"
 _DOCX_TEXT = ".docx"
 _XLSX_TEXT = ".xlsx"
-_TEXT_EXTENSIONS = {".txt", ".md", ".csv"}
+_TEXT_EXTENSIONS = {
+    ".txt",
+    ".md",
+    ".csv",
+    ".json",
+    ".xml",
+    ".yaml",
+    ".yml",
+    ".ini",
+    ".conf",
+    ".cfg",
+    ".log",
+}
+_PPTX_TEXT = ".pptx"
+_ODF_TEXT = {".odt", ".ods", ".odp"}
+_EPUB_TEXT = ".epub"
+_RTF_TEXT = ".rtf"
+_HTML_TEXT = {".html", ".htm"}
 _ZIP = ".zip"
 
 _RESULT_UNSUPPORTED = "unsupported"
@@ -172,6 +214,86 @@ def _extract_zip(path: Path, limits: ExtractLimits) -> dict:
     return _result("ready", None, text, {"chars": len(text), "entries": entry_count})
 
 
+def _archive_size_error(archive: zipfile.ZipFile, limits: ExtractLimits) -> str | None:
+    infos = archive.infolist()
+    if len(infos) > limits.archive_max_files:
+        return "archive contains too many entries"
+    total_uncompressed = sum(info.file_size for info in infos)
+    total_compressed = sum(info.compress_size for info in infos)
+    if total_uncompressed > limits.archive_max_bytes:
+        return "archive expands beyond the size limit"
+    if total_compressed > 0 and total_uncompressed / total_compressed > limits.archive_max_ratio:
+        return "archive compression ratio is suspicious"
+    return None
+
+
+def _xml_text(data: bytes) -> str:
+    from lxml import etree
+
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    root = etree.fromstring(data, parser)
+    return " ".join(part.strip() for part in root.itertext() if part.strip())
+
+
+def _html_text(data: bytes) -> str:
+    from lxml import html as lxml_html
+
+    document = lxml_html.fromstring(data)
+    return " ".join(document.text_content().split())
+
+
+def _extract_odf(path: Path, limits: ExtractLimits) -> str:
+    with zipfile.ZipFile(str(path)) as archive:
+        error = _archive_size_error(archive, limits)
+        if error:
+            raise ValueError(error)
+        data = archive.read("content.xml")
+    return _xml_text(data)
+
+
+def _extract_pptx(path: Path, limits: ExtractLimits) -> str:
+    parts: list[str] = []
+    with zipfile.ZipFile(str(path)) as archive:
+        error = _archive_size_error(archive, limits)
+        if error:
+            raise ValueError(error)
+        slides = sorted(
+            name
+            for name in archive.namelist()
+            if name.startswith("ppt/slides/slide") and name.endswith(".xml")
+        )
+        for name in slides:
+            parts.append(_xml_text(archive.read(name)))
+    return "\n".join(part for part in parts if part)
+
+
+def _extract_epub(path: Path, limits: ExtractLimits) -> str:
+    parts: list[str] = []
+    with zipfile.ZipFile(str(path)) as archive:
+        error = _archive_size_error(archive, limits)
+        if error:
+            raise ValueError(error)
+        for name in archive.namelist():
+            if Path(name).suffix.lower() in (".xhtml", ".html", ".htm"):
+                parts.append(_html_text(archive.read(name)))
+    return "\n".join(part for part in parts if part)
+
+
+def _extract_html(path: Path) -> str:
+    return _html_text(path.read_bytes())
+
+
+def _extract_rtf(path: Path) -> str:
+    """Best-effort plain text out of RTF without external converters."""
+    raw = _decode_bytes(path.read_bytes())
+    raw = re.sub(r"\\'[0-9a-fA-F]{2}", " ", raw)
+    raw = re.sub(r"\\u(-?\d+)\??", lambda match: chr(int(match.group(1)) % 65536), raw)
+    raw = re.sub(r"\\[a-zA-Z]+-?\d* ?", " ", raw)
+    raw = re.sub(r"\{\\\*[^{}]*\}", " ", raw)
+    raw = raw.replace("{", " ").replace("}", " ")
+    return " ".join(raw.split())
+
+
 def extract_file(path: Path, limits: ExtractLimits, filename: str | None = None) -> dict:
     """Extract text from ``path`` into a serialisable result dictionary.
 
@@ -193,6 +315,16 @@ def extract_file(path: Path, limits: ExtractLimits, filename: str | None = None)
             text = _extract_docx(path)
         elif ext == _XLSX_TEXT:
             text = _extract_xlsx(path)
+        elif ext == _PPTX_TEXT:
+            text = _extract_pptx(path, limits)
+        elif ext in _ODF_TEXT:
+            text = _extract_odf(path, limits)
+        elif ext == _EPUB_TEXT:
+            text = _extract_epub(path, limits)
+        elif ext == _RTF_TEXT:
+            text = _extract_rtf(path)
+        elif ext in _HTML_TEXT:
+            text = _extract_html(path)
         elif ext in _TEXT_EXTENSIONS:
             text = _extract_text_file(path)
         else:

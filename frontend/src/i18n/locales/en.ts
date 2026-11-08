@@ -594,6 +594,7 @@ export const en: TranslationCatalog = {
       pending: 'Preparing',
       ready: 'Ready',
       failed: 'Failed',
+      unsupported: 'No text',
     },
   },
   filters: {

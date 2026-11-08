@@ -11,6 +11,7 @@ from app.core.config import Settings
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.attachment import AttachmentCreate, AttachmentList, AttachmentRead
+from app.schemas.workspace import WorkspaceFileList
 from app.services.attachments import (
     attach_file,
     detach_attachment,
@@ -21,7 +22,7 @@ from app.services.conversations import get_owned_conversation
 from app.services.document_extract import is_extractable
 from app.services.errors import ConflictError
 from app.services.projects import get_owned_project
-from app.services.workspace import create_file, normalize_path
+from app.services.workspace import create_file, list_files, normalize_path
 from app.services.workspace_extract import auto_extract
 
 router = APIRouter(prefix="/conversations", tags=["attachments"])
@@ -35,6 +36,24 @@ async def get_attachments(
 ) -> AttachmentList:
     conversation = await get_owned_conversation(session, user, conversation_id)
     return AttachmentList(items=await list_attachments(session, user, conversation))
+
+
+@router.get("/{conversation_id}/attachments/files", response_model=WorkspaceFileList)
+async def get_attachment_files(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> WorkspaceFileList:
+    """Files the chat can attach: its project's files, or the hidden "Вложения"
+    project for a chat without a project, so previously uploaded files can be
+    reattached without uploading again."""
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    if conversation.project_id is None:
+        project = await get_or_create_attachments_project(session, settings, user)
+    else:
+        project = await get_owned_project(session, user, conversation.project_id)
+    return await list_files(session, user, settings, project.id)
 
 
 @router.post("/{conversation_id}/attachments", response_model=AttachmentRead, status_code=201)

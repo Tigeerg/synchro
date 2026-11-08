@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ExtractStatus } from '../../api/types'
-import { workspaceApi } from '../../api/endpoints'
+import type { ExtractStatus, WorkspaceFile } from '../../api/types'
+import { attachmentsApi, workspaceApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
 import { filterWorkspaceFiles } from '../../lib/attachments'
@@ -16,6 +16,7 @@ import { cn } from '../../lib/cn'
 interface AttachFileDialogProps {
   open: boolean
   onClose: () => void
+  conversationId: string
   projectId: string | null
   /** File ids already bound to this conversation — shown disabled / marked. */
   attachedIds: string[]
@@ -31,6 +32,7 @@ interface AttachFileDialogProps {
 export function AttachFileDialog({
   open,
   onClose,
+  conversationId,
   projectId,
   attachedIds,
   attachingId,
@@ -43,9 +45,45 @@ export function AttachFileDialog({
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [uploadedName, setUploadedName] = useState<string | null>(null)
+  const [chatFiles, setChatFiles] = useState<WorkspaceFile[]>([])
+  const [chatLoading, setChatLoading] = useState(false)
+  const [chatError, setChatError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const project = useWorkspaceFiles(projectId ?? '')
-  const { files, loading, error: loadError } = project
+  const files = projectId ? project.files : chatFiles
+  const loading = projectId ? project.loading : chatLoading
+  const loadError = projectId ? project.error : chatError
+
+  // A chat without a project keeps its files in the hidden "Вложения" project;
+  // list them so an already uploaded file can be attached without re-uploading.
+  useEffect(() => {
+    if (!open || projectId || !conversationId) {
+      return
+    }
+    let cancelled = false
+    setChatLoading(true)
+    setChatError(null)
+    attachmentsApi
+      .files(conversationId)
+      .then((data) => {
+        if (!cancelled) {
+          setChatFiles(data.items)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setChatError(t('project.files.loadErrorTitle'))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setChatLoading(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [conversationId, open, projectId, t])
 
   const attachedSet = useMemo(() => new Set(attachedIds), [attachedIds])
   const filtered = useMemo(() => filterWorkspaceFiles(files, query), [files, query])
@@ -238,7 +276,7 @@ export function AttachFileDialog({
 
 function StatusBadge({ status }: { status: ExtractStatus }): JSX.Element | null {
   const { t } = useTranslation()
-  if (status === 'pending' || status === 'unsupported') {
+  if (status === 'pending') {
     return (
       <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-400/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-200">
         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" />
@@ -250,6 +288,13 @@ function StatusBadge({ status }: { status: ExtractStatus }): JSX.Element | null 
     return (
       <span className="inline-flex shrink-0 items-center rounded-md bg-red-500/10 px-1.5 py-0.5 text-[11px] font-medium text-red-200">
         {t('attach.status.failed')}
+      </span>
+    )
+  }
+  if (status === 'unsupported') {
+    return (
+      <span className="inline-flex shrink-0 items-center rounded-md bg-elevated/[0.08] px-1.5 py-0.5 text-[11px] font-medium text-content-muted">
+        {t('attach.status.unsupported')}
       </span>
     )
   }

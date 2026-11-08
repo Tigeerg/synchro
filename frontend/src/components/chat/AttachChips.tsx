@@ -26,7 +26,8 @@ export function AttachChips({
     <div className="mt-2">
       <ul className="flex flex-wrap gap-1.5" aria-label={t('attach.chipsLabel')}>
         {attachments.map((attachment) => {
-          const pending = attachment.extract_status === 'pending' || attachment.extract_status === 'none'
+          const pending = attachment.extract_status === 'pending'
+          const unsupported = attachment.extract_status === 'none'
           const busy = detachingId === attachment.id
           const label = t('attach.detachAria', { name: attachment.name })
           return (
@@ -51,9 +52,11 @@ export function AttachChips({
                 >
                   {pending
                     ? t('attach.status.pending')
-                    : attachment.extract_status === 'failed'
-                      ? t('attach.status.failed')
-                      : t('attach.status.ready')}
+                    : unsupported
+                      ? t('attach.status.unsupported')
+                      : attachment.extract_status === 'failed'
+                        ? t('attach.status.failed')
+                        : t('attach.status.ready')}
                 </span>
                 {onDownload ? (
                   <Button

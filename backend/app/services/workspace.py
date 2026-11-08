@@ -16,6 +16,7 @@ from app.models.project import Project
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.workspace import WorkspaceFileList, WorkspaceFileRead, WorkspaceLimits
+from app.services.document_extract import is_extractable
 from app.services.errors import ConflictError, NotFoundError, PayloadTooLargeError, ValidationError
 from app.services.projects import get_owned_project
 
@@ -241,6 +242,9 @@ async def create_file(
         size_bytes=size,
         sha256=digest.hexdigest(),
         storage_key=storage_key,
+        # Unsupported formats are stored for download but can never produce
+        # text; mark them instead of leaving them "pending" forever.
+        extract_status="pending" if is_extractable(name) else "unsupported",
     )
     session.add(row)
     try:
