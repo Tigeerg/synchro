@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ChatActionError } from '../components/chat/ChatActionError'
@@ -43,6 +43,7 @@ import {
   writeDraft,
 } from '../lib/chatDraft'
 import { nextTabAfterClose } from '../lib/chatTabs'
+import { cn } from '../lib/cn'
 import { persistAutoScroll, readAutoScroll } from '../lib/chatPrefs'
 import { effectiveChatProvider } from '../lib/providers'
 import { useAuth } from '../auth/AuthContext'
@@ -119,6 +120,8 @@ export function ChatPage(): JSX.Element {
   const saveTimerRef = useRef<number | null>(null)
   const [draft, setDraft] = useState('')
   const [openBranchId, setOpenBranchId] = useState<string | null>(null)
+  const [chatDragActive, setChatDragActive] = useState(false)
+  const chatDragDepthRef = useRef(0)
 
   // Per-user composer draft memory. `draftRef` mirrors the live value so async
   // flushes (chat switch, unmount) can persist exactly what was in the field;
@@ -580,6 +583,45 @@ export function ChatPage(): JSX.Element {
     [attachments, setAttachUploadError],
   )
 
+  const handleChatDragOver = useCallback((event: DragEvent<HTMLDivElement>): void => {
+    event.preventDefault()
+  }, [])
+
+  const handleChatDragEnter = useCallback((event: DragEvent<HTMLDivElement>): void => {
+    event.preventDefault()
+    chatDragDepthRef.current += 1
+    setChatDragActive(true)
+  }, [])
+
+  const handleChatDragLeave = useCallback((event: DragEvent<HTMLDivElement>): void => {
+    event.preventDefault()
+    chatDragDepthRef.current = Math.max(0, chatDragDepthRef.current - 1)
+    if (chatDragDepthRef.current === 0) {
+      setChatDragActive(false)
+    }
+  }, [])
+
+  const handleChatDrop = useCallback(
+    (event: DragEvent<HTMLDivElement>): void => {
+      event.preventDefault()
+      chatDragDepthRef.current = 0
+      setChatDragActive(false)
+      if (isFlow) {
+        return
+      }
+      const files = event.dataTransfer?.files
+      if (!files || files.length === 0) {
+        return
+      }
+      void (async () => {
+        for (const file of Array.from(files)) {
+          await handleUploadAttachment(file)
+        }
+      })()
+    },
+    [handleUploadAttachment, isFlow],
+  )
+
   if (!conversationId) {
     return <Navigate to="/" replace />
   }
@@ -626,12 +668,10 @@ export function ChatPage(): JSX.Element {
       >
         {isFlow ? (
           <FlowHeader
-          conversation={conversation}
           streaming={stream.streaming}
           notesOpen={flow.notesOpen}
           onOpenNotes={flow.openNotes}
           onRequestReset={flow.requestReset}
-          onOpenPromote={flow.openPromote}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenSidebar={openSidebar}
           voiceSupported={voice.synthesisSupported}
@@ -661,7 +701,21 @@ export function ChatPage(): JSX.Element {
         />
       ) : null}
 
-      <div className="relative min-h-0 flex-1">
+      <div
+        className={cn(
+          'relative min-h-0 flex-1',
+          chatDragActive && 'ring-2 ring-inset ring-accent/70',
+        )}
+        onDragOver={handleChatDragOver}
+        onDragEnter={handleChatDragEnter}
+        onDragLeave={handleChatDragLeave}
+        onDrop={handleChatDrop}
+      >
+        {chatDragActive && !isFlow ? (
+          <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-app/70 text-sm font-medium text-accent-soft">
+            {t('attach.dropActive')}
+          </div>
+        ) : null}
         <div ref={scrollRef} className="h-full overflow-y-auto overscroll-contain">
           <MessageList
             messages={messages.items}
@@ -717,7 +771,13 @@ export function ChatPage(): JSX.Element {
         micVisible={isFlow}
         micSupported={voice.recognitionSupported}
         listening={voice.listening}
-        micError={voice.recognitionErrorKey ? t(voice.recognitionErrorKey) : null}
+        micError={
+          !voice.recognitionSupported
+            ? t('flow.voice.micUnsupported')
+            : voice.recognitionErrorKey
+              ? t(voice.recognitionErrorKey)
+              : null
+        }
         onToggleMic={voice.toggleRecognition}
         canAttach={conversation.mode !== 'flow'}
         projectId={conversation.project_id}

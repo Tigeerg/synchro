@@ -394,3 +394,30 @@ async def test_upload_chat_with_project_uses_project(
     )
     assert listed.status_code == 200
     assert len(listed.json()["items"]) == 1
+
+
+async def test_reupload_same_file_after_detach_reuses_existing(
+    client: httpx.AsyncClient, owner: dict, ws: str
+) -> None:
+    project = await create_project(client, owner["headers"])
+    conversation = await create_project_conversation(client, owner["headers"], project["id"])
+
+    first = await upload_attachment(client, owner["headers"], conversation["id"])
+    assert first.status_code == 201, first.text
+    first_body = first.json()
+
+    detached = await client.delete(
+        f"/api/v1/conversations/{conversation['id']}/attachments/{first_body['id']}",
+        headers=owner["headers"],
+    )
+    assert detached.status_code == 204
+
+    again = await upload_attachment(client, owner["headers"], conversation["id"])
+    assert again.status_code == 201, again.text
+    assert again.json()["file_id"] == first_body["file_id"]
+
+    listed = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/attachments", headers=owner["headers"]
+    )
+    assert listed.status_code == 200
+    assert len(listed.json()["items"]) == 1

@@ -1,9 +1,7 @@
 import { useTranslation } from 'react-i18next'
-import type { Conversation } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { Button } from '../ui/Button'
 import {
-  ArrowUpRightIcon,
   BookIcon,
   FlowIcon,
   MenuIcon,
@@ -15,12 +13,10 @@ import {
 } from '../ui/Icons'
 
 interface FlowHeaderProps {
-  conversation: Conversation
   streaming: boolean
   notesOpen: boolean
   onOpenNotes: () => void
   onRequestReset: () => void
-  onOpenPromote: () => void
   onOpenSettings: () => void
   onOpenSidebar: () => void
   voiceSupported: boolean
@@ -31,12 +27,10 @@ interface FlowHeaderProps {
 }
 
 export function FlowHeader({
-  conversation,
   streaming,
   notesOpen,
   onOpenNotes,
   onRequestReset,
-  onOpenPromote,
   onOpenSettings,
   onOpenSidebar,
   voiceSupported,
@@ -46,7 +40,6 @@ export function FlowHeader({
   onStopSpeaking,
 }: FlowHeaderProps): JSX.Element {
   const { t } = useTranslation()
-  const canPromote = conversation.message_count > 0 && !streaming
 
   const speechLabel = !voiceSupported
     ? t('flow.voice.unsupported')
@@ -144,13 +137,12 @@ export function FlowHeader({
         <Button
           variant="subtle"
           size="sm"
-          onClick={onOpenPromote}
-          disabled={!canPromote}
-          icon={<ArrowUpRightIcon className="h-3.5 w-3.5" />}
+          onClick={onOpenNotes}
+          aria-expanded={notesOpen}
+          icon={<BookIcon className="h-3.5 w-3.5" />}
           className="h-8 shrink-0 px-2 text-xs"
-          title={canPromote ? t('flow.promote') : t('flow.promoteDisabled')}
         >
-          {t('flow.promote')}
+          {t('flow.notesOpen')}
         </Button>
 
         {streaming ? (

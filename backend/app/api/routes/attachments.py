@@ -3,11 +3,13 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, UploadFile
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings, get_current_user, get_session
 from app.core.config import Settings
 from app.models.user import User
+from app.models.workspace import WorkspaceFile
 from app.schemas.attachment import AttachmentCreate, AttachmentList, AttachmentRead
 from app.services.attachments import (
     attach_file,
@@ -17,8 +19,9 @@ from app.services.attachments import (
 )
 from app.services.conversations import get_owned_conversation
 from app.services.document_extract import is_extractable
+from app.services.errors import ConflictError
 from app.services.projects import get_owned_project
-from app.services.workspace import create_file
+from app.services.workspace import create_file, normalize_path
 from app.services.workspace_extract import auto_extract
 
 router = APIRouter(prefix="/conversations", tags=["attachments"])
@@ -64,17 +67,33 @@ async def upload_attachment(
         project = await get_or_create_attachments_project(session, settings, user)
     else:
         project = await get_owned_project(session, user, conversation.project_id)
-    row = await create_file(
-        session,
-        user,
-        project,
-        settings,
-        file,
-        file.filename or "",
-        file.content_type,
-        None,
-    )
-    if is_extractable(row.name):
+    row = None
+    try:
+        row = await create_file(
+            session,
+            user,
+            project,
+            settings,
+            file,
+            file.filename or "",
+            file.content_type,
+            None,
+        )
+    except ConflictError:
+        # Re-uploading a previously detached file must not fail: the file still
+        # lives in the project, so attach the existing one instead.
+        path, _name = normalize_path(None, file.filename or "")
+        existing = await session.scalar(
+            select(WorkspaceFile).where(
+                WorkspaceFile.project_id == project.id,
+                WorkspaceFile.path == path,
+                WorkspaceFile.user_id == user.id,
+            )
+        )
+        if existing is None:
+            raise
+        row = existing
+    if is_extractable(row.name) and row.extract_status != "ready":
         background_tasks.add_task(
             auto_extract, request.app.state.db, settings, user.id, project.id, row.id
         )
