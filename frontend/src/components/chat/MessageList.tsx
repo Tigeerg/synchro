@@ -48,6 +48,8 @@ interface MessageListProps {
   attachments?: AttachmentRead[]
   emptyTitle?: string
   emptyDescription?: string
+  /** Read-only mode (split view): no suggestions or branch actions. */
+  readOnly?: boolean
 }
 
 export function MessageList({
@@ -76,6 +78,7 @@ export function MessageList({
   attachments = [],
   emptyTitle,
   emptyDescription,
+  readOnly = false,
 }: MessageListProps): JSX.Element {
   const { t } = useTranslation()
   const isEmpty = messages.length === 0 && !optimisticUser && !loading && !loadError
@@ -134,21 +137,23 @@ export function MessageList({
           title={emptyTitle ?? t('chat.emptyTitle')}
           description={emptyDescription ?? t('chat.emptyDescription')}
           action={
-            <div className="flex max-w-xl flex-col gap-2">
-              {CHAT_SUGGESTION_KEYS.map((suggestionKey) => {
-                const suggestion = t(suggestionKey)
-                return (
-                  <button
-                    key={suggestionKey}
-                    type="button"
-                    onClick={() => onSuggestion(suggestion)}
-                    className="rounded-xl border border-line bg-elevated/[0.05] px-3 py-2 text-left text-sm text-content-muted transition-colors hover:border-accent/25 hover:bg-accent/[0.05] hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    {suggestion}
-                  </button>
-                )
-              })}
-            </div>
+            readOnly ? undefined : (
+              <div className="flex max-w-xl flex-col gap-2">
+                {CHAT_SUGGESTION_KEYS.map((suggestionKey) => {
+                  const suggestion = t(suggestionKey)
+                  return (
+                    <button
+                      key={suggestionKey}
+                      type="button"
+                      onClick={() => onSuggestion(suggestion)}
+                      className="rounded-xl border border-line bg-elevated/[0.05] px-3 py-2 text-left text-sm text-content-muted transition-colors hover:border-accent/25 hover:bg-accent/[0.05] hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      {suggestion}
+                    </button>
+                  )
+                })}
+              </div>
+            )
           }
         />
       ) : null}
@@ -156,7 +161,7 @@ export function MessageList({
       <div className="space-y-5">
         {messages.map((message) => {
           const childBranches = byParent.get(message.id) ?? []
-          const branchCards = childBranches.length > 0 ? (
+          const branchCards = readOnly || childBranches.length === 0 ? null : (
             <div className="space-y-2 pl-10 sm:pl-12">
               {childBranches.map((branch) => (
                 <BranchCard
@@ -169,7 +174,7 @@ export function MessageList({
                 />
               ))}
             </div>
-          ) : null
+          )
           return (
             <div key={message.id}>
               <MessageBubble

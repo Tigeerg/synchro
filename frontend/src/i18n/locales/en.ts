@@ -480,6 +480,11 @@ export const en: TranslationCatalog = {
     usageDetail: '{{input}} in / {{output}} out · {{cost}}',
     usageAria: 'Chat usage: {{value}}',
     closeTabAria: 'Close chat tab “{{title}}”',
+    splitOpen: 'Split',
+    splitClose: 'Close side panel',
+    splitSelect: 'Side chat',
+    splitEmpty: 'Select a chat to view',
+    splitPaneLabel: 'Side chat panel',
   },
   branch: {
     title: 'Branch',

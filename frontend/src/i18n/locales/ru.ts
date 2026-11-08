@@ -474,6 +474,11 @@ export const ru = {
     usageDetail: '{{input}} вход / {{output}} выход · {{cost}}',
     usageAria: 'Расход чата: {{value}}',
     closeTabAria: 'Закрыть вкладку чата «{{title}}»',
+    splitOpen: 'Сплит',
+    splitClose: 'Закрыть панель справа',
+    splitSelect: 'Чат справа',
+    splitEmpty: 'Выберите чат для просмотра',
+    splitPaneLabel: 'Панель просмотра чата',
   },
   branch: {
     title: 'Ветка',

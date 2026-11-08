@@ -10,6 +10,7 @@ import { ChatTabs } from '../components/chat/ChatTabs'
 import { Composer } from '../components/chat/Composer'
 import { MessageList } from '../components/chat/MessageList'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
+import { SplitPane } from '../components/chat/SplitPane'
 import { FlowHeader } from '../components/flow/FlowHeader'
 import { useShell } from '../components/layout/ShellContext'
 import { ArrowDownIcon } from '../components/ui/Icons'
@@ -27,6 +28,7 @@ import { useFlowActions } from '../hooks/useFlowActions'
 import { useFlowVoice } from '../hooks/useFlowVoice'
 import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
+import { useSplitPane } from '../hooks/useSplitPane'
 import { useLanguage } from '../i18n/LanguageProvider'
 import { findPreset } from '../lib/conversations'
 import { freeAttachments } from '../lib/attachments'
@@ -86,6 +88,7 @@ export function ChatPage(): JSX.Element {
   const attachments = useConversationAttachments(conversationId)
   const [attachUploadError, setAttachUploadError] = useState<string | null>(null)
   const chatTabs = useChatTabs(user?.id ?? null)
+  const splitPane = useSplitPane(user?.id ?? null, chatTabs.tabs, conversationId)
   const usage = useConversationUsage(conversationId, conversation?.message_count)
   const projectState = useProject(conversation?.project_id ?? undefined)
   const messages = useMessages(conversationId, conversationCache)
@@ -659,12 +662,13 @@ export function ChatPage(): JSX.Element {
         onSelect={handleSelectTab}
         onClose={handleCloseTab}
       />
+      <div className="flex min-h-0 flex-1">
       <div
         id="chat-panel"
         role="tabpanel"
         aria-label={conversation.title || t('common.untitled')}
         tabIndex={-1}
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
       >
         {isFlow ? (
           <FlowHeader
@@ -689,6 +693,9 @@ export function ChatPage(): JSX.Element {
           onOpenSidebar={openSidebar}
           onPatch={actions.patchConversation}
           onRequestDelete={actions.requestDelete}
+          onOpenSplit={splitPane.openSplit}
+          canSplit={splitPane.available.length > 0}
+          splitOpen={splitPane.open}
         />
       )}
 
@@ -839,6 +846,17 @@ export function ChatPage(): JSX.Element {
         onSaveSummary={actions.saveSummary}
         onCompress={actions.compress}
       />
+      </div>
+      {splitPane.open ? (
+        <SplitPane
+          activeId={conversationId}
+          tabs={chatTabs.tabs}
+          secondId={splitPane.secondId}
+          onSelect={splitPane.select}
+          onClose={splitPane.closeSplit}
+          cache={conversationCache}
+        />
+      ) : null}
       </div>
     </div>
   )

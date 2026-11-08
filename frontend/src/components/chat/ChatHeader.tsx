@@ -14,6 +14,12 @@ interface ChatHeaderProps {
   onOpenSidebar: () => void
   onPatch: (patch: UpdateConversationRequest) => Promise<boolean>
   onRequestDelete: () => void
+  /** Opens the side-by-side second chat panel (xl+ screens only). */
+  onOpenSplit?: () => void
+  /** Whether another chat is available to show in the split panel. */
+  canSplit?: boolean
+  /** Whether the split panel is currently open, for aria-expanded. */
+  splitOpen?: boolean
 }
 
 export function ChatHeader({
@@ -24,6 +30,9 @@ export function ChatHeader({
   onOpenSidebar,
   onPatch,
   onRequestDelete,
+  onOpenSplit,
+  canSplit = false,
+  splitOpen = false,
 }: ChatHeaderProps): JSX.Element {
   const { t } = useTranslation()
   const usageLabel = usage ? usageCompactLabel(usage) : null
@@ -45,6 +54,19 @@ export function ChatHeader({
         <EditableTitle title={conversation.title} onSave={(title) => onPatch({ title })} />
 
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          {canSplit && onOpenSplit ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onOpenSplit}
+              aria-expanded={splitOpen}
+              aria-label={t('chat.splitOpen')}
+              title={t('chat.splitOpen')}
+              className="hidden h-9 shrink-0 px-2.5 text-xs xl:inline-flex"
+            >
+              {t('chat.splitOpen')}
+            </Button>
+          ) : null}
           {usageLabel ? (
             <button
               type="button"
