@@ -7,6 +7,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Legacy Office converters: antiword (.doc) and catdoc (.xls/.ppt). They run as
+# short-lived subprocesses with the extractor's rlimits; the app image stays slim.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends antiword catdoc \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --gid 10001 appuser \
     && useradd --uid 10001 --gid appuser --no-create-home --shell /usr/sbin/nologin appuser
 

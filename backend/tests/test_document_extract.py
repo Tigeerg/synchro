@@ -185,8 +185,66 @@ def test_is_extractable_matches_supported_formats() -> None:
 
     for name in ("a.odt", "b.pptx", "c.epub", "d.rtf", "e.html", "f.json", "g.yaml"):
         assert is_extractable(name), name
-    assert not is_extractable("old.doc")
+    for name in ("old.doc", "old.xls", "old.ppt"):
+        assert is_extractable(name), name
     assert not is_extractable("image.png")
+
+
+def test_legacy_doc_uses_converter(tmp_path: Path, monkeypatch) -> None:
+    import subprocess
+
+    from app.services import document_extract
+
+    class Completed:
+        returncode = 0
+        stdout = b"Legacy document text"
+
+    captured: dict[str, object] = {}
+
+    def fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        return Completed()
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    file = _write(tmp_path, "old.doc", b"\xd0\xcf\x11\xe0 binary")
+    result = document_extract.extract_file(file, DEFAULT)
+    assert result["status"] == "ready"
+    assert "Legacy document text" in result["text"]
+    assert captured["argv"][0] == "antiword"
+
+
+def test_legacy_xls_and_ppt_use_converters(tmp_path: Path, monkeypatch) -> None:
+    import subprocess
+
+    from app.services import document_extract
+
+    class Completed:
+        returncode = 0
+        stdout = b"legacy output"
+
+    def fake_run(argv, **kwargs):
+        return Completed()
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    for name, _tool in (("old.xls", "xls2csv"), ("old.ppt", "catppt")):
+        file = _write(tmp_path, name, b"\xd0\xcf\x11\xe0 binary")
+        result = document_extract.extract_file(file, DEFAULT)
+        assert result["status"] == "ready", name
+        assert "legacy output" in result["text"]
+
+
+def test_legacy_converter_missing_is_unsupported(tmp_path: Path, monkeypatch) -> None:
+    import subprocess
+
+    from app.services import document_extract
+
+    def fake_run(argv, **kwargs):
+        raise FileNotFoundError("antiword")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    file = _write(tmp_path, "old.doc", b"\xd0\xcf\x11\xe0 binary")
+    result = document_extract.extract_file(file, DEFAULT)
+    assert result["status"] == "unsupported"
 
 
 def test_empty_text_file_is_ready(tmp_path: Path) -> None:

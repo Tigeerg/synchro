@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import stat
+import subprocess
 import sys
 import zipfile
 from dataclasses import dataclass
@@ -19,9 +20,12 @@ from pathlib import Path
 # Extensions whose content is parsed. ``file`` is the entry point used by the
 # subprocess; anything else is reported as unsupported (RAR explicitly).
 _SUPPORTED = {
+    ".doc",
     ".docx",
     ".pdf",
+    ".xls",
     ".xlsx",
+    ".ppt",
     ".pptx",
     ".odt",
     ".ods",
@@ -76,6 +80,9 @@ _TEXT_EXTENSIONS = {
     ".log",
 }
 _PPTX_TEXT = ".pptx"
+_DOC_TEXT = ".doc"
+_XLS_TEXT = ".xls"
+_PPT_TEXT = ".ppt"
 _ODF_TEXT = {".odt", ".ods", ".odp"}
 _EPUB_TEXT = ".epub"
 _RTF_TEXT = ".rtf"
@@ -294,6 +301,31 @@ def _extract_rtf(path: Path) -> str:
     return " ".join(raw.split())
 
 
+def _run_converter(command: list[str], path: Path) -> str:
+    """Run a legacy-format converter (antiword/catdoc) with a hard timeout."""
+    completed = subprocess.run(  # noqa: S603 - fixed argv, no shell, path is a file id
+        [*command, str(path)],
+        capture_output=True,
+        timeout=20,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise ValueError("legacy converter failed")
+    return _decode_bytes(completed.stdout)
+
+
+def _extract_legacy_doc(path: Path) -> str:
+    return _run_converter(["antiword", "-m", "UTF-8.txt"], path)
+
+
+def _extract_legacy_xls(path: Path) -> str:
+    return _run_converter(["xls2csv"], path)
+
+
+def _extract_legacy_ppt(path: Path) -> str:
+    return _run_converter(["catppt"], path)
+
+
 def extract_file(path: Path, limits: ExtractLimits, filename: str | None = None) -> dict:
     """Extract text from ``path`` into a serialisable result dictionary.
 
@@ -325,10 +357,18 @@ def extract_file(path: Path, limits: ExtractLimits, filename: str | None = None)
             text = _extract_rtf(path)
         elif ext in _HTML_TEXT:
             text = _extract_html(path)
+        elif ext == _DOC_TEXT:
+            text = _extract_legacy_doc(path)
+        elif ext == _XLS_TEXT:
+            text = _extract_legacy_xls(path)
+        elif ext == _PPT_TEXT:
+            text = _extract_legacy_ppt(path)
         elif ext in _TEXT_EXTENSIONS:
             text = _extract_text_file(path)
         else:
             return _result(_RESULT_UNSUPPORTED, f"{ext} format is not supported", None, {})
+    except FileNotFoundError:
+        return _result(_RESULT_UNSUPPORTED, f"{ext} converter is not installed", None, {})
     except Exception:  # any library/internal failure -> failed, not a crash
         return _result("failed", "the file could not be parsed", None, {})
     meta["chars"] = len(text)
