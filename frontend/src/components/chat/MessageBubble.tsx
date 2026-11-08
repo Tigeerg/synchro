@@ -1,10 +1,11 @@
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Message } from '../../api/types'
+import type { AttachmentRead, Message } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatNumber, formatRub, formatTime } from '../../lib/format'
 import { ArrowUpRightIcon, BranchIcon, SparklesIcon } from '../ui/Icons'
 import { Markdown } from './Markdown'
+import { MessageAttachments } from './MessageAttachments'
 
 interface MessageBubbleProps {
   message: Message
@@ -13,6 +14,8 @@ interface MessageBubbleProps {
   onPromote?: (message: Message) => void
   /** When set, shows a "branch from this message" icon on the message. */
   onBranch?: (message: Message) => void
+  /** Read-only chips for the files that were sent with this message. */
+  attachments?: AttachmentRead[]
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -20,6 +23,7 @@ export const MessageBubble = memo(function MessageBubble({
   pending = false,
   onPromote,
   onBranch,
+  attachments = [],
 }: MessageBubbleProps): JSX.Element {
   const { t } = useTranslation()
   const isUser = message.role === 'user'
@@ -63,6 +67,7 @@ export const MessageBubble = memo(function MessageBubble({
               {message.content}
             </p>
           </div>
+          {!pending ? <MessageAttachments attachments={attachments} className="pl-1" /> : null}
           <div className="mt-1 flex items-center justify-end gap-2 pr-1 text-[10px] text-content-muted">
             {branchButton}
             {promoteButton}

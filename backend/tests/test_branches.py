@@ -349,6 +349,8 @@ async def test_branch_stream_context_includes_parent(
         headers=owner["headers"],
     )
     branch_id = branch_resp.json()["id"]
+    # By 0.35.0 every chat always has the always-on chat-management tools, so the
+    # mock replies with a get_chat_settings tool turn rather than the plain text.
     await stream_branch_turn(client, owner["headers"], branch_id, "branch follow-up")
 
     settings = app.state.settings
@@ -374,11 +376,10 @@ async def test_branch_stream_context_includes_parent(
     # The only assistant turn is the branch's own reply; the main-thread
     # assistant reply that follows the parent must NOT leak into the branch.
     assert len(assistant_contents) == 1
-    assert "branch follow-up" in assistant_contents[0]
-    # Branch messages come last (most recent wins the budget).
-    assert contents[-1] == (
-        "Демо-режим: провайдер моделей не подключён. Ваш вопрос получен: branch follow-up"
-    )
+    assert "инструмент get_chat_settings выполнен" in assistant_contents[0]
+    # Branch messages come last (most recent wins the budget): the branch's own
+    # assistant reply is the final context entry.
+    assert contents[-1].startswith("Демо-режим: инструмент get_chat_settings выполнен")
 
 
 # --- migration ------------------------------------------------------------

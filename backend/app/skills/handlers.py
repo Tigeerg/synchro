@@ -8,6 +8,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.catalog.loader import get_preset
+from app.core.config import Settings, get_settings
 from app.models.chat import Conversation
 from app.models.user import User
 
@@ -21,6 +23,9 @@ class SkillContext:
     session: AsyncSession
     user: User
     conversation: Conversation
+    # Provider/global settings used to validate model changes. Optional so direct
+    # handler calls (tests) can omit it; chat.py always passes it.
+    settings: Settings | None = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +81,17 @@ def _int_arg(
         raise SkillError(f"argument '{name}' must be an integer")
     if value < minimum or value > maximum:
         raise SkillError(f"argument '{name}' must be between {minimum} and {maximum}")
+    return value
+
+
+def _bool_arg(arguments: dict[str, Any], name: str, *, required: bool = False) -> bool | None:
+    value = arguments.get(name)
+    if value is None:
+        if required:
+            raise SkillError(f"argument '{name}' is required")
+        return None
+    if not isinstance(value, bool):
+        raise SkillError(f"argument '{name}' must be a boolean")
     return value
 
 
@@ -147,10 +163,98 @@ async def get_current_time(context: SkillContext, arguments: dict[str, Any]) -> 
     )
 
 
+# --- chat management (Step 2.2 §2.1, always-on) -------------------------------
+
+
+async def get_chat_settings(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    _as_object(arguments)
+    conversation = context.conversation
+    payload = {
+        "title": conversation.title,
+        "model": conversation.model,
+        "preset_key": conversation.preset_key,
+        "agent_key": conversation.agent_key,
+        "project_id": str(conversation.project_id) if conversation.project_id else None,
+        "mode": conversation.mode,
+        "pinned": conversation.pinned,
+        "archived": conversation.archived,
+    }
+    return SkillResult(summary=f"чат: {conversation.title}", payload=payload)
+
+
+async def rename_chat(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    data = _as_object(arguments)
+    title = _string_arg(data, "title", required=True)
+    if len(title) > 200:
+        raise SkillError("title must be at most 200 characters")
+    context.conversation.title = title
+    await context.session.commit()
+    return SkillResult(summary=f"заголовок чата: {title}", payload={"title": title})
+
+
+async def set_chat_preset(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    data = _as_object(arguments)
+    key = _string_arg(data, "preset_key", required=True)
+    if get_preset(key) is None:
+        raise SkillError(f"unknown preset key: {key}")
+    context.conversation.preset_key = key
+    await context.session.commit()
+    return SkillResult(summary=f"пресет чата: {key}", payload={"preset_key": key})
+
+
+async def set_chat_model(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    # Imported lazily: app.services.* transitively imports chat, which imports
+    # this module, so module-level imports here would create a cycle.
+    from app.services.conversations import validate_model
+    from app.services.provider_resolution import resolve_conversation_profile
+
+    data = _as_object(arguments)
+    model = _string_arg(data, "model", required=True)
+    settings = context.settings or get_settings()
+    profile = await resolve_conversation_profile(context.session, context.conversation)
+    allowed = list(profile.models) if profile is not None else None
+    try:
+        validate_model(settings, model, allowed)
+    except Exception as exc:
+        raise SkillError(str(exc)) from exc
+    if context.conversation.model != model:
+        context.conversation.model = model
+        await context.session.commit()
+    return SkillResult(summary=f"модель чата: {model}", payload={"model": model})
+
+
+async def set_chat_pinned(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    data = _as_object(arguments)
+    pinned = _bool_arg(data, "pinned", required=True)
+    context.conversation.pinned = pinned
+    await context.session.commit()
+    return SkillResult(
+        summary="чат закреплён" if pinned else "чат откреплён",
+        payload={"pinned": pinned},
+    )
+
+
+async def set_chat_archived(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    data = _as_object(arguments)
+    archived = _bool_arg(data, "archived", required=True)
+    context.conversation.archived = archived
+    await context.session.commit()
+    return SkillResult(
+        summary="чат архивирован" if archived else "чат разархивирован",
+        payload={"archived": archived},
+    )
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
     "get_current_time": get_current_time,
+    "get_chat_settings": get_chat_settings,
+    "rename_chat": rename_chat,
+    "set_chat_preset": set_chat_preset,
+    "set_chat_model": set_chat_model,
+    "set_chat_pinned": set_chat_pinned,
+    "set_chat_archived": set_chat_archived,
 }
 
 

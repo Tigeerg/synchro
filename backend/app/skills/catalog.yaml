@@ -38,3 +38,83 @@
     type: object
     properties: {}
     additionalProperties: false
+
+# Step 2.2 §2.1 (0.35.0): always-on skills to manage the current chat. They are
+# added in addition to the role's skills and exist in every chat (standard,
+# project and flow), including chats without an agent role.
+
+- key: get_chat_settings
+  name: "Настройки чата"
+  description: "Прочитать заголовок, модель, пресет, роль, проект и статус закрепления/архива текущего чата."
+  danger: safe
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false
+
+- key: rename_chat
+  name: "Переименовать чат"
+  description: "Изменить заголовок текущего чата (строка от 1 до 200 символов)."
+  danger: safe
+  input_schema:
+    type: object
+    properties:
+      title:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Новый заголовок чата"
+    required: [title]
+    additionalProperties: false
+
+- key: set_chat_preset
+  name: "Сменить пресет чата"
+  description: "Установить пресет текущего чата по ключу из каталога пресетов."
+  danger: safe
+  input_schema:
+    type: object
+    properties:
+      preset_key:
+        type: string
+        description: "Ключ пресета из каталога"
+    required: [preset_key]
+    additionalProperties: false
+
+- key: set_chat_model
+  name: "Сменить модель чата"
+  description: "Установить модель текущего чата (должна быть доступна у провайдера чата)."
+  danger: safe
+  input_schema:
+    type: object
+    properties:
+      model:
+        type: string
+        description: "Идентификатор модели"
+    required: [model]
+    additionalProperties: false
+
+- key: set_chat_pinned
+  name: "Закрепить чат"
+  description: "Закрепить или открепить текущий чат."
+  danger: safe
+  input_schema:
+    type: object
+    properties:
+      pinned:
+        type: boolean
+        description: "Закреплён ли чат"
+    required: [pinned]
+    additionalProperties: false
+
+- key: set_chat_archived
+  name: "Архивировать чат"
+  description: "Архивировать или разархивировать текущий чат."
+  danger: safe
+  input_schema:
+    type: object
+    properties:
+      archived:
+        type: boolean
+        description: "Архивирован ли чат"
+    required: [archived]
+    additionalProperties: false

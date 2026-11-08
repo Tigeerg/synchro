@@ -3,17 +3,14 @@ import { useTranslation } from 'react-i18next'
 import type {
   Agent,
   Conversation,
-  ConversationUsage,
   Model,
   Preset,
   ProviderProfile,
   UpdateConversationRequest,
 } from '../../api/types'
 import { cn } from '../../lib/cn'
-import { providerKindKey } from '../../lib/providers'
-import { usageDetailLabel } from '../../lib/usage'
 import { Button } from '../ui/Button'
-import { ArchiveIcon, BookIcon, GlobeIcon, PinIcon } from '../ui/Icons'
+import { ArchiveIcon, BookIcon, PinIcon } from '../ui/Icons'
 import { Modal } from '../ui/Modal'
 import { AutoscrollToggle } from './AutoscrollToggle'
 import { ChatProviderSelect } from './ChatProviderSelect'
@@ -28,13 +25,11 @@ interface ChatSettingsModalProps {
   conversation: Conversation
   models: Model[]
   modelsLoading: boolean
-  provider: ProviderProfile | null
   providerProfiles: ProviderProfile[]
   preset: Preset | null
   projectAgents: Agent[]
   catalogAgents: Agent[]
   streaming: boolean
-  usage: ConversationUsage | null
   autoScroll: boolean
   /** Flow mode hides the chat-specific blocks (summary/role/pin/archive). */
   flowMode?: boolean
@@ -51,13 +46,11 @@ export function ChatSettingsModal({
   conversation,
   models,
   modelsLoading,
-  provider,
   providerProfiles,
   preset,
   projectAgents,
   catalogAgents,
   streaming,
-  usage,
   autoScroll,
   flowMode = false,
   onAutoScroll,
@@ -178,27 +171,6 @@ export function ChatSettingsModal({
             onPatch={onPatch}
           />
         ) : null}
-
-        <SettingsSection title={t('chat.settingsUsage')}>
-          {usage ? (
-            <div className="flex items-center gap-2 text-sm text-content-muted">
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-elevated/[0.06] px-2 py-1">
-                <GlobeIcon className="h-3.5 w-3.5" />
-                {usageDetailLabel(usage)}
-              </span>
-              {provider ? (
-                <span className="text-xs text-content-muted">
-                  {t('chat.providerTitle', {
-                    name: provider.name,
-                    kind: t(providerKindKey(provider.kind)),
-                  })}
-                </span>
-              ) : null}
-            </div>
-          ) : (
-            <p className="text-sm text-content-muted">{t('chat.settingsUsageEmpty')}</p>
-          )}
-        </SettingsSection>
 
         {!flowMode ? (
           <SettingsSection icon={<PinIcon className="h-4 w-4 text-accent-soft" />} title={t('chat.settingsPin')}>

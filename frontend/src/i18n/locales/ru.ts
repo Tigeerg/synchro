@@ -562,6 +562,7 @@ export const ru = {
   attach: {
     attachFile: 'Прикрепить файл',
     chipsLabel: 'Прикреплённые файлы',
+    messageAttachmentsLabel: 'Файлы, отправленные с сообщением',
     detachAria: 'Открепить «{{name}}»',
     downloadAria: 'Скачать «{{name}}»',
     upload: 'Загрузить файл',

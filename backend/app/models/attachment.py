@@ -29,6 +29,12 @@ class ConversationAttachment(UUIDPrimaryKeyMixin, Base):
     file_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("workspace_files.id", ondelete="CASCADE"), index=True, nullable=False
     )
+    # The user message this attachment was sent with (Step 2.7.2, 0.35.0). NULL
+    # until the first message is sent; binding is dropped when the message is
+    # deleted while the attachment row itself survives.
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True, nullable=True
+    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )

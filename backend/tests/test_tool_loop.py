@@ -185,18 +185,24 @@ async def test_mock_calls_list_project_chats(client: httpx.AsyncClient, owner: d
     assert runs["items"][0]["arguments"] == {}
 
 
-async def test_non_project_conversation_has_no_tools(
+async def test_non_project_conversation_gets_only_chat_management_tools(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
     conversation = await create_plain_conversation(client, owner["headers"])
     events = await stream_message(
         client, owner["headers"], conversation["id"], "Какое сейчас время?"
     )
-    assert "tool" not in [name for name, _ in events]
-    streamed = "".join(data["text"] for name, data in events if name == "delta")
-    assert "выполнен" not in streamed
+    # Step 2.2 §2.1: every chat, including one without an agent role, always
+    # gets the six chat-management tools. Role tools (e.g. get_current_time)
+    # are NOT present, so the mock falls back to the first management tool.
+    tool_names = [data["skill"] for name, data in events if name == "tool"]
+    assert "tool" in [name for name, _ in events]
+    assert "get_current_time" not in tool_names
+    assert "get_chat_settings" in tool_names
+    assert [name for name, _ in events][-1] == "done"
     runs = await tool_runs(client, owner["headers"], conversation["id"])
-    assert runs == {"items": [], "total": 0}
+    assert runs["total"] == 1
+    assert runs["items"][0]["skill_key"] == "get_chat_settings"
 
 
 async def test_tool_runs_endpoint_ownership_ordering_and_paging(

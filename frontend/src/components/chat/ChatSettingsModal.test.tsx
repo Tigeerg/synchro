@@ -51,13 +51,11 @@ describe('ChatSettingsModal flow mode', () => {
         conversation={conversation({ preset_key: 'preset-1' })}
         models={[model]}
         modelsLoading={false}
-        provider={null}
         providerProfiles={[]}
         preset={null}
         projectAgents={[]}
         catalogAgents={[]}
         streaming={false}
-        usage={null}
         autoScroll
         flowMode
         onAutoScroll={() => {}}
@@ -86,13 +84,11 @@ describe('ChatSettingsModal flow mode', () => {
         conversation={conversation({ mode: 'standard', preset_key: 'preset-1' })}
         models={[model]}
         modelsLoading={false}
-        provider={null}
         providerProfiles={[]}
         preset={null}
         projectAgents={[]}
         catalogAgents={[]}
         streaming={false}
-        usage={null}
         autoScroll
         onAutoScroll={() => {}}
         onPatch={async () => true}
@@ -124,13 +120,11 @@ describe('ChatSettingsModal session compression', () => {
         conversation={conversation({ mode: 'standard' })}
         models={[model]}
         modelsLoading={false}
-        provider={null}
         providerProfiles={[]}
         preset={null}
         projectAgents={[]}
         catalogAgents={[]}
         streaming={streaming}
-        usage={null}
         autoScroll
         flowMode={flowMode}
         onAutoScroll={() => {}}

@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import uuid
+
+import pytest
+
+from app.models.chat import Conversation
+from app.models.user import User
+from app.services.chat import _resolve_skills
+from app.skills.handlers import (
+    SkillContext,
+    SkillError,
+    get_chat_settings,
+    rename_chat,
+    set_chat_archived,
+    set_chat_model,
+    set_chat_pinned,
+    set_chat_preset,
+)
+
+CHAT_MANAGEMENT_KEYS = (
+    "get_chat_settings",
+    "rename_chat",
+    "set_chat_preset",
+    "set_chat_model",
+    "set_chat_pinned",
+    "set_chat_archived",
+)
+
+
+async def _conversation_context(
+    app, owner: dict, *, agent_key: str | None = None, model: str = "test-model"
+) -> SkillContext:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        conversation = Conversation(user_id=user.id, title="Chat", model=model, agent_key=agent_key)
+        session.add(conversation)
+        await session.commit()
+        await session.refresh(conversation)
+        return SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+
+
+async def test_plain_chat_without_agent_gets_management_tools(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner, agent_key=None)
+    keys = {skill.key for skill in _resolve_skills(context.conversation)}
+    assert set(CHAT_MANAGEMENT_KEYS) <= keys
+    # No role-specific tool without an agent role.
+    assert "search_history" not in keys
+    assert "get_current_time" not in keys
+
+
+async def test_management_tools_added_to_role_tools(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner, agent_key="curator")
+    keys = {skill.key for skill in _resolve_skills(context.conversation)}
+    assert set(CHAT_MANAGEMENT_KEYS) <= keys
+    # Curator role tools are still present alongside the chat-management ones.
+    assert {"search_history", "list_project_chats", "get_current_time"} <= keys
+
+
+async def test_rename_chat_updates_title_and_validates(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner)
+    result = await rename_chat(context, {"title": "  Новое имя  "})
+    assert result.payload["title"] == "Новое имя"
+    assert context.conversation.title == "Новое имя"
+
+    with pytest.raises(SkillError):
+        await rename_chat(context, {"title": ""})
+    with pytest.raises(SkillError):
+        await rename_chat(context, {"title": "x" * 201})
+    with pytest.raises(SkillError):
+        await rename_chat(context, {"title": 42})
+    # A rejected rename must not mutate the saved title.
+    assert context.conversation.title == "Новое имя"
+
+
+async def test_set_chat_preset_valid_and_invalid(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner)
+    result = await set_chat_preset(context, {"preset_key": "legal"})
+    assert result.payload["preset_key"] == "legal"
+    assert context.conversation.preset_key == "legal"
+
+    with pytest.raises(SkillError, match="unknown preset"):
+        await set_chat_preset(context, {"preset_key": "no_such_preset"})
+
+
+async def test_set_chat_model_valid_and_invalid(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner, model="test-model")
+    result = await set_chat_model(context, {"model": "test-model-2"})
+    assert result.payload["model"] == "test-model-2"
+    assert context.conversation.model == "test-model-2"
+
+    with pytest.raises(SkillError, match="not available"):
+        await set_chat_model(context, {"model": "ghost-model"})
+    assert context.conversation.model == "test-model-2"
+
+
+async def test_set_chat_pinned_and_archived(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner)
+    pinned = await set_chat_pinned(context, {"pinned": True})
+    assert pinned.payload["pinned"] is True
+    assert context.conversation.pinned is True
+
+    archived = await set_chat_archived(context, {"archived": True})
+    assert archived.payload["archived"] is True
+    assert context.conversation.archived is True
+
+    with pytest.raises(SkillError):
+        await set_chat_pinned(context, {"pinned": "yes"})
+    with pytest.raises(SkillError):
+        await set_chat_archived(context, {})
+
+
+async def test_get_chat_settings_reads_conversation(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner, agent_key="curator")
+    result = await get_chat_settings(context, {})
+    payload = result.payload
+    assert payload["title"] == "Chat"
+    assert payload["model"] == "test-model"
+    assert payload["agent_key"] == "curator"
+    assert payload["project_id"] is None
+    assert payload["mode"] == "standard"
+    assert payload["pinned"] is False
+    assert payload["archived"] is False
+
+
+async def test_skill_error_does_not_break_chat(app, owner: dict) -> None:
+    # A failing (invalid-input) call still leaves the conversation usable: a
+    # subsequent valid call proceeds normally and persists.
+    context = await _conversation_context(app, owner)
+    with pytest.raises(SkillError):
+        await set_chat_preset(context, {"preset_key": "bogus"})
+    ok = await rename_chat(context, {"title": "still works"})
+    assert ok.payload["title"] == "still works"
+    assert context.conversation.title == "still works"

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -34,7 +34,7 @@ from app.services.provider_resolution import resolve_conversation_provider
 from app.services.tool_runs import record_tool_run
 from app.services.workspace_extract import build_extracted_text
 from app.skills.handlers import SkillContext, SkillError, SkillResult, get_handler
-from app.skills.registry import Skill, get_skill, skills_for_agent
+from app.skills.registry import Skill, get_skill, load_skills, skills_for_agent
 
 logger = logging.getLogger(__name__)
 
@@ -256,6 +256,20 @@ async def prepare_chat(
     await session.commit()
     await session.refresh(user_message)
 
+    # Step 2.7.2 (0.35.0): bind every still-unbound attachment of this chat to
+    # the just-created user message so chips move from the composer to the sent
+    # message. Scope is the chat, not the whole account, and already-bound
+    # (earlier) attachments are left untouched.
+    await session.execute(
+        update(ConversationAttachment)
+        .where(
+            ConversationAttachment.conversation_id == conversation.id,
+            ConversationAttachment.message_id.is_(None),
+        )
+        .values(message_id=user_message.id)
+    )
+    await session.commit()
+
     if branch is not None:
         context = await build_branch_context(session, conversation, settings, branch)
     else:
@@ -282,6 +296,7 @@ async def stream_reply(
     prepared: PreparedChat,
     user: User | None = None,
     branch: ConversationBranch | None = None,
+    settings: Settings | None = None,
 ) -> AsyncIterator[ChatEvent]:
     meta_data: dict[str, Any] = {
         "conversation_id": prepared.conversation_id,
@@ -369,6 +384,7 @@ async def stream_reply(
                 conversation,
                 allowed,
                 call,
+                settings,
             )
             yield ChatEvent(
                 kind="tool",
@@ -442,15 +458,31 @@ async def stream_reply(
     )
 
 
+# Skill keys for managing the current chat (Step 2.2 §2.1). They are always
+# offered on every chat (standard, project and flow), in addition to the role's
+# skills, so the assistant can rename or reconfigure the chat it is in.
+CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
+    "get_chat_settings",
+    "rename_chat",
+    "set_chat_preset",
+    "set_chat_model",
+    "set_chat_pinned",
+    "set_chat_archived",
+)
+
+
 def _resolve_skills(conversation: Conversation) -> tuple[Skill, ...]:
     try:
-        return skills_for_agent(conversation.agent_key)
+        role_skills = skills_for_agent(conversation.agent_key)
     except RuntimeError:
         logger.exception(
-            "agent %s has an invalid skill reference; continuing without tools",
+            "agent %s has an invalid skill reference; continuing without role tools",
             conversation.agent_key,
         )
-        return ()
+        role_skills = ()
+    catalog = {skill.key: skill for skill in load_skills()}
+    management = tuple(catalog[key] for key in CHAT_MANAGEMENT_SKILL_KEYS if key in catalog)
+    return role_skills + management
 
 
 def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:
@@ -488,6 +520,7 @@ async def _execute_tool_call(
     conversation: Conversation,
     allowed: dict[str, Skill],
     call: ToolCall,
+    settings: Settings | None = None,
 ) -> ToolOutcome:
     arguments = _safe_arguments(call.arguments)
     skill = allowed.get(call.name)
@@ -524,7 +557,10 @@ async def _execute_tool_call(
         )
 
     try:
-        result = await handler(SkillContext(session, user, conversation), arguments)
+        result = await handler(
+            SkillContext(session=session, user=user, conversation=conversation, settings=settings),
+            arguments,
+        )
     except SkillError as exc:
         return await _record_error(session, user, conversation, call, arguments, str(exc))
     except Exception:

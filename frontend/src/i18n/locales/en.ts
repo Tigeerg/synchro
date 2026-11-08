@@ -566,6 +566,7 @@ export const en: TranslationCatalog = {
   attach: {
     attachFile: 'Attach file',
     chipsLabel: 'Attached files',
+    messageAttachmentsLabel: 'Files sent with the message',
     detachAria: 'Detach “{{name}}”',
     downloadAria: 'Download “{{name}}”',
     upload: 'Upload file',

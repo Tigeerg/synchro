@@ -66,3 +66,53 @@ describe('MessageBubble promote action', () => {
     expect(onBranch).toHaveBeenCalledWith(msg)
   })
 })
+
+describe('MessageBubble message attachments', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  const files = [
+    {
+      id: 'att-1',
+      file_id: 'file-1',
+      name: 'report.pdf',
+      path: 'docs/report.pdf',
+      size_bytes: 2048,
+      extract_status: 'ready' as const,
+      message_id: 'm-1',
+      created_at: '2026-01-01T00:00:00Z',
+    },
+    {
+      id: 'att-2',
+      file_id: 'file-2',
+      name: 'notes.txt',
+      path: 'notes.txt',
+      size_bytes: 1024,
+      extract_status: 'ready' as const,
+      message_id: 'm-1',
+      created_at: '2026-01-01T00:00:00Z',
+    },
+  ]
+
+  it('renders compact chips for the message attachments on a user message', () => {
+    const { getByLabelText, getByText } = render(
+      <MessageBubble message={message({ role: 'user' })} attachments={files} />,
+    )
+    expect(getByLabelText('Files sent with the message')).toBeDefined()
+    expect(getByText('report.pdf')).toBeDefined()
+    expect(getByText('notes.txt')).toBeDefined()
+  })
+
+  it('shows no chips when the message has no attachments', () => {
+    const { queryByLabelText } = render(<MessageBubble message={message({ role: 'user' })} />)
+    expect(queryByLabelText('Files sent with the message')).toBeNull()
+  })
+
+  it('hides the chips on a pending (optimistic) message', () => {
+    const { queryByLabelText } = render(
+      <MessageBubble message={message({ role: 'user' })} pending attachments={files} />,
+    )
+    expect(queryByLabelText('Files sent with the message')).toBeNull()
+  })
+})

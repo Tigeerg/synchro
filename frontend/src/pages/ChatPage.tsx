@@ -29,11 +29,11 @@ import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
 import { useLanguage } from '../i18n/LanguageProvider'
 import { findPreset } from '../lib/conversations'
+import { freeAttachments } from '../lib/attachments'
 import type { AttachmentRead, Message } from '../api/types'
 import {
   chatScrollStorageKey,
   restorePlan,
-  shouldStickOnDraftSend,
   softRevealScrollTop,
   type ChatScrollPosition,
 } from '../lib/chatScroll'
@@ -249,7 +249,11 @@ export function ChatPage(): JSX.Element {
     stream.text.length,
     stream.streaming ? 1 : 0,
   ].join(':')
-  const { atBottom, scrollToBottom } = useAutoScroll(scrollRef, scrollKey, autoScroll)
+  const { atBottom, scrollToBottom, scrollToPosition } = useAutoScroll(
+    scrollRef,
+    scrollKey,
+    autoScroll,
+  )
 
   // Find the sequence of the message at the top edge of the viewport, used as
   // the anchor for restoring this chat's scroll position on the next open.
@@ -439,23 +443,14 @@ export function ChatPage(): JSX.Element {
     if (!target) {
       return
     }
-    // If the message is already visible at the bottom and autoscroll is on we
-    // may keep the normal follow behaviour; otherwise scroll to reveal it.
-    const alreadyNearBottom =
-      target.getBoundingClientRect().bottom <= container.getBoundingClientRect().bottom
-    if (shouldStickOnDraftSend(autoScroll) && alreadyNearBottom) {
-      scrollToBottom()
-      return
-    }
+    // Reveal the sent message in the lower portion without pinning to the
+    // absolute bottom, so the streaming answer never drags the view down.
     const elementTop =
       target.getBoundingClientRect().top -
       container.getBoundingClientRect().top +
       container.scrollTop
-    container.scrollTo({
-      top: softRevealScrollTop(container.clientHeight, elementTop),
-      behavior: 'smooth',
-    })
-  }, [autoScroll, scrollToBottom, stream.optimisticUser])
+    scrollToPosition(softRevealScrollTop(container.clientHeight, elementTop))
+  }, [scrollToPosition, stream.optimisticUser])
 
   useEffect(() => {
     if (conversation?.mode === 'flow') {
@@ -494,8 +489,13 @@ export function ChatPage(): JSX.Element {
   }, [conversation?.id, conversation?.mode, rememberFlow])
 
   const refreshAfterStream = useCallback(async (): Promise<void> => {
-    await Promise.allSettled([reload(), messages.reload(), refreshConversations()])
-  }, [messages.reload, refreshConversations, reload])
+    await Promise.allSettled([
+      reload(),
+      messages.reload(),
+      refreshConversations(),
+      attachments.reload(),
+    ])
+  }, [attachments.reload, messages.reload, refreshConversations, reload])
 
   const handleSend = useCallback((): void => {
     if (!conversation) {
@@ -683,6 +683,7 @@ export function ChatPage(): JSX.Element {
       ) : (
         <ChatHeader
           conversation={conversation}
+          usage={usage.usage}
           onOpenProject={() => setProjectOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenSidebar={openSidebar}
@@ -736,13 +737,14 @@ export function ChatPage(): JSX.Element {
               updateDraft(suggestion)
               window.setTimeout(() => document.getElementById('composer')?.focus(), 0)
             }}
-            onPromoteMessage={handlePromoteMessage}
+            onPromoteMessage={isFlow ? handlePromoteMessage : undefined}
             onCreateBranch={isFlow ? undefined : handleCreateBranch}
             branches={branchesState.branches}
             openBranchId={openBranchId}
             conversationId={conversation.id}
             model={conversation.model ?? ''}
             onBranchChanged={refreshAfterBranchChange}
+            attachments={attachments.attachments}
             emptyTitle={isFlow ? t('flow.emptyTitle') : undefined}
             emptyDescription={isFlow ? t('flow.emptyDescription') : undefined}
           />
@@ -781,7 +783,7 @@ export function ChatPage(): JSX.Element {
         onToggleMic={voice.toggleRecognition}
         canAttach={conversation.mode !== 'flow'}
         projectId={conversation.project_id}
-        attachments={attachments.attachments}
+        attachments={freeAttachments(attachments.attachments)}
         attachingId={attachments.attachingId}
         detachingId={attachments.detachingId}
         attachmentsError={attachments.error}
@@ -825,13 +827,11 @@ export function ChatPage(): JSX.Element {
         conversation={conversation}
         models={chatModels}
         modelsLoading={chatProvider ? false : modelsLoading}
-        provider={chatProvider}
         providerProfiles={providerProfiles}
         preset={chatPreset ?? null}
         projectAgents={projectState.project?.agents ?? []}
         catalogAgents={catalogAgents}
         streaming={stream.streaming}
-        usage={usage.usage}
         autoScroll={autoScroll}
         flowMode={isFlow}
         onAutoScroll={handleSetAutoScroll}

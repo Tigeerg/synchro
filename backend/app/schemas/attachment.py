@@ -28,6 +28,8 @@ class AttachmentRead(BaseModel):
     size_bytes: int
     extract_status: ExtractStatus
     created_at: datetime
+    # The user message this attachment was sent with, or None before any send.
+    message_id: uuid.UUID | None = None
 
 
 class AttachmentList(BaseModel):

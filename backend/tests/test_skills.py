@@ -23,14 +23,20 @@ from app.skills.registry import Skill, get_skill, load_skills, skills_for_agent
 from tests.conftest import register_second_user
 
 
-def test_catalog_loads_three_valid_skills() -> None:
+def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 3
-    assert len({skill.key for skill in skills}) == 3
+    assert len(skills) == 9
+    assert len({skill.key for skill in skills}) == 9
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
         "get_current_time",
+        "get_chat_settings",
+        "rename_chat",
+        "set_chat_preset",
+        "set_chat_model",
+        "set_chat_pinned",
+        "set_chat_archived",
     }
     for skill in skills:
         assert skill.danger == "safe"
@@ -61,7 +67,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "3"
+    assert result.stdout.strip() == "9"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -108,6 +114,12 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "search_history",
         "list_project_chats",
         "get_current_time",
+        "get_chat_settings",
+        "rename_chat",
+        "set_chat_preset",
+        "set_chat_model",
+        "set_chat_pinned",
+        "set_chat_archived",
     }
     assert all(item["danger"] == "safe" for item in items)
     assert all(item["input_schema"]["type"] == "object" for item in items)

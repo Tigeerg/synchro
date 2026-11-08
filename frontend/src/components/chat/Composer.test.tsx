@@ -116,6 +116,34 @@ describe('Composer send queue', () => {
     )
     expect(getByRole('button', { name: 'Attach file' })).toBeDefined()
   })
+
+  it('renders the free attachments as chips above the field', () => {
+    const { getByText } = render(
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming={false}
+        canAttach
+        projectId="project-1"
+        attachments={[
+          {
+            id: 'att-1',
+            file_id: 'file-1',
+            name: 'draft.pdf',
+            path: 'docs/draft.pdf',
+            size_bytes: 2048,
+            extract_status: 'ready',
+            message_id: null,
+            created_at: '',
+          },
+        ]}
+      />,
+    )
+    expect(getByText('draft.pdf')).toBeDefined()
+    expect(getByText('2 KB')).toBeDefined()
+  })
 })
 
 function makeFile(name: string): File {

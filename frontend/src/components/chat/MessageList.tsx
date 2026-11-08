@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { BranchRead, Message, StreamToolEvent } from '../../api/types'
+import type { AttachmentRead, BranchRead, Message, StreamToolEvent } from '../../api/types'
 import { branchesByParentMap } from '../../lib/branches'
+import { attachmentsByMessage } from '../../lib/attachments'
 import { CHAT_SUGGESTION_KEYS } from '../../lib/constants'
 import { AlertIcon, ChevronLeftIcon, SparklesIcon } from '../ui/Icons'
 import { Spinner } from '../ui/Spinner'
@@ -43,6 +44,8 @@ interface MessageListProps {
   model?: string
   /** Called after a branch streams, merges or deletes so the feed refreshes. */
   onBranchChanged?: () => void
+  /** All attachments of the chat, grouped by message for the bubbles. */
+  attachments?: AttachmentRead[]
   emptyTitle?: string
   emptyDescription?: string
 }
@@ -70,12 +73,14 @@ export function MessageList({
   conversationId,
   model,
   onBranchChanged,
+  attachments = [],
   emptyTitle,
   emptyDescription,
 }: MessageListProps): JSX.Element {
   const { t } = useTranslation()
   const isEmpty = messages.length === 0 && !optimisticUser && !loading && !loadError
   const byParent = useMemo(() => branchesByParentMap(branches), [branches])
+  const byMessage = useMemo(() => attachmentsByMessage(attachments), [attachments])
 
   return (
     <div className="mx-auto w-full max-w-3xl px-3 pb-8 pt-4 sm:px-6">
@@ -171,6 +176,7 @@ export function MessageList({
                 message={message}
                 onPromote={onPromoteMessage}
                 onBranch={onCreateBranch}
+                attachments={byMessage[message.id]}
               />
               {branchCards}
             </div>

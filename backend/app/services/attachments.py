@@ -32,6 +32,7 @@ def _to_read(attachment: ConversationAttachment, file_row: WorkspaceFile) -> Att
         size_bytes=file_row.size_bytes,
         extract_status=normalize_extract_status(file_row.extract_status),
         created_at=attachment.created_at,
+        message_id=attachment.message_id,
     )
 
 

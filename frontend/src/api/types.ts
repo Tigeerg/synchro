@@ -512,7 +512,11 @@ export interface WorkspaceFileList {
 
 export type AttachmentExtractStatus = 'none' | 'pending' | 'ready' | 'failed'
 
-/** A project file attached to a conversation (binding lives on the conversation, not a message). */
+/**
+ * A project file attached to a conversation. After a message is sent the server
+ * binds every still-free attachment (`message_id == null`) to that message, so
+ * free attachments show above the composer and bound ones under the message.
+ */
 export interface AttachmentRead {
   id: string
   file_id: string
@@ -520,6 +524,8 @@ export interface AttachmentRead {
   path: string
   size_bytes: number
   extract_status: AttachmentExtractStatus
+  /** Message this attachment was sent with; null/undefined while still free. */
+  message_id?: string | null
   created_at: string
 }
 

@@ -224,7 +224,9 @@ async def stream_message(
     )
 
     async def event_stream():
-        async for event in stream_reply(session, resolved.provider, conversation, prepared, user):
+        async for event in stream_reply(
+            session, resolved.provider, conversation, prepared, user, settings=settings
+        ):
             if await request.is_disconnected():
                 break
             data = json.dumps(event.data, ensure_ascii=False)

@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 
 import httpx
 import pytest
 
-from app.services.ai.base import ProviderChunk, ProviderError, ProviderMessage
+from app.services.ai.base import (
+    ProviderChunk,
+    ProviderError,
+    ProviderMessage,
+    ToolSpec,
+)
 from tests.conftest import register_second_user
 
 
@@ -263,7 +268,7 @@ class FailingProvider:
     name = "failing"
 
     async def stream(
-        self, messages: list[ProviderMessage], model: str
+        self, messages: list[ProviderMessage], model: str, tools: Sequence[ToolSpec] = ()
     ) -> AsyncIterator[ProviderChunk]:
         raise ProviderError("provider is down")
         yield ProviderChunk()
@@ -332,7 +337,7 @@ class CrashProvider(FailingProvider):
     name = "crash"
 
     async def stream(
-        self, messages: list[ProviderMessage], model: str
+        self, messages: list[ProviderMessage], model: str, tools: Sequence[ToolSpec] = ()
     ) -> AsyncIterator[ProviderChunk]:
         raise RuntimeError("database password leaked?")
         yield ProviderChunk()

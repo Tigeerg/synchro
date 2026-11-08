@@ -6,6 +6,8 @@ export interface AutoScrollState {
   atBottom: boolean
   scrollToBottom: (behavior?: ScrollBehavior) => void
   scrollOnce: (behavior?: ScrollBehavior) => void
+  /** Scroll to an absolute offset without sticking to the bottom. */
+  scrollToPosition: (top: number, behavior?: ScrollBehavior) => void
 }
 
 function nearBottom(element: HTMLElement): boolean {
@@ -66,8 +68,7 @@ export function useAutoScroll(
     setAtBottom(nearBottom(element))
   }, [ref, revision, enabled])
 
-  const scrollToBottom = useCallback(
-    (behavior: ScrollBehavior = 'smooth'): void => {
+  const scrollToBottom = useCallback(    (behavior: ScrollBehavior = 'smooth'): void => {
       const element = ref.current
       if (!element) {
         return
@@ -92,5 +93,19 @@ export function useAutoScroll(
     [ref],
   )
 
-  return { atBottom, scrollToBottom, scrollOnce }
+  const scrollToPosition = useCallback(
+    (top: number, behavior: ScrollBehavior = 'smooth'): void => {
+      const element = ref.current
+      if (!element) {
+        return
+      }
+      // Reveal a position without following subsequent streamed content.
+      stickRef.current = false
+      setAtBottom(nearBottom(element))
+      element.scrollTo({ top, behavior })
+    },
+    [ref],
+  )
+
+  return { atBottom, scrollToBottom, scrollOnce, scrollToPosition }
 }

@@ -1,7 +1,36 @@
-import type { WorkspaceFile } from '../api/types'
+import type { AttachmentRead, WorkspaceFile } from '../api/types'
 
 export interface AttachRequestBody {
   file_id: string
+}
+
+/**
+ * Groups attachments by the message they were sent with. Attachments that are
+ * still free (`message_id` null/undefined) are not bound to any message and are
+ * excluded from the map.
+ */
+export function attachmentsByMessage(
+  attachments: AttachmentRead[],
+): Record<string, AttachmentRead[]> {
+  const map: Record<string, AttachmentRead[]> = {}
+  for (const attachment of attachments) {
+    const messageId = attachment.message_id
+    if (!messageId) {
+      continue
+    }
+    const bucket = map[messageId]
+    if (bucket) {
+      bucket.push(attachment)
+    } else {
+      map[messageId] = [attachment]
+    }
+  }
+  return map
+}
+
+/** Attachments still free in the composer (not yet bound to a sent message). */
+export function freeAttachments(attachments: AttachmentRead[]): AttachmentRead[] {
+  return attachments.filter((attachment) => attachment.message_id == null)
 }
 
 /** Builds the POST body for attaching a project file to a conversation. */

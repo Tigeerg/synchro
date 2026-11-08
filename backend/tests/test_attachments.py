@@ -1,17 +1,25 @@
 from __future__ import annotations
 
+import sqlite3
 import uuid
+from pathlib import Path
 
 import httpx
 import pytest
+from alembic.config import Config
 from sqlalchemy import func, select
 
+from alembic import command
+from app.core.config import get_settings
 from app.models.chat import Conversation
 from app.models.project import Project
 from app.models.workspace import WorkspaceFile
 from app.services.chat import build_attachments_context
 from tests.conftest import register_second_user
 from tests.test_projects import create_project, create_project_conversation
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+USER_ID = "a" * 32
 
 TEXT_BYTES = b"plain text content for an attachment"
 FILE_NAME = "note.txt"
@@ -421,3 +429,209 @@ async def test_reupload_same_file_after_detach_reuses_existing(
     )
     assert listed.status_code == 200
     assert len(listed.json()["items"]) == 1
+
+
+async def _stream_meta(client: httpx.AsyncClient, headers: dict, conv_id: str, content: str) -> str:
+    from tests.test_chat import parse_sse
+
+    response = await client.post(
+        f"/api/v1/conversations/{conv_id}/messages/stream",
+        json={"content": content},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    events = parse_sse(response.text)
+    names = [name for name, _ in events]
+    assert "error" not in names
+    assert names[-1] == "done"
+    return events[0][1]["user_message_id"]
+
+
+async def test_attachments_bind_to_first_sent_message(
+    client: httpx.AsyncClient, owner: dict, ws: str
+) -> None:
+    project = await create_project(client, owner["headers"])
+    conversation = await create_project_conversation(client, owner["headers"], project["id"])
+    first = await upload(client, owner["headers"], project["id"], "a.txt")
+    second = await upload(client, owner["headers"], project["id"], "b.txt")
+    await attach(client, owner["headers"], conversation["id"], first["id"])
+    await attach(client, owner["headers"], conversation["id"], second["id"])
+
+    # Before sending, attachments have no message_id.
+    listed = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/attachments", headers=owner["headers"]
+    )
+    assert listed.json()["items"][0]["message_id"] is None
+
+    user_message_id = await _stream_meta(client, owner["headers"], conversation["id"], "hello")
+
+    listed = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/attachments", headers=owner["headers"]
+    )
+    items = listed.json()["items"]
+    assert len(items) == 2
+    assert all(item["message_id"] == user_message_id for item in items)
+
+
+async def test_second_message_does_not_rebind_attachments(
+    client: httpx.AsyncClient, owner: dict, ws: str
+) -> None:
+    project = await create_project(client, owner["headers"])
+    conversation = await create_project_conversation(client, owner["headers"], project["id"])
+    file_row = await upload(client, owner["headers"], project["id"])
+    await attach(client, owner["headers"], conversation["id"], file_row["id"])
+
+    first_id = await _stream_meta(client, owner["headers"], conversation["id"], "first")
+    second_id = await _stream_meta(client, owner["headers"], conversation["id"], "second")
+
+    listed = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/attachments", headers=owner["headers"]
+    )
+    attachments = listed.json()["items"]
+    assert attachments[0]["message_id"] == first_id
+    assert attachments[0]["message_id"] != second_id
+
+
+async def test_attachment_binding_scoped_to_own_chat(
+    client: httpx.AsyncClient, owner: dict, ws: str
+) -> None:
+    # Bindings are scoped to the chat: another user's chat attachment must never
+    # be touched when this user sends a message in their own chat.
+    project = await create_project(client, owner["headers"])
+    other = await register_second_user(client)
+    other_project = await create_project(client, other["headers"])
+    other_conversation = await create_project_conversation(
+        client, other["headers"], other_project["id"]
+    )
+    other_file = await upload(client, other["headers"], other_project["id"], "other.txt")
+    await attach(client, other["headers"], other_conversation["id"], other_file["id"])
+
+    file_row = await upload(client, owner["headers"], project["id"], "own.txt")
+    own_conversation = await create_project_conversation(client, owner["headers"], project["id"])
+    await attach(client, owner["headers"], own_conversation["id"], file_row["id"])
+
+    user_message_id = await _stream_meta(client, owner["headers"], own_conversation["id"], "msg")
+
+    listed = await client.get(
+        f"/api/v1/conversations/{own_conversation['id']}/attachments", headers=owner["headers"]
+    )
+    assert listed.json()["items"][0]["message_id"] == user_message_id
+
+
+def _alembic_config(database_path: Path) -> Config:
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    return config
+
+
+def test_0020_attachment_message_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "attachment_message.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    project_id = "b" * 32
+    conversation_id = "c" * 32
+    file_id = "d" * 32
+    message_id = "e" * 32
+    attachment_id = "f" * 32
+    try:
+        config = _alembic_config(database_path)
+        command.upgrade(config, "0019_project_rules")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (USER_ID, "attach@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.execute(
+                "INSERT INTO projects "
+                "(id, user_id, name, preset_key, default_agent_key, agent_keys) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (project_id, USER_ID, "P", "personal_assistant", "curator", "[]"),
+            )
+            connection.execute(
+                "INSERT INTO workspace_files "
+                "(id, user_id, project_id, name, path, size_bytes, mime, "
+                "sha256, storage_key, extract_status, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    file_id,
+                    USER_ID,
+                    project_id,
+                    "note.txt",
+                    "note.txt",
+                    4,
+                    "text/plain",
+                    "0" * 64,
+                    "storage-1",
+                    "none",
+                    "2026-11-08 00:00:00",
+                    "2026-11-08 00:00:00",
+                ),
+            )
+            connection.execute(
+                "INSERT INTO conversations "
+                "(id, user_id, project_id, title, model, summary_through_sequence, "
+                "pinned, archived) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (conversation_id, USER_ID, project_id, "Chat", "test-model", 0, 0, 0),
+            )
+            connection.execute(
+                "INSERT INTO messages "
+                "(id, conversation_id, sequence, role, content, input_tokens, "
+                "output_tokens, cost_rub) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (message_id, conversation_id, 1, "user", "hi", 0, 0, 0),
+            )
+            connection.execute(
+                "INSERT INTO conversation_attachments "
+                "(id, conversation_id, file_id, user_id, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (attachment_id, conversation_id, file_id, USER_ID, "2026-11-08 00:00:00"),
+            )
+            connection.commit()
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(conversation_attachments)")
+            }
+            indexes = {
+                row[1] for row in connection.execute("PRAGMA index_list(conversation_attachments)")
+            }
+            fks = connection.execute("PRAGMA foreign_key_list(conversation_attachments)").fetchall()
+            connection.execute(
+                "UPDATE conversation_attachments SET message_id = ? WHERE id = ?",
+                (message_id, attachment_id),
+            )
+            connection.commit()
+            bound = connection.execute(
+                "SELECT message_id FROM conversation_attachments WHERE id = ?",
+                (attachment_id,),
+            ).fetchone()[0]
+
+        assert "message_id" in columns
+        assert "ix_conversation_attachments_message_id" in indexes
+        assert any(fk[2] == "messages" and fk[6] == "CASCADE" for fk in fks)
+        assert bound == message_id
+
+        command.downgrade(config, "0019_project_rules")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(conversation_attachments)")
+            }
+            indexes = {
+                row[1] for row in connection.execute("PRAGMA index_list(conversation_attachments)")
+            }
+
+        assert "message_id" not in columns
+        assert "ix_conversation_attachments_message_id" not in indexes
+    finally:
+        get_settings.cache_clear()

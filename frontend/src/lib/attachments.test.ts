@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { WorkspaceFile } from '../api/types'
-import { buildAttachRequest, filterWorkspaceFiles, isAttached } from './attachments'
+import type { AttachmentRead, WorkspaceFile } from '../api/types'
+import {
+  attachmentsByMessage,
+  buildAttachRequest,
+  filterWorkspaceFiles,
+  freeAttachments,
+  isAttached,
+} from './attachments'
 
 function file(id: string, name: string, path: string): WorkspaceFile {
   return {
@@ -55,5 +61,56 @@ describe('filterWorkspaceFiles', () => {
 
   it('returns an empty list when nothing matches', () => {
     expect(filterWorkspaceFiles(files, 'zzz')).toEqual([])
+  })
+})
+
+function attachment(id: string, messageId: string | null): AttachmentRead {
+  return {
+    id,
+    file_id: `file-${id}`,
+    name: `${id}.txt`,
+    path: `${id}.txt`,
+    size_bytes: 123,
+    extract_status: 'ready',
+    message_id: messageId,
+    created_at: '',
+  }
+}
+
+describe('attachmentsByMessage', () => {
+  it('groups attachments by their message id', () => {
+    const attachments = [
+      attachment('a', 'm1'),
+      attachment('b', 'm2'),
+      attachment('c', 'm1'),
+    ]
+    expect(attachmentsByMessage(attachments)).toEqual({
+      m1: [attachment('a', 'm1'), attachment('c', 'm1')],
+      m2: [attachment('b', 'm2')],
+    })
+  })
+
+  it('excludes free attachments that have no message id', () => {
+    const attachments = [
+      attachment('a', 'm1'),
+      attachment('b', null),
+      attachment('c', undefined as unknown as string | null),
+    ]
+    expect(Object.keys(attachmentsByMessage(attachments))).toEqual(['m1'])
+  })
+
+  it('returns an empty map for no attachments', () => {
+    expect(attachmentsByMessage([])).toEqual({})
+  })
+})
+
+describe('freeAttachments', () => {
+  it('keeps only attachments still free in the composer', () => {
+    const attachments = [
+      attachment('a', null),
+      attachment('b', undefined as unknown as string | null),
+      attachment('c', 'm1'),
+    ]
+    expect(freeAttachments(attachments).map((item) => item.id)).toEqual(['a', 'b'])
   })
 })

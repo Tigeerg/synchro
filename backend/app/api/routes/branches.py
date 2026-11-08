@@ -114,7 +114,13 @@ async def stream_branch_message(
 
     async def event_stream():
         async for event in stream_reply(
-            session, resolved.provider, conversation, prepared, user, branch=branch
+            session,
+            resolved.provider,
+            conversation,
+            prepared,
+            user,
+            branch=branch,
+            settings=settings,
         ):
             if await request.is_disconnected():
                 break
