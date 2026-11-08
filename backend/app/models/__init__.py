@@ -1,3 +1,4 @@
+from app.models.agent import AgentTask
 from app.models.attachment import ConversationAttachment
 from app.models.base import Base
 from app.models.chat import (
@@ -21,6 +22,7 @@ from app.models.workspace import WorkspaceFile
 __all__ = [
     "CONVERSATION_MODE_FLOW",
     "CONVERSATION_MODE_STANDARD",
+    "AgentTask",
     "Base",
     "Conversation",
     "ConversationAttachment",

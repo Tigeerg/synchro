@@ -40,6 +40,60 @@
 - Очередь на клиенте: недоставленные результаты повторяются после переподключения.
 - Версионирование протокола, обратная совместимость через `protocol_version`.
 
+### 3.1. Точный протокол (заморожен 2026-11-08)
+
+Эндпоинт: `GET /api/v1/agent/ws` (WebSocket). Аутентификация — первым сообщением
+`hello` с ключом устройства; сервер проверяет ключ и привязывает соединение к устройству.
+
+Клиент → сервер:
+```json
+{"type":"hello","protocol_version":1,"device_key":"sk_agent_...","name":"desktop"}
+{"type":"pong","ts":1700000000000}
+{"type":"task_ack","id":"<task_id>","status":"accepted"}
+{"type":"task_log","id":"<task_id>","stream":"stdout","text":"...","seq":1}
+{"type":"task_result","id":"<task_id>","status":"ok"|"failed"|"cancelled","exit_code":0,"output":"...","error":null}
+```
+
+Сервер → клиент:
+```json
+{"type":"hello_ok","protocol_version":1,"device_id":"<uuid>"}
+{"type":"ping","ts":1700000000000}
+{"type":"task","id":"<uuid>","kind":"run","argv":["git","status"],"cwd":"sub/dir","timeout_seconds":60}
+{"type":"cancel","id":"<uuid>"}
+```
+
+Правила:
+- `kind` пока только `run`; `argv` обязателен (без shell-строки — без инъекций).
+- `cwd` — относительный путь внутри корня агента; выход за корень запрещён.
+- Агент исполняет только команды из allowlist (`--allow-command`), иначе `task_result`
+  со `status=failed` и `error="command not allowed"`.
+- Лимиты: таймаут (по умолчанию 60 с, максимум 600), обрезка вывода (100 КБ), без
+  наследования секретов окружения (только `PATH`, `HOME`/`USERPROFILE`, `LANG`).
+- Read-only по умолчанию: сервер не ставит write-задачи, пока не появится подтверждение
+  в UI (следующий этап).
+- Задачи хранятся на сервере в `agent_tasks` (status, device_id, argv, cwd, output,
+  timestamps); результат пишется при `task_result`.
+
+### 3.2. Данные сервера
+
+```sql
+create table agent_devices (
+  id uuid primary key, user_id uuid not null references users(id) on delete cascade,
+  name varchar(120) not null, key_hash varchar(64) not null,
+  created_at timestamptz not null, last_seen_at timestamptz
+);
+create table agent_tasks (
+  id uuid primary key, user_id uuid not null references users(id) on delete cascade,
+  device_id uuid not null references agent_devices(id) on delete cascade,
+  kind varchar(32) not null default 'run', argv json not null, cwd varchar(500),
+  timeout_seconds integer not null default 60,
+  status varchar(16) not null default 'queued',
+  exit_code integer, output text, error text,
+  created_at timestamptz not null, updated_at timestamptz not null
+);
+```
+
+
 ## 4. Безопасность (обязательно)
 
 - read-only по умолчанию; write/critical — подтверждение пользователя (окно/трей).

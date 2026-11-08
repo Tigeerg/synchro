@@ -58,6 +58,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # the default network transport; tests inject httpx.MockTransport here.
     app.state.oauth_transport = None
 
+    # Live agent WebSocket connections keyed by str(device_id) -> set.
+    app.state.agent_connections: dict[str, set] = {}
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=app_settings.cors_origins,

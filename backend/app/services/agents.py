@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.agent import AgentTask
+from app.models.user import DeviceKey, User
+from app.schemas.agent import AgentTaskCreate, AgentTaskList, AgentTaskRead
+from app.services.errors import NotFoundError
+
+# Protocol-trimmed ceiling for accumulated task output (Step 3: 100 KB target,
+# 200 KB hard limit). Prevents a long-running task from bloating the DB row.
+MAX_TASK_OUTPUT = 200 * 1024
+
+_TERMINAL_STATUSES = frozenset({"ok", "failed", "cancelled"})
+
+
+async def get_owned_device(
+    session: AsyncSession, user_id: uuid.UUID, device_id: uuid.UUID
+) -> DeviceKey:
+    device = await session.scalar(
+        select(DeviceKey).where(
+            DeviceKey.id == device_id,
+            DeviceKey.user_id == user_id,
+            DeviceKey.revoked_at.is_(None),
+        )
+    )
+    if device is None:
+        raise NotFoundError("device not found")
+    return device
+
+
+async def get_owned_task(
+    session: AsyncSession, user_id: uuid.UUID, task_id: uuid.UUID
+) -> AgentTask:
+    task = await session.scalar(
+        select(AgentTask).where(AgentTask.id == task_id, AgentTask.user_id == user_id)
+    )
+    if task is None:
+        raise NotFoundError("task not found")
+    return task
+
+
+async def create_task(
+    session: AsyncSession,
+    user: User,
+    payload: AgentTaskCreate,
+    connections: dict[str, set],
+) -> AgentTask:
+    device = await get_owned_device(session, user.id, payload.device_id)
+    task = AgentTask(
+        user_id=user.id,
+        device_id=device.id,
+        argv=payload.argv,
+        cwd=payload.cwd,
+        timeout_seconds=payload.timeout_seconds,
+    )
+    session.add(task)
+    await session.commit()
+    await session.refresh(task)
+
+    sockets = connections.get(str(device.id))
+    if sockets:
+        await _send_to_sockets(sockets, _task_message(task))
+        task.status = "sent"
+        task.updated_at = datetime.now(UTC)
+        await session.commit()
+        await session.refresh(task)
+    return task
+
+
+async def list_tasks(
+    session: AsyncSession, user: User, device_id: uuid.UUID | None, limit: int
+) -> AgentTaskList:
+    stmt = select(AgentTask).where(AgentTask.user_id == user.id)
+    if device_id is not None:
+        stmt = stmt.where(AgentTask.device_id == device_id)
+    stmt = stmt.order_by(AgentTask.created_at.desc()).limit(limit)
+    rows = await session.scalars(stmt)
+    return AgentTaskList(items=[AgentTaskRead.model_validate(row) for row in rows])
+
+
+async def cancel_task(
+    session: AsyncSession,
+    user: User,
+    task_id: uuid.UUID,
+    connections: dict[str, set],
+) -> AgentTask:
+    task = await get_owned_task(session, user.id, task_id)
+    sockets = connections.get(str(task.device_id))
+    if sockets:
+        await _send_to_sockets(sockets, {"type": "cancel", "id": str(task.id)})
+    task.status = "cancelled"
+    task.updated_at = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(task)
+    return task
+
+
+async def flush_queued(session: AsyncSession, device_id: uuid.UUID, sockets: set) -> None:
+    """Deliver any queued tasks to a freshly connected device."""
+    rows = await session.scalars(
+        select(AgentTask)
+        .where(AgentTask.device_id == device_id, AgentTask.status == "queued")
+        .order_by(AgentTask.created_at)
+    )
+    tasks = list(rows)
+    for task in tasks:
+        await _send_to_sockets(sockets, _task_message(task))
+        task.status = "sent"
+        task.updated_at = datetime.now(UTC)
+    if tasks:
+        await session.commit()
+
+
+async def apply_task_ack(session: AsyncSession, msg: dict) -> None:
+    task_id = _task_id_from_msg(msg)
+    if task_id is None:
+        return
+    task = await session.get(AgentTask, task_id)
+    if task is None:
+        return
+    if task.status in ("queued", "sent"):
+        task.status = "running"
+        task.updated_at = datetime.now(UTC)
+        await session.commit()
+
+
+async def apply_task_log(session: AsyncSession, msg: dict) -> None:
+    task_id = _task_id_from_msg(msg)
+    text = msg.get("text")
+    if task_id is None or not isinstance(text, str) or not text:
+        return
+    task = await session.get(AgentTask, task_id)
+    if task is None:
+        return
+    task.output = f"{task.output or ''}{text}"[-MAX_TASK_OUTPUT:]
+    task.updated_at = datetime.now(UTC)
+    await session.commit()
+
+
+async def apply_task_result(
+    session: AsyncSession,
+    task_id: uuid.UUID,
+    *,
+    status: str,
+    exit_code: int | None,
+    output: str | None,
+    error: str | None,
+) -> AgentTask | None:
+    task = await session.get(AgentTask, task_id)
+    if task is None:
+        return None
+    task.status = status if status in _TERMINAL_STATUSES else task.status
+    task.exit_code = exit_code
+    task.error = error
+    if output:
+        task.output = f"{task.output or ''}{output}"[-MAX_TASK_OUTPUT:]
+    task.updated_at = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(task)
+    return task
+
+
+def _task_id_from_msg(msg: dict) -> uuid.UUID | None:
+    raw = msg.get("id")
+    if not raw:
+        return None
+    try:
+        return uuid.UUID(str(raw))
+    except ValueError:
+        return None
+
+
+def _task_message(task: AgentTask) -> dict:
+    return {
+        "type": "task",
+        "id": str(task.id),
+        "kind": task.kind,
+        "argv": task.argv,
+        "cwd": task.cwd,
+        "timeout_seconds": task.timeout_seconds,
+    }
+
+
+async def _send_to_sockets(sockets: set, message: dict) -> None:
+    # Each WebSocket.send_json is independent; a dead socket raises and is
+    # dropped so a single failing peer does not stall task dispatch.
+    dead: list = []
+    for ws in sockets:
+        try:
+            await ws.send_json(message)
+        except Exception:
+            dead.append(ws)
+    for ws in dead:
+        sockets.discard(ws)
