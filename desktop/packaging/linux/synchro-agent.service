@@ -1,0 +1,15 @@
+[Unit]
+Description=Synchro desktop agent (Step 3)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/synchro-agent --server wss://synchroai.ru/api/v1/agent/ws --device-key "REPLACE_WITH_DEVICE_KEY" --name "%H" --root "%h/SynchroWork" --allow-command git --allow-command python3 --allow-command npm
+Restart=always
+RestartSec=10
+# Keep the environment minimal; the agent also clears it for child processes.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=default.target
