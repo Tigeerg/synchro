@@ -65,6 +65,7 @@ def conversation_to_read(conversation: Conversation, message_count: int) -> Conv
         preset_key=conversation.preset_key,
         project_name=project.name if project is not None else None,
         provider_profile_id=conversation.provider_profile_id,
+        style=conversation.style,
     )
 
 

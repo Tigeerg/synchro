@@ -32,6 +32,7 @@ function createdConversation(): Conversation {
     preset_key: null,
     project_name: 'Project',
     provider_profile_id: null,
+    style: null,
     created_at: '',
     updated_at: '',
   }

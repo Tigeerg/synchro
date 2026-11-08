@@ -69,6 +69,7 @@ class ConversationRead(BaseModel):
     preset_key: str | None = None
     project_name: str | None = None
     provider_profile_id: uuid.UUID | None = None
+    style: Literal["brief", "normal", "detailed"] | None = None
 
 
 class ConversationCreate(BaseModel):
@@ -96,6 +97,8 @@ class ConversationUpdate(BaseModel):
     agent_key: str | None = Field(default=None, max_length=64)
     # Only valid outside a project: pick or clear the chat's API provider.
     provider_profile_id: uuid.UUID | None = None
+    # Answer style, used for Flow chats. NULL / "normal" change nothing.
+    style: Literal["brief", "normal", "detailed"] | None = None
 
     @field_validator("title")
     @classmethod

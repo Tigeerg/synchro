@@ -20,6 +20,7 @@ const conversation: Conversation = {
   preset_key: null,
   project_name: null,
   provider_profile_id: null,
+  style: null,
   created_at: '',
   updated_at: '',
 }

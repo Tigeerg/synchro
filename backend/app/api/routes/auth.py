@@ -24,6 +24,7 @@ from app.schemas.auth import (
     LocaleUpdate,
     LoginRequest,
     PasswordChangeRequest,
+    ProfileUpdate,
     RefreshRequest,
     RegisterRequest,
     TokenPairRead,
@@ -36,6 +37,7 @@ from app.services.auth import (
     refresh_tokens,
     register_user,
     update_user_locale,
+    update_user_profile,
     user_to_read,
 )
 from app.services.errors import RateLimitError
@@ -123,4 +125,14 @@ async def update_preferences(
     session: AsyncSession = Depends(get_session),
 ) -> UserRead:
     updated = await update_user_locale(session, user, payload.locale)
+    return user_to_read(updated)
+
+
+@router.patch("/profile", response_model=UserRead)
+async def update_profile(
+    payload: ProfileUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> UserRead:
+    updated = await update_user_profile(session, user, payload)
     return user_to_read(updated)

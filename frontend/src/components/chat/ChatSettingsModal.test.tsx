@@ -3,6 +3,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Conversation, Model } from '../../api/types'
 import i18n from '../../i18n'
+import { pickBestVoice, readVoiceSettings } from '../../lib/voiceSettings'
 import { ChatSettingsModal } from './ChatSettingsModal'
 
 vi.mock('../../workspace/WorkspaceContext', () => ({
@@ -26,6 +27,7 @@ function conversation(overrides: Partial<Conversation> = {}): Conversation {
     preset_key: null,
     project_name: null,
     provider_profile_id: null,
+    style: null,
     created_at: '',
     updated_at: '',
     ...overrides,
@@ -73,7 +75,7 @@ describe('ChatSettingsModal flow mode', () => {
     // Model picker stays visible.
     expect(getAllByText('Model').length).toBeGreaterThan(0)
     // Autoscroll switch stays visible.
-    expect(queryByRole('switch')).not.toBeNull()
+    expect(queryByRole('switch', { name: i18n.t('chat.autoScrollEnabled') })).not.toBeNull()
   })
 
   it('shows the role and pin blocks in regular chat mode', () => {
@@ -180,5 +182,78 @@ describe('ChatSettingsModal session compression', () => {
     fireEvent.click(view.getByRole('button', { name: i18n.t('chat.compress') }))
     await waitFor(() => expect(onCompress).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(view.getByText(i18n.t('chat.compressError'))).toBeDefined())
+  })
+})
+
+describe('ChatSettingsModal flow style and voice', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+    window.localStorage.clear()
+  })
+
+  const ruVoice = { name: 'Sveta', lang: 'ru-RU', voiceURI: 'ru-1', localService: false, default: false }
+  const enVoice = { name: 'English', lang: 'en-US', voiceURI: 'en-1', localService: false, default: false }
+
+  function renderFlow(overrides: { style?: Conversation['style']; onPatch?: () => Promise<boolean> } = {}) {
+    const { style, onPatch = vi.fn(async () => true) } = overrides
+    return render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ style })}
+        models={[model]}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={null}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        flowMode
+        speechEnabled
+        speechSupported
+        onToggleSpeech={() => {}}
+        voices={[ruVoice, enVoice]}
+        voiceLanguage="ru"
+        onAutoScroll={() => {}}
+        onPatch={onPatch}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+  }
+
+  it('patches the conversation style when a style is chosen', async () => {
+    const onPatch = vi.fn(async () => true)
+    const view = renderFlow({ style: 'normal', onPatch })
+    fireEvent.click(view.getByText(i18n.t('chat.styleBrief')))
+    await waitFor(() => expect(onPatch).toHaveBeenCalledWith({ style: 'brief' }))
+  })
+
+  it('highlights the current style', () => {
+    const view = renderFlow({ style: 'detailed' })
+    expect(
+      (view.getByText(i18n.t('chat.styleDetailed')).closest('button') as HTMLButtonElement)
+        .getAttribute('aria-pressed'),
+    ).toBe('true')
+  })
+
+  it('persists a chosen voice and applies it at synthesis', () => {
+    const view = renderFlow()
+    fireEvent.change(view.getByLabelText(i18n.t('flow.voiceSelect')), {
+      target: { value: 'ru-1' },
+    })
+    expect(readVoiceSettings().voiceURI).toBe('ru-1')
+    // Applied by the synthesis hook via pickBestVoice.
+    expect(pickBestVoice([ruVoice, enVoice], 'ru-RU', 'ru-1')?.voiceURI).toBe('ru-1')
+  })
+
+  it('filters the voice list to the active language', () => {
+    const view = renderFlow()
+    const options = Array.from(
+      view.getByLabelText(i18n.t('flow.voiceSelect')).querySelectorAll('option'),
+    ).map((option) => option.value)
+    expect(options).toContain('ru-1')
+    expect(options).not.toContain('en-1')
   })
 })

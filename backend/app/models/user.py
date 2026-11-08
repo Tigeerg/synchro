@@ -30,6 +30,13 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # NULL means no limit for that dimension.
     monthly_token_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     monthly_cost_limit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    # Step 2.10: the user's default provider profile, used for chats without an
+    # explicit profile and without a project. NULL keeps the global provider.
+    default_provider_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("provider_profiles.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
 
     conversations: Mapped[list[Conversation]] = relationship(
         back_populates="user",

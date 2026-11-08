@@ -106,6 +106,17 @@ export const authApi = {
     })
   },
 
+  /** Update profile fields on `PATCH /auth/profile` (default provider, locale). */
+  updateProfile(payload: {
+    default_provider_profile_id?: string | null
+    locale?: SupportedLocale
+  }): Promise<User> {
+    return request<User>('/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
   /** Change the password and return the new token pair that must replace the current session tokens. */
   changePassword(payload: PasswordChangeRequest): Promise<Tokens> {
     return request<Tokens>('/auth/password', jsonBody(payload))

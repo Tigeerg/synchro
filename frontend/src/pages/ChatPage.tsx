@@ -842,6 +842,11 @@ export function ChatPage(): JSX.Element {
         streaming={stream.streaming}
         autoScroll={autoScroll}
         flowMode={isFlow}
+        speechEnabled={voice.speechEnabled}
+        speechSupported={voice.synthesisSupported}
+        onToggleSpeech={voice.toggleSpeech}
+        voices={voice.voices}
+        voiceLanguage={language}
         onAutoScroll={handleSetAutoScroll}
         onPatch={actions.patchConversation}
         onSaveSummary={actions.saveSummary}

@@ -17,8 +17,15 @@ from app.core.security import (
     verify_password,
 )
 from app.models.user import RefreshSession, User
-from app.schemas.auth import RegisterRequest, SupportedLocale, TokenPairRead, UserRead
-from app.services.errors import AuthenticationError, ConflictError, ForbiddenError
+from app.schemas.auth import (
+    ProfileUpdate,
+    RegisterRequest,
+    SupportedLocale,
+    TokenPairRead,
+    UserRead,
+)
+from app.services.errors import AuthenticationError, ConflictError, ForbiddenError, NotFoundError
+from app.services.provider_profiles import find_profile
 
 # Revoked refresh sessions older than this are purged on each successful login.
 REVOKED_SESSION_RETENTION_DAYS = 30
@@ -245,6 +252,27 @@ def _is_expired(value: datetime) -> bool:
 
 async def update_user_locale(session: AsyncSession, user: User, locale: SupportedLocale) -> User:
     user.locale = locale
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
+async def update_user_profile(session: AsyncSession, user: User, profile: ProfileUpdate) -> User:
+    """Apply editable profile preferences, verifying ownership of any profile.
+
+    A foreign or missing ``default_provider_profile_id`` raises ``NotFoundError``
+    so the caller never silently points the user at someone else's provider.
+    """
+    data = profile.model_dump(exclude_unset=True)
+    if "default_provider_profile_id" in data:
+        profile_id = data["default_provider_profile_id"]
+        if profile_id is not None:
+            owned = await find_profile(session, user.id, profile_id)
+            if owned is None:
+                raise NotFoundError("provider profile not found")
+        user.default_provider_profile_id = profile_id
+    if data.get("locale") is not None:
+        user.locale = data["locale"]
     await session.commit()
     await session.refresh(user)
     return user

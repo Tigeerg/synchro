@@ -94,7 +94,12 @@ async def resolve_project_profile(
 async def resolve_conversation_profile(
     session: AsyncSession, conversation: Conversation
 ) -> ProviderProfile | None:
-    """Conversation snapshot first, then the project profile. Disabled profiles skip."""
+    """Conversation snapshot first, then project, then the user's default.
+
+    Disabled or foreign profiles skip at every level. An explicit conversation
+    profile (and a project profile) wins over the user default; the global
+    environment is the final fallback when nothing else resolves.
+    """
     profile = await find_profile(
         session,
         conversation.user_id,
@@ -104,17 +109,27 @@ async def resolve_conversation_profile(
     if profile is not None:
         return profile
 
-    if conversation.project_id is None:
-        return None
-    project = await session.get(Project, conversation.project_id)
-    if project is None or project.user_id != conversation.user_id:
-        return None
-    return await find_profile(
-        session,
-        conversation.user_id,
-        project.provider_profile_id,
-        enabled_only=True,
-    )
+    if conversation.project_id is not None:
+        project = await session.get(Project, conversation.project_id)
+        if project is not None and project.user_id == conversation.user_id:
+            project_profile = await find_profile(
+                session,
+                conversation.user_id,
+                project.provider_profile_id,
+                enabled_only=True,
+            )
+            if project_profile is not None:
+                return project_profile
+
+    owner = await session.get(User, conversation.user_id)
+    if owner is not None and owner.default_provider_profile_id is not None:
+        return await find_profile(
+            session,
+            owner.id,
+            owner.default_provider_profile_id,
+            enabled_only=True,
+        )
+    return None
 
 
 async def resolve_conversation_provider(

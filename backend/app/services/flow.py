@@ -62,6 +62,19 @@ FLOW_SYSTEM_PROMPT = (
     "короткий уточняющий вопрос. Отвечай на языке пользователя."
 )
 
+# Optional per-chat answer style (conversations.style). NULL / "normal" mean
+# the default message length and inject nothing into the Flow context.
+FLOW_STYLE_INSTRUCTIONS: dict[str, str] = {
+    "brief": "Отвечай кратко: 1–3 предложения по существу.",
+    "detailed": "Отвечай подробно: структурированно, с пояснениями и примерами.",
+}
+
+
+def flow_style_instruction(conversation: Conversation) -> str:
+    """Return the Flow style instruction for a chat, or "" for the normal style."""
+    return FLOW_STYLE_INSTRUCTIONS.get(conversation.style or "normal", "")
+
+
 FLOW_NOTES_MARKER = "[flow-notes]"
 FLOW_SUMMARY_MARKER = "[flow-summary]"
 

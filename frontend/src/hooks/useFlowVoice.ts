@@ -25,6 +25,8 @@ export interface FlowVoiceState {
   speaking: boolean
   toggleSpeech: () => void
   stopSpeaking: () => void
+  /** Voices available for the active language, for the voice picker. */
+  voices: SpeechSynthesisVoice[]
 }
 
 export function useFlowVoice({
@@ -119,5 +121,6 @@ export function useFlowVoice({
     speaking: synthesis.speaking,
     toggleSpeech,
     stopSpeaking: synthesis.stop,
+    voices: synthesis.voices,
   }
 }

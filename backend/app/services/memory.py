@@ -57,11 +57,14 @@ async def build_context(
     ]
     if conversation.mode == CONVERSATION_MODE_FLOW:
         # Flow keeps only distilled notes in context; raw old messages are gone.
-        from app.services.flow import build_flow_notes_block
+        from app.services.flow import build_flow_notes_block, flow_style_instruction
 
         notes_block = await build_flow_notes_block(session, conversation)
         if notes_block:
             messages.append(ProviderMessage(role="system", content=notes_block))
+        style_instruction = flow_style_instruction(conversation)
+        if style_instruction:
+            messages.append(ProviderMessage(role="system", content=style_instruction))
     elif conversation.summary:
         messages.append(
             ProviderMessage(

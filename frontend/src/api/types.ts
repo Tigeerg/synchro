@@ -8,6 +8,8 @@ export interface User {
   created_at: string
   /** Platform owner flag: only the owner can open the analytics screen. */
   is_owner: boolean
+  /** API provider profile used by default for new chats without their own provider. Null means the server default. */
+  default_provider_profile_id: string | null
 }
 
 export interface Tokens {
@@ -254,6 +256,9 @@ export interface TagList {
 
 export type ConversationMode = 'standard' | 'flow'
 
+/** How verbose answers should be. Null means the model's normal default. */
+export type ConversationStyle = 'brief' | 'normal' | 'detailed'
+
 export interface Conversation {
   id: string
   title: string
@@ -270,6 +275,7 @@ export interface Conversation {
   preset_key: string | null
   project_name: string | null
   provider_profile_id: string | null
+  style: ConversationStyle | null
   created_at: string
   updated_at: string
 }
@@ -315,6 +321,8 @@ export interface UpdateConversationRequest {
   pinned?: boolean
   archived?: boolean
   provider_profile_id?: string | null
+  /** How verbose answers should be. Absent means leave unchanged. */
+  style?: ConversationStyle | null
 }
 
 export interface Message {

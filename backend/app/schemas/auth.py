@@ -20,10 +20,20 @@ class UserRead(ORMModel):
     locale: SupportedLocale
     created_at: datetime
     is_owner: bool
+    # The user's default provider profile used for unassigned chats without an
+    # explicit profile. NULL keeps the global provider.
+    default_provider_profile_id: uuid.UUID | None = None
 
 
 class LocaleUpdate(BaseModel):
     locale: SupportedLocale
+
+
+class ProfileUpdate(BaseModel):
+    """Mutable user preferences editable by the authenticated account."""
+
+    default_provider_profile_id: uuid.UUID | None = None
+    locale: SupportedLocale | None = None
 
 
 class TokenPairRead(BaseModel):

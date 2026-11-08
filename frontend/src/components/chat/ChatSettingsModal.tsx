@@ -1,16 +1,25 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   Agent,
   Conversation,
+  ConversationStyle,
   Model,
   Preset,
   ProviderProfile,
   UpdateConversationRequest,
 } from '../../api/types'
 import { cn } from '../../lib/cn'
+import { speechLocale } from '../../lib/speech'
+import type { SupportedLanguage } from '../../i18n/language'
+import {
+  readVoiceSettings,
+  voiceMatchesLanguage,
+  writeVoiceSettings,
+  type VoiceSettings,
+} from '../../lib/voiceSettings'
 import { Button } from '../ui/Button'
-import { ArchiveIcon, BookIcon, PinIcon } from '../ui/Icons'
+import { ArchiveIcon, BookIcon, PinIcon, SpeakerIcon } from '../ui/Icons'
 import { Modal } from '../ui/Modal'
 import { AutoscrollToggle } from './AutoscrollToggle'
 import { ChatProviderSelect } from './ChatProviderSelect'
@@ -38,7 +47,19 @@ interface ChatSettingsModalProps {
   onSaveSummary: (summary: string | null) => Promise<boolean>
   /** Compress this conversation's history; returns the refreshed conversation or null on failure. */
   onCompress: () => Promise<Conversation | null>
+  /** Flow voice-output state and the language the answer speech should use. */
+  speechEnabled?: boolean
+  speechSupported?: boolean
+  onToggleSpeech?: () => void
+  voices?: SpeechSynthesisVoice[]
+  voiceLanguage?: SupportedLanguage
 }
+
+const FLOW_STYLES: Array<{ value: ConversationStyle; key: string }> = [
+  { value: 'brief', key: 'chat.styleBrief' },
+  { value: 'normal', key: 'chat.styleNormal' },
+  { value: 'detailed', key: 'chat.styleDetailed' },
+]
 
 export function ChatSettingsModal({
   open,
@@ -57,12 +78,37 @@ export function ChatSettingsModal({
   onPatch,
   onSaveSummary,
   onCompress,
+  speechEnabled = false,
+  speechSupported = true,
+  onToggleSpeech = () => undefined,
+  voices = [],
+  voiceLanguage = 'ru',
 }: ChatSettingsModalProps): JSX.Element {
   const { t } = useTranslation()
   const [compressing, setCompressing] = useState(false)
   const [compressKey, setCompressKey] = useState<
     'chat.compressDone' | 'chat.compressEmpty' | 'chat.compressError' | null
   >(null)
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => readVoiceSettings())
+
+  const styleValue = conversation.style ?? 'normal'
+
+  const languageVoices = useMemo(() => {
+    const locale = speechLocale(voiceLanguage)
+    return voices.filter((voice) => voiceMatchesLanguage(voice, locale))
+  }, [voiceLanguage, voices])
+
+  const selectedVoiceURI = languageVoices.some(
+    (voice) => voice.voiceURI === voiceSettings.voiceURI,
+  )
+    ? (voiceSettings.voiceURI ?? '')
+    : ''
+
+  function selectVoice(voiceURI: string): void {
+    const next = { ...voiceSettings, voiceURI: voiceURI || null }
+    setVoiceSettings(next)
+    writeVoiceSettings(next)
+  }
 
   async function handleCompress(): Promise<void> {
     if (compressing) {
@@ -203,6 +249,97 @@ export function ChatSettingsModal({
         >
           <AutoscrollToggle enabled={autoScroll} onChange={onAutoScroll} />
         </SettingsSection>
+
+        {flowMode ? (
+          <>
+            <SettingsSection title={t('chat.flowStyleTitle')}>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {FLOW_STYLES.map((entry) => {
+                  const active = styleValue === entry.value
+                  return (
+                    <button
+                      key={entry.value}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={streaming}
+                      onClick={() => void onPatch({ style: entry.value })}
+                      className={cn(
+                        'rounded-lg border px-3 py-2 text-center text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60',
+                        active
+                          ? 'border-accent/30 bg-accent/[0.08] text-content'
+                          : 'border-line bg-elevated/[0.05] text-content-muted hover:bg-elevated/[0.08]',
+                      )}
+                    >
+                      {t(entry.key)}
+                    </button>
+                  )
+                })}
+              </div>
+            </SettingsSection>
+
+            <SettingsSection
+              icon={<SpeakerIcon className="h-4 w-4 text-accent-soft" />}
+              title={t('flow.voiceOutputTitle')}
+            >
+              <div className="space-y-3 rounded-xl border border-line bg-app/40 p-3">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={speechEnabled}
+                  aria-label={t('flow.voiceOutputEnable')}
+                  disabled={!speechSupported}
+                  onClick={onToggleSpeech}
+                  className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
+                >
+                  <span className="text-sm text-content">{t('flow.voiceOutputEnable')}</span>
+                  <span
+                    className={
+                      speechEnabled
+                        ? 'relative h-6 w-11 shrink-0 rounded-full bg-accent transition-colors'
+                        : 'relative h-6 w-11 shrink-0 rounded-full bg-elevated/[0.14] transition-colors'
+                    }
+                  >
+                    <span
+                      className={
+                        speechEnabled
+                          ? 'absolute left-6 top-1 h-4 w-4 rounded-full bg-white transition-all'
+                          : 'absolute left-1 top-1 h-4 w-4 rounded-full bg-white transition-all'
+                      }
+                    />
+                  </span>
+                </button>
+
+                <div>
+                  <label
+                    htmlFor="flow-voice-select"
+                    className="block text-xs font-medium text-content-muted"
+                  >
+                    {t('flow.voiceSelect')}
+                  </label>
+                  <select
+                    id="flow-voice-select"
+                    value={selectedVoiceURI}
+                    disabled={!speechSupported || languageVoices.length === 0}
+                    onChange={(event) => selectVoice(event.target.value)}
+                    className="mt-1.5 w-full appearance-none rounded-lg border border-line bg-surface-muted px-2.5 py-2 text-sm text-content transition-colors focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
+                  >
+                    <option value="">{t('flow.voiceDefault')}</option>
+                    {languageVoices.map((voice) => (
+                      <option key={voice.voiceURI} value={voice.voiceURI}>
+                        {voice.name} ({voice.lang})
+                      </option>
+                    ))}
+                  </select>
+                  {!speechSupported ? (
+                    <p className="mt-1.5 text-[11px] text-content-muted">
+                      {t('flow.voice.unsupported')}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </SettingsSection>
+          </>
+        ) : null}
       </div>
     </Modal>
   )

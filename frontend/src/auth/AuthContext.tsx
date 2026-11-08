@@ -25,6 +25,7 @@ interface AuthContextValue {
   register: (payload: RegisterRequest) => Promise<void>
   adoptTokens: (access: string, refresh: string) => Promise<void>
   updateLocale: (locale: SupportedLanguage) => Promise<void>
+  updateProfile: (patch: { default_provider_profile_id?: string | null }) => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -127,6 +128,15 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     [setLanguage],
   )
 
+  /** Persist profile fields (e.g. the default provider) and refresh the cached user. */
+  const updateProfile = useCallback(
+    async (patch: { default_provider_profile_id?: string | null }): Promise<void> => {
+      const updated = await authApi.updateProfile(patch)
+      setUser(updated)
+    },
+    [],
+  )
+
   /**
    * Adopt an already-issued token pair (from the OAuth redirect), persist it,
    * then load the profile. Uses the same session path as a normal login.
@@ -163,8 +173,8 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   }, [])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, status, login, register, adoptTokens, updateLocale, logout }),
-    [user, status, login, register, adoptTokens, updateLocale, logout],
+    () => ({ user, status, login, register, adoptTokens, updateLocale, updateProfile, logout }),
+    [user, status, login, register, adoptTokens, updateLocale, updateProfile, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
