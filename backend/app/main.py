@@ -17,7 +17,7 @@ from app.core.database import Database
 from app.core.logging import configure_logging, request_id_context
 from app.core.rate_limit import InMemoryRateLimiter
 from app.services.ai.factory import create_provider
-from app.services.errors import RateLimitError, ServiceError
+from app.services.errors import QuotaExceededError, RateLimitError, ServiceError
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -97,6 +97,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             status_code=429,
             content={"detail": exc.message, "code": exc.code},
             headers={"Retry-After": str(exc.retry_after)},
+        )
+
+    @app.exception_handler(QuotaExceededError)
+    async def quota_exceeded_error_handler(_: Request, exc: QuotaExceededError) -> JSONResponse:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": exc.message, "code": exc.code},
         )
 
     @app.exception_handler(ServiceError)

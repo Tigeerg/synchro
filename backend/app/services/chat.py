@@ -31,6 +31,7 @@ from app.services.conversations import validate_model
 from app.services.errors import PayloadTooLargeError
 from app.services.memory import build_context
 from app.services.provider_resolution import resolve_conversation_provider
+from app.services.quotas import check_quota
 from app.services.tool_runs import record_tool_run
 from app.services.workspace_extract import build_extracted_text
 from app.skills.handlers import SkillContext, SkillError, SkillResult, get_handler
@@ -209,6 +210,11 @@ async def prepare_chat(
         raise PayloadTooLargeError(
             f"message is longer than {settings.max_message_chars} characters"
         )
+    # Step 2.10: reject the request before it reaches the provider or persists
+    # a message when the user's monthly spend limit (tokens or RUB) is met.
+    # prepare_chat is the single entry point for standard, branch and flow
+    # conversations, so the guard covers all of them.
+    await check_quota(session, conversation.user_id, settings)
     requested = payload.model or conversation.model
     if payload.model is None:
         candidates = settings.model_list if allowed_models is None else allowed_models

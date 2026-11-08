@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -25,6 +26,10 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_owner: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     refresh_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Step 2.10: monthly spend limits over model usage (calendar month UTC).
+    # NULL means no limit for that dimension.
+    monthly_token_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    monthly_cost_limit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
 
     conversations: Mapped[list[Conversation]] = relationship(
         back_populates="user",

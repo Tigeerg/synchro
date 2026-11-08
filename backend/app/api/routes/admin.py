@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,10 +15,31 @@ from app.schemas.diagnostics import (
     DiagnosticsLogs,
     DiagnosticsSnapshot,
 )
+from app.schemas.quota import QuotaList, QuotaRead, QuotaUpdate
 from app.services.analytics import get_analytics
 from app.services.diagnostics import build_bundle, build_history, build_snapshot, load_service_log
+from app.services.quotas import list_quotas, update_quota
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@router.get("/quotas", response_model=QuotaList)
+async def get_admin_quotas(
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> QuotaList:
+    return await list_quotas(session, settings)
+
+
+@router.patch("/users/{user_id}/quotas", response_model=QuotaRead)
+async def patch_user_quotas(
+    user_id: uuid.UUID,
+    payload: QuotaUpdate,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> QuotaRead:
+    return await update_quota(session, user_id, payload)
 
 
 @router.get("/analytics", response_model=AnalyticsResponse)

@@ -634,6 +634,30 @@ export interface AnalyticsResponse {
   daily: AnalyticsDaily[]
 }
 
+/** Monthly quota of a user: token/cost limits and current month usage (Step 2.10). */
+export interface QuotaRead {
+  user_id: string
+  email: string
+  /** Monthly token limit; null means unlimited. */
+  monthly_token_limit: number | null
+  /** Monthly cost limit in rubles; null means unlimited. */
+  monthly_cost_limit: number | null
+  /** Tokens used so far this calendar month. */
+  used_tokens: number
+  /** Cost used so far this calendar month, in rubles. */
+  used_cost_rub: number
+}
+
+export interface QuotaList {
+  items: QuotaRead[]
+}
+
+/** Fields that can be updated for a user's quotas. Absent or null values remove the limit. */
+export interface QuotaUpdate {
+  monthly_token_limit?: number | null
+  monthly_cost_limit?: number | null
+}
+
 export type DiagnosticsLogService = 'backend' | 'web' | 'caddy'
 
 export interface DiagnosticsMemoryStats {

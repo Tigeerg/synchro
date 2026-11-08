@@ -6,6 +6,7 @@ import { normalizeError, toUserMessage } from '../api/errors'
 import type { AnalyticsDaily, AnalyticsResponse } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useShell } from '../components/layout/ShellContext'
+import { QuotasSection } from '../components/diagnostics/QuotasSection'
 import { Button } from '../components/ui/Button'
 import { ChartIcon, ChevronLeftIcon, MenuIcon } from '../components/ui/Icons'
 import {
@@ -236,6 +237,7 @@ export function AdminAnalyticsPage(): JSX.Element {
               <AnalyticsPresetsTable />
               <AnalyticsProjectsTable />
               <AnalyticsModelsTable />
+              <QuotasSection />
             </div>
           ) : (
             <p className="py-8 text-center text-sm text-content-muted">{t('analytics.empty')}</p>

@@ -212,6 +212,41 @@ curl -s http://127.0.0.1:8080/api/v1/health/db
 - Пароль root, показанный в переписке, уже сменён. Новый хранится вне репозитория, у
   владельца; в чат и git его не публиковать.
 
+### 9.1. Настольный агент (Шаг 3)
+
+Агент — отдельный Rust-бинарник на домашнем ПК (Windows/Linux), без Python. Он подключается
+к серверу по исходящему WebSocket и выполняет только разрешённые команды.
+
+1. В интерфейсе: Настройки → «Устройства и задачи» → «Добавить устройство». Ключ
+   (`sk_sync_…`) показывается один раз — сохраните его.
+2. Запуск (пример):
+
+```powershell
+synchro-agent.exe `
+  --server wss://synchroai.ru/api/v1/agent/ws `
+  --device-key "sk_sync_..." `
+  --name "home-pc" `
+  --root "D:\synchro-work" `
+  --allow-command git --allow-command python --allow-command npm
+```
+
+```bash
+./synchro-agent \
+  --server wss://synchroai.ru/api/v1/agent/ws \
+  --device-key "sk_sync_..." \
+  --name "home-pc" \
+  --root "$HOME/synchro-work" \
+  --allow-command git --allow-command python3 --allow-command npm
+```
+
+- Команды — только из `--allow-command`; запуск без shell, `cwd` внутри `--root`.
+- Окружение очищается (остаются `PATH`, `HOME`/`USERPROFILE`, `LANG`); вывод обрезается,
+  есть таймаут и отмена.
+- Статус пишется в файл (`agent-status.json`), «стоп-кран» — файл `agent-stop.flag`
+  (пути можно задать `--status-file`/`--stop-file`; по умолчанию `%LOCALAPPDATA%\Synchro`
+  или `$XDG_RUNTIME_DIR/synchro`).
+- Отозвать устройство можно в настройках — активные соединения потеряют доступ.
+
 ## 10. Ограничения сервера
 
 2 vCPU, 1.9 ГБ RAM, 2 ГБ swap. Тяжёлые сборки и локальные модели на сервере не

@@ -44,6 +44,9 @@ import type {
   ProviderProfileCreate,
   ProviderProfileList,
   ProviderProfileUpdate,
+  QuotaList,
+  QuotaRead,
+  QuotaUpdate,
   RegisterRequest,
   SkillList,
   SupportedLocale,
@@ -629,6 +632,17 @@ export const adminApi = {
       throw await errorFromResponse(response)
     }
     return await response.blob()
+  },
+
+  quotas(signal?: AbortSignal): Promise<QuotaList> {
+    return request<QuotaList>('/admin/quotas', signalInit(signal))
+  },
+
+  updateQuota(userId: string, payload: QuotaUpdate): Promise<QuotaRead> {
+    return request<QuotaRead>(
+      `/admin/users/${encodeURIComponent(userId)}/quotas`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    )
   },
 }
 

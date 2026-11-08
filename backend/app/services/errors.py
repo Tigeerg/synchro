@@ -52,3 +52,21 @@ class RateLimitError(ServiceError):
     def __init__(self, retry_after: int, message: str = "too many requests") -> None:
         super().__init__(message)
         self.retry_after = retry_after
+
+
+class QuotaExceededError(ServiceError):
+    """Step 2.10: a user's monthly spend limit (tokens or RUB) is exhausted."""
+
+    status_code = 429
+    code = "quota_exceeded"
+
+    def __init__(self, kind: str, used: float, limit: float) -> None:
+        if kind == "tokens":
+            spent = f"{int(used)} of {int(limit)} tokens"
+        else:
+            spent = f"{used:.2f} RUB of {limit:.2f} RUB"
+        message = f"monthly quota exceeded: {spent} used"
+        super().__init__(message)
+        self.kind = kind
+        self.used = used
+        self.limit = limit

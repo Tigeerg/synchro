@@ -91,3 +91,35 @@ export function nearestAnalyticsDays(hours: number): number {
 export function topClients(items: readonly AnalyticsUser[], limit = 5): AnalyticsUser[] {
   return sortClientsByCost(items).slice(0, limit)
 }
+
+export type QuotaLevel = 'ok' | 'near' | 'exceeded'
+
+/**
+ * How close usage is to a monthly quota limit, as a ratio (0 = none,
+ * 1 = limit reached, >1 = exceeded). No limit (null/undefined/<=0) is `null`.
+ */
+export function quotaRatio(used: number, limit: number | null | undefined): number | null {
+  const safeUsed = Number.isFinite(used) ? Math.max(used, 0) : 0
+  if (limit == null || !(limit > 0)) {
+    return null
+  }
+  return safeUsed / limit
+}
+
+/**
+ * Status of usage against a monthly limit: exceeded at >=1, near at >=0.8,
+ * otherwise ok. Returns null when there is no limit.
+ */
+export function quotaLevel(used: number, limit: number | null | undefined): QuotaLevel | null {
+  const ratio = quotaRatio(used, limit)
+  if (ratio === null) {
+    return null
+  }
+  if (ratio >= 1) {
+    return 'exceeded'
+  }
+  if (ratio >= 0.8) {
+    return 'near'
+  }
+  return 'ok'
+}

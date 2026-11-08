@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { AnalyticsUser } from '../api/types'
-import { nearestAnalyticsDays, sortClientsByCost, topClients } from './analytics'
+import {
+  nearestAnalyticsDays,
+  quotaLevel,
+  quotaRatio,
+  sortClientsByCost,
+  topClients,
+} from './analytics'
 
 function user(id: string, email: string, cost: number, input: number, output: number): AnalyticsUser {
   return {
@@ -63,5 +69,39 @@ describe('nearestAnalyticsDays', () => {
     expect(nearestAnalyticsDays(6)).toBe(1)
     expect(nearestAnalyticsDays(24)).toBe(1)
     expect(nearestAnalyticsDays(168)).toBe(7)
+  })
+})
+
+describe('quotaRatio', () => {
+  it('returns null when there is no limit', () => {
+    expect(quotaRatio(100, null)).toBeNull()
+    expect(quotaRatio(100, undefined)).toBeNull()
+    expect(quotaRatio(100, 0)).toBeNull()
+    expect(quotaRatio(100, -5)).toBeNull()
+  })
+
+  it('caps negative usage at zero', () => {
+    expect(quotaRatio(-10, 100)).toBe(0)
+  })
+
+  it('computes the share of usage', () => {
+    expect(quotaRatio(80, 100)).toBeCloseTo(0.8)
+    expect(quotaRatio(100, 100)).toBeCloseTo(1)
+    expect(quotaRatio(120, 100)).toBeCloseTo(1.2)
+  })
+})
+
+describe('quotaLevel', () => {
+  it('returns null without a limit', () => {
+    expect(quotaLevel(500, null)).toBeNull()
+  })
+
+  it('labels ok below 80%, near at 80%+ and exceeded at 100%+', () => {
+    expect(quotaLevel(50, 100)).toBe('ok')
+    expect(quotaLevel(79, 100)).toBe('ok')
+    expect(quotaLevel(80, 100)).toBe('near')
+    expect(quotaLevel(99, 100)).toBe('near')
+    expect(quotaLevel(100, 100)).toBe('exceeded')
+    expect(quotaLevel(150, 100)).toBe('exceeded')
   })
 })
