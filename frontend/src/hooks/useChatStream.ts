@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isAbortError, toUserMessage } from '../api/errors'
 import { streamChatMessage } from '../api/stream'
 import type { Message, StreamToolEvent } from '../api/types'
@@ -17,7 +17,8 @@ export interface QueuedMessage {
   sequence: number
 }
 
-export interface ChatStreamState {
+/** Per-conversation rendering state. `get()` returns exactly this shape. */
+export interface ChatStreamData {
   streaming: boolean
   text: string
   tool: StreamToolEvent | null
@@ -27,10 +28,25 @@ export interface ChatStreamState {
   errorCode: string | null
   stopped: boolean
   queue: QueuedMessage[]
+}
+
+export interface ChatStreamState extends ChatStreamData {
   send: (input: SendMessageInput) => Promise<void>
   stop: () => void
   reset: () => void
   cancelQueueItem: (id: string) => void
+}
+
+/**
+ * Streaming state kept per conversation so that switching the active chat never
+ * aborts a stream running in another chat. Several chats can stream at once.
+ */
+export interface ChatStreamsApi {
+  get: (conversationId: string | null | undefined) => ChatStreamData
+  send: (input: SendMessageInput) => Promise<void>
+  stop: (conversationId: string | null | undefined) => void
+  reset: (conversationId: string | null | undefined) => void
+  cancelQueueItem: (conversationId: string | null | undefined, id: string) => void
 }
 
 interface InternalState {
@@ -43,6 +59,16 @@ interface InternalState {
   errorCode: string | null
   stopped: boolean
   queue: QueuedMessage[]
+}
+
+interface ChatRuntime {
+  controller: AbortController | null
+  runId: number
+  flushTimer: number | null
+  queue: QueuedMessage[]
+  enqueuedGap: number
+  streaming: boolean
+  cancelled: boolean
 }
 
 const INITIAL_STATE: InternalState = {
@@ -63,91 +89,75 @@ function wait(milliseconds: number): Promise<void> {
 
 const STREAM_RENDER_INTERVAL_MS = 50
 
-export function useChatStream(): ChatStreamState {
-  const [state, setState] = useState<InternalState>(INITIAL_STATE)
-  const controllerRef = useRef<AbortController | null>(null)
-  const runIdRef = useRef(0)
-  const flushTimerRef = useRef<number | null>(null)
-  const queueRef = useRef<QueuedMessage[]>([])
-  const enqueuedGapRef = useRef(0)
-  const streamingRef = useRef(false)
-  const cancelledRef = useRef(true)
-  const sendRef = useRef<(input: SendMessageInput) => Promise<void>>(async () => {})
+function makeQueuedId(): string {
+  return `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
 
-  const cancelFlush = useCallback((): void => {
-    if (flushTimerRef.current !== null) {
-      window.clearTimeout(flushTimerRef.current)
-      flushTimerRef.current = null
+/**
+ * Manager that tracks a separate, independent stream per conversation. The
+ * ChatPage mounts one instance for the whole page, so switching tabs or the
+ * active chat leaves any in-flight stream running and preserves its state.
+ */
+export function useChatStreams(): ChatStreamsApi {
+  const [states, setStates] = useState<Record<string, InternalState>>({})
+  const runtimesRef = useRef(new Map<string, ChatRuntime>())
+  const sendFnRef = useRef<(input: SendMessageInput) => Promise<void>>(async () => {})
+  const { current: runtimes } = runtimesRef
+
+  const patchState = useCallback(
+    (id: string, updater: (current: InternalState) => InternalState): void => {
+      setStates((previous) => {
+        const current = (previous[id] ?? INITIAL_STATE) as InternalState
+        const next = updater(current)
+        if (next === current) {
+          return previous
+        }
+        return { ...previous, [id]: next }
+      })
+    },
+    [],
+  )
+
+  const ensureRuntime = useCallback(
+    (id: string): ChatRuntime => {
+      let runtime = runtimes.get(id)
+      if (!runtime) {
+        runtime = {
+          controller: null,
+          runId: 0,
+          flushTimer: null,
+          queue: [],
+          enqueuedGap: 0,
+          streaming: false,
+          cancelled: true,
+        }
+        runtimes.set(id, runtime)
+      }
+      return runtime
+    },
+    [runtimes],
+  )
+
+  const cancelFlush = useCallback((runtime: ChatRuntime): void => {
+    if (runtime.flushTimer !== null) {
+      window.clearTimeout(runtime.flushTimer)
+      runtime.flushTimer = null
     }
-  }, [])
-
-  useEffect(() => {
-    return () => {
-      runIdRef.current += 1
-      cancelledRef.current = true
-      controllerRef.current?.abort()
-      controllerRef.current = null
-      cancelFlush()
-    }
-  }, [cancelFlush])
-
-  const enqueue = useCallback((input: SendMessageInput): QueuedMessage => {
-    // input.sequence is the next message sequence (lastSequence + 1). Each item
-    // placed on the queue takes a strictly increasing sequence: next + 1 + the
-    // number already queued in this run, so repeated enqueues never collide.
-    const sequence = input.sequence + 1 + enqueuedGapRef.current
-    enqueuedGapRef.current += 1
-    const item: QueuedMessage = {
-      id: `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      content: input.content,
-      sequence,
-    }
-    queueRef.current = [...queueRef.current, item]
-    setState((current) => ({ ...current, queue: queueRef.current }))
-    return item
-  }, [])
-
-  const cancelQueueItem = useCallback((id: string): void => {
-    const next = queueRef.current.filter((item) => item.id !== id)
-    if (next.length === queueRef.current.length) {
-      return
-    }
-    queueRef.current = next
-    setState((current) => ({ ...current, queue: next }))
-  }, [])
-
-  const reset = useCallback((): void => {
-    runIdRef.current += 1
-    cancelledRef.current = true
-    controllerRef.current?.abort()
-    controllerRef.current = null
-    cancelFlush()
-    queueRef.current = []
-    enqueuedGapRef.current = 0
-    streamingRef.current = false
-    setState(INITIAL_STATE)
-  }, [cancelFlush])
-
-  const stop = useCallback((): void => {
-    cancelledRef.current = true
-    queueRef.current = []
-    enqueuedGapRef.current = 0
-    streamingRef.current = false
-    controllerRef.current?.abort()
-    setState((current) => ({ ...current, queue: [] }))
   }, [])
 
   const runSend = useCallback(
     async (input: SendMessageInput): Promise<void> => {
-      const runId = runIdRef.current + 1
-      runIdRef.current = runId
-      controllerRef.current?.abort()
+      const id = input.conversationId
+      const runtime = ensureRuntime(id)
+      const runId = runtime.runId + 1
+      runtime.runId = runId
+      runtime.controller?.abort()
       const controller = new AbortController()
-      controllerRef.current = controller
+      runtime.controller = controller
 
       const optimisticUser: Message = {
         id: `pending-${Date.now()}`,
-        conversation_id: input.conversationId,
+        conversation_id: id,
         sequence: input.sequence,
         role: 'user',
         content: input.content,
@@ -158,8 +168,8 @@ export function useChatStream(): ChatStreamState {
         created_at: new Date().toISOString(),
       }
 
-      streamingRef.current = true
-      setState({
+      runtime.streaming = true
+      patchState(id, () => ({
         streaming: true,
         text: '',
         tool: null,
@@ -168,8 +178,8 @@ export function useChatStream(): ChatStreamState {
         error: null,
         errorCode: null,
         stopped: false,
-        queue: queueRef.current,
-      })
+        queue: runtime.queue,
+      }))
 
       let accumulated = ''
       let completed = false
@@ -177,25 +187,25 @@ export function useChatStream(): ChatStreamState {
       let wasStopped = false
 
       const flushText = (): void => {
-        cancelFlush()
-        if (runIdRef.current !== runId) {
+        cancelFlush(runtime)
+        if (runtime.runId !== runId) {
           return
         }
-        setState((current) =>
+        patchState(id, (current) =>
           current.text === accumulated ? current : { ...current, text: accumulated },
         )
       }
 
       const scheduleTextFlush = (): void => {
-        if (flushTimerRef.current !== null) {
+        if (runtime.flushTimer !== null) {
           return
         }
-        flushTimerRef.current = window.setTimeout(() => {
-          flushTimerRef.current = null
-          if (runIdRef.current !== runId) {
+        runtime.flushTimer = window.setTimeout(() => {
+          runtime.flushTimer = null
+          if (runtime.runId !== runId) {
             return
           }
-          setState((current) =>
+          patchState(id, (current) =>
             current.text === accumulated ? current : { ...current, text: accumulated },
           )
         }, STREAM_RENDER_INTERVAL_MS)
@@ -203,15 +213,15 @@ export function useChatStream(): ChatStreamState {
 
       try {
         const result = await streamChatMessage(
-          input.conversationId,
+          id,
           input.content,
           input.model,
           {
             onMeta: (meta) => {
-              if (runIdRef.current !== runId) {
+              if (runtime.runId !== runId) {
                 return
               }
-              setState((current) => ({
+              patchState(id, (current) => ({
                 ...current,
                 optimisticUser: current.optimisticUser
                   ? {
@@ -224,13 +234,13 @@ export function useChatStream(): ChatStreamState {
             },
             onDelta: (text) => {
               accumulated += text
-              if (runIdRef.current === runId) {
+              if (runtime.runId === runId) {
                 scheduleTextFlush()
               }
             },
             onTool: (event) => {
-              if (runIdRef.current === runId) {
-                setState((current) => ({
+              if (runtime.runId === runId) {
+                patchState(id, (current) => ({
                   ...current,
                   tools: [...current.tools, event],
                   tool: event,
@@ -244,8 +254,8 @@ export function useChatStream(): ChatStreamState {
             onError: (error) => {
               streamError = error.message
               flushText()
-              if (runIdRef.current === runId) {
-                setState((current) => ({
+              if (runtime.runId === runId) {
+                patchState(id, (current) => ({
                   ...current,
                   error: error.message,
                   errorCode: error.code,
@@ -257,38 +267,38 @@ export function useChatStream(): ChatStreamState {
         )
         completed = result.completed
       } catch (caught) {
-        if (runIdRef.current !== runId) {
+        if (runtime.runId !== runId) {
           return
         }
         if (isAbortError(caught)) {
           wasStopped = true
-          setState((current) => ({ ...current, stopped: true }))
+          patchState(id, (current) => ({ ...current, stopped: true }))
         } else {
           streamError = toUserMessage(caught)
-          setState((current) => ({ ...current, error: streamError }))
+          patchState(id, (current) => ({ ...current, error: streamError }))
         }
       } finally {
-        if (runIdRef.current !== runId) {
-          if (controllerRef.current === controller) {
-            controllerRef.current = null
+        if (runtime.runId !== runId) {
+          if (runtime.controller === controller) {
+            runtime.controller = null
           }
           return
         }
 
-        streamingRef.current = false
-        setState((current) => ({
+        runtime.streaming = false
+        patchState(id, (current) => ({
           ...current,
           streaming: false,
           ...(wasStopped ? { stopped: true } : {}),
         }))
         flushText()
-        controllerRef.current = null
+        runtime.controller = null
 
         if (wasStopped) {
           // Give the server a moment to persist the user message before refreshing.
           await wait(350)
         }
-        if (runIdRef.current !== runId) {
+        if (runtime.runId !== runId) {
           return
         }
 
@@ -298,8 +308,8 @@ export function useChatStream(): ChatStreamState {
           console.debug('Failed to refresh chat state after streaming.', caught)
         }
 
-        if (runIdRef.current === runId) {
-          setState((current) => ({
+        if (runtime.runId === runId) {
+          patchState(id, (current) => ({
             ...current,
             optimisticUser: null,
             text: completed && !streamError ? '' : current.text,
@@ -308,34 +318,164 @@ export function useChatStream(): ChatStreamState {
           }))
         }
 
-        if (cancelledRef.current) {
+        if (runtime.cancelled) {
           return
         }
 
-        const next = queueRef.current.shift()
+        const next = runtime.queue.shift()
         if (next) {
-          setState((current) => ({ ...current, queue: queueRef.current }))
-          await sendRef.current({ ...input, content: next.content, sequence: next.sequence })
+          patchState(id, (current) => ({ ...current, queue: runtime.queue }))
+          await sendFnRef.current({ ...input, content: next.content, sequence: next.sequence })
         }
       }
     },
-    [cancelFlush, enqueue],
+    [cancelFlush, ensureRuntime, patchState],
   )
 
-  sendRef.current = runSend
+  sendFnRef.current = runSend
 
   const send = useCallback(
     async (input: SendMessageInput): Promise<void> => {
-      cancelledRef.current = false
-      if (!streamingRef.current && queueRef.current.length === 0) {
-        enqueuedGapRef.current = 0
-        await sendRef.current(input)
+      const runtime = ensureRuntime(input.conversationId)
+      runtime.cancelled = false
+      if (!runtime.streaming && runtime.queue.length === 0) {
+        runtime.enqueuedGap = 0
+        await sendFnRef.current(input)
         return
       }
-      enqueue(input)
+      // input.sequence is the next message sequence (lastSequence + 1). Each item
+      // placed on the queue takes a strictly increasing sequence: next + 1 + the
+      // number already queued in this run, so repeated enqueues never collide.
+      const sequence = input.sequence + 1 + runtime.enqueuedGap
+      runtime.enqueuedGap += 1
+      const item: QueuedMessage = {
+        id: makeQueuedId(),
+        content: input.content,
+        sequence,
+      }
+      runtime.queue = [...runtime.queue, item]
+      patchState(input.conversationId, (current) => ({ ...current, queue: runtime.queue }))
     },
-    [enqueue],
+    [ensureRuntime, patchState],
   )
 
-  return { ...state, send, stop, reset, cancelQueueItem }
+  const stop = useCallback(
+    (conversationId: string | null | undefined): void => {
+      if (!conversationId) {
+        return
+      }
+      const runtime = runtimes.get(conversationId)
+      if (!runtime) {
+        return
+      }
+      runtime.cancelled = true
+      runtime.queue = []
+      runtime.enqueuedGap = 0
+      runtime.streaming = false
+      runtime.controller?.abort()
+      patchState(conversationId, (current) => ({ ...current, queue: [], streaming: false }))
+    },
+    [patchState, runtimes],
+  )
+
+  const reset = useCallback(
+    (conversationId: string | null | undefined): void => {
+      if (!conversationId) {
+        return
+      }
+      const runtime = ensureRuntime(conversationId)
+      runtime.runId += 1
+      runtime.cancelled = true
+      runtime.controller?.abort()
+      runtime.controller = null
+      cancelFlush(runtime)
+      runtime.queue = []
+      runtime.enqueuedGap = 0
+      runtime.streaming = false
+      patchState(conversationId, () => INITIAL_STATE)
+    },
+    [cancelFlush, ensureRuntime, patchState],
+  )
+
+  const cancelQueueItem = useCallback(
+    (conversationId: string | null | undefined, id: string): void => {
+      if (!conversationId) {
+        return
+      }
+      const runtime = runtimes.get(conversationId)
+      if (!runtime) {
+        return
+      }
+      const next = runtime.queue.filter((item) => item.id !== id)
+      if (next.length === runtime.queue.length) {
+        return
+      }
+      runtime.queue = next
+      patchState(conversationId, (current) => ({ ...current, queue: next }))
+    },
+    [patchState, runtimes],
+  )
+
+  const get = useCallback(
+    (conversationId: string | null | undefined): ChatStreamData => {
+      return conversationId ? (states[conversationId] ?? INITIAL_STATE) : INITIAL_STATE
+    },
+    [states],
+  )
+
+  // On unmount (navigating away from the chat page or logging out) abort every
+  // in-flight stream. The server still persists each user message, so nothing
+  // is lost; this simply frees the connections.
+  useEffect(() => {
+    const live = runtimes
+    return () => {
+      for (const runtime of live.values()) {
+        runtime.controller?.abort()
+        cancelFlush(runtime)
+      }
+      live.clear()
+    }
+  }, [cancelFlush, runtimes])
+
+  return useMemo(
+    () => ({ get, send, stop, reset, cancelQueueItem }),
+    [cancelQueueItem, get, reset, send, stop],
+  )
+}
+
+/**
+ * Single-chat adapter used by callers that stream just one conversation at a
+ * time. It binds to the conversationId of the most recent `send()` and keeps
+ * that chat's state rendered even across unrelated re-renders.
+ */
+export function useChatStream(): ChatStreamState {
+  const streams = useChatStreams()
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const activeIdRef = useRef<string | null>(null)
+  activeIdRef.current = activeId
+
+  const data = streams.get(activeId)
+
+  const send = useCallback(
+    (input: SendMessageInput): Promise<void> => {
+      activeIdRef.current = input.conversationId
+      setActiveId(input.conversationId)
+      return streams.send(input)
+    },
+    [streams],
+  )
+  const stop = useCallback((): void => {
+    streams.stop(activeIdRef.current)
+  }, [streams])
+  const reset = useCallback((): void => {
+    streams.reset(activeIdRef.current)
+  }, [streams])
+  const cancelQueueItem = useCallback(
+    (id: string): void => {
+      streams.cancelQueueItem(activeIdRef.current, id)
+    },
+    [streams],
+  )
+
+  return { ...data, send, stop, reset, cancelQueueItem }
 }

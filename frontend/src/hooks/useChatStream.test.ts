@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useChatStream, type SendMessageInput } from './useChatStream'
+import { useChatStream, useChatStreams, type SendMessageInput } from './useChatStream'
 
 const { streamChatMessage } = vi.hoisted(() => ({ streamChatMessage: vi.fn() }))
 
@@ -235,5 +235,163 @@ describe('useChatStream queue', () => {
     pending[0].resolve()
     await act(async () => {})
     expect(streamChatMessage).toHaveBeenCalledTimes(1)
+  })
+})
+
+interface StreamHandlersLike {
+  onMeta?: (meta: { conversation_id: string; user_message_id: string; model: string }) => void
+  onDelta?: (text: string) => void
+  onTool?: (event: { phase: string; skill: string; status: string }) => void
+  onDone?: (done: { message_id: string }) => void
+  onError?: (error: { code: string; message: string }) => void
+}
+
+describe('useChatStreams manager (per-chat streams)', () => {
+  const pending: Deferred[] = []
+  const handlersList: StreamHandlersLike[] = []
+
+  beforeEach(() => {
+    pending.length = 0
+    handlersList.length = 0
+    streamChatMessage.mockReset()
+    streamChatMessage.mockImplementation(
+      (_conversationId, _content, _model, handlers: StreamHandlersLike) => {
+        handlersList.push(handlers)
+        const d = deferred()
+        pending.push(d)
+        return d.promise
+      },
+    )
+  })
+
+  it('streams two chats concurrently and keeps both states independent', async () => {
+    const { result } = renderHook(() => useChatStreams())
+
+    await act(async () => {
+      void result.current.send(makeInput({ conversationId: 'a', content: 'A' }))
+    })
+    expect(result.current.get('a').streaming).toBe(true)
+    expect(result.current.get('b').streaming).toBe(false)
+
+    await act(async () => {
+      void result.current.send(makeInput({ conversationId: 'b', content: 'B' }))
+    })
+    expect(result.current.get('b').streaming).toBe(true)
+    expect(streamChatMessage).toHaveBeenCalledTimes(2)
+
+    // A is untouched while B streams.
+    expect(result.current.get('a').streaming).toBe(true)
+
+    pending[0].resolve()
+    await act(async () => {})
+    expect(result.current.get('a').streaming).toBe(false)
+    expect(result.current.get('b').streaming).toBe(true)
+
+    pending[1].resolve()
+    await act(async () => {})
+    expect(result.current.get('b').streaming).toBe(false)
+  })
+
+  it('does not abort or lose A state when B is read or when returning to A', async () => {
+    vi.useFakeTimers()
+    try {
+      const { result } = renderHook(() => useChatStreams())
+
+      await act(async () => {
+        void result.current.send(makeInput({ conversationId: 'a', content: 'A' }))
+      })
+      act(() => {
+        handlersList[0]?.onDelta?.('hel')
+        handlersList[0]?.onDelta?.('lo')
+      })
+      act(() => {
+        vi.advanceTimersByTime(60)
+      })
+      expect(result.current.get('a').streaming).toBe(true)
+      expect(result.current.get('a').text).toBe('hello')
+
+      // Reading B (an "unrelated switch") never touches A's state object.
+      const aStateBefore = result.current.get('a')
+      expect(result.current.get('b').streaming).toBe(false)
+      expect(result.current.get('a')).toBe(aStateBefore)
+      expect(result.current.get('a').streaming).toBe(true)
+      expect(result.current.get('a').text).toBe('hello')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stop only affects the targeted chat', async () => {
+    const { result } = renderHook(() => useChatStreams())
+
+    await act(async () => {
+      void result.current.send(makeInput({ conversationId: 'a', content: 'A' }))
+    })
+    act(() => {
+      void result.current.send(makeInput({ conversationId: 'b', content: 'B' }))
+    })
+    expect(result.current.get('a').streaming).toBe(true)
+    expect(result.current.get('b').streaming).toBe(true)
+
+    act(() => {
+      result.current.stop('a')
+    })
+    expect(result.current.get('a').streaming).toBe(false)
+    expect(result.current.get('b').streaming).toBe(true)
+    expect(streamChatMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('reset only affects the targeted chat', async () => {
+    const { result } = renderHook(() => useChatStreams())
+
+    await act(async () => {
+      void result.current.send(makeInput({ conversationId: 'a', content: 'A' }))
+    })
+    act(() => {
+      void result.current.send(makeInput({ conversationId: 'b', content: 'B' }))
+    })
+    expect(result.current.get('a').streaming).toBe(true)
+    expect(result.current.get('b').streaming).toBe(true)
+
+    act(() => {
+      result.current.reset('a')
+    })
+    expect(result.current.get('a').streaming).toBe(false)
+    expect(result.current.get('a').queue).toHaveLength(0)
+    expect(result.current.get('b').streaming).toBe(true)
+
+    pending[1].resolve()
+    await act(async () => {})
+    expect(streamChatMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('cancelQueueItem only affects the targeted chat', async () => {
+    const { result } = renderHook(() => useChatStreams())
+
+    await act(async () => {
+      void result.current.send(makeInput({ conversationId: 'a', content: 'A' }))
+    })
+    act(() => {
+      void result.current.send(makeInput({ conversationId: 'a', content: 'A2' }))
+    })
+    act(() => {
+      void result.current.send(makeInput({ conversationId: 'b', content: 'B' }))
+    })
+    act(() => {
+      void result.current.send(makeInput({ conversationId: 'b', content: 'B2' }))
+    })
+    expect(result.current.get('a').queue.map((item) => item.content)).toEqual(['A2'])
+    expect(result.current.get('b').queue.map((item) => item.content)).toEqual(['B2'])
+
+    const bItem = result.current.get('b').queue[0]
+    if (!bItem) {
+      throw new Error('expected a queued item for b')
+    }
+    act(() => {
+      result.current.cancelQueueItem('b', bItem.id)
+    })
+    // A's queue is untouched.
+    expect(result.current.get('a').queue.map((item) => item.content)).toEqual(['A2'])
+    expect(result.current.get('b').queue).toHaveLength(0)
   })
 })

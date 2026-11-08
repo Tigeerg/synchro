@@ -16,7 +16,7 @@ import { useShell } from '../components/layout/ShellContext'
 import { ArrowDownIcon } from '../components/ui/Icons'
 import { useAutoScroll } from '../hooks/useAutoScroll'
 import { useBranches } from '../hooks/useBranches'
-import { useChatStream } from '../hooks/useChatStream'
+import { useChatStreams } from '../hooks/useChatStream'
 import { branchesApi, workspaceApi } from '../api/endpoints'
 import { useChatTabs } from '../hooks/useChatTabs'
 import { useConversation } from '../hooks/useConversation'
@@ -93,7 +93,10 @@ export function ChatPage(): JSX.Element {
   const projectState = useProject(conversation?.project_id ?? undefined)
   const messages = useMessages(conversationId, conversationCache)
   const branchesState = useBranches(conversationId)
-  const stream = useChatStream()
+  // Per-chat stream manager: switching the active chat never aborts a stream
+  // running in another chat. Render the active chat's stream state only.
+  const streams = useChatStreams()
+  const stream = streams.get(conversationId)
   const handleCloseTab = useCallback(
     (id: string) => {
       // Pick the destination from the current list before closing so navigation
@@ -114,7 +117,7 @@ export function ChatPage(): JSX.Element {
   const actions = useConversationActions({
     conversation,
     apply,
-    resetStream: stream.reset,
+    resetStream: () => streams.reset(conversationId),
     onDeleted: handleCloseTab,
   })
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -190,7 +193,7 @@ export function ChatPage(): JSX.Element {
   const flow = useFlowActions({
     conversation,
     apply,
-    resetStream: stream.reset,
+    resetStream: () => streams.reset(conversationId),
     reloadConversation: reload,
     reloadMessages: messages.reload,
     onReset: () => {
@@ -324,7 +327,6 @@ export function ChatPage(): JSX.Element {
     // cleanup effect below (which runs first on a switch), so this never
     // overwrites the previous chat's value with the new chat's read.
     setDraft(conversationId && draftUserId ? readDraft(draftUserId, conversationId) : '')
-    stream.reset()
     actions.clearActionError()
     setAttachUploadError(null)
     setProjectOpen(false)
@@ -491,14 +493,19 @@ export function ChatPage(): JSX.Element {
     }
   }, [conversation?.id, conversation?.mode, rememberFlow])
 
-  const refreshAfterStream = useCallback(async (): Promise<void> => {
-    await Promise.allSettled([
-      reload(),
-      messages.reload(),
-      refreshConversations(),
-      attachments.reload(),
-    ])
-  }, [attachments.reload, messages.reload, refreshConversations, reload])
+  const refreshAfterStream = useCallback(
+    async (settledConversationId: string): Promise<void> => {
+      // Always refresh the conversation list (title/usage may have changed).
+      // Reload messages/attachments only for the chat that actually settled and
+      // only if it is the one currently on screen; otherwise the tab's hook will
+      // load the final messages when it is opened.
+      await Promise.allSettled([reload(), refreshConversations()])
+      if (settledConversationId === conversationId) {
+        await Promise.allSettled([messages.reload(), attachments.reload()])
+      }
+    },
+    [attachments.reload, conversationId, messages.reload, refreshConversations, reload],
+  )
 
   const handleSend = useCallback((): void => {
     if (!conversation) {
@@ -508,6 +515,7 @@ export function ChatPage(): JSX.Element {
     if (!content) {
       return
     }
+    const sendConversationId = conversation.id
     const lastSequence = messages.items[messages.items.length - 1]?.sequence ?? 0
     voice.stopRecognition()
     resetDraft()
@@ -515,15 +523,15 @@ export function ChatPage(): JSX.Element {
     // Soft-focus the sent message instead of pinning to the absolute bottom; a
     // dedicated effect reveals it so the reply start stays visible while the
     // user can still scroll below the growing answer.
-    void stream.send({
-      conversationId: conversation.id,
+    void streams.send({
+      conversationId: sendConversationId,
       content,
       // Let the server keep the chat's model and fall back when its provider
       // profile was disabled or deleted. An explicit choice is already PATCHed
       // into the conversation by the header.
       model: '',
       sequence: lastSequence + 1,
-      onSettled: refreshAfterStream,
+      onSettled: () => refreshAfterStream(sendConversationId),
     })
   }, [
     actions,
@@ -532,7 +540,7 @@ export function ChatPage(): JSX.Element {
     messages.items,
     refreshAfterStream,
     resetDraft,
-    stream,
+    streams,
     voice.stopRecognition,
   ])
 
@@ -773,10 +781,10 @@ export function ChatPage(): JSX.Element {
         value={draft}
         onChange={updateDraft}
         onSend={handleSend}
-        onStop={stream.stop}
+        onStop={() => streams.stop(conversationId)}
         streaming={stream.streaming}
         queue={stream.queue}
-        onCancelQueueItem={stream.cancelQueueItem}
+        onCancelQueueItem={(id) => streams.cancelQueueItem(conversationId, id)}
         micVisible={isFlow}
         micSupported={voice.recognitionSupported}
         listening={voice.listening}
