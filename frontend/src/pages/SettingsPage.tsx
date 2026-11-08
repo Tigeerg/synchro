@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { API_BASE_URL } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
-import { DeviceKeys } from '../components/settings/DeviceKeys'
+import { DevicesSection } from '../components/settings/DevicesSection'
 import { OAuthLinks } from '../components/settings/OAuthLinks'
 import { ProviderProfilesSection } from '../components/settings/ProviderProfilesSection'
 import { UsagePanel } from '../components/settings/UsagePanel'
@@ -75,7 +75,7 @@ export function SettingsPage(): JSX.Element {
           <UsagePanel />
           <ProviderProfilesSection />
           <OAuthLinks />
-          <DeviceKeys />
+          <DevicesSection />
           <VoiceSettingsSection />
           <DataSection />
 

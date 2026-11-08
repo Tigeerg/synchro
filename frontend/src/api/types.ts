@@ -410,7 +410,8 @@ export interface ProjectUsage {
   by_conversation: ProjectUsageConversation[]
 }
 
-export interface Device {
+/** An agent device ("home PC") with a long-lived key. */
+export interface DeviceKey {
   id: string
   name: string
   key_prefix: string
@@ -418,13 +419,36 @@ export interface Device {
   created_at: string
 }
 
-export interface DeviceList {
-  items: Device[]
+export interface DeviceKeyList {
+  items: DeviceKey[]
 }
 
-export interface DeviceCreated {
-  device: Device
+/** Returned by device creation: the full key is included only once. */
+export interface DeviceKeyCreated {
+  device: DeviceKey
   key: string
+}
+
+export type AgentTaskStatus = 'queued' | 'sent' | 'running' | 'ok' | 'failed' | 'cancelled'
+
+/** A task sent to an agent device (Step 3, agent tasks). */
+export interface AgentTask {
+  id: string
+  device_id: string
+  kind: string
+  argv: string[]
+  cwd: string | null
+  timeout_seconds: number
+  status: AgentTaskStatus
+  exit_code: number | null
+  output: string | null
+  error: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface AgentTaskList {
+  items: AgentTask[]
 }
 
 export interface HealthResponse {

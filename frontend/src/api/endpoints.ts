@@ -2,6 +2,8 @@ import { authFetch, publicRequest, request } from './client'
 import { errorFromResponse } from './errors'
 import type {
   AgentList,
+  AgentTask,
+  AgentTaskList,
   AnalyticsResponse,
   AttachmentList,
   AttachmentRead,
@@ -16,8 +18,8 @@ import type {
   ConversationList,
   ConversationUsage,
   CreateConversationRequest,
-  DeviceCreated,
-  DeviceList,
+  DeviceKeyCreated,
+  DeviceKeyList,
   ExtractedText,
   FlowNoteList,
   ImportReport,
@@ -529,16 +531,42 @@ export const workspaceApi = {
 }
 
 export const devicesApi = {
-  list(signal?: AbortSignal): Promise<DeviceList> {
-    return request<DeviceList>('/devices', signalInit(signal))
+  list(signal?: AbortSignal): Promise<DeviceKeyList> {
+    return request<DeviceKeyList>('/devices', signalInit(signal))
   },
 
-  create(name: string): Promise<DeviceCreated> {
-    return request<DeviceCreated>('/devices', jsonBody({ name }))
+  create(name: string): Promise<DeviceKeyCreated> {
+    return request<DeviceKeyCreated>('/devices', jsonBody({ name }))
   },
 
   revoke(id: string): Promise<void> {
     return request<void>(`/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+}
+
+export interface CreateAgentTaskRequest {
+  device_id: string
+  argv: string[]
+  cwd?: string | null
+  timeout_seconds?: number
+}
+
+export const agentApi = {
+  createTask(payload: CreateAgentTaskRequest): Promise<AgentTask> {
+    return request<AgentTask>('/agent/tasks', jsonBody(payload))
+  },
+
+  listTasks(deviceId: string, limit = 50, signal?: AbortSignal): Promise<AgentTaskList> {
+    const params = new URLSearchParams({ device_id: deviceId, limit: String(limit) })
+    return request<AgentTaskList>(`/agent/tasks?${params.toString()}`, signalInit(signal))
+  },
+
+  getTask(id: string, signal?: AbortSignal): Promise<AgentTask> {
+    return request<AgentTask>(`/agent/tasks/${encodeURIComponent(id)}`, signalInit(signal))
+  },
+
+  cancelTask(id: string): Promise<AgentTask> {
+    return request<AgentTask>(`/agent/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
   },
 }
 
