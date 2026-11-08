@@ -11,6 +11,8 @@ from app.skills.handlers import (
     SkillContext,
     SkillError,
     get_chat_settings,
+    list_models,
+    list_presets,
     rename_chat,
     set_chat_archived,
     set_chat_model,
@@ -25,6 +27,8 @@ CHAT_MANAGEMENT_KEYS = (
     "set_chat_model",
     "set_chat_pinned",
     "set_chat_archived",
+    "list_presets",
+    "list_models",
 )
 
 
@@ -138,3 +142,19 @@ async def test_skill_error_does_not_break_chat(app, owner: dict) -> None:
     ok = await rename_chat(context, {"title": "still works"})
     assert ok.payload["title"] == "still works"
     assert context.conversation.title == "still works"
+
+
+async def test_list_presets_returns_keys(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner)
+    result = await list_presets(context, {})
+    items = result.payload["items"]
+    assert items
+    assert all(item["key"] and item["name"] for item in items)
+
+
+async def test_list_models_returns_available_models(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner)
+    result = await list_models(context, {})
+    models = result.payload["models"]
+    assert models
+    assert result.payload["current"] == context.conversation.model

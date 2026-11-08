@@ -118,3 +118,21 @@
         description: "Архивирован ли чат"
     required: [archived]
     additionalProperties: false
+
+- key: list_presets
+  name: "Список пресетов"
+  description: "Показать доступные ключи и названия пресетов, чтобы выбрать preset_key."
+  danger: safe
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false
+
+- key: list_models
+  name: "Список моделей"
+  description: "Показать модели, доступные текущему чату, и текущую модель."
+  danger: safe
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false

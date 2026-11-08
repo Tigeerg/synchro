@@ -245,6 +245,31 @@ async def set_chat_archived(context: SkillContext, arguments: dict[str, Any]) ->
     )
 
 
+async def list_presets(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    # Imported lazily to mirror the other catalog-aware handlers.
+    from app.catalog.loader import load_presets
+
+    _as_object(arguments)
+    items = [
+        {"key": preset.key, "name": preset.name, "description": preset.description}
+        for preset in load_presets()
+    ]
+    return SkillResult(summary=f"пресетов: {len(items)}", payload={"items": items})
+
+
+async def list_models(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services.provider_resolution import resolve_conversation_profile
+
+    _as_object(arguments)
+    settings = context.settings or get_settings()
+    profile = await resolve_conversation_profile(context.session, context.conversation)
+    models = list(profile.models) if profile is not None else list(settings.model_list)
+    return SkillResult(
+        summary=f"моделей: {len(models)}",
+        payload={"models": models, "current": context.conversation.model},
+    )
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
@@ -255,6 +280,8 @@ HANDLERS: dict[str, SkillHandler] = {
     "set_chat_model": set_chat_model,
     "set_chat_pinned": set_chat_pinned,
     "set_chat_archived": set_chat_archived,
+    "list_presets": list_presets,
+    "list_models": list_models,
 }
 
 

@@ -25,8 +25,8 @@ from tests.conftest import register_second_user
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 9
-    assert len({skill.key for skill in skills}) == 9
+    assert len(skills) == 11
+    assert len({skill.key for skill in skills}) == 11
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -37,6 +37,8 @@ def test_catalog_loads_valid_skills() -> None:
         "set_chat_model",
         "set_chat_pinned",
         "set_chat_archived",
+        "list_presets",
+        "list_models",
     }
     for skill in skills:
         assert skill.danger == "safe"
@@ -67,7 +69,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "9"
+    assert result.stdout.strip() == "11"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -120,6 +122,8 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "set_chat_model",
         "set_chat_pinned",
         "set_chat_archived",
+        "list_presets",
+        "list_models",
     }
     assert all(item["danger"] == "safe" for item in items)
     assert all(item["input_schema"]["type"] == "object" for item in items)
