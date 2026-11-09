@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.48.0"
+    version: str = "0.49.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -156,6 +156,26 @@ class Settings(BaseSettings):
     tts_piper_path: str = "/opt/piper/piper"
     tts_voices_dir: str = "/opt/piper/voices"
     tts_default_voice: str = "ru_RU-dmitri-medium"
+
+    # Speech synthesis providers. "piper" runs the local ONNX subprocess with no
+    # network; "yandex" despatches to Yandex SpeechKit by API key when configured.
+    # Voices may override the default per-request with the "yandex:" prefix.
+    tts_provider: Literal["piper", "yandex"] = "piper"
+    yandex_tts_api_key: SecretStr | None = None
+    yandex_tts_folder_id: str | None = None
+    yandex_tts_voice: str = "ermil"
+    yandex_tts_lang: str = "ru-RU"
+    yandex_tts_format: Literal["mp3", "oggopus", "lpcm"] = "mp3"
+    yandex_tts_endpoint: str = "https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize"
+
+    @property
+    def yandex_tts_enabled(self) -> bool:
+        """True only when a Yandex API key and folder id are both configured."""
+        return bool(
+            self.yandex_tts_api_key is not None
+            and self.yandex_tts_api_key.get_secret_value()
+            and self.yandex_tts_folder_id
+        )
 
     @field_validator("cors_origins", mode="before")
     @classmethod

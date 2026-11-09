@@ -8,6 +8,8 @@ from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
 
+import httpx
+
 from app.core.config import Settings
 from app.services.errors import NotFoundError, ServiceError, ValidationError
 
@@ -18,6 +20,15 @@ _JSON_TEMPLATE = ".onnx.json"
 _CACHE_SIZE = 32
 _CACHE_SEP = "\x00"
 
+_YANDEX_PREFIX = "yandex:"
+# Stable Yandex SpeechKit voices (ru-RU). id in the API is `yandex:<name>`.
+_YANDEX_VOICES = ("alena", "filipp", "jane", "omazh", "zahar", "ermil", "dasha")
+_YANDEX_FORMAT_CONTENT_TYPE = {
+    "mp3": "audio/mpeg",
+    "oggopus": "audio/ogg",
+    "lpcm": "audio/wav",
+}
+
 # (piper_path, model_path, text, output_path, timeout_seconds) -> None
 # Injected so unit tests can stub out the piper subprocess.
 Runner = Callable[[str, str, str, str, float], None]
@@ -26,7 +37,7 @@ _cache: OrderedDict[str, bytes] = OrderedDict()
 
 
 class TTSUnavailableError(ServiceError):
-    """Piper failed or is disabled; surfaced as 503, never as a 500."""
+    """A TTS provider failed or is disabled; surfaced as 503, never as a 500."""
 
     status_code = 503
     code = "tts_unavailable"
@@ -46,8 +57,8 @@ def _label(voice_id: str) -> str:
     return " ".join(part.title() for part in parts)
 
 
-def list_voices(settings: Settings) -> list[dict]:
-    """Return [{id, label}] for voices with both .onnx and .onnx.json in the dir."""
+def _piper_voices(settings: Settings) -> list[dict]:
+    """[{id, label}] for voices with both .onnx and .onnx.json in the dir."""
     voices_dir = Path(settings.tts_voices_dir)
     if not voices_dir.is_dir():
         return []
@@ -59,6 +70,48 @@ def list_voices(settings: Settings) -> list[dict]:
             continue
         items.append({"id": voice_id, "label": _label(voice_id)})
     return items
+
+
+def list_voices(settings: Settings) -> list[dict]:
+    """Return [{id, label}] for Piper voices plus Yandex voices when configured.
+
+    Yandex voice ids carry the ``yandex:`` prefix so a plain id stays Piper.
+    """
+    items = _piper_voices(settings)
+    if settings.yandex_tts_enabled:
+        for voice in _YANDEX_VOICES:
+            items.append({"id": f"{_YANDEX_PREFIX}{voice}", "label": f"Яндекс: {voice}"})
+    return items
+
+
+def _validate_text(settings: Settings, text: str) -> str:
+    stripped = text.strip()
+    if not stripped:
+        raise ValidationError("text must not be empty")
+    if len(stripped) > settings.tts_max_chars:
+        raise ValidationError(f"text exceeds {settings.tts_max_chars} characters")
+    return stripped
+
+
+def _resolve_provider(settings: Settings, voice: str | None) -> tuple[str, str]:
+    """Map a requested voice to (provider, bare_voice_id).
+
+    A ``yandex:`` prefix selects Yandex. An explicit non-prefixed voice selects
+    Piper. Only when no voice is given does ``tts_provider`` pick the default.
+    """
+    if voice is not None:
+        if voice.startswith(_YANDEX_PREFIX):
+            return "yandex", voice[len(_YANDEX_PREFIX) :]
+        return "piper", voice
+    if settings.tts_provider == "yandex":
+        return "yandex", settings.yandex_tts_voice
+    return "piper", settings.tts_default_voice
+
+
+def _cache_key(provider: str, voice_id: str, text: str) -> str:
+    return hashlib.sha256(
+        f"{provider}{_CACHE_SEP}{voice_id}{_CACHE_SEP}{text}".encode()
+    ).hexdigest()
 
 
 def _run_piper(
@@ -86,43 +139,34 @@ def _run_piper(
         raise TTSUnavailableError("speech synthesis failed")
 
 
-def synthesize(
+def _cache_store(key: str, data: bytes) -> None:
+    _cache[key] = data
+    _cache.move_to_end(key)
+    if len(_cache) > _CACHE_SIZE:
+        _cache.popitem(last=False)
+
+
+def _piper_bytes(
     settings: Settings,
-    text: str,
-    voice: str | None = None,
-    runner: Runner | None = None,
+    voice_id: str,
+    stripped: str,
+    runner: Runner | None,
 ) -> bytes:
-    """Synthesize ``text`` with the given Piper voice and return WAV bytes.
-
-    Renamed ``voice`` default to the configured default. Validation is fail-fast:
-    empty/too-long text → 422, unknown voice → 404, pipe failure/timeout → 503.
-    A small in-memory LRU keyed by (voice, text) serves repeated phrases.
-    ``runner`` is resolved on every call so tests can monkeypatch the subprocess.
-    When ``voice`` is omitted the configured default is used.
-    """
-    if runner is None:
-        runner = _run_piper
-
     if not settings.tts_enabled:
         raise TTSUnavailableError("speech synthesis is disabled")
 
-    stripped = text.strip()
-    if not stripped:
-        raise ValidationError("text must not be empty")
-    if len(stripped) > settings.tts_max_chars:
-        raise ValidationError(f"text exceeds {settings.tts_max_chars} characters")
-
-    voice_id = voice or settings.tts_default_voice
-    available = {item["id"] for item in list_voices(settings)}
+    available = {item["id"] for item in _piper_voices(settings)}
     if voice_id not in available:
         raise NotFoundError(f"voice {voice_id} is not available")
 
-    key = hashlib.sha256(f"{voice_id}{_CACHE_SEP}{stripped}".encode()).hexdigest()
+    key = _cache_key("piper", voice_id, stripped)
     cached = _cache.get(key)
     if cached is not None:
         _cache.move_to_end(key)
         return cached
 
+    if runner is None:
+        runner = _run_piper
     model_path = str(Path(settings.tts_voices_dir) / f"{voice_id}{_VOICE_SUFFIX}")
     output_path = ""
     try:
@@ -140,8 +184,108 @@ def synthesize(
         if output_path:
             Path(output_path).unlink(missing_ok=True)
 
-    _cache[key] = data
-    _cache.move_to_end(key)
-    if len(_cache) > _CACHE_SIZE:
-        _cache.popitem(last=False)
+    _cache_store(key, data)
     return data
+
+
+def _build_client(settings: Settings) -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=settings.tts_timeout_seconds)
+
+
+async def _post_yandex(
+    client: httpx.AsyncClient,
+    url: str,
+    data: dict[str, str],
+    headers: dict[str, str],
+) -> bytes:
+    try:
+        response = await client.post(url, data=data, headers=headers)
+    except httpx.TimeoutException as exc:
+        raise TTSUnavailableError("yandex speech synthesis timed out") from exc
+    except httpx.HTTPError as exc:
+        raise TTSUnavailableError("yandex speech synthesis failed") from exc
+    if response.status_code != 200:
+        raise TTSUnavailableError(
+            f"yandex speech synthesis failed with HTTP {response.status_code}"
+        )
+    return response.content
+
+
+async def _yandex_bytes(
+    settings: Settings,
+    voice_id: str,
+    stripped: str,
+    http_client: httpx.AsyncClient | None = None,
+) -> bytes:
+    if not settings.tts_enabled:
+        raise TTSUnavailableError("speech synthesis is disabled")
+    if not settings.yandex_tts_enabled:
+        raise TTSUnavailableError("yandex speech synthesis is not configured")
+    if voice_id not in _YANDEX_VOICES:
+        raise NotFoundError(f"voice {_YANDEX_PREFIX}{voice_id} is not available")
+
+    key = _cache_key("yandex", voice_id, stripped)
+    cached = _cache.get(key)
+    if cached is not None:
+        _cache.move_to_end(key)
+        return cached
+
+    data = {
+        "text": stripped,
+        "lang": settings.yandex_tts_lang,
+        "voice": voice_id,
+        "format": settings.yandex_tts_format,
+        "folderId": settings.yandex_tts_folder_id,
+    }
+    headers = {"Authorization": f"Api-Key {settings.yandex_tts_api_key.get_secret_value()}"}
+    url = settings.yandex_tts_endpoint
+
+    if http_client is not None:
+        audio = await _post_yandex(http_client, url, data, headers)
+    else:
+        client = _build_client(settings)
+        async with client:
+            audio = await _post_yandex(client, url, data, headers)
+
+    _cache_store(key, audio)
+    return audio
+
+
+def synthesize(
+    settings: Settings,
+    text: str,
+    voice: str | None = None,
+    runner: Runner | None = None,
+) -> bytes:
+    """Synthesize ``text`` with Piper and return WAV bytes (Piper-only).
+
+    Kept as a synchronous Piper convenience so callers that never use Yandex
+    stay simple. ``voice`` must be a plain Piper id; a ``yandex:`` voice is
+    rejected here and must go through :func:`synthesize_with_type`.
+    """
+    stripped = _validate_text(settings, text)
+    provider, voice_id = _resolve_provider(settings, voice)
+    if provider != "piper":
+        raise TTSUnavailableError("yandex voices must be synthesized via synthesize_with_type")
+    return _piper_bytes(settings, voice_id, stripped, runner)
+
+
+async def synthesize_with_type(
+    settings: Settings,
+    text: str,
+    voice: str | None = None,
+    runner: Runner | None = None,
+    http_client: httpx.AsyncClient | None = None,
+) -> tuple[bytes, str]:
+    """Synthesize ``text`` and return ``(audio_bytes, content_type)``.
+
+    A ``yandex:`` prefixed voice uses Yandex SpeechKit (HTTP API); a plain id
+    (or none) uses Piper. ``http_client`` is injectable for tests; a default
+    timeout-bounded client is created otherwise.
+    """
+    stripped = _validate_text(settings, text)
+    provider, voice_id = _resolve_provider(settings, voice)
+    if provider == "yandex":
+        audio = await _yandex_bytes(settings, voice_id, stripped, http_client)
+        return audio, _YANDEX_FORMAT_CONTENT_TYPE[settings.yandex_tts_format]
+    return _piper_bytes(settings, voice_id, stripped, runner), "audio/wav"

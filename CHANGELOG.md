@@ -3,6 +3,16 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.49.0] - 2026-11-09
+
+### Добавлено
+
+- Второй провайдер синтеза — **Yandex SpeechKit** по API-ключу: голоса `yandex:ermil`,
+  `yandex:filipp`, `yandex:alena`, `yandex:jane`, `yandex:omazh`, `yandex:zahar`,
+  `yandex:dasha`; выбирается в настройках голоса, при ошибке — откат. Ключ и Folder ID
+  задаются только в `.env` на сервере (`SYNCHRO_YANDEX_TTS_API_KEY`,
+  `SYNCHRO_YANDEX_TTS_FOLDER_ID`). Без ключа голоса Яндекса не показываются.
+
 ## [0.48.0] - 2026-11-09
 
 ### Добавлено
