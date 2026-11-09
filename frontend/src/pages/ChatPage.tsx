@@ -435,9 +435,18 @@ export function ChatPage(): JSX.Element {
     }
     const timer = window.setTimeout(() => {
       const container = scrollRef.current
-      if (container) {
-        container.scrollTop = saved
+      if (!container) {
+        return
       }
+      container.scrollTop = saved
+      const applied = container.scrollTop
+      // Re-apply after layout in case the list was still measuring.
+      window.requestAnimationFrame(() => {
+        const again = scrollRef.current
+        if (again && again.scrollTop === applied) {
+          again.scrollTop = saved
+        }
+      })
     }, 0)
     return () => window.clearTimeout(timer)
   }, [settingsOpen])
@@ -480,25 +489,43 @@ export function ChatPage(): JSX.Element {
       return
     }
     const plan = restorePlan(position, loadedAnchors)
-    if (plan.kind === 'anchor') {
-      const target = container.querySelector<HTMLElement>(
-        `[data-message-sequence="${plan.sequence}"]`,
-      )
-      if (target) {
-        target.scrollIntoView({ block: 'start', behavior: 'auto' })
+    const applyPlan = (): void => {
+      if (plan.kind === 'anchor') {
+        const target = container.querySelector<HTMLElement>(
+          `[data-message-sequence="${plan.sequence}"]`,
+        )
+        if (target) {
+          target.scrollIntoView({ block: 'start', behavior: 'auto' })
+          return
+        }
+        container.scrollTop = position?.scrollTop ?? 0
         return
       }
-      container.scrollTop = position?.scrollTop ?? 0
-      return
+      if (plan.kind === 'scrollTop') {
+        container.scrollTop = plan.scrollTop
+        return
+      }
+      container.scrollTop = container.scrollHeight
     }
-    if (plan.kind === 'scrollTop') {
-      container.scrollTop = plan.scrollTop
-      return
+    applyPlan()
+    // Late layout (markdown, images, fonts) can grow the list after this effect
+    // runs, leaving the scroll at the top. Re-apply once on the next frame and
+    // shortly after, unless the user scrolled in the meantime.
+    const appliedTop = container.scrollTop
+    const reapply = (): void => {
+      if (container.scrollTop !== appliedTop) {
+        return
+      }
+      applyPlan()
     }
-    // First open (or no usable position): land at the latest message.
-    container.scrollTop = container.scrollHeight
+    const raf = window.requestAnimationFrame(reapply)
+    const settleTimer = window.setTimeout(reapply, 150)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      window.clearTimeout(settleTimer)
+    }
     // `conversation?.id` flips from undefined when the loaded branch mounts, so
-    // the one-shot restore also runs for a cached chat opened directly.
+    // the restore also runs for a cached chat opened directly.
   }, [
     autoScrollUserId,
     conversation?.id,
@@ -959,17 +986,10 @@ export function ChatPage(): JSX.Element {
         }
         onToggleMic={voice.toggleRecognition}
         canAttach={conversation.mode !== 'flow'}
-        conversationId={conversation.id}
-        projectId={conversation.project_id}
         attachments={freeAttachments(attachments.attachments).filter(
           (attachment) => !pendingAttachments.some((pending) => pending.id === attachment.id),
         )}
-        attachingId={attachments.attachingId}
         detachingId={attachments.detachingId}
-        attachmentsError={attachments.error}
-        onAttach={(fileId) => {
-          void attachments.attach(fileId)
-        }}
         onDetach={(attachmentId) => {
           void attachments.detach(attachmentId)
         }}

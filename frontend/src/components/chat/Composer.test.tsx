@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+﻿// @vitest-environment jsdom
 import { fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
@@ -98,7 +98,6 @@ describe('Composer send queue', () => {
         onStop={() => {}}
         streaming={false}
         canAttach
-        projectId="project-1"
         attachments={[]}
       />,
     )
@@ -114,7 +113,6 @@ describe('Composer send queue', () => {
         onStop={() => {}}
         streaming={false}
         canAttach
-        projectId="project-1"
         attachments={[
           {
             id: 'att-1',
@@ -199,7 +197,6 @@ describe('Composer drag & drop', () => {
         onStop={() => {}}
         streaming={false}
         canAttach
-        projectId="p1"
         attachments={[]}
         onUploadAttachment={onUpload}
       />,
@@ -242,7 +239,6 @@ describe('Composer drag & drop', () => {
         onStop={() => {}}
         streaming={false}
         canAttach
-        projectId="p1"
         attachments={[]}
         onUploadAttachment={vi.fn().mockResolvedValue(undefined)}
       />,

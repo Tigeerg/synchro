@@ -7,7 +7,6 @@ import { MAX_MESSAGE_LENGTH } from '../../lib/constants'
 import { Button } from '../ui/Button'
 import { MicIcon, PaperclipIcon, SendIcon, StopIcon } from '../ui/Icons'
 import { AttachChips } from './AttachChips'
-import { AttachFileDialog } from './AttachFileDialog'
 
 interface ComposerProps {
   value: string
@@ -24,13 +23,8 @@ interface ComposerProps {
   queue?: QueuedMessage[]
   /** True when this chat belongs to a project — only then can files be attached. */
   canAttach?: boolean
-  conversationId?: string | null
-  projectId?: string | null
   attachments?: AttachmentRead[]
-  attachingId?: string | null
   detachingId?: string | null
-  attachmentsError?: string | null
-  onAttach?: (fileId: string) => void
   onDetach?: (attachmentId: string) => void
   onDownloadAttachment?: (attachment: AttachmentRead) => void
   /** Uploads a File to the project and attaches it. If absent (or no project), drag & drop is rejected. */
@@ -64,13 +58,8 @@ export function Composer({
   onToggleMic,
   queue = [],
   canAttach = false,
-  conversationId = null,
-  projectId = null,
   attachments = [],
-  attachingId = null,
   detachingId = null,
-  attachmentsError = null,
-  onAttach,
   onDetach,
   onDownloadAttachment,
   onUploadAttachment,
@@ -79,7 +68,7 @@ export function Composer({
 }: ComposerProps): JSX.Element {
   const { t } = useTranslation()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const [attachOpen, setAttachOpen] = useState(false)
+  const attachInputRef = useRef<HTMLInputElement>(null)
   const [dragActive, setDragActive] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [dropError, setDropError] = useState<string | null>(null)
@@ -236,17 +225,30 @@ export function Composer({
           <div className="flex items-center justify-between gap-2 px-1 pb-0.5">
             <div className="flex min-w-0 items-center gap-1">
               {canAttach ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setAttachOpen(true)}
-                  disabled={!onAttach || streaming || disabled}
-                  aria-label={t('attach.attachFile')}
-                  title={t('attach.attachFile')}
-                  className="h-8 w-8 shrink-0 rounded-lg"
-                >
-                  <PaperclipIcon className="h-4 w-4" />
-                </Button>
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => attachInputRef.current?.click()}
+                    disabled={!onUploadAttachment || streaming || disabled}
+                    aria-label={t('attach.attachFile')}
+                    title={t('attach.attachFile')}
+                    className="h-8 w-8 shrink-0 rounded-lg"
+                  >
+                    <PaperclipIcon className="h-4 w-4" />
+                  </Button>
+                  <input
+                    ref={attachInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    aria-label={t('attach.attachFile')}
+                    onChange={(event) => {
+                      handleFileDrop(event.target.files)
+                      event.target.value = ''
+                    }}
+                  />
+                </>
               ) : null}
               {micVisible && onToggleMic ? (
                 <Button
@@ -324,19 +326,6 @@ export function Composer({
           ) : null}
         </div>
       </form>
-      {canAttach && attachOpen ? (
-        <AttachFileDialog
-          open={attachOpen}
-          onClose={() => setAttachOpen(false)}
-          conversationId={conversationId ?? ''}
-          projectId={projectId}
-          attachedIds={attachments.map((attachment) => attachment.file_id)}
-          attachingId={attachingId}
-          error={attachmentsError}
-          onAttach={onAttach ?? (() => {})}
-          onUpload={onUploadAttachment}
-        />
-      ) : null}
     </div>
   )
 }
