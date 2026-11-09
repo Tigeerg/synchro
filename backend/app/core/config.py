@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.61.5"
+    version: str = "0.61.6"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -100,7 +100,7 @@ class Settings(BaseSettings):
     # NoDecode lets the validator accept an empty env value instead of failing in JSON.
     ai_prices: Annotated[dict[str, tuple[float, float]], NoDecode] = Field(default_factory=dict)
     ai_request_timeout_seconds: float = 120.0
-    ai_max_output_tokens: int = 4096
+    ai_max_output_tokens: int = 8192
     default_model: str = "gemini-3.8-flash"
     # Cheap but strong model used only to auto-name chats. It is preferred when
     # the conversation's provider supports it; otherwise the platform falls back
