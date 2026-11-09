@@ -149,6 +149,7 @@ export function ChatPage(): JSX.Element {
   }, [conversation, exporting, t, attachments.attachments])
   const scrollRef = useRef<HTMLDivElement>(null)
   const restoreHandledRef = useRef<string | null>(null)
+  const belongsRef = useRef(false)
   const lastScrollTopRef = useRef(0)
   const settingsScrollRef = useRef<number | null>(null)
   const revealSequenceRef = useRef<number | null>(null)
@@ -317,6 +318,12 @@ export function ChatPage(): JSX.Element {
   }, [])
 
   const persistPosition = useCallback((): void => {
+    // Only save when the list actually shows this chat's messages; during a
+    // switch the container briefly still shows the previous chat and would
+    // otherwise overwrite this chat's saved position with a random one.
+    if (!belongsRef.current) {
+      return
+    }
     const key = chatScrollStorageKey(autoScrollUserId, conversationId ?? '')
     const container = scrollRef.current
     if (!conversationId || !key || !container) {
@@ -371,6 +378,7 @@ export function ChatPage(): JSX.Element {
     setOpenBranchId(null)
     revealSequenceRef.current = null
     restoreHandledRef.current = null
+    belongsRef.current = false
     scrollToBottom('auto')
     // Reset local state only when the chat changes; helpers are stable enough here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -474,6 +482,7 @@ export function ChatPage(): JSX.Element {
     ) {
       return
     }
+    belongsRef.current = true
     const key = chatScrollStorageKey(autoScrollUserId, conversationId)
     const firstLoad = restoreHandledRef.current !== conversationId
     if (firstLoad) {
