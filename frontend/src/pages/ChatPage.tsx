@@ -149,6 +149,8 @@ export function ChatPage(): JSX.Element {
   }, [conversation, exporting, t, attachments.attachments])
   const scrollRef = useRef<HTMLDivElement>(null)
   const restoreHandledRef = useRef<string | null>(null)
+  const lastScrollTopRef = useRef(0)
+  const settingsScrollRef = useRef<number | null>(null)
   const revealSequenceRef = useRef<number | null>(null)
   const saveTimerRef = useRef<number | null>(null)
   const [draft, setDraft] = useState('')
@@ -403,7 +405,10 @@ export function ChatPage(): JSX.Element {
     if (!container) {
       return
     }
-    const handleScroll = (): void => schedulePositionSave()
+    const handleScroll = (): void => {
+      lastScrollTopRef.current = container.scrollTop
+      schedulePositionSave()
+    }
     container.addEventListener('scroll', handleScroll, { passive: true })
     return () => container.removeEventListener('scroll', handleScroll)
   }, [conversation?.id, conversationId, schedulePositionSave])
@@ -411,18 +416,36 @@ export function ChatPage(): JSX.Element {
   // Opening settings can remount the message list (its scroll resets to top).
   // Flush the current position on open, and re-enable the one-shot restore on
   // close so the user lands exactly where they were.
+  const openSettings = useCallback((): void => {
+    // Capture the exact scroll offset before the modal can remount/reset the
+    // message list, so closing settings can return to it.
+    settingsScrollRef.current = scrollRef.current?.scrollTop ?? null
+    setSettingsOpen(true)
+  }, [])
+
   useEffect(() => {
     if (settingsOpen) {
-      persistPosition()
-    } else {
-      restoreHandledRef.current = null
+      return
     }
-  }, [settingsOpen, persistPosition])
+    restoreHandledRef.current = null
+    const saved = settingsScrollRef.current
+    settingsScrollRef.current = null
+    if (saved === null) {
+      return
+    }
+    const timer = window.setTimeout(() => {
+      const container = scrollRef.current
+      if (container) {
+        container.scrollTop = saved
+      }
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [settingsOpen])
 
   // Restore the saved position once the first page of messages has loaded.
   // Runs once per chat; a missing position keeps the default bottom behaviour.
   useEffect(() => {
-    if (!conversationId || restoreHandledRef.current === conversationId) {
+    if (!conversationId) {
       return
     }
     const container = scrollRef.current
@@ -432,8 +455,11 @@ export function ChatPage(): JSX.Element {
     if (messages.loading || (messages.items.length === 0 && !stream.optimisticUser)) {
       return
     }
-    restoreHandledRef.current = conversationId
     const key = chatScrollStorageKey(autoScrollUserId, conversationId)
+    const firstLoad = restoreHandledRef.current !== conversationId
+    if (firstLoad) {
+      restoreHandledRef.current = conversationId
+    }
     let position: ChatScrollPosition | null = null
     if (key) {
       try {
@@ -446,6 +472,13 @@ export function ChatPage(): JSX.Element {
       }
     }
     const loadedAnchors = new Set(messages.items.map((message) => message.sequence))
+    // On a re-run (e.g. the list was remounted while settings were open) only
+    // restore when the container jumped to the top despite a saved position
+    // below; a deliberate top position has scrollTop 0 too, but restorePlan
+    // then anchors to the first message anyway, so it is harmless.
+    if (!firstLoad && !(container.scrollTop === 0 && lastScrollTopRef.current > 0)) {
+      return
+    }
     const plan = restorePlan(position, loadedAnchors)
     if (plan.kind === 'anchor') {
       const target = container.querySelector<HTMLElement>(
@@ -779,7 +812,7 @@ export function ChatPage(): JSX.Element {
           notesOpen={flow.notesOpen}
           onOpenNotes={flow.openNotes}
           onRequestReset={flow.requestReset}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={openSettings}
           onOpenSidebar={openSidebar}
           voiceSupported={voice.synthesisSupported}
           speechEnabled={voice.speechEnabled}
@@ -792,7 +825,7 @@ export function ChatPage(): JSX.Element {
           conversation={conversation}
           usage={usage.usage}
           onOpenProject={() => setProjectOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={openSettings}
           onOpenSidebar={openSidebar}
           onPatch={actions.patchConversation}
           onExport={() => void handleExportChat()}
