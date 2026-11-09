@@ -46,7 +46,13 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.58.0"
+    version: str = "0.59.0"
+
+    # Product edition / feature-set seam (docs/step-3-design.md §16–17).
+    # `business` (default) enables everything (beta). DIY editions (community,
+    # starter) expose only base skills and require the user's own provider keys;
+    # the managed cloud box may use the server provider key behind quotas.
+    edition: Literal["community", "starter", "business"] = "business"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -273,6 +279,27 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def allowed_skill_tiers(self) -> frozenset[str]:
+        """Skill tiers enabled by the edition. `business` = base + specialized."""
+        if self.edition == "business":
+            return frozenset({"base", "pro"})
+        return frozenset({"base"})
+
+    @property
+    def enforce_quota(self) -> bool:
+        """Monthly quotas apply to the managed cloud box, not to DIY/BYOK runs."""
+        return self.edition == "business"
+
+    @property
+    def allow_server_provider(self) -> bool:
+        """Whether the server provider key may be used without a user profile.
+
+        DIY editions (community/starter) require the user's own provider keys
+        (BYOK); only the managed cloud box may fall back to the server key.
+        """
+        return self.edition == "business"
 
     def validate_for_startup(self) -> None:
         if self.is_production:

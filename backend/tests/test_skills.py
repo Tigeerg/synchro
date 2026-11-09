@@ -19,8 +19,44 @@ from app.skills.handlers import (
     list_project_chats,
     search_history,
 )
-from app.skills.registry import Skill, get_skill, load_skills, skills_for_agent
-from tests.conftest import register_second_user
+from app.skills.registry import (
+    Skill,
+    filter_skills_by_tier,
+    get_skill,
+    load_skills,
+    skills_for_agent,
+)
+from tests.conftest import TEST_SECRET, register_second_user
+
+
+def test_filter_skills_by_tier_drops_pro_for_base_editions() -> None:
+    base = Skill(key="a", name="A", description="d", danger="safe", input_schema={"type": "object"})
+    pro = Skill(
+        key="b",
+        name="B",
+        description="d",
+        danger="safe",
+        input_schema={"type": "object"},
+        tier="pro",
+    )
+    assert filter_skills_by_tier((base, pro), frozenset({"base"})) == (base,)
+    assert filter_skills_by_tier((base, pro), frozenset({"base", "pro"})) == (base, pro)
+
+
+def test_edition_feature_seam_properties() -> None:
+    from app.core.config import Settings
+
+    business = Settings(environment="test", jwt_secret=TEST_SECRET, edition="business")
+    community = Settings(environment="test", jwt_secret=TEST_SECRET, edition="community")
+    starter = Settings(environment="test", jwt_secret=TEST_SECRET, edition="starter")
+
+    assert business.allowed_skill_tiers == frozenset({"base", "pro"})
+    assert business.enforce_quota and business.allow_server_provider
+
+    for diy in (community, starter):
+        assert diy.allowed_skill_tiers == frozenset({"base"})
+        assert not diy.enforce_quota
+        assert not diy.allow_server_provider
 
 
 def test_catalog_loads_valid_skills() -> None:
@@ -45,6 +81,7 @@ def test_catalog_loads_valid_skills() -> None:
         assert skill.danger == "safe"
         assert skill.input_schema["type"] == "object"
         assert skill.name and skill.description
+        assert skill.tier == "base"
 
     search = get_skill("search_history")
     assert search is not None

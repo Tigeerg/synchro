@@ -50,9 +50,11 @@ async def check_quota(session: AsyncSession, user_id: uuid.UUID, settings: Setti
     """Raise :class:`QuotaExceededError` when the user's monthly usage meets a
     configured limit. No limit (``None``) or not-exceeded usage passes.
 
-    ``settings`` is accepted to mirror the service convention and leave room
-    for per-quota tuning; nothing reads it yet.
+    Quotas are a managed-cloud-box feature; DIY/BYOK editions (community,
+    starter) never block on them.
     """
+    if not settings.enforce_quota:
+        return
     user = await session.get(User, user_id)
     if user is None:
         return

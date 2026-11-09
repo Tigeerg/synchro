@@ -35,7 +35,13 @@ from app.services.quotas import check_quota
 from app.services.tool_runs import record_tool_run
 from app.services.workspace_extract import build_extracted_text
 from app.skills.handlers import SkillContext, SkillError, SkillResult, get_handler
-from app.skills.registry import Skill, get_skill, load_skills, skills_for_agent
+from app.skills.registry import (
+    Skill,
+    filter_skills_by_tier,
+    get_skill,
+    load_skills,
+    skills_for_agent,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -497,7 +503,10 @@ def _resolve_skills(
     # billed per request by Yandex Cloud, so it only appears when ready.
     if settings is not None and settings.web_search_ready and "web_search" in catalog:
         always.append(catalog["web_search"])
-    return role_skills + tuple(always)
+    resolved = role_skills + tuple(always)
+    if settings is not None:
+        return filter_skills_by_tier(resolved, settings.allowed_skill_tiers)
+    return resolved
 
 
 def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:

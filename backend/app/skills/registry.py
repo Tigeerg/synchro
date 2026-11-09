@@ -14,6 +14,7 @@ SKILLS_PATH = Path(__file__).with_name("catalog.yaml")
 
 _KEY_PATTERN = re.compile(r"^[a-z0-9_]{1,64}$")
 _DANGER_LEVELS = frozenset({"safe", "confirm", "critical"})
+_SKILL_TIERS = frozenset({"base", "pro"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +24,8 @@ class Skill:
     description: str
     danger: str
     input_schema: dict[str, Any]
+    # "base" is always available; "pro" is gated by the product edition.
+    tier: str = "base"
 
 
 def _read_yaml(path: Path) -> list[dict[str, Any]]:
@@ -74,6 +77,13 @@ def _parse_skills(entries: list[dict[str, Any]]) -> tuple[Skill, ...]:
         if not isinstance(schema, dict) or schema.get("type") != "object":
             raise RuntimeError(f"skill '{key}' field 'input_schema' must be a JSON Schema object")
 
+        tier = str(item.get("tier") or "base").strip()
+        if tier not in _SKILL_TIERS:
+            raise RuntimeError(
+                f"skill '{key}' has unknown tier '{tier}'; "
+                f"expected one of {', '.join(sorted(_SKILL_TIERS))}"
+            )
+
         skills.append(
             Skill(
                 key=key,
@@ -81,9 +91,17 @@ def _parse_skills(entries: list[dict[str, Any]]) -> tuple[Skill, ...]:
                 description=_require_text(item, "description", context=f"skill '{key}'"),
                 danger=danger,
                 input_schema=schema,
+                tier=tier,
             )
         )
     return tuple(skills)
+
+
+def filter_skills_by_tier(
+    skills: tuple[Skill, ...] | list[Skill], allowed_tiers: frozenset[str]
+) -> tuple[Skill, ...]:
+    """Keep only skills whose tier is enabled by the product edition."""
+    return tuple(skill for skill in skills if skill.tier in allowed_tiers)
 
 
 @lru_cache

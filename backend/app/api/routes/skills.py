@@ -2,16 +2,21 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import get_current_user
+from app.api.deps import get_app_settings, get_current_user
+from app.core.config import Settings
 from app.models.user import User
 from app.schemas.skills import SkillList, SkillRead
-from app.skills.registry import load_skills
+from app.skills.registry import filter_skills_by_tier, load_skills
 
 router = APIRouter(tags=["skills"])
 
 
 @router.get("/skills", response_model=SkillList)
-async def get_skills(user: User = Depends(get_current_user)) -> SkillList:
+async def get_skills(
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+) -> SkillList:
+    skills = filter_skills_by_tier(load_skills(), settings.allowed_skill_tiers)
     return SkillList(
         items=[
             SkillRead(
@@ -21,6 +26,6 @@ async def get_skills(user: User = Depends(get_current_user)) -> SkillList:
                 danger=skill.danger,
                 input_schema=skill.input_schema,
             )
-            for skill in load_skills()
+            for skill in skills
         ]
     )
