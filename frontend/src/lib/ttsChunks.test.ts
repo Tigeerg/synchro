@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { splitForSpeech, DEFAULT_TTS_CHUNK } from './ttsChunks'
+import {
+  splitForSpeech,
+  splitForSpeechChunks,
+  DEFAULT_TTS_CHUNK,
+} from './ttsChunks'
 
 function allTokens(text: string): string[] {
   return text
@@ -70,5 +74,43 @@ describe('splitForSpeech', () => {
     const chunks = splitForSpeech(text, 3)
     expect(chunks.every((chunk) => chunk.length <= 3)).toBe(true)
     expect(allTokens(chunks.join(' '))).toEqual(allTokens(text))
+  })
+})
+
+describe('splitForSpeechChunks', () => {
+  it('returns nothing for empty input', () => {
+    expect(splitForSpeechChunks('')).toEqual([])
+  })
+
+  it('adds a sentence pause between chunks inside a paragraph', () => {
+    const chunks = splitForSpeechChunks('Первое предложение. Второе предложение.', 20)
+    expect(chunks.map((c) => c.text)).toEqual(['Первое предложение.', 'Второе предложение.'])
+    expect(chunks[0].pauseMs).toBe(180)
+    expect(chunks[1].pauseMs).toBe(0)
+  })
+
+  it('adds a longer pulse between paragraphs', () => {
+    const chunks = splitForSpeechChunks('Первый абзац.\n\nВторой абзац.')
+    expect(chunks).toHaveLength(2)
+    expect(chunks[0].pauseMs).toBe(480)
+    expect(chunks[1].pauseMs).toBe(0)
+  })
+
+  it('uses a short continuation pause when a long sentence is cut', () => {
+    const text = 'aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd'
+    const chunks = splitForSpeechChunks(text, 25)
+    expect(chunks.length).toBeGreaterThan(1)
+    expect(chunks[0].pauseMs).toBe(40)
+    expect(chunks.every((c) => c.text.length <= 25)).toBe(true)
+  })
+
+  it('does not lose text', () => {
+    const text = 'Первое. Второе!\n\nТретий абзац с текстом.'
+    const joined = allTokens(
+      splitForSpeechChunks(text)
+        .map((c) => c.text)
+        .join(' '),
+    )
+    expect(joined).toEqual(allTokens(text))
   })
 })

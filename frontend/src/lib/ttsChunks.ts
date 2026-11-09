@@ -10,6 +10,96 @@
 /** Default chunk budget. Safe under the server's 2000-char TTS limit. */
 export const DEFAULT_TTS_CHUNK = 240
 
+/** Silence after a sentence-ending chunk before the next chunk (ms). */
+const SENTENCE_PAUSE_MS = 180
+/** Longer silence between paragraphs (ms). */
+const PARAGRAPH_PAUSE_MS = 480
+/** Minimal gap when a long sentence had to be cut mid-phrase (ms). */
+const CONTINUATION_PAUSE_MS = 40
+
+const SENTENCE_END = /[.!?…]["'»)\]]?$/
+
+/** A chunk of text plus the silence to insert after it before the next one. */
+export interface SpeechChunk {
+  text: string
+  pauseMs: number
+}
+
+/**
+ * Like {@link splitForSpeech} but keeps paragraph breaks and attaches a pause to
+ * each chunk so playback has natural gaps (instead of merging everything into
+ * one stream and pausing at arbitrary mid-phrase cut points).
+ */
+export function splitForSpeechChunks(
+  text: string,
+  maxChars = DEFAULT_TTS_CHUNK,
+): SpeechChunk[] {
+  const limit = Math.max(1, Math.floor(maxChars))
+  const normalized = text.trim()
+  if (!normalized) {
+    return []
+  }
+  const paragraphs = normalized
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean)
+
+  const out: SpeechChunk[] = []
+  for (const paragraph of paragraphs) {
+    const units = paragraph
+      .split(/\r?\n+/)
+      .flatMap((line) => splitSentences(line))
+      .map((part) => part.trim())
+      .filter(Boolean)
+
+    const paraChunks: { text: string; endsSentence: boolean }[] = []
+    let current = ''
+    const flush = (endsSentence: boolean): void => {
+      if (current) {
+        paraChunks.push({ text: current, endsSentence })
+        current = ''
+      }
+    }
+
+    for (const unit of units) {
+      const candidate = current ? `${current} ${unit}` : unit
+      if (candidate.length <= limit) {
+        current = candidate
+        continue
+      }
+      flush(SENTENCE_END.test(current))
+      if (unit.length <= limit) {
+        current = unit
+        continue
+      }
+      const pieces = splitLong(unit, limit)
+      pieces.forEach((piece, index) => {
+        if (index === pieces.length - 1) {
+          current = piece
+        } else {
+          paraChunks.push({ text: piece, endsSentence: false })
+        }
+      })
+    }
+    flush(SENTENCE_END.test(current))
+
+    paraChunks.forEach((chunk, index) => {
+      const isLast = index === paraChunks.length - 1
+      const pause = isLast
+        ? PARAGRAPH_PAUSE_MS
+        : chunk.endsSentence
+          ? SENTENCE_PAUSE_MS
+          : CONTINUATION_PAUSE_MS
+      out.push({ text: chunk.text, pauseMs: pause })
+    })
+  }
+
+  if (out.length > 0) {
+    out[out.length - 1].pauseMs = 0
+  }
+  return out
+}
+
 /**
  * Split `text` into pieces of at most `maxChars` characters, breaking at
  * sentence boundaries (`.`, `!`, `?`, `;`) and line breaks, and falling back to

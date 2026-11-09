@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { speechApi } from '../api/endpoints'
 import type { SpeechVoice } from '../api/types'
 import { stripMarkdownForSpeech, truncateForSpeech } from '../lib/speech'
-import { splitForSpeech } from '../lib/ttsChunks'
+import { splitForSpeechChunks } from '../lib/ttsChunks'
 import {
   pickBestVoice,
   readVoiceSettings,
@@ -358,7 +358,7 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
   const startServerSpeech = useCallback(
     async (cleanText: string, serverVoice: string, ctx: AudioContext | null): Promise<void> => {
       clearNotice()
-      const chunks = splitForSpeech(cleanText)
+      const chunks = splitForSpeechChunks(cleanText)
       if (chunks.length === 0) {
         return
       }
@@ -501,7 +501,7 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
       try {
         for (let i = 0; i < chunks.length; i += 1) {
           playIndex = i
-          const playback = await startChunk(chunks[i])
+          const playback = await startChunk(chunks[i].text)
           if (playback === null) {
             // Superseded or aborted — leave silently.
             return
@@ -524,12 +524,20 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
           // finishes.
           const nextChunk = chunks[i + 1]
           const prefetch = nextChunk
-            ? getBlob(nextChunk).catch(() => undefined)
+            ? getBlob(nextChunk.text).catch(() => undefined)
             : Promise.resolve(undefined)
           const finished = await waitChunkEnd(playback)
           if (!finished) return
           if (serverGenRef.current !== generation) return
           await prefetch
+          // Natural silence between chunks (sentence / paragraph pauses) so the
+          // speech does not merge into one run-on stream.
+          if (nextChunk && chunks[i].pauseMs > 0) {
+            await new Promise<void>((resolve) =>
+              window.setTimeout(resolve, chunks[i].pauseMs),
+            )
+            if (serverGenRef.current !== generation || controller.signal.aborted) return
+          }
         }
       } catch {
         // Fetch or playback failure for some chunk.
