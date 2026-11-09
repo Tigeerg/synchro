@@ -428,6 +428,18 @@ export const attachmentsApi = {
     return await response.blob()
   },
 
+  /** The anonymised extracted text the model sees for an attached file. */
+  text(
+    conversationId: string,
+    attachmentId: string,
+    signal?: AbortSignal,
+  ): Promise<ExtractedText> {
+    return request<ExtractedText>(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/text`,
+      signalInit(signal),
+    )
+  },
+
   attach(conversationId: string, fileId: string): Promise<AttachmentRead> {
     return request<AttachmentRead>(
       `/conversations/${encodeURIComponent(conversationId)}/attachments`,

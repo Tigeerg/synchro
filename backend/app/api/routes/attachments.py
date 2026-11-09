@@ -14,7 +14,7 @@ from app.models.attachment import ConversationAttachment
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.attachment import AttachmentCreate, AttachmentList, AttachmentRead
-from app.schemas.workspace import WorkspaceFileList
+from app.schemas.workspace import ExtractedText, WorkspaceFileList
 from app.services.attachments import (
     attach_file,
     detach_attachment,
@@ -26,7 +26,7 @@ from app.services.document_extract import is_extractable
 from app.services.errors import ConflictError, NotFoundError
 from app.services.projects import get_owned_project
 from app.services.workspace import create_file, list_files, normalize_path, resolve_file_path
-from app.services.workspace_extract import auto_extract
+from app.services.workspace_extract import auto_extract, build_extracted_text
 
 router = APIRouter(prefix="/conversations", tags=["attachments"])
 
@@ -161,6 +161,30 @@ async def download_attachment(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get("/{conversation_id}/attachments/{attachment_id}/text", response_model=ExtractedText)
+async def get_attachment_text(
+    conversation_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ExtractedText:
+    """The anonymised extracted text the model sees for an attached file."""
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    attachment = await session.scalar(
+        select(ConversationAttachment).where(
+            ConversationAttachment.id == attachment_id,
+            ConversationAttachment.conversation_id == conversation.id,
+            ConversationAttachment.user_id == user.id,
+        )
+    )
+    if attachment is None:
+        raise NotFoundError("attachment not found")
+    file_row = await session.get(WorkspaceFile, attachment.file_id)
+    if file_row is None or file_row.user_id != user.id:
+        raise NotFoundError("file not found")
+    return build_extracted_text(file_row)
 
 
 @router.delete("/{conversation_id}/attachments/{attachment_id}", status_code=204)

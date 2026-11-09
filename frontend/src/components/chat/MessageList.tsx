@@ -51,6 +51,8 @@ interface MessageListProps {
   /** Messages queued while a response streams; shown as pending in the feed. */
   queued?: { id: string; content: string }[]
   onCancelQueued?: (id: string) => void
+  /** Opens the file viewer for an attachment chip on a message. */
+  onViewAttachment?: (attachment: AttachmentRead) => void
   /** Read-only mode (split view): no suggestions or branch actions. */
   readOnly?: boolean
 }
@@ -83,6 +85,7 @@ export function MessageList({
   emptyDescription,
   queued = [],
   onCancelQueued,
+  onViewAttachment,
   readOnly = false,
 }: MessageListProps): JSX.Element {
   const { t } = useTranslation()
@@ -187,6 +190,7 @@ export function MessageList({
                 onPromote={onPromoteMessage}
                 onBranch={onCreateBranch}
                 attachments={byMessage[message.id]}
+                onViewAttachment={onViewAttachment}
               />
               {branchCards}
             </div>

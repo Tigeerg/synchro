@@ -20,6 +20,8 @@ interface MessageBubbleProps {
   onBranch?: (message: Message) => void
   /** Read-only chips for the files that were sent with this message. */
   attachments?: AttachmentRead[]
+  /** Opens the file viewer for an attachment chip. */
+  onViewAttachment?: (attachment: AttachmentRead) => void
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -28,6 +30,7 @@ export const MessageBubble = memo(function MessageBubble({
   onPromote,
   onBranch,
   attachments = [],
+  onViewAttachment,
 }: MessageBubbleProps): JSX.Element {
   const { t } = useTranslation()
   const lang = speechLocale((i18n.language as SupportedLanguage) || 'ru')
@@ -98,7 +101,7 @@ export const MessageBubble = memo(function MessageBubble({
               {message.content}
             </p>
           </div>
-          {!pending ? <MessageAttachments attachments={attachments} className="pl-1" /> : null}
+          {!pending ? <MessageAttachments attachments={attachments} className="pl-1" onView={onViewAttachment} /> : null}
           <div className="mt-1 flex items-center justify-end gap-2 pr-1 text-[10px] text-content-muted">
             {branchButton}
             {promoteButton}

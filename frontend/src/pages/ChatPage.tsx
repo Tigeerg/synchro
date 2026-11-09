@@ -9,6 +9,7 @@ import { ChatSettingsModal } from '../components/chat/ChatSettingsModal'
 import { ChatTabs } from '../components/chat/ChatTabs'
 import { Composer } from '../components/chat/Composer'
 import { MessageList } from '../components/chat/MessageList'
+import { AttachmentViewer } from '../components/chat/AttachmentViewer'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
 import { SplitPane } from '../components/chat/SplitPane'
 import { FlowHeader } from '../components/flow/FlowHeader'
@@ -150,6 +151,7 @@ export function ChatPage(): JSX.Element {
   const revealSequenceRef = useRef<number | null>(null)
   const saveTimerRef = useRef<number | null>(null)
   const [draft, setDraft] = useState('')
+  const [viewingAttachment, setViewingAttachment] = useState<AttachmentRead | null>(null)
   const [openBranchId, setOpenBranchId] = useState<string | null>(null)
   const [chatDragActive, setChatDragActive] = useState(false)
   const chatDragDepthRef = useRef(0)
@@ -743,6 +745,13 @@ export function ChatPage(): JSX.Element {
         />
       ) : null}
 
+      <AttachmentViewer
+        conversationId={conversation.id}
+        attachment={viewingAttachment}
+        onClose={() => setViewingAttachment(null)}
+        onDownload={handleDownloadAttachment}
+      />
+
       <div
         className={cn(
           'relative min-h-0 flex-1',
@@ -788,6 +797,7 @@ export function ChatPage(): JSX.Element {
             attachments={attachments.attachments}
             queued={stream.queue}
             onCancelQueued={(id) => streams.cancelQueueItem(conversationId, id)}
+            onViewAttachment={setViewingAttachment}
             emptyTitle={isFlow ? t('flow.emptyTitle') : undefined}
             emptyDescription={isFlow ? t('flow.emptyDescription') : undefined}
           />

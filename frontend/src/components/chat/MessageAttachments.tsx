@@ -7,6 +7,8 @@ import { PaperclipIcon } from '../ui/Icons'
 interface MessageAttachmentsProps {
   attachments: AttachmentRead[]
   className?: string
+  /** When set, clicking a chip opens the file viewer. */
+  onView?: (attachment: AttachmentRead) => void
 }
 
 /**
@@ -16,6 +18,7 @@ interface MessageAttachmentsProps {
 export function MessageAttachments({
   attachments,
   className,
+  onView,
 }: MessageAttachmentsProps): JSX.Element | null {
   const { t } = useTranslation()
   if (attachments.length === 0) {
@@ -26,13 +29,8 @@ export function MessageAttachments({
       className={cn('mt-1.5 flex flex-wrap gap-1.5', className)}
       aria-label={t('attach.messageAttachmentsLabel')}
     >
-      {attachments.map((attachment) => (
-        <li
-          key={attachment.id}
-          className="max-w-full"
-          title={attachment.path}
-          aria-label={attachment.name}
-        >
+      {attachments.map((attachment) => {
+        const chip = (
           <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-surface/70 px-1.5 py-0.5 text-[11px] leading-4 text-content-muted">
             <PaperclipIcon className="h-3 w-3 shrink-0 text-content-muted" />
             <span className="truncate">{attachment.name}</span>
@@ -40,8 +38,24 @@ export function MessageAttachments({
               {formatFileSize(attachment.size_bytes)}
             </span>
           </span>
-        </li>
-      ))}
+        )
+        return (
+          <li key={attachment.id} className="max-w-full" title={attachment.path}>
+            {onView ? (
+              <button
+                type="button"
+                onClick={() => onView(attachment)}
+                aria-label={t('attach.viewerOpen', { name: attachment.name })}
+                className="max-w-full rounded-md text-left transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                {chip}
+              </button>
+            ) : (
+              chip
+            )}
+          </li>
+        )
+      })}
     </ul>
   )
 }
