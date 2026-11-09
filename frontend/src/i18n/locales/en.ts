@@ -492,6 +492,8 @@ export const en: TranslationCatalog = {
     typingShort: 'The model is typing…',
     generationStopped: 'Generation stopped. The draft response was not saved.',
     draft: 'Draft response',
+    queued: 'Queued',
+    queuedCancel: 'Remove',
     loadingHistory: 'Loading history',
     tokensCount: '{{count}} tok.',
     usageCompact: '{{tokens}} tok. · {{cost}}',

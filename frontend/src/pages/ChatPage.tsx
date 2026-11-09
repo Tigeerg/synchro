@@ -786,6 +786,8 @@ export function ChatPage(): JSX.Element {
             model={conversation.model ?? ''}
             onBranchChanged={refreshAfterBranchChange}
             attachments={attachments.attachments}
+            queued={stream.queue}
+            onCancelQueued={(id) => streams.cancelQueueItem(conversationId, id)}
             emptyTitle={isFlow ? t('flow.emptyTitle') : undefined}
             emptyDescription={isFlow ? t('flow.emptyDescription') : undefined}
           />
@@ -810,7 +812,6 @@ export function ChatPage(): JSX.Element {
         onStop={() => streams.stop(conversationId)}
         streaming={stream.streaming}
         queue={stream.queue}
-        onCancelQueueItem={(id) => streams.cancelQueueItem(conversationId, id)}
         micVisible={isFlow}
         micSupported={voice.recognitionSupported}
         listening={voice.listening}

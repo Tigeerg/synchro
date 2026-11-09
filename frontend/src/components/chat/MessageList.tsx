@@ -48,6 +48,9 @@ interface MessageListProps {
   attachments?: AttachmentRead[]
   emptyTitle?: string
   emptyDescription?: string
+  /** Messages queued while a response streams; shown as pending in the feed. */
+  queued?: { id: string; content: string }[]
+  onCancelQueued?: (id: string) => void
   /** Read-only mode (split view): no suggestions or branch actions. */
   readOnly?: boolean
 }
@@ -78,6 +81,8 @@ export function MessageList({
   attachments = [],
   emptyTitle,
   emptyDescription,
+  queued = [],
+  onCancelQueued,
   readOnly = false,
 }: MessageListProps): JSX.Element {
   const { t } = useTranslation()
@@ -239,6 +244,26 @@ export function MessageList({
             </div>
           </div>
         ) : null}
+
+        {queued.map((item) => (
+          <div key={item.id} className="flex animate-fade-up justify-end">
+            <div className="max-w-[85%] rounded-2xl rounded-tr-md border border-dashed border-accent/40 bg-surface/40 px-4 py-2.5 text-[15px] leading-6 text-content opacity-60">
+              <div className="whitespace-pre-wrap break-words">{item.content}</div>
+              <div className="mt-1 flex items-center gap-2 text-[11px] text-content-muted">
+                <span>{t('chat.queued')}</span>
+                {onCancelQueued ? (
+                  <button
+                    type="button"
+                    onClick={() => onCancelQueued(item.id)}
+                    className="underline underline-offset-2 hover:text-content"
+                  >
+                    {t('chat.queuedCancel')}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ))}
       </div>
 
       {loadingOlder ? (

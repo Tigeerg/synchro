@@ -8,7 +8,6 @@ import { Button } from '../ui/Button'
 import { MicIcon, PaperclipIcon, SendIcon, StopIcon } from '../ui/Icons'
 import { AttachChips } from './AttachChips'
 import { AttachFileDialog } from './AttachFileDialog'
-import { QueueChips } from './QueueChips'
 
 interface ComposerProps {
   value: string
@@ -23,7 +22,6 @@ interface ComposerProps {
   micError?: string | null
   onToggleMic?: () => void
   queue?: QueuedMessage[]
-  onCancelQueueItem?: (id: string) => void
   /** True when this chat belongs to a project — only then can files be attached. */
   canAttach?: boolean
   conversationId?: string | null
@@ -65,7 +63,6 @@ export function Composer({
   micError = null,
   onToggleMic,
   queue = [],
-  onCancelQueueItem,
   canAttach = false,
   conversationId = null,
   projectId = null,
@@ -317,7 +314,6 @@ export function Composer({
               )}
             </div>
           </div>
-          <QueueChips queue={queue} onCancel={onCancelQueueItem ?? (() => {})} />
           {canAttach ? (
             <AttachChips
               attachments={attachments}

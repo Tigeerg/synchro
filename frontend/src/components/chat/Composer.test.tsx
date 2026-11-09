@@ -59,9 +59,8 @@ describe('Composer send queue', () => {
     expect((getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(true)
   })
 
-  it('renders the queue count badge and the queue chips', () => {
-    const onCancel = vi.fn()
-    const { getByText, getAllByRole } = render(
+  it('renders the queue count badge next to the action button', () => {
+    const { getByText } = render(
       <Composer
         value=""
         onChange={() => {}}
@@ -69,22 +68,11 @@ describe('Composer send queue', () => {
         onStop={() => {}}
         streaming
         queue={queue(['first queued', 'second queued'])}
-        onCancelQueueItem={onCancel}
       />,
     )
-
-    // Badge "N" next to the action button.
+    // Only a compact counter remains in the composer; the messages themselves
+    // are rendered as pending bubbles in the chat feed.
     expect(getByText('2')).toBeDefined()
-    // Queue row with a localized count header and the FIFO first item as "sending".
-    expect(getByText('Queued: 2')).toBeDefined()
-    expect(getByText('Sending…')).toBeDefined()
-    // The remaining chip shows its truncated preview and a cancel button.
-    expect(getByText('second queued')).toBeDefined()
-    const cancelButtons = getAllByRole('button', { name: 'Cancel queued message' })
-    expect(cancelButtons).toHaveLength(1)
-
-    fireEvent.click(cancelButtons[0] as HTMLButtonElement)
-    expect(onCancel).toHaveBeenCalledWith('q-1')
   })
 
   it('hides the attach button when the chat has no project', () => {
