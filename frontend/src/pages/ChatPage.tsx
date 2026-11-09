@@ -155,6 +155,11 @@ export function ChatPage(): JSX.Element {
   const [viewingAttachment, setViewingAttachment] = useState<AttachmentRead | null>(null)
   const [pendingAttachments, setPendingAttachments] = useState<AttachmentRead[]>([])
   const [filesOpen, setFilesOpen] = useState(false)
+  const [waitingSend, setWaitingSend] = useState<{
+    content: string
+    conversationId: string
+    sequence: number
+  } | null>(null)
   const [openBranchId, setOpenBranchId] = useState<string | null>(null)
   const [chatDragActive, setChatDragActive] = useState(false)
   const chatDragDepthRef = useRef(0)
@@ -549,6 +554,32 @@ export function ChatPage(): JSX.Element {
     [attachments.reload, conversationId, messages.reload, refreshConversations, reload],
   )
 
+  const performSend = useCallback(
+    (content: string, sendConversationId: string, lastSequence: number): void => {
+      // Move the free attachments onto the message immediately (they leave the
+      // composer and show under the optimistic bubble) instead of lingering in
+      // the input while the reply streams.
+      const movingAttachments = stream.streaming ? [] : freeAttachments(attachments.attachments)
+      if (movingAttachments.length > 0) {
+        setPendingAttachments(movingAttachments)
+      }
+      // Soft-focus the sent message instead of pinning to the absolute bottom.
+      void streams.send({
+        conversationId: sendConversationId,
+        content,
+        model: '',
+        sequence: lastSequence + 1,
+        onSettled: async () => {
+          await refreshAfterStream(sendConversationId)
+          if (movingAttachments.length > 0) {
+            setPendingAttachments([])
+          }
+        },
+      })
+    },
+    [attachments.attachments, refreshAfterStream, stream.streaming, streams],
+  )
+
   const handleSend = useCallback((): void => {
     if (!conversation) {
       return
@@ -562,43 +593,52 @@ export function ChatPage(): JSX.Element {
     voice.stopRecognition()
     resetDraft()
     actions.clearActionError()
-    // Move the free attachments onto the message immediately (they leave the
-    // composer and show under the optimistic bubble) instead of lingering in
-    // the input while the reply streams.
-    const movingAttachments = stream.streaming ? [] : freeAttachments(attachments.attachments)
-    if (movingAttachments.length > 0) {
-      setPendingAttachments(movingAttachments)
+    // Files still uploading/extracting must not reach the model without context:
+    // hold the message and send it automatically once processing finishes.
+    const waitingFiles =
+      Boolean(attachments.attachingId) ||
+      freeAttachments(attachments.attachments).some(
+        (attachment) => attachment.extract_status === 'pending',
+      )
+    if (waitingFiles) {
+      setWaitingSend({ content, conversationId: sendConversationId, sequence: lastSequence })
+      return
     }
-    // Soft-focus the sent message instead of pinning to the absolute bottom; a
-    // dedicated effect reveals it so the reply start stays visible while the
-    // user can still scroll below the growing answer.
-    void streams.send({
-      conversationId: sendConversationId,
-      content,
-      // Let the server keep the chat's model and fall back when its provider
-      // profile was disabled or deleted. An explicit choice is already PATCHed
-      // into the conversation by the header.
-      model: '',
-      sequence: lastSequence + 1,
-      onSettled: async () => {
-        await refreshAfterStream(sendConversationId)
-        if (movingAttachments.length > 0) {
-          setPendingAttachments([])
-        }
-      },
-    })
+    performSend(content, sendConversationId, lastSequence)
   }, [
     actions,
+    attachments.attachingId,
     attachments.attachments,
     conversation,
     draft,
     messages.items,
-    refreshAfterStream,
+    performSend,
     resetDraft,
-    stream.streaming,
-    streams,
     voice.stopRecognition,
   ])
+
+  // While a send is waiting for file processing, poll the attachment status and
+  // fire the message as soon as nothing is pending anymore.
+  useEffect(() => {
+    if (!waitingSend) {
+      return
+    }
+    const stillWaiting =
+      Boolean(attachments.attachingId) ||
+      freeAttachments(attachments.attachments).some(
+        (attachment) => attachment.extract_status === 'pending',
+      )
+    if (!stillWaiting) {
+      const pending = waitingSend
+      setWaitingSend(null)
+      performSend(pending.content, pending.conversationId, pending.sequence)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      void attachments.reload()
+    }, 1500)
+    return () => window.clearTimeout(timer)
+  }, [waitingSend, attachments.attachingId, attachments.attachments, attachments.reload, performSend])
 
   const refreshAfterBranchChange = useCallback((): void => {
     void Promise.allSettled([messages.reload(), branchesState.reload()])
@@ -856,6 +896,15 @@ export function ChatPage(): JSX.Element {
           </button>
         ) : null}
       </div>
+
+      {waitingSend ? (
+        <p
+          role="status"
+          className="mx-auto w-full max-w-3xl px-3 pt-1 text-[12px] text-amber-200/90 sm:px-6"
+        >
+          {t('composer.waitingFiles')}
+        </p>
+      ) : null}
 
       <Composer
         value={draft}

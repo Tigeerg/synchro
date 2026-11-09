@@ -593,6 +593,7 @@ export const ru = {
     typingShort: 'Модель печатает…',
     stop: 'Стоп',
     stopAria: 'Остановить генерацию',
+    waitingFiles: 'Ждём обработки файлов — отправим автоматически, когда всё будет готово.',
     sendAria: 'Отправить сообщение',
     queueCount: 'Очередь: {{count}}',
     queueSending: 'Отправляется…',

@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.62.1"
+    version: str = "0.62.2"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -106,6 +106,10 @@ class Settings(BaseSettings):
     # the conversation's provider supports it; otherwise the platform falls back
     # to a chain of cheap titling models and finally to the chat's own model.
     title_model: str = "gpt-oss-20b"
+    # Optional model for the background "file analyst" that summarises uploaded
+    # documents. Empty means the chat provider profile's default model (a
+    # stronger model than title_model).
+    file_summary_model: str = ""
     available_models: str = (
         "gemini-3.8-flash,gemini-3.1-pro-preview,deepseek-v4-pro,deepseek-v4-flash"
     )

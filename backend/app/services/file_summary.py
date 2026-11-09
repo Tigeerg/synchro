@@ -26,13 +26,13 @@ logger = logging.getLogger(__name__)
 SUMMARIZE_CHUNK = 6000
 SUMMARY_MAX = 2000
 OVERLAP = 300
-# Files larger than this use the profile/default model instead of the cheap
-# title model, so big documents get stronger summaries.
-BIG_FILE_CHARS = 8000
 
 _SYSTEM = (
-    "Ты аккуратный помощник. Делай краткий структурированный конспект на русском: "
-    "главное, факты, цифры, сроки, решения. Без воды и без выдумок."
+    "Ты — аналитик документов (subagent). Разбираешь один файл за проход и делаешь "
+    "структурированный конспект на русском: тип документа и о чём он; ключевые факты, "
+    "цифры, суммы, даты и сроки; стороны/участники; принятые решения и обязательства; "
+    "риски и спорные места; что можно попросить сделать дальше. Без воды и без выдумок: "
+    "если данных нет — не придумывай."
 )
 
 
@@ -157,10 +157,7 @@ async def summarize_workspace_file(
         row.summary_updated_at = datetime.now(UTC)
         await session.commit()
 
-        model = settings.title_model or settings.default_model
-        if len(text) > BIG_FILE_CHARS:
-            # Large documents get the profile's (stronger) default model.
-            model = resolved.default_model or settings.default_model
+        model = settings.file_summary_model or resolved.default_model or settings.default_model
         try:
             summary = await summarize_text(resolved.provider, model, text)
         except Exception:  # noqa: BLE001 - summarisation must never crash the task

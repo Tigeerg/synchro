@@ -597,6 +597,7 @@ export const en: TranslationCatalog = {
     typingShort: 'The model is typing…',
     stop: 'Stop',
     stopAria: 'Stop generation',
+    waitingFiles: 'Waiting for files to finish processing — will send automatically.',
     sendAria: 'Send message',
     queueCount: 'Queued: {{count}}',
     queueSending: 'Sending…',
