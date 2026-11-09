@@ -25,6 +25,8 @@ interface MessageListProps {
   optimisticUser: Message | null
   streaming: boolean
   streamText: string
+  /** Model's separate reasoning/thinking stream (shown collapsed). */
+  reasoning?: string
   tool: StreamToolEvent | null
   tools: StreamToolEvent[]
   streamError: string | null
@@ -70,6 +72,7 @@ export function MessageList({
   optimisticUser,
   streaming,
   streamText,
+  reasoning = '',
   tool,
   tools,
   streamError,
@@ -206,6 +209,17 @@ export function MessageList({
             attachments={pendingAttachments}
             onViewAttachment={onViewAttachment}
           />
+        ) : null}
+
+        {reasoning ? (
+          <details className="rounded-xl border border-line bg-elevated/[0.04] px-3 py-2">
+            <summary className="cursor-pointer select-none text-[12px] font-medium text-content-muted">
+              {t('chat.reasoning')}
+            </summary>
+            <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-content-muted">
+              {reasoning}
+            </pre>
+          </details>
         ) : null}
 
         {streaming || streamText || tool || tools.length > 0 || streamError || stopped ? (

@@ -39,6 +39,7 @@ class ProviderMessage:
 @dataclass(frozen=True)
 class ProviderChunk:
     text: str = ""
+    reasoning: str = ""
     input_tokens: int = 0
     output_tokens: int = 0
     cost_rub: float = 0.0

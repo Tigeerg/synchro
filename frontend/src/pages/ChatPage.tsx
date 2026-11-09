@@ -860,6 +860,7 @@ export function ChatPage(): JSX.Element {
             optimisticUser={stream.optimisticUser}
             streaming={stream.streaming}
             streamText={stream.text}
+            reasoning={stream.reasoning}
             tool={stream.tool}
             tools={stream.tools}
             streamError={stream.error}

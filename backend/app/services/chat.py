@@ -363,6 +363,8 @@ async def stream_reply(
             async for chunk in _provider_stream(provider, messages, prepared.model, tools):
                 if chunk.model:
                     round_model = chunk.model
+                if chunk.reasoning:
+                    yield ChatEvent(kind="reasoning", data={"text": chunk.reasoning})
                 if chunk.text:
                     round_pieces.append(chunk.text)
                     yield ChatEvent(kind="delta", data={"text": chunk.text})
@@ -400,6 +402,12 @@ async def stream_reply(
                 logger.warning(
                     "empty model response; retrying once conversation=%s",
                     conversation.id,
+                )
+                messages.append(
+                    ProviderMessage(
+                        role="system",
+                        content="Дай финальный ответ по существу, без длинных рассуждений.",
+                    )
                 )
                 continue
             break

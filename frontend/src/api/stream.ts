@@ -13,6 +13,7 @@ import type {
 export interface StreamHandlers {
   onMeta?: (meta: StreamMeta) => void
   onDelta?: (text: string) => void
+  onReasoning?: (text: string) => void
   onTool?: (event: StreamToolEvent) => void
   onDone?: (done: StreamDone) => void
   onError?: (error: StreamErrorPayload) => void
@@ -201,6 +202,16 @@ async function streamToUrl(
         const text = stringField(payload, 'text')
         if (text) {
           handlers.onDelta?.(text)
+        }
+      }
+      return
+    }
+
+    if (name === 'reasoning') {
+      if (isRecord(payload)) {
+        const text = stringField(payload, 'text')
+        if (text) {
+          handlers.onReasoning?.(text)
         }
       }
       return

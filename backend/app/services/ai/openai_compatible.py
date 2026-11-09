@@ -187,6 +187,9 @@ class OpenAICompatibleProvider(ChatProvider):
                             continue
                         delta = choices[0].get("delta") or {}
                         self._accumulate_tool_calls(tool_state, delta.get("tool_calls"))
+                        reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                        if reasoning:
+                            yield ProviderChunk(reasoning=reasoning, model=response_model)
                         text = delta.get("content") or ""
                         if text:
                             yield ProviderChunk(text=text, model=response_model)

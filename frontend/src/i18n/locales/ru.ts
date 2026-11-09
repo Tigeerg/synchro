@@ -491,6 +491,7 @@ export const ru = {
     typing: 'Модель печатает ответ',
     typingShort: 'Модель печатает…',
     generationStopped: 'Генерация остановлена. Черновик ответа не сохранён.',
+    reasoning: 'Размышление',
     draft: 'Черновик ответа',
     queued: 'В очереди',
     queuedCancel: 'Убрать',

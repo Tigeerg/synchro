@@ -497,6 +497,7 @@ export const en: TranslationCatalog = {
     typing: 'The model is typing a response',
     typingShort: 'The model is typing…',
     generationStopped: 'Generation stopped. The draft response was not saved.',
+    reasoning: 'Reasoning',
     draft: 'Draft response',
     queued: 'Queued',
     queuedCancel: 'Remove',

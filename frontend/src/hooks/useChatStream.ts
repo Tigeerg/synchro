@@ -21,6 +21,7 @@ export interface QueuedMessage {
 export interface ChatStreamData {
   streaming: boolean
   text: string
+  reasoning: string
   tool: StreamToolEvent | null
   tools: StreamToolEvent[]
   optimisticUser: Message | null
@@ -52,6 +53,7 @@ export interface ChatStreamsApi {
 interface InternalState {
   streaming: boolean
   text: string
+  reasoning: string
   tool: StreamToolEvent | null
   tools: StreamToolEvent[]
   optimisticUser: Message | null
@@ -74,6 +76,7 @@ interface ChatRuntime {
 const INITIAL_STATE: InternalState = {
   streaming: false,
   text: '',
+  reasoning: '',
   tool: null,
   tools: [],
   optimisticUser: null,
@@ -172,6 +175,7 @@ export function useChatStreams(): ChatStreamsApi {
       patchState(id, () => ({
         streaming: true,
         text: '',
+        reasoning: '',
         tool: null,
         tools: [],
         optimisticUser,
@@ -236,6 +240,14 @@ export function useChatStreams(): ChatStreamsApi {
               accumulated += text
               if (runtime.runId === runId) {
                 scheduleTextFlush()
+              }
+            },
+            onReasoning: (text) => {
+              if (runtime.runId === runId) {
+                patchState(id, (current) => ({
+                  ...current,
+                  reasoning: current.reasoning + text,
+                }))
               }
             },
             onTool: (event) => {
@@ -313,6 +325,7 @@ export function useChatStreams(): ChatStreamsApi {
             ...current,
             optimisticUser: null,
             text: completed && !streamError ? '' : current.text,
+            reasoning: completed && !streamError ? '' : current.reasoning,
             tool: completed && !streamError ? null : current.tool,
             tools: completed && !streamError ? [] : current.tools,
           }))
