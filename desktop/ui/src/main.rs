@@ -13,6 +13,9 @@
 //! handed back to the UI thread through `slint::invoke_from_event_loop` so the
 //! synchronous Slint loop is never blocked.
 
+// Hide the console window on Windows (GUI-only app).
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod auth;
 mod http;
 

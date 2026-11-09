@@ -3,6 +3,15 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.57.3] - 2026-11-09
+
+### Исправлено
+
+- Настольные `synchro-desktop` и `synchro-agent` больше не открывают окно консоли на Windows
+  (`windows_subsystem = "windows"`).
+- В основном окне клиента добавлена подсказка, что чаты и запуск задач выполняются в
+  веб-версии.
+
 ## [0.57.2] - 2026-11-09
 
 ### Исправлено

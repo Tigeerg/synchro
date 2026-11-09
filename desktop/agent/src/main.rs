@@ -11,6 +11,9 @@
 //! executor and the IPC server; a small watcher additionally persists it to a
 //! JSON file for backwards-compatible fallback.
 
+// Hide the console window on Windows (runs as a background daemon).
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod autostart;
 mod exec;
 
