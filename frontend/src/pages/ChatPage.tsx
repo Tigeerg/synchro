@@ -370,6 +370,7 @@ export function ChatPage(): JSX.Element {
     setSettingsOpen(false)
     setOpenBranchId(null)
     revealSequenceRef.current = null
+    restoreHandledRef.current = null
     scrollToBottom('auto')
     // Reset local state only when the chat changes; helpers are stable enough here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -462,6 +463,15 @@ export function ChatPage(): JSX.Element {
       return
     }
     if (messages.loading || (messages.items.length === 0 && !stream.optimisticUser)) {
+      return
+    }
+    // While switching chats the hook briefly exposes the previous chat's
+    // messages; restoring now would mark this chat as done at a stale scroll
+    // position ("random middle"). Wait until the list belongs to this chat.
+    if (
+      messages.items.length > 0 &&
+      messages.items[0]?.conversation_id !== conversationId
+    ) {
       return
     }
     const key = chatScrollStorageKey(autoScrollUserId, conversationId)
