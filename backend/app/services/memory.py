@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.database import Database
 from app.models.chat import CONVERSATION_MODE_FLOW, Conversation, Message, MessageRole
+from app.models.user import User
 from app.services.ai.base import ChatProvider, ProviderError, ProviderMessage
 from app.services.ai.mock import SUMMARY_MARKER
 
@@ -266,6 +267,11 @@ async def _compress_batches(
         conversation.summary_input_tokens += result.input_tokens
         conversation.summary_output_tokens += result.output_tokens
         conversation.summary_cost_rub += _decimal(result.cost_rub)
+        owner = await session.get(User, conversation.user_id)
+        if owner is not None:
+            owner.total_input_tokens += result.input_tokens
+            owner.total_output_tokens += result.output_tokens
+            owner.total_cost_rub += _decimal(result.cost_rub)
         await session.commit()
 
         if result.finish_reason in {"length", "max_tokens"}:

@@ -6,6 +6,7 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any, Literal
 
 from sqlalchemy import func, select, update
@@ -467,6 +468,10 @@ async def stream_reply(
     )
     conversation.updated_at = datetime.now(UTC)
     session.add(assistant)
+    # Cumulative counters survive a later chat deletion (overall statistics).
+    resolved_user.total_input_tokens += input_tokens
+    resolved_user.total_output_tokens += output_tokens
+    resolved_user.total_cost_rub += Decimal(str(cost_rub))
     await session.commit()
     await session.refresh(assistant)
 

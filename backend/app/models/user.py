@@ -30,6 +30,17 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # NULL means no limit for that dimension.
     monthly_token_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     monthly_cost_limit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    # Cumulative usage that survives chat deletion so overall statistics never
+    # decrease (Step 2.14 fix). Incremented on every paid model call.
+    total_input_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    total_output_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    total_cost_rub: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6), nullable=False, default=Decimal("0"), server_default="0"
+    )
     # Step 2.10: the user's default provider profile, used for chats without an
     # explicit profile and without a project. NULL keeps the global provider.
     default_provider_profile_id: Mapped[uuid.UUID | None] = mapped_column(

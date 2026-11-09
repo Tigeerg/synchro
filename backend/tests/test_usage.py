@@ -34,6 +34,29 @@ async def add_message(
         await session.commit()
 
 
+async def test_usage_summary_survives_chat_deletion(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    from app.models.user import User
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        user.total_input_tokens = 500
+        user.total_output_tokens = 50
+        user.total_cost_rub = Decimal("1.25")
+        await session.commit()
+
+    chat = await create_chat(client, owner["headers"])
+    response = await client.delete(f"/api/v1/conversations/{chat['id']}", headers=owner["headers"])
+    assert response.status_code == 204
+
+    usage = (await client.get("/api/v1/usage/summary", headers=owner["headers"])).json()
+    assert usage["input_tokens"] == 500
+    assert usage["output_tokens"] == 50
+    assert usage["cost_rub"] == 1.25
+
+
 async def test_conversation_usage_sums_messages_and_summary(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:

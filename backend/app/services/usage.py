@@ -9,32 +9,25 @@ from app.schemas.chat import UsageRead
 
 
 async def usage_summary(session: AsyncSession, user: User) -> UsageRead:
-    message_row = (
-        await session.execute(
-            select(
-                func.coalesce(func.sum(Message.input_tokens), 0),
-                func.coalesce(func.sum(Message.output_tokens), 0),
-                func.coalesce(func.sum(Message.cost_rub), 0),
-                func.count(Message.id),
-            )
+    """Overall usage for the user from cumulative counters.
+
+    Counters are incremented on every paid model call and never decremented when
+    a chat is deleted, so deleting a chat does not shrink the overall totals.
+    The live message count is still reported for convenience.
+    """
+    message_count = int(
+        await session.scalar(
+            select(func.count(Message.id))
             .join(Conversation, Conversation.id == Message.conversation_id)
             .where(Conversation.user_id == user.id)
         )
-    ).one()
-    summary_row = (
-        await session.execute(
-            select(
-                func.coalesce(func.sum(Conversation.summary_input_tokens), 0),
-                func.coalesce(func.sum(Conversation.summary_output_tokens), 0),
-                func.coalesce(func.sum(Conversation.summary_cost_rub), 0),
-            ).where(Conversation.user_id == user.id)
-        )
-    ).one()
+        or 0
+    )
     return UsageRead(
-        input_tokens=int(message_row[0]) + int(summary_row[0]),
-        output_tokens=int(message_row[1]) + int(summary_row[1]),
-        cost_rub=float(message_row[2]) + float(summary_row[2]),
-        messages=int(message_row[3]),
+        input_tokens=int(user.total_input_tokens),
+        output_tokens=int(user.total_output_tokens),
+        cost_rub=float(user.total_cost_rub),
+        messages=message_count,
     )
 
 
