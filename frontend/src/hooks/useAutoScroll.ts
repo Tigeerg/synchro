@@ -51,7 +51,10 @@ export function useAutoScroll(
     handleScroll()
     element.addEventListener('scroll', handleScroll, { passive: true })
     return () => element.removeEventListener('scroll', handleScroll)
-  }, [ref, enabled])
+    // `revision` is a dependency on purpose: the scroll container can be
+    // remounted (chat switch), and the listener must re-bind to the new node
+    // or the "scroll to latest" button stops updating after the first remount.
+  }, [ref, enabled, revision])
 
   useEffect(() => {
     const element = ref.current

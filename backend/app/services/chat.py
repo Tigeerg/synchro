@@ -234,16 +234,21 @@ async def prepare_chat(
     # prepare_chat is the single entry point for standard, branch and flow
     # conversations, so the guard covers all of them.
     await check_quota(session, conversation.user_id, settings)
-    requested = payload.model or conversation.model
-    if payload.model is None:
-        candidates = settings.model_list if allowed_models is None else allowed_models
-        if requested not in candidates:
-            # The conversation may reference a profile that was disabled or
-            # deleted; fall back to that scope's default instead of failing.
-            requested = default_model or (candidates[0] if candidates else requested)
-    model = validate_model(settings, requested, allowed_models)
-    if conversation.model != model:
-        conversation.model = model
+    if branch is not None:
+        # A branch continues with the chat's own model and must never silently
+        # fall back to another model or mutate the chat's settings.
+        model = validate_model(settings, conversation.model, allowed_models)
+    else:
+        requested = payload.model or conversation.model
+        if payload.model is None:
+            candidates = settings.model_list if allowed_models is None else allowed_models
+            if requested not in candidates:
+                # The conversation may reference a profile that was disabled or
+                # deleted; fall back to that scope's default instead of failing.
+                requested = default_model or (candidates[0] if candidates else requested)
+        model = validate_model(settings, requested, allowed_models)
+        if conversation.model != model:
+            conversation.model = model
 
     if branch is not None:
         seed = select(func.max(Message.sequence)).where(
