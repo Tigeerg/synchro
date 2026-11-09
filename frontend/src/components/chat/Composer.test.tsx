@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import type { QueuedMessage } from '../../hooks/useChatStream'
 import { Composer } from './Composer'
@@ -149,6 +149,44 @@ describe('Composer send queue', () => {
 function makeFile(name: string): File {
   return new File(['x'], name, { type: 'text/plain' })
 }
+
+describe('Composer mobile enter', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('inserts a newline instead of sending on coarse-pointer (touch) devices', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) =>
+        ({
+          matches: query.includes('coarse'),
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as unknown as MediaQueryList,
+    )
+    const onSend = vi.fn()
+    const { getByRole } = render(
+      <Composer
+        value="line one"
+        onChange={() => {}}
+        onSend={onSend}
+        onStop={() => {}}
+        streaming={false}
+      />,
+    )
+    fireEvent.keyDown(getByRole('textbox'), { key: 'Enter' })
+    expect(onSend).not.toHaveBeenCalled()
+  })
+})
 
 describe('Composer drag & drop', () => {
   beforeEach(async () => {

@@ -44,6 +44,14 @@ interface ComposerProps {
 
 const MAX_TEXTAREA_HEIGHT = 200
 
+/** True on phones/tablets, where Enter in the composer should insert a newline. */
+function prefersCoarsePointer(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return window.matchMedia('(pointer: coarse)').matches
+}
+
 export function Composer({
   value,
   onChange,
@@ -102,6 +110,10 @@ export function Composer({
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) {
+      return
+    }
+    // On touch/mobile keyboards Enter adds a newline; sending is via the button.
+    if (prefersCoarsePointer()) {
       return
     }
     event.preventDefault()
@@ -217,6 +229,7 @@ export function Composer({
             value={value}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={handleKeyDown}
+            enterKeyHint={prefersCoarsePointer() ? 'enter' : 'send'}
             rows={1}
             maxLength={MAX_MESSAGE_LENGTH}
             disabled={disabled}
