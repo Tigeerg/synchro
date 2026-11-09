@@ -22,7 +22,7 @@ _CACHE_SEP = "\x00"
 
 _YANDEX_PREFIX = "yandex:"
 # Stable Yandex SpeechKit voices (ru-RU). id in the API is `yandex:<name>`.
-_YANDEX_VOICES = ("alena", "filipp", "jane", "omazh", "zahar", "ermil", "dasha")
+_YANDEX_VOICES = ("alena", "filipp", "jane", "omazh", "zahar", "ermil")
 _YANDEX_FORMAT_CONTENT_TYPE = {
     "mp3": "audio/mpeg",
     "oggopus": "audio/ogg",

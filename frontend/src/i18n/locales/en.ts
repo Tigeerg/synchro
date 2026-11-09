@@ -702,6 +702,7 @@ export const en: TranslationCatalog = {
     serverVoiceTest: 'Test voice',
     serverVoicePreparing: 'Preparing voice…',
     voiceServerFallback: 'Neural voice unavailable — using the browser voice.',
+    voiceBlockedHint: 'Click again to enable sound.',
     defaultProviderTitle: 'Default provider',
     defaultProviderDescription:
       'Choose the API provider used for new chats that have no provider of their own. The server default is used for all accounts unless changed.',

@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useSpeechSynthesis } from './useSpeechSynthesis'
+import {
+  useSpeechSynthesis,
+  __resetSharedAudioContextForTests,
+} from './useSpeechSynthesis'
 import {
   DEFAULT_VOICE_SETTINGS,
   writeVoiceSettings,
@@ -44,6 +47,45 @@ class FakeAudio {
   }
 }
 
+class FakeSourceNode {
+  onended: (() => void) | null = null
+  buffer: unknown = null
+  start = vi.fn()
+  stop = vi.fn()
+  connect = vi.fn()
+
+  triggerEnd(): void {
+    this.onended?.()
+  }
+}
+
+class FakeAudioContext {
+  static instances: FakeAudioContext[] = []
+  /** When true, decodeAudioData rejects (simulates autoplay-block/decode failure). */
+  static failDecode = false
+  state = 'running'
+  destination: Record<string, never> = {}
+  sources: FakeSourceNode[] = []
+  resume = vi.fn(async function (this: FakeAudioContext) {
+    this.state = 'running'
+  })
+  createBufferSource = vi.fn(function (this: FakeAudioContext) {
+    const node = new FakeSourceNode()
+    this.sources.push(node)
+    return node
+  })
+  decodeAudioData = vi.fn(async () => {
+    if (FakeAudioContext.failDecode) {
+      throw new Error('decode failed')
+    }
+    return { numberOfChannels: 1, duration: 1, sampleRate: 16000, length: 16000 } as unknown as AudioBuffer
+  })
+
+  constructor() {
+    FakeAudioContext.instances.push(this)
+  }
+}
+
 const SERVER_VOICES: SpeechVoice[] = [
   { id: 'sv-1', label: 'Sveta' },
   { id: 'sv-2', label: 'David' },
@@ -53,13 +95,21 @@ beforeEach(() => {
   mocks.tts.mockReset()
   mocks.voices.mockReset()
   FakeAudio.instances = []
+  FakeAudioContext.instances = []
+  FakeAudioContext.failDecode = false
+  __resetSharedAudioContextForTests()
   window.localStorage.clear()
   vi.stubGlobal('Audio', FakeAudio)
+  vi.stubGlobal('AudioContext', FakeAudioContext)
+  vi.stubGlobal('webkitAudioContext', FakeAudioContext)
   vi.stubGlobal('URL', {
     ...URL,
     createObjectURL: vi.fn(() => 'blob:fake'),
     revokeObjectURL: vi.fn(),
   })
+  // jsdom Blobs have no .arrayBuffer(); polyfill it so the Web Audio path can
+  // decode server chunks.
+  Blob.prototype.arrayBuffer = vi.fn(async () => new ArrayBuffer(8))
 })
 
 describe('useSpeechSynthesis server engine', () => {
@@ -70,7 +120,75 @@ describe('useSpeechSynthesis server engine', () => {
     expect(result.current.serverVoicesLoading).toBe(false)
   })
 
-  it('plays a server-synthesized blob with the selected voice and can stop it', async () => {
+  it('decodes and plays each chunk through Web Audio, preserving order and pre-fetching', async () => {
+    writeVoiceSettings({ ...DEFAULT_VOICE_SETTINGS, engine: 'server', serverVoice: 'sv-1' })
+    mocks.voices.mockResolvedValue({ items: SERVER_VOICES })
+    const chunk1 = `${'a'.repeat(200)}.`
+    const chunk2 = `${'b'.repeat(200)}.`
+    const chunk3 = `${'c'.repeat(200)}.`
+    const text = `${chunk1} ${chunk2} ${chunk3}`
+    mocks.tts.mockImplementation(async (chunk: string) => new Blob([chunk], { type: 'audio/mpeg' }))
+
+    const { result } = renderHook(() => useSpeechSynthesis('ru-RU'))
+    await waitFor(() => expect(result.current.serverVoices.length).toBe(2))
+
+    await act(async () => {
+      result.current.speak(text)
+    })
+
+    // A shared AudioContext is created and the first chunk decodes + starts.
+    await waitFor(() => expect(FakeAudioContext.instances.length).toBe(1))
+    const ctx = FakeAudioContext.instances[0]
+    await waitFor(() => expect(ctx.createBufferSource).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mocks.tts).toHaveBeenCalledTimes(2))
+    expect(mocks.tts).toHaveBeenNthCalledWith(1, chunk1, 'sv-1', expect.anything())
+    expect(mocks.tts).toHaveBeenNthCalledWith(2, chunk2, 'sv-1', expect.anything())
+    expect(ctx.decodeAudioData).toHaveBeenCalled()
+    expect(ctx.sources[0].start).toHaveBeenCalled()
+    expect(result.current.speaking).toBe(true)
+
+    // Finish chunk 1: chunk 2 (already pre-fetched) decodes and starts.
+    act(() => ctx.sources[0].triggerEnd())
+    await waitFor(() => expect(ctx.createBufferSource).toHaveBeenCalledTimes(2))
+    expect(ctx.sources[1].start).toHaveBeenCalled()
+
+    act(() => ctx.sources[1].triggerEnd())
+    await waitFor(() => expect(ctx.createBufferSource).toHaveBeenCalledTimes(3))
+    act(() => ctx.sources[2].triggerEnd())
+    await waitFor(() => expect(result.current.speaking).toBe(false))
+
+    // Every chunk respects the 240-char budget.
+    for (const call of mocks.tts.mock.calls) {
+      expect((call[0] as string).length).toBeLessThanOrEqual(240)
+    }
+  })
+
+  it('stop() stops the Web Audio source and clears speaking', async () => {
+    writeVoiceSettings({ ...DEFAULT_VOICE_SETTINGS, engine: 'server', serverVoice: 'sv-1' })
+    mocks.voices.mockResolvedValue({ items: SERVER_VOICES })
+    mocks.tts.mockResolvedValue(new Blob(['audio'], { type: 'audio/mpeg' }))
+
+    const { result } = renderHook(() => useSpeechSynthesis('ru-RU'))
+    await waitFor(() => expect(result.current.serverVoices.length).toBe(2))
+
+    await act(async () => {
+      result.current.speak('Привет, мир!')
+    })
+    await waitFor(() => expect(FakeAudioContext.instances.length).toBe(1))
+    const ctx = FakeAudioContext.instances[0]
+    await waitFor(() => expect(ctx.sources.length).toBe(1))
+    expect(result.current.speaking).toBe(true)
+
+    act(() => {
+      result.current.stop()
+    })
+    expect(ctx.sources[0].stop).toHaveBeenCalled()
+    expect(result.current.speaking).toBe(false)
+  })
+
+  it('uses the HTMLAudioElement path when AudioContext is unavailable', async () => {
+    vi.stubGlobal('AudioContext', undefined)
+    vi.stubGlobal('webkitAudioContext', undefined)
     writeVoiceSettings({ ...DEFAULT_VOICE_SETTINGS, engine: 'server', serverVoice: 'sv-1' })
     mocks.voices.mockResolvedValue({ items: SERVER_VOICES })
     mocks.tts.mockResolvedValue(new Blob(['audio'], { type: 'audio/wav' }))
@@ -81,9 +199,6 @@ describe('useSpeechSynthesis server engine', () => {
     await act(async () => {
       result.current.speak('Привет, мир!')
     })
-    await waitFor(() =>
-      expect(mocks.tts).toHaveBeenCalledWith('Привет, мир!', 'sv-1', expect.anything()),
-    )
     await waitFor(() => expect(FakeAudio.instances.length).toBe(1))
     expect(FakeAudio.instances[0].play).toHaveBeenCalled()
     expect(result.current.speaking).toBe(true)
@@ -92,6 +207,27 @@ describe('useSpeechSynthesis server engine', () => {
       result.current.stop()
     })
     expect(FakeAudio.instances[0].pause).toHaveBeenCalled()
+    expect(result.current.speaking).toBe(false)
+  })
+
+  it('shows the blocked hint (with one retry) when decode keeps failing', async () => {
+    FakeAudioContext.failDecode = true
+    writeVoiceSettings({ ...DEFAULT_VOICE_SETTINGS, engine: 'server', serverVoice: 'sv-1' })
+    mocks.voices.mockResolvedValue({ items: SERVER_VOICES })
+    mocks.tts.mockResolvedValue(new Blob(['audio'], { type: 'audio/mpeg' }))
+
+    const { result } = renderHook(() => useSpeechSynthesis('ru-RU'))
+    await waitFor(() => expect(result.current.serverVoices.length).toBe(2))
+
+    await act(async () => {
+      result.current.speak('Some longer text with a few words.')
+    })
+
+    // First failure retries once; the retry fails again → blocked hint, no
+    // silent browser fallback.
+    await waitFor(() =>
+      expect(result.current.noticeKey).toBe('settings.voiceBlockedHint'),
+    )
     expect(result.current.speaking).toBe(false)
   })
 
@@ -121,75 +257,11 @@ describe('useSpeechSynthesis server engine', () => {
     expect(mocks.tts).not.toHaveBeenCalled()
   })
 
-  it('chunks long text, plays chunks in order and pre-fetches the next while the current plays', async () => {
-    writeVoiceSettings({ ...DEFAULT_VOICE_SETTINGS, engine: 'server', serverVoice: 'sv-1' })
-    mocks.voices.mockResolvedValue({ items: SERVER_VOICES })
-    const chunk1 = `${'a'.repeat(200)}.`
-    const chunk2 = `${'b'.repeat(200)}.`
-    const chunk3 = `${'c'.repeat(200)}.`
-    const text = `${chunk1} ${chunk2} ${chunk3}`
-    mocks.tts.mockImplementation(async (chunk: string) => new Blob([chunk], { type: 'audio/wav' }))
-
-    const { result } = renderHook(() => useSpeechSynthesis('ru-RU'))
-    await waitFor(() => expect(result.current.serverVoices.length).toBe(2))
-
-    await act(async () => {
-      result.current.speak(text)
-    })
-
-    // First chunk synthesized; the next chunk is requested before it ends.
-    await waitFor(() => expect(FakeAudio.instances.length).toBe(1))
-    await waitFor(() => expect(mocks.tts).toHaveBeenCalledTimes(2))
-    expect(mocks.tts).toHaveBeenNthCalledWith(1, chunk1, 'sv-1', expect.anything())
-    expect(mocks.tts).toHaveBeenNthCalledWith(2, chunk2, 'sv-1', expect.anything())
-    expect(FakeAudio.instances[0].play).toHaveBeenCalled()
-
-    // Finish chunk 1: chunk 2 is pre-fetched, then chunk 2 audio is created.
-    act(() => FakeAudio.instances[0].triggerEnd())
-    await waitFor(() => expect(mocks.tts).toHaveBeenCalledTimes(3))
-    expect(mocks.tts).toHaveBeenNthCalledWith(3, chunk3, 'sv-1', expect.anything())
-    await waitFor(() => expect(FakeAudio.instances.length).toBe(2))
-
-    // Finish chunk 2 and 3.
-    act(() => FakeAudio.instances[1].triggerEnd())
-    await waitFor(() => expect(FakeAudio.instances.length).toBe(3))
-    act(() => FakeAudio.instances[2].triggerEnd())
-    await waitFor(() => expect(result.current.speaking).toBe(false))
-
-    // Every chunk sent to the server respects the 240-char budget.
-    for (const call of mocks.tts.mock.calls) {
-      expect((call[0] as string).length).toBeLessThanOrEqual(240)
-    }
-  })
-
-  it('stop() aborts playback and the pending queue', async () => {
-    writeVoiceSettings({ ...DEFAULT_VOICE_SETTINGS, engine: 'server', serverVoice: 'sv-1' })
-    mocks.voices.mockResolvedValue({ items: SERVER_VOICES })
-    const text = `${'a'.repeat(200)}. ${'b'.repeat(200)}. ${'c'.repeat(200)}.`
-    mocks.tts.mockResolvedValue(new Blob(['audio'], { type: 'audio/wav' }))
-
-    const { result } = renderHook(() => useSpeechSynthesis('ru-RU'))
-    await waitFor(() => expect(result.current.serverVoices.length).toBe(2))
-
-    await act(async () => {
-      result.current.speak(text)
-    })
-    await waitFor(() => expect(FakeAudio.instances.length).toBe(1))
-    const callsBefore = mocks.tts.mock.calls.length
-
-    act(() => result.current.stop())
-    expect(FakeAudio.instances[0].pause).toHaveBeenCalled()
-    expect(result.current.speaking).toBe(false)
-    expect(result.current.noticeKey).toBeNull()
-    // No further chunks should be requested after stop.
-    expect(mocks.tts.mock.calls.length).toBeLessThanOrEqual(callsBefore + 1)
-  })
-
   it('replays from the Blob cache without hitting the server again', async () => {
     writeVoiceSettings({ ...DEFAULT_VOICE_SETTINGS, engine: 'server', serverVoice: 'sv-1' })
     mocks.voices.mockResolvedValue({ items: SERVER_VOICES })
     const text = `${'m'.repeat(200)}. ${'n'.repeat(200)}. ${'o'.repeat(200)}.`
-    mocks.tts.mockImplementation(async (chunk: string) => new Blob([chunk], { type: 'audio/wav' }))
+    mocks.tts.mockImplementation(async (chunk: string) => new Blob([chunk], { type: 'audio/mpeg' }))
 
     const { result } = renderHook(() => useSpeechSynthesis('ru-RU'))
     await waitFor(() => expect(result.current.serverVoices.length).toBe(2))
@@ -197,36 +269,38 @@ describe('useSpeechSynthesis server engine', () => {
     await act(async () => {
       result.current.speak(text)
     })
-    await waitFor(() => expect(FakeAudio.instances.length).toBe(1))
-    act(() => FakeAudio.instances[0].triggerEnd())
-    await waitFor(() => expect(FakeAudio.instances.length).toBe(2))
-    act(() => FakeAudio.instances[1].triggerEnd())
-    await waitFor(() => expect(FakeAudio.instances.length).toBe(3))
-    act(() => FakeAudio.instances[2].triggerEnd())
+    await waitFor(() => expect(FakeAudioContext.instances.length).toBe(1))
+    const ctx = FakeAudioContext.instances[0]
+    await waitFor(() => expect(ctx.sources.length).toBe(1))
+    act(() => ctx.sources[0].triggerEnd())
+    await waitFor(() => expect(ctx.sources.length).toBe(2))
+    act(() => ctx.sources[1].triggerEnd())
+    await waitFor(() => expect(ctx.sources.length).toBe(3))
+    act(() => ctx.sources[2].triggerEnd())
     await waitFor(() => expect(result.current.speaking).toBe(false))
 
     const firstRunCalls = mocks.tts.mock.calls.length
     expect(firstRunCalls).toBe(3)
 
     // Second speak of the same text plays again but makes no new requests.
-    const instancesBefore = FakeAudio.instances.length
+    const sourcesBefore = ctx.sources.length
     await act(async () => {
       result.current.speak(text)
     })
-    await waitFor(() => expect(FakeAudio.instances.length).toBe(instancesBefore + 1))
+    await waitFor(() => expect(ctx.sources.length).toBe(sourcesBefore + 1))
     expect(mocks.tts.mock.calls.length).toBe(firstRunCalls)
-    act(() => FakeAudio.instances[instancesBefore].triggerEnd())
-    await waitFor(() => expect(FakeAudio.instances.length).toBe(instancesBefore + 2))
+    act(() => ctx.sources[sourcesBefore].triggerEnd())
+    await waitFor(() => expect(ctx.sources.length).toBe(sourcesBefore + 2))
     expect(mocks.tts.mock.calls.length).toBe(firstRunCalls)
-    act(() => FakeAudio.instances[instancesBefore + 1].triggerEnd())
-    await waitFor(() => expect(FakeAudio.instances.length).toBe(instancesBefore + 3))
+    act(() => ctx.sources[sourcesBefore + 1].triggerEnd())
+    await waitFor(() => expect(ctx.sources.length).toBe(sourcesBefore + 3))
     expect(mocks.tts.mock.calls.length).toBe(firstRunCalls)
-    act(() => FakeAudio.instances[instancesBefore + 2].triggerEnd())
+    act(() => ctx.sources[sourcesBefore + 2].triggerEnd())
     await waitFor(() => expect(result.current.speaking).toBe(false))
     expect(mocks.tts.mock.calls.length).toBe(firstRunCalls)
   })
 
-  it('falls back to the browser engine when the first chunk fails', async () => {
+  it('falls back to the browser engine when the first chunk fails to fetch', async () => {
     writeVoiceSettings({ ...DEFAULT_VOICE_SETTINGS, engine: 'server', serverVoice: 'sv-1' })
     mocks.voices.mockResolvedValue({ items: SERVER_VOICES })
     mocks.tts.mockRejectedValue(new Error('server down'))

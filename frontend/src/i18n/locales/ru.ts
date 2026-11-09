@@ -698,6 +698,7 @@ export const ru = {
     serverVoiceTest: 'Проверить голос',
     serverVoicePreparing: 'Готовим голос…',
     voiceServerFallback: 'Нейроголос недоступен — озвучим браузерным голосом.',
+    voiceBlockedHint: 'Нажмите ещё раз, чтобы разрешить звук.',
     defaultProviderTitle: 'Провайдер по умолчанию',
     defaultProviderDescription:
       'Выберите API-провайдера, который будет использоваться для новых чатов без собственного провайдера. Серверный используется для всех аккаунтов, пока не изменён.',
