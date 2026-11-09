@@ -297,9 +297,24 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
         if (cached) {
           return cached
         }
-        const blob = await speechApi.tts(chunk, serverVoice || undefined, controller.signal)
-        cacheSet(key, blob)
-        return blob
+        // Never wait forever: a stalled synth request aborts and the caller
+        // falls back to the browser voice instead of hanging.
+        const timeoutController = new AbortController()
+        const timer = window.setTimeout(() => timeoutController.abort(), 20_000)
+        const onOuterAbort = (): void => timeoutController.abort()
+        controller.signal.addEventListener('abort', onOuterAbort)
+        try {
+          const blob = await speechApi.tts(
+            chunk,
+            serverVoice || undefined,
+            timeoutController.signal,
+          )
+          cacheSet(key, blob)
+          return blob
+        } finally {
+          window.clearTimeout(timer)
+          controller.signal.removeEventListener('abort', onOuterAbort)
+        }
       }
 
       const fallback = (): void => {
