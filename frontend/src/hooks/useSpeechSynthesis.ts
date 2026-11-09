@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { speechApi } from '../api/endpoints'
 import type { SpeechVoice } from '../api/types'
 import { stripMarkdownForSpeech, truncateForSpeech } from '../lib/speech'
+import { splitForSpeech } from '../lib/ttsChunks'
 import {
   pickBestVoice,
   readVoiceSettings,
@@ -50,6 +51,27 @@ function readVoices(): SpeechSynthesisVoice[] {
 let serverVoicesCache: SpeechVoice[] = []
 let serverVoicesLoad: Promise<SpeechVoice[]> | null = null
 
+// Shared client-side Blob cache keyed `voice|chunk` so repeated speech for the
+// same chunk does not hit the network again. FIFO eviction, capped at 50.
+const BLOB_CACHE_LIMIT = 50
+const blobCache = new Map<string, Blob>()
+
+function cacheGet(key: string): Blob | undefined {
+  return blobCache.get(key)
+}
+
+function cacheSet(key: string, blob: Blob): void {
+  if (blobCache.has(key)) {
+    blobCache.delete(key)
+  } else if (blobCache.size >= BLOB_CACHE_LIMIT) {
+    const oldest = blobCache.keys().next().value
+    if (oldest !== undefined) {
+      blobCache.delete(oldest)
+    }
+  }
+  blobCache.set(key, blob)
+}
+
 function loadServerVoices(): Promise<SpeechVoice[]> {
   if (!serverVoicesLoad) {
     // Some test suites stub api/endpoints without speechApi; degrade gracefully.
@@ -86,6 +108,12 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const objectUrlRef = useRef<string | null>(null)
   const noticeTimerRef = useRef<number | null>(null)
+  // Guards the async server run: each speak() bumps a generation; stale
+  // callbacks (from an aborted/stopped run) exit early.
+  const serverGenRef = useRef(0)
+  const serverControllerRef = useRef<AbortController | null>(null)
+  // Lets stop() resolve the Promise an Audio playback is awaiting.
+  const endResolveRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     if (!supported) {
@@ -166,6 +194,9 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
   }, [])
 
   const stopServer = useCallback((): void => {
+    serverGenRef.current += 1
+    serverControllerRef.current?.abort()
+    serverControllerRef.current = null
     if (audioRef.current) {
       audioRef.current.pause()
       audioRef.current.onended = null
@@ -173,6 +204,8 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
       audioRef.current.src = ''
       audioRef.current = null
     }
+    endResolveRef.current?.()
+    endResolveRef.current = null
     if (objectUrlRef.current) {
       URL.revokeObjectURL(objectUrlRef.current)
       objectUrlRef.current = null
@@ -181,7 +214,7 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
   }, [])
 
   const stop = useCallback((): void => {
-    if (audioRef.current) {
+    if (audioRef.current || serverControllerRef.current) {
       stopServer()
       return
     }
@@ -241,52 +274,128 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
     [lang, supported],
   )
 
-  // Play server-synthesized audio; on any failure fall back to the browser engine.
+  // Play server-synthesized audio in small chunks, pre-fetching the next chunk
+  // while the current one plays. The first chunk starts as soon as it is ready,
+  // so the user hears the voice after ~1–2 s instead of waiting for the whole
+  // text to be synthesized.
   const startServerSpeech = useCallback(
     async (cleanText: string, serverVoice: string): Promise<void> => {
       clearNotice()
-      let blob: Blob
-      try {
-        blob = await speechApi.tts(cleanText, serverVoice || undefined)
-      } catch {
+      const chunks = splitForSpeech(cleanText)
+      if (chunks.length === 0) {
+        return
+      }
+      const generation = serverGenRef.current + 1
+      serverGenRef.current = generation
+      const controller = new AbortController()
+      serverControllerRef.current = controller
+      setSpeaking(true)
+
+      const getBlob = async (chunk: string): Promise<Blob> => {
+        const key = `${serverVoice}|${chunk}`
+        const cached = cacheGet(key)
+        if (cached) {
+          return cached
+        }
+        const blob = await speechApi.tts(chunk, serverVoice || undefined, controller.signal)
+        cacheSet(key, blob)
+        return blob
+      }
+
+      const fallback = (): void => {
         setSpeaking(false)
         showNotice('settings.voiceServerFallback')
         speakBrowser(cleanText)
+      }
+
+      const startChunk = async (chunk: string): Promise<HTMLAudioElement | null> => {
+        let blob: Blob
+        try {
+          blob = await getBlob(chunk)
+        } catch (error) {
+          if (controller.signal.aborted) {
+            return null
+          }
+          throw error
+        }
+        if (serverGenRef.current !== generation || controller.signal.aborted) {
+          return null
+        }
+        if (objectUrlRef.current) {
+          URL.revokeObjectURL(objectUrlRef.current)
+          objectUrlRef.current = null
+        }
+        const url = URL.createObjectURL(blob)
+        const audio = new Audio(url)
+        audioRef.current = audio
+        objectUrlRef.current = url
+        setSpeaking(true)
+        try {
+          await audio.play()
+        } catch {
+          if (audioRef.current === audio) {
+            audioRef.current = null
+          }
+          return null
+        }
+        return audio
+      }
+
+      // Resolves `true` when the chunk finished playing normally, `false` when
+      // it was cut short (stop(), new speak, superseding generation).
+      const waitChunkEnd = (audio: HTMLAudioElement): Promise<boolean> => {
+        return new Promise<boolean>((resolve) => {
+          endResolveRef.current = () => resolve(false)
+          audio.onended = (): void => resolve(true)
+          audio.onerror = (): void => resolve(true)
+        })
+      }
+
+      let playIndex = -1
+      try {
+        for (let i = 0; i < chunks.length; i += 1) {
+          playIndex = i
+          const audio = await startChunk(chunks[i])
+          if (!audio) {
+            // Could not fetch/start this chunk.
+            if (serverGenRef.current !== generation) return
+            serverControllerRef.current?.abort()
+            serverControllerRef.current = null
+            if (playIndex === 0) {
+              fallback()
+            } else {
+              setSpeaking(false)
+              showNotice('settings.voiceServerFallback')
+            }
+            return
+          }
+          // The current chunk is now playing: pre-fetch the next one so the
+          // gap between chunks is minimal. We only await it after this chunk
+          // finishes.
+          const nextChunk = chunks[i + 1]
+          const prefetch = nextChunk
+            ? getBlob(nextChunk).catch(() => undefined)
+            : Promise.resolve(undefined)
+          const finished = await waitChunkEnd(audio)
+          if (!finished) return
+          if (serverGenRef.current !== generation) return
+          await prefetch
+        }
+      } catch {
+        // Fetch or playback failure for some chunk.
+        if (serverGenRef.current !== generation) return
+        serverControllerRef.current?.abort()
+        serverControllerRef.current = null
+        if (playIndex === 0) {
+          fallback()
+        } else {
+          setSpeaking(false)
+          showNotice('settings.voiceServerFallback')
+        }
         return
       }
 
-      if (objectUrlRef.current) {
-        URL.revokeObjectURL(objectUrlRef.current)
-      }
-      const url = URL.createObjectURL(blob)
-      const audio = new Audio(url)
-      audioRef.current = audio
-      objectUrlRef.current = url
-      setSpeaking(true)
-      audio.onended = (): void => {
-        if (audioRef.current === audio) {
-          stopServer()
-        }
-      }
-      audio.onerror = (): void => {
-        if (audioRef.current === audio) {
-          audioRef.current = null
-          setSpeaking(false)
-          if (objectUrlRef.current) {
-            URL.revokeObjectURL(objectUrlRef.current)
-            objectUrlRef.current = null
-          }
-          showNotice('settings.voiceServerFallback')
-          speakBrowser(cleanText)
-        }
-      }
-      try {
-        await audio.play()
-      } catch {
-        stopServer()
-        showNotice('settings.voiceServerFallback')
-        speakBrowser(cleanText)
-      }
+      stopServer()
     },
     [clearNotice, showNotice, speakBrowser, stopServer],
   )

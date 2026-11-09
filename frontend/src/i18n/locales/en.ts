@@ -700,6 +700,7 @@ export const en: TranslationCatalog = {
     serverVoiceEmpty: 'Server neural voices are not available yet.',
     serverVoiceReload: 'Reload',
     serverVoiceTest: 'Test voice',
+    serverVoicePreparing: 'Preparing voice…',
     voiceServerFallback: 'Neural voice unavailable — using the browser voice.',
     defaultProviderTitle: 'Default provider',
     defaultProviderDescription:

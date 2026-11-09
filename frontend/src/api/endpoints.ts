@@ -501,11 +501,12 @@ export const speechApi = {
   },
 
   /** Synthesize `text` with the given (optional) server voice; returns a WAV Blob. */
-  async tts(text: string, voice?: string): Promise<Blob> {
+  async tts(text: string, voice?: string, signal?: AbortSignal): Promise<Blob> {
     const response = await authFetch('/speech/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, voice }),
+      ...(signal ? { signal } : {}),
     })
     if (!response.ok) {
       throw await errorFromResponse(response)

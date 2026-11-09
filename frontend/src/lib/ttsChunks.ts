@@ -1,0 +1,121 @@
+/**
+ * Chunking helpers for server-side TTS.
+ *
+ * The server (Piper) synthesizes the whole piece of text at once, so a long
+ * answer takes tens of seconds of silence before the voice starts. Playback is
+ * much snappier when we synthesize in small chunks and start the first one as
+ * soon as it is ready, pre-fetching the next while the current one plays.
+ */
+
+/** Default chunk budget. Safe under the server's 2000-char TTS limit. */
+export const DEFAULT_TTS_CHUNK = 240
+
+/**
+ * Split `text` into pieces of at most `maxChars` characters, breaking at
+ * sentence boundaries (`.`, `!`, `?`, `;`) and line breaks, and falling back to
+ * word boundaries (then hard character cuts) for very long sentences.
+ *
+ * Punctuation is kept on the sentence chunk so it is spoken naturally and no
+ * words are lost. Empty/whitespace-only input yields an empty array.
+ */
+export function splitForSpeech(text: string, maxChars = DEFAULT_TTS_CHUNK): string[] {
+  const limit = Math.max(1, Math.floor(maxChars))
+  const normalized = text.trim()
+  if (!normalized) {
+    return []
+  }
+
+  // Split into sentence units, keeping the trailing delimiter on each unit.
+  const units = normalized
+    .split(/\r?\n+/)
+    .flatMap((line) => splitSentences(line))
+    .map((part) => part.trim())
+    .filter(Boolean)
+
+  const chunks: string[] = []
+  let current = ''
+
+  const flush = (): void => {
+    if (current) {
+      chunks.push(current)
+      current = ''
+    }
+  }
+
+  for (const unit of units) {
+    const candidate = current ? `${current} ${unit}` : unit
+    if (candidate.length <= limit) {
+      current = candidate
+      continue
+    }
+    // Current accumulator is already at capacity — flush it.
+    flush()
+    if (unit.length <= limit) {
+      current = unit
+      continue
+    }
+    // A single sentence exceeds the limit: split by words/characters.
+    for (const piece of splitLong(unit, limit)) {
+      chunks.push(piece)
+    }
+  }
+
+  flush()
+  return chunks
+}
+
+function splitSentences(line: string): string[] {
+  // Split on punctuation but keep the delimiter attached to the preceding word.
+  const parts = line.split(/([.!?;]+)/)
+  const sentences: string[] = []
+  let current = ''
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]
+    if (part === undefined) {
+      continue
+    }
+    current += part
+    // A delimiter part ends a sentence (odd indices in the split array).
+    if (i % 2 === 1) {
+      if (current.trim()) {
+        sentences.push(current)
+      }
+      current = ''
+    }
+  }
+  if (current.trim()) {
+    sentences.push(current)
+  }
+  return sentences
+}
+
+function splitLong(piece: string, limit: number): string[] {
+  const result: string[] = []
+  let buf = ''
+  for (const word of piece.split(/\s+/)) {
+    if (!word) {
+      continue
+    }
+    const candidate = buf ? `${buf} ${word}` : word
+    if (candidate.length <= limit) {
+      buf = candidate
+      continue
+    }
+    if (buf) {
+      result.push(buf)
+      buf = ''
+    }
+    if (word.length > limit) {
+      // Extremely long token with no usable break: hard character cut.
+      for (let i = 0; i < word.length; i += limit) {
+        result.push(word.slice(i, i + limit))
+      }
+    } else {
+      buf = word
+    }
+  }
+  if (buf) {
+    result.push(buf)
+  }
+  return result
+}
