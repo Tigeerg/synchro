@@ -206,6 +206,45 @@ async def test_yandex_cache_skips_second_call(tmp_path) -> None:
     assert calls["n"] == 1
 
 
+async def test_yandex_usage_sink_reports_on_cache_miss_only(tmp_path) -> None:
+    settings = _yandex_settings(tmp_path)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"AUD")
+
+    client = _mock_client(handler)
+    reports: list[tuple[str, str, int, float]] = []
+
+    async def sink(provider: str, voice: str, chars: int, cost: float) -> None:
+        reports.append((provider, voice, chars, cost))
+
+    try:
+        await tts_service.synthesize_with_type(
+            settings,
+            "abc",
+            voice="yandex:ermil",
+            http_client=client,
+            on_synthesized=sink,
+        )
+        # Identical request is served from cache -> no real synthesis -> no report.
+        await tts_service.synthesize_with_type(
+            settings,
+            "abc",
+            voice="yandex:ermil",
+            http_client=client,
+            on_synthesized=sink,
+        )
+    finally:
+        await client.aclose()
+
+    assert len(reports) == 1
+    provider, voice, chars, cost = reports[0]
+    assert provider == "yandex"
+    assert voice == "ermil"
+    assert chars == 3
+    assert cost == pytest.approx(3 * settings.yandex_tts_price_per_million / 1_000_000, rel=1e-6)
+
+
 async def test_piper_path_unbroken_via_with_type(tmp_path) -> None:
     _make_voice(tmp_path / "voices")
     settings = _yandex_settings(tmp_path)
@@ -265,3 +304,35 @@ async def test_tts_yandex_returns_mp3_via_route(tmp_path, api, monkeypatch) -> N
     assert resp.headers["content-type"] == "audio/mpeg"
     assert b'inline; filename="speech.mp3"' in resp.headers["content-disposition"].encode()
     assert resp.content == b"YANDEX-AUDIO"
+
+
+async def test_speech_usage_endpoint_aggregates_real_synthesis(tmp_path, api, monkeypatch) -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"YANDEX-AUDIO")
+
+    def build_client(settings) -> httpx.AsyncClient:
+        return _mock_client(handler)
+
+    monkeypatch.setattr(tts_service, "_build_client", build_client)
+    client, headers = api
+
+    text = f"hello {uuid.uuid4().hex}"
+    first = await client.post(
+        "/api/v1/speech/tts",
+        headers=headers,
+        json={"text": text, "voice": "yandex:ermil"},
+    )
+    assert first.status_code == 200
+    # Same text again -> cache hit -> not billed again.
+    second = await client.post(
+        "/api/v1/speech/tts",
+        headers=headers,
+        json={"text": text, "voice": "yandex:ermil"},
+    )
+    assert second.status_code == 200
+
+    usage = (await client.get("/api/v1/speech/usage", headers=headers)).json()
+    assert usage["characters"] == len(text)
+    assert usage["month_characters"] == len(text)
+    assert usage["cost_rub"] > 0
+    assert usage["month_cost_rub"] == pytest.approx(usage["cost_rub"], rel=1e-6)

@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAppLanguage } from '../../i18n/useAppLanguage'
 import { speechLocale } from '../../lib/speech'
+import { speechApi } from '../../api/endpoints'
+import type { SpeechUsage } from '../../api/types'
 import {
   MAX_VOICE_PITCH,
   MAX_VOICE_RATE,
@@ -24,6 +26,19 @@ export function VoiceSettingsSection(): JSX.Element {
   const locale = speechLocale(language)
   const synthesis = useSpeechSynthesis(locale)
   const [settings, setSettings] = useState<VoiceSettings>(() => readVoiceSettings())
+  const [usage, setUsage] = useState<SpeechUsage | null>(null)
+
+  async function refreshUsage(): Promise<void> {
+    try {
+      setUsage(await speechApi.usage())
+    } catch {
+      // Billing is a nicety; silence failures so it never breaks the settings page.
+    }
+  }
+
+  useEffect(() => {
+    void refreshUsage()
+  }, [])
 
   const languageVoices = useMemo(
     () => synthesis.voices.filter((voice) => voiceMatchesLanguage(voice, locale)),
@@ -207,6 +222,7 @@ export function VoiceSettingsSection(): JSX.Element {
                   return
                 }
                 synthesis.speak(t('settings.voiceSample'))
+                void refreshUsage()
               }}
             >
               {synthesis.speaking ? t('settings.voiceStop') : t('settings.voiceTest')}
@@ -218,6 +234,26 @@ export function VoiceSettingsSection(): JSX.Element {
               </span>
             ) : null}
           </div>
+
+          {usage ? (
+            <div className="rounded-xl border border-line bg-app/40 px-3 py-2.5">
+              <p className="text-[11px] font-medium text-content-muted">
+                {t('settings.voiceUsageTitle')}
+              </p>
+              <p className="mt-1 text-xs text-content">
+                {t('settings.voiceUsageMonth', {
+                  characters: usage.month_characters.toLocaleString(),
+                  cost: usage.month_cost_rub.toFixed(2),
+                })}
+              </p>
+              <p className="mt-0.5 text-[11px] text-content-muted">
+                {t('settings.voiceUsageTotal', {
+                  characters: usage.characters.toLocaleString(),
+                  cost: usage.cost_rub.toFixed(2),
+                })}
+              </p>
+            </div>
+          ) : null}
         </div>
       )}
     </section>

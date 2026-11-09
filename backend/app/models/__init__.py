@@ -16,6 +16,7 @@ from app.models.oauth_account import UserOAuthAccount
 from app.models.project import Project
 from app.models.provider_profile import ProviderProfile
 from app.models.tool_run import ToolRun
+from app.models.tts_usage import TTSUsage
 from app.models.user import DeviceKey, RefreshSession, User
 from app.models.workspace import WorkspaceFile
 
@@ -36,6 +37,7 @@ __all__ = [
     "RefreshSession",
     "Tag",
     "ToolRun",
+    "TTSUsage",
     "User",
     "UserOAuthAccount",
     "WorkspaceFile",

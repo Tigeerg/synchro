@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.51.0"
+    version: str = "0.52.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -167,6 +167,10 @@ class Settings(BaseSettings):
     yandex_tts_lang: str = "ru-RU"
     yandex_tts_format: Literal["mp3", "oggopus", "lpcm"] = "mp3"
     yandex_tts_endpoint: str = "https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize"
+    # Yandex SpeechKit API v1 price, RUB per 1M characters (incl. VAT). Used only
+    # to meter how much of the owner's budget a user's synthesis consumes; billing
+    # still happens in Yandex Cloud.
+    yandex_tts_price_per_million: float = 1342.0
 
     @property
     def yandex_tts_enabled(self) -> bool:

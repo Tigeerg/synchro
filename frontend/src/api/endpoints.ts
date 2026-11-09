@@ -51,6 +51,7 @@ import type {
   QuotaUpdate,
   RegisterRequest,
   SkillList,
+  SpeechUsage,
   SpeechVoiceList,
   SupportedLocale,
   Tag,
@@ -512,6 +513,11 @@ export const speechApi = {
       throw await errorFromResponse(response)
     }
     return await response.blob()
+  },
+
+  /** Metered server-side TTS spend (characters and RUB) for the current user. */
+  usage(signal?: AbortSignal): Promise<SpeechUsage> {
+    return request<SpeechUsage>('/speech/usage', signalInit(signal))
   },
 }
 

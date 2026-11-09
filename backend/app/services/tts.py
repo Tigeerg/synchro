@@ -5,7 +5,7 @@ import logging
 import subprocess
 import tempfile
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import httpx
@@ -14,6 +14,11 @@ from app.core.config import Settings
 from app.services.errors import NotFoundError, ServiceError, ValidationError
 
 logger = logging.getLogger(__name__)
+
+# (provider, voice_id, characters, cost_rub) -> None. Invoked (and awaited) once
+# per real, cache-missing synthesis so the caller can meter external speech cost
+# (currently Yandex SpeechKit). Piper is local/free and is not reported.
+UsageSink = Callable[[str, str, int, float], Awaitable[None]]
 
 _VOICE_SUFFIX = ".onnx"
 _JSON_TEMPLATE = ".onnx.json"
@@ -228,6 +233,7 @@ async def _yandex_bytes(
     voice_id: str,
     stripped: str,
     http_client: httpx.AsyncClient | None = None,
+    on_synthesized: UsageSink | None = None,
 ) -> bytes:
     if not settings.tts_enabled:
         raise TTSUnavailableError("speech synthesis is disabled")
@@ -259,6 +265,12 @@ async def _yandex_bytes(
         async with client:
             audio = await _post_yandex(client, url, data, headers)
 
+    # Only a real (non-cached) Yandex call consumes the budget, so meter it here.
+    if on_synthesized is not None:
+        chars = len(stripped)
+        cost = round(chars * settings.yandex_tts_price_per_million / 1_000_000, 6)
+        await on_synthesized("yandex", voice_id, chars, cost)
+
     _cache_store(key, audio)
     return audio
 
@@ -288,16 +300,19 @@ async def synthesize_with_type(
     voice: str | None = None,
     runner: Runner | None = None,
     http_client: httpx.AsyncClient | None = None,
+    on_synthesized: UsageSink | None = None,
 ) -> tuple[bytes, str]:
     """Synthesize ``text`` and return ``(audio_bytes, content_type)``.
 
     A ``yandex:`` prefixed voice uses Yandex SpeechKit (HTTP API); a plain id
     (or none) uses Piper. ``http_client`` is injectable for tests; a default
-    timeout-bounded client is created otherwise.
+    timeout-bounded client is created otherwise. ``on_synthesized`` is awaited
+    once per real Yandex synthesis (cache miss) with ``(provider, voice, chars,
+    cost_rub)`` so callers can meter external spending.
     """
     stripped = _validate_text(settings, text)
     provider, voice_id = _resolve_provider(settings, voice)
     if provider == "yandex":
-        audio = await _yandex_bytes(settings, voice_id, stripped, http_client)
+        audio = await _yandex_bytes(settings, voice_id, stripped, http_client, on_synthesized)
         return audio, _YANDEX_FORMAT_CONTENT_TYPE[settings.yandex_tts_format]
     return _piper_bytes(settings, voice_id, stripped, runner), "audio/wav"

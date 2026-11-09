@@ -796,3 +796,11 @@ export interface SpeechVoice {
 export interface SpeechVoiceList {
   items: SpeechVoice[]
 }
+
+/** Metered server-side TTS spend for the current user (Yandex SpeechKit). */
+export interface SpeechUsage {
+  characters: number
+  cost_rub: number
+  month_characters: number
+  month_cost_rub: number
+}
