@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 
+from app.core.config import Settings
 from app.models.chat import Conversation
 from app.models.user import User
 from app.services.chat import _resolve_skills
@@ -65,6 +66,26 @@ async def test_management_tools_added_to_role_tools(app, owner: dict) -> None:
     assert set(CHAT_MANAGEMENT_KEYS) <= keys
     # Curator role tools are still present alongside the chat-management ones.
     assert {"search_history", "list_project_chats", "get_current_time"} <= keys
+
+
+def test_web_search_tool_offered_when_provider_ready() -> None:
+    from tests.conftest import TEST_SECRET
+
+    settings = Settings(
+        environment="test",
+        jwt_secret=TEST_SECRET,
+        web_search_provider="searxng",
+        searxng_url="http://searxng:8080",
+    )
+    flow = Conversation(
+        user_id=uuid.uuid4(), title="Флоу", model="test-model", agent_key=None, mode="flow"
+    )
+    keys = {skill.key for skill in _resolve_skills(flow, settings)}
+    assert "web_search" in keys
+
+    # Disabled provider => tool hidden.
+    off = Settings(environment="test", jwt_secret=TEST_SECRET, web_search_provider="none")
+    assert "web_search" not in {skill.key for skill in _resolve_skills(flow, off)}
 
 
 async def test_rename_chat_updates_title_and_validates(app, owner: dict) -> None:

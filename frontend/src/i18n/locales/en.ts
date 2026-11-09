@@ -413,6 +413,14 @@ export const en: TranslationCatalog = {
     unarchive: 'Restore from archive',
     deleteChat: 'Delete chat',
     chatActions: 'Chat actions',
+    exportAction: 'Export',
+    exportError: 'Failed to export the chat.',
+    export: {
+      exportedLine: 'Exported: {{date}}',
+      user: 'User',
+      assistant: 'Assistant',
+      attachmentsLabel: 'Attachments',
+    },
     projectAction: 'Move to project',
     projectDialogTitle: 'Chat project',
     projectDialogDescription:

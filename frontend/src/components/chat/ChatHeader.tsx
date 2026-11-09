@@ -13,6 +13,7 @@ interface ChatHeaderProps {
   onOpenSettings: () => void
   onOpenSidebar: () => void
   onPatch: (patch: UpdateConversationRequest) => Promise<boolean>
+  onExport: () => void
   onRequestDelete: () => void
   /** Opens the side-by-side second chat panel (xl+ screens only). */
   onOpenSplit?: () => void
@@ -29,6 +30,7 @@ export function ChatHeader({
   onOpenSettings,
   onOpenSidebar,
   onPatch,
+  onExport,
   onRequestDelete,
   onOpenSplit,
   canSplit = false,
@@ -94,6 +96,7 @@ export function ChatHeader({
           <ChatActionsMenu
             conversation={conversation}
             onOpenProject={onOpenProject}
+            onExport={onExport}
             onRequestDelete={onRequestDelete}
           />
         </div>

@@ -408,6 +408,14 @@ export const ru = {
     unarchive: 'Вернуть из архива',
     deleteChat: 'Удалить чат',
     chatActions: 'Действия с чатом',
+    exportAction: 'Экспорт',
+    exportError: 'Не удалось экспортировать чат.',
+    export: {
+      exportedLine: 'Экспортировано: {{date}}',
+      user: 'Пользователь',
+      assistant: 'Ассистент',
+      attachmentsLabel: 'Вложения',
+    },
     projectAction: 'В проект',
     projectDialogTitle: 'Проект чата',
     projectDialogDescription:

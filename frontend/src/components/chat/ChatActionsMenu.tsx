@@ -1,17 +1,19 @@
 import { useTranslation } from 'react-i18next'
 import type { Conversation } from '../../api/types'
 import { Menu, MenuItem } from '../ui/Menu'
-import { FolderIcon, MoreIcon, TrashIcon } from '../ui/Icons'
+import { DownloadIcon, FolderIcon, MoreIcon, TrashIcon } from '../ui/Icons'
 
 interface ChatActionsMenuProps {
   conversation: Conversation
   onOpenProject: () => void
+  onExport: () => void
   onRequestDelete: () => void
 }
 
 export function ChatActionsMenu({
   conversation,
   onOpenProject,
+  onExport,
   onRequestDelete,
 }: ChatActionsMenuProps): JSX.Element {
   const { t } = useTranslation()
@@ -31,6 +33,15 @@ export function ChatActionsMenu({
               {t('chat.projectAction')}
             </MenuItem>
           ) : null}
+          <MenuItem
+            icon={<DownloadIcon />}
+            onClick={() => {
+              close()
+              onExport()
+            }}
+          >
+            {t('chat.exportAction')}
+          </MenuItem>
           <MenuItem
             icon={<TrashIcon />}
             danger

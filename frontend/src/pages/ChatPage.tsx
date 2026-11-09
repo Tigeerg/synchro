@@ -46,6 +46,7 @@ import {
 } from '../lib/chatDraft'
 import { nextTabAfterClose } from '../lib/chatTabs'
 import { cn } from '../lib/cn'
+import { chatExportMarkdown, fetchChatMessages, sanitizeFilename } from '../lib/chatExport'
 import { persistAutoScroll, readAutoScroll } from '../lib/chatPrefs'
 import { effectiveChatProvider } from '../lib/providers'
 import { useAuth } from '../auth/AuthContext'
@@ -114,12 +115,36 @@ export function ChatPage(): JSX.Element {
     },
     [chatTabs.tabs, chatTabs.close, conversationId, navigate],
   )
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
   const actions = useConversationActions({
     conversation,
     apply,
     resetStream: () => streams.reset(conversationId),
     onDeleted: handleCloseTab,
   })
+  const handleExportChat = useCallback(async (): Promise<void> => {
+    if (!conversation || exporting) {
+      return
+    }
+    setExporting(true)
+    setExportError(null)
+    try {
+      const messages = await fetchChatMessages(conversation.id)
+      const markdown = chatExportMarkdown({
+        title: conversation.title || t('common.untitled'),
+        exportedAt: new Date(),
+        messages,
+        attachments: attachments.attachments,
+      })
+      const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+      triggerBlobDownload(blob, `${sanitizeFilename(conversation.title || 'chat')}.md`)
+    } catch (caught) {
+      setExportError(t('chat.exportError'))
+    } finally {
+      setExporting(false)
+    }
+  }, [conversation, exporting, t, attachments.attachments])
   const scrollRef = useRef<HTMLDivElement>(null)
   const restoreHandledRef = useRef<string | null>(null)
   const revealSequenceRef = useRef<number | null>(null)
@@ -700,6 +725,7 @@ export function ChatPage(): JSX.Element {
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenSidebar={openSidebar}
           onPatch={actions.patchConversation}
+          onExport={() => void handleExportChat()}
           onRequestDelete={actions.requestDelete}
           onOpenSplit={splitPane.openSplit}
           canSplit={splitPane.available.length > 0}
@@ -707,12 +733,13 @@ export function ChatPage(): JSX.Element {
         />
       )}
 
-      {actions.actionError || flow.error ? (
+      {actions.actionError || flow.error || exportError ? (
         <ChatActionError
-          message={actions.actionError ?? flow.error ?? ''}
+          message={actions.actionError ?? flow.error ?? exportError ?? ''}
           onDismiss={() => {
             actions.clearActionError()
             flow.clearError()
+            setExportError(null)
           }}
         />
       ) : null}
