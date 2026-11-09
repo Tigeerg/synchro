@@ -1,6 +1,13 @@
 import type { TranslationCatalog } from './ru'
 
 export const en: TranslationCatalog = {
+  changelog: {
+    title: 'Versions and changes',
+    description: 'What was added and fixed in each Synchro version.',
+    loading: 'Loading release notes…',
+    error: 'Could not load the release notes.',
+    back: 'Back',
+  },
   common: {
     owner: 'Owner',
     untitled: 'Untitled',

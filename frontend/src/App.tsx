@@ -31,6 +31,9 @@ const AdminAnalyticsPage = lazy(() =>
 const AdminDiagnosticsPage = lazy(() =>
   import('./pages/AdminDiagnosticsPage').then((module) => ({ default: module.AdminDiagnosticsPage })),
 )
+const ChangelogPage = lazy(() =>
+  import('./pages/ChangelogPage').then((module) => ({ default: module.ChangelogPage })),
+)
 
 export function App(): JSX.Element {
   return (
@@ -65,6 +68,7 @@ export function App(): JSX.Element {
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="projects/:projectId" element={<ProjectPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="changelog" element={<ChangelogPage />} />
           <Route path="admin/analytics" element={<AdminAnalyticsPage />} />
           <Route path="admin/diagnostics" element={<AdminDiagnosticsPage />} />
         </Route>
