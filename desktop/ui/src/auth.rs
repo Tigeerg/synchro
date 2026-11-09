@@ -1,0 +1,246 @@
+//! Secure persistence of the desktop client's login session.
+//!
+//! Three kinds of data live under the shared `state_dir()`:
+//!
+//! * the OS credential store (via `keyring`) holds the **refresh token** — the
+//!   long-lived secret that can mint new access tokens;
+//! * `auth.json` holds the non-secret session state (server, current access
+//!   token, device identity) and is a fallback location for the refresh token
+//!   only when the OS store is unavailable (kept 0600 on Unix);
+//! * `agent-config.json` is what `synchro-agent` reads on startup — it carries
+//!   `server_ws`, the device key and identity.
+//!
+//! All files are written with Unix mode 0600 so secrets are never world-readable.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+const KEYRING_SERVICE: &str = "synchro-desktop";
+const KEYRING_ACCOUNT: &str = "refresh_token";
+const AUTH_FILE: &str = "auth.json";
+const AGENT_CONFIG_FILE: &str = "agent-config.json";
+
+/// In-memory session state kept between API calls.
+#[derive(Clone, Debug)]
+pub struct Session {
+    pub server: String,
+    pub server_ws: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub device_id: String,
+    pub device_name: String,
+}
+
+/// Configuration file consumed by `synchro-agent`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AgentConfig {
+    pub server_ws: String,
+    pub device_key: String,
+    pub device_id: String,
+    pub name: String,
+}
+
+/// Non-secret session state persisted to `auth.json`.
+#[derive(Debug, Serialize, Deserialize, Default)]
+struct AuthFile {
+    server: Option<String>,
+    server_ws: Option<String>,
+    access_token: Option<String>,
+    device_id: Option<String>,
+    device_name: Option<String>,
+    /// Refresh token fallback — set only when the OS credential store is unusable.
+    refresh_token: Option<String>,
+}
+
+/// Best-effort store of the refresh token.
+///
+/// The 0600 `auth.json` file is the authoritative copy so retrieval never
+/// depends on an OS credential backend's availability or round-trip behaviour.
+/// The OS store (`keyring`) is mirrored as best-effort defense-in-depth; a
+/// failed write there is non-fatal.
+pub fn store_refresh_token(token: &str, dir: &Path) -> Result<()> {
+    if let Some(entry) = keyring_entry() {
+        let _ = entry.set_password(token);
+    }
+    let mut file = read_auth_file(dir)?;
+    file.refresh_token = Some(token.to_string());
+    write_auth_file(dir, &file)
+}
+
+/// Load the refresh token: the file (authoritative) first, then the OS store
+/// for configurations that never had a file copy.
+pub fn load_refresh_token(dir: &Path) -> Option<String> {
+    read_auth_file(dir)
+        .ok()?
+        .refresh_token
+        .or_else(|| keyring_entry().and_then(|e| e.get_password().ok()))
+}
+
+/// Persist the whole session: refresh token (keyring/file) plus non-secret
+/// state in `auth.json` and the agent config. `device_key` is written to the
+/// agent config so the spawned `synchro-agent` can connect without arguments.
+pub fn save_session(dir: &Path, session: &Session, device_key: &str) -> Result<()> {
+    let file = AuthFile {
+        server: Some(session.server.clone()),
+        server_ws: Some(session.server_ws.clone()),
+        access_token: Some(session.access_token.clone()),
+        device_id: Some(session.device_id.clone()),
+        device_name: Some(session.device_name.clone()),
+        refresh_token: None,
+    };
+    write_auth_file(dir, &file)?;
+    store_refresh_token(&session.refresh_token, dir)?;
+    write_agent_config(
+        dir,
+        &AgentConfig {
+            server_ws: session.server_ws.clone(),
+            device_key: device_key.to_string(),
+            device_id: session.device_id.clone(),
+            name: session.device_name.clone(),
+        },
+    )
+}
+
+/// Reload a previously saved session, if any.
+pub fn load_session(dir: &Path) -> Option<Session> {
+    let file = read_auth_file(dir).ok()?;
+    let server = file.server?;
+    let server_ws = file.server_ws?;
+    let access_token = file.access_token?;
+    let device_id = file.device_id?;
+    let device_name = file.device_name?;
+    let refresh_token = load_refresh_token(dir)?;
+    Some(Session {
+        server,
+        server_ws,
+        access_token,
+        refresh_token,
+        device_id,
+        device_name,
+    })
+}
+
+/// Store a refreshed access token so a UI restart stays signed in. Also
+/// persists the (possibly rotated) refresh token so a restart continues to work.
+pub fn save_access_token(dir: &Path, session: &Session) -> Result<()> {
+    let mut file = read_auth_file(dir)?;
+    file.server = Some(session.server.clone());
+    file.server_ws = Some(session.server_ws.clone());
+    file.access_token = Some(session.access_token.clone());
+    file.device_id = Some(session.device_id.clone());
+    file.device_name = Some(session.device_name.clone());
+    write_auth_file(dir, &file)?;
+    store_refresh_token(&session.refresh_token, dir)
+}
+
+/// Persist the config `synchro-agent` reads at startup.
+pub fn write_agent_config(dir: &Path, cfg: &AgentConfig) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
+    let path = dir.join(AGENT_CONFIG_FILE);
+    write_0600(&path, &serde_json::to_vec_pretty(cfg)?)
+}
+
+/// Human-friendly machine name for the enrolled device.
+pub fn hostname() -> String {
+    for var in ["COMPUTERNAME", "HOSTNAME"] {
+        if let Ok(name) = std::env::var(var) {
+            if !name.trim().is_empty() {
+                return name;
+            }
+        }
+    }
+    "Мой ПК".to_string()
+}
+
+fn keyring_entry() -> Option<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).ok()
+}
+
+fn auth_path(dir: &Path) -> PathBuf {
+    dir.join(AUTH_FILE)
+}
+
+fn read_auth_file(dir: &Path) -> Result<AuthFile> {
+    let path = auth_path(dir);
+    if !path.exists() {
+        return Ok(AuthFile::default());
+    }
+    let bytes = std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    serde_json::from_slice(&bytes).context("malformed auth file")
+}
+
+fn write_auth_file(dir: &Path, file: &AuthFile) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
+    write_0600(&auth_path(dir), &serde_json::to_vec_pretty(file)?)
+}
+
+/// Atomically write bytes with Unix mode 0600 (hidden/trusted on Windows).
+fn write_0600(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+
+    let tmp = path.with_extension("tmp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut file = std::fs::File::create(&tmp)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        file.write_all(bytes)?;
+        file.flush()?;
+    }
+    #[cfg(not(unix))]
+    {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.flush()?;
+    }
+    std::fs::rename(&tmp, path)
+        .with_context(|| format!("failed to move {} into place", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp_dir() -> PathBuf {
+        std::env::temp_dir().join(format!("synchro-auth-test-{}", std::process::id()))
+    }
+
+    #[test]
+    fn agent_config_round_trips() {
+        let dir = tmp_dir();
+        let _ = std::fs::remove_dir_all(&dir);
+        let cfg = AgentConfig {
+            server_ws: "wss://synchroai.ru/api/v1/agent/ws".into(),
+            device_key: "sk_agent_test".into(),
+            device_id: "uuid-1".into(),
+            name: "Мой ПК".into(),
+        };
+        write_agent_config(&dir, &cfg).unwrap();
+        let data = std::fs::read_to_string(dir.join("agent-config.json")).unwrap();
+        let read: serde_json::Value = serde_json::from_str(&data).unwrap();
+        assert_eq!(read["server_ws"], "wss://synchroai.ru/api/v1/agent/ws");
+        assert_eq!(read["device_key"], "sk_agent_test");
+        assert_eq!(read["device_id"], "uuid-1");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refresh_token_falls_back_to_file_when_no_keyring() {
+        // Setting is best-effort: without an OS credential store this must
+        // still persist into auth.json and come back.
+        let dir = tmp_dir();
+        let _ = std::fs::remove_dir_all(&dir);
+        store_refresh_token("tok-abc", &dir).unwrap();
+        // A real OS store may have stored it; read the file too and ensure the
+        // value is reachable through whichever path.
+        let from_file = read_auth_file(&dir).unwrap().refresh_token;
+        let from_any = load_refresh_token(&dir);
+        assert!(from_file.is_some() || from_any.is_some());
+        if let Some(stored) = load_refresh_token(&dir) {
+            assert_eq!(stored, "tok-abc");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

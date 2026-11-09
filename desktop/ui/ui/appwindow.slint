@@ -1,65 +1,144 @@
-import { VerticalBox, HorizontalBox, Button } from "std-widgets.slint";
+import { VerticalBox, HorizontalBox, Button, LineEdit, ListView } from "std-widgets.slint";
+
+export struct DeviceRecord {
+    id: string,
+    name: string,
+    meta: string,
+}
+
+component DeviceRow inherits HorizontalLayout {
+    in property <string> dev-name: "";
+    in property <string> dev-meta: "";
+    callback revoke();
+    spacing: 10px;
+    padding: 4px;
+    height: 34px;
+    Text { text: dev-name; font-weight: 600; }
+    Text { text: dev-meta; horizontal-stretch: 1; color: #6b7280; }
+    Button { text: "Отключить"; clicked => { revoke(); } }
+}
 
 export component AppWindow inherits Window {
     title: "Synchro Desktop";
-    width: 560px;
-    height: 460px;
+    width: 640px;
+    height: 560px;
 
+    // --- auth / view control ---
+    in-out property <bool> authenticated: false;
+    in-out property <bool> login-busy: false;
+    in-out property <string> login-error: "";
+    in-out property <string> server-input: "https://synchroai.ru";
+    in-out property <string> email-input: "";
+    in-out property <string> password-input: "";
+    in-out property <[DeviceRecord]> devices: [];
+
+    callback login-requested(srv: string, email: string, password: string);
+    callback refresh-devices();
+    callback launch-agent();
+    callback revoke-device(idx: int);
+    callback stop-requested();
+
+    // --- live status (main view) ---
     in-out property <string> status: "Не подключено";
-    in-out property <string> detail: "Агент не подключён к серверу";
+    in-out property <string> detail: "";
     in-out property <string> device-id: "";
     in-out property <string> tasks-text: "";
-    callback stop-requested();
+    in-out property <bool> agent-running: false;
 
     VerticalBox {
         padding: 20px;
         spacing: 14px;
 
-        Text {
-            text: "Synchro";
-            font-size: 24px;
-            font-weight: 700;
-        }
-        Text {
-            text: root.status;
-            font-size: 16px;
-            font-weight: 600;
-        }
-        Text {
-            text: root.detail;
-            wrap: word-wrap;
-            color: #6b7280;
-        }
-        Text {
-            text: root.device-id == "" ? "" : "Устройство: " + root.device-id;
-            color: #374151;
-        }
-
-        Text {
-            text: "Активные задачи:";
-            font-weight: 600;
-        }
-        Rectangle {
-            height: 120px;
-            border-radius: 8px;
-            background: #f3f4f6;
-            border-width: 1px;
-            border-color: #e5e7eb;
-            Text {
-                text: root.tasks-text == "" ? "Нет задач" : root.tasks-text;
-                wrap: word-wrap;
-                vertical-alignment: top;
-                font-family: "monospace";
-                font-size: 13px;
+        if !root.authenticated : VerticalBox {
+            spacing: 10px;
+            Text { text: "Вход в Synchro"; font-size: 24px; font-weight: 700; }
+            Text { text: "Сервер"; }
+            LineEdit {
+                text: root.server-input;
+                placeholder-text: "https://synchroai.ru";
+                edited => { root.server-input = self.text; }
+            }
+            Text { text: "Email"; }
+            LineEdit {
+                text: root.email-input;
+                placeholder-text: "you@example.com";
+                edited => { root.email-input = self.text; }
+            }
+            Text { text: "Пароль"; }
+            LineEdit {
+                text: root.password-input;
+                input-type: password;
+                edited => { root.password-input = self.text; }
+            }
+            Text { text: root.login-error; color: #b91c1c; wrap: word-wrap; }
+            HorizontalLayout {
+                Button {
+                    text: root.login-busy ? "Входим…" : "Войти";
+                    enabled: !root.login-busy;
+                    clicked => {
+                        root.login-requested(root.server-input, root.email-input, root.password-input);
+                    }
+                }
             }
         }
 
-        HorizontalBox {
-            alignment: start;
-            spacing: 10px;
-            Button {
-                text: "Стоп-кран";
-                clicked => { root.stop-requested(); }
+        if root.authenticated : VerticalBox {
+            spacing: 12px;
+
+            VerticalBox {
+                spacing: 4px;
+                Text { text: "Synchro"; font-size: 24px; font-weight: 700; }
+                HorizontalLayout {
+                    Text { text: root.status; font-size: 16px; font-weight: 600; }
+                    Text {
+                        text: root.agent-running ? "●" : "○";
+                        color: root.agent-running ? #16a34a : #9ca3af;
+                    }
+                }
+                Text { text: root.detail; color: #6b7280; wrap: word-wrap; }
+                Text { text: root.device-id == "" ? "" : "Устройство: " + root.device-id; color: #374151; }
+            }
+
+            Text { text: "Активные задачи:"; font-weight: 600; }
+            Rectangle {
+                height: 84px;
+                border-radius: 8px;
+                background: #f3f4f6;
+                border-width: 1px;
+                border-color: #e5e7eb;
+                Text {
+                    text: root.tasks-text == "" ? "Нет задач" : root.tasks-text;
+                    wrap: word-wrap;
+                    font-family: "monospace";
+                    font-size: 13px;
+                }
+            }
+
+            Text { text: "Устройства:"; font-weight: 600; }
+            Rectangle {
+                height: 140px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: #e5e7eb;
+                background: #f9fafb;
+                ListView {
+                    for d[idx] in root.devices : DeviceRow {
+                        dev-name: d.name;
+                        dev-meta: d.meta;
+                        revoke => { root.revoke-device(idx); }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                Button {
+                    text: root.agent-running ? "Агент запущен" : "Запустить агент";
+                    enabled: !root.agent-running;
+                    clicked => { root.launch-agent(); }
+                }
+                Button { text: "Обновить"; clicked => { root.refresh-devices(); } }
+                Button { text: "Стоп-кран"; enabled: root.agent-running; clicked => { root.stop-requested(); } }
             }
         }
     }

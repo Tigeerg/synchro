@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use clap::Parser;
 use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use synchro_ipc::{now_millis, Status, TaskInfo};
 use tokio::io::AsyncReadExt;
@@ -45,12 +46,18 @@ const REAP_GRACE: Duration = Duration::from_secs(3);
 #[command(name = "synchro-agent", about = "Synchro desktop agent")]
 struct Args {
     /// WebSocket URL of the Synchro server, e.g. ws://127.0.0.1:8000/api/v1/agent/ws
+    ///
+    /// Optional: when omitted the agent reads `agent-config.json` from the
+    /// state dir (written by `synchro-desktop` during login). The CLI/env value
+    /// always wins when present.
     #[arg(long, env = "SYNCHRO_AGENT_URL")]
-    server: String,
+    server: Option<String>,
 
     /// Device key issued by the server.
+    ///
+    /// Optional: when omitted the agent reads it from `agent-config.json`.
     #[arg(long, env = "SYNCHRO_DEVICE_KEY")]
-    device_key: String,
+    device_key: Option<String>,
 
     /// Human-readable device name.
     #[arg(long, env = "SYNCHRO_DEVICE_NAME", default_value = "desktop")]
@@ -185,11 +192,14 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let args = Args::parse();
     let state_dir = state_dir();
     let _ = std::fs::create_dir_all(&state_dir);
     let status_file = state_dir.join("agent-status.json");
     let stop_file = state_dir.join("agent-stop.flag");
+
+    // `--server`/`--device-key` (or env) win; otherwise fall back to the config
+    // file that `synchro-desktop` writes during login.
+    let args = resolve_endpoint(Args::parse(), &state_dir);
 
     // Autostart registration (Windows / Linux), best-effort. `auto` runs once.
     autostart::handle(&args, &state_dir);
@@ -268,6 +278,44 @@ fn state_dir() -> PathBuf {
     std::env::temp_dir().join("synchro")
 }
 
+/// Config file written by `synchro-desktop` during login.
+#[derive(Debug, Deserialize)]
+struct AgentFileConfig {
+    server_ws: String,
+    device_key: String,
+}
+
+/// Prefer `--server`/`--device-key` (or env vars), falling back to the config
+/// file. Exits with a clear message when neither is available.
+fn resolve_endpoint(mut args: Args, state_dir: &Path) -> Args {
+    if args.server.is_none() || args.device_key.is_none() {
+        let file_cfg = read_agent_config(state_dir);
+        if args.server.is_none() {
+            args.server = file_cfg.as_ref().map(|c| c.server_ws.clone());
+        }
+        if args.device_key.is_none() {
+            args.device_key = file_cfg.as_ref().map(|c| c.device_key.clone());
+        }
+    }
+    if args.server.is_none() || args.device_key.is_none() {
+        eprintln!(
+            "\nОшибка: не задан адрес сервера и/или ключ устройства.\n\
+             Укажите --server и --device-key, задайте переменные окружения\n\
+             SYNCHRO_AGENT_URL / SYNCHRO_DEVICE_KEY, либо сперва выполните вход\n\
+             в synchro-desktop — он запишет настройки в agent-config.json.\n"
+        );
+        std::process::exit(2);
+    }
+    args
+}
+
+/// Best-effort read of the agent config written by the desktop client.
+fn read_agent_config(dir: &Path) -> Option<AgentFileConfig> {
+    let path = dir.join("agent-config.json");
+    let bytes = std::fs::read(&path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 /// Update the watch feed with a new connection-level status, preserving tasks.
 async fn set_status(
     status_tx: &watch::Sender<Status>,
@@ -336,8 +384,14 @@ async fn run_session(
     let state_dir = state_dir();
     let stop_file = state_dir.join("agent-stop.flag");
 
-    info!(server = %args.server, "connecting");
-    let (socket, _response) = connect_async(&args.server).await?;
+    let server = args.server.as_deref().expect("server resolved in main");
+    let device_key = args
+        .device_key
+        .as_deref()
+        .expect("device key resolved in main");
+
+    info!(server = %server, "connecting");
+    let (socket, _response) = connect_async(server).await?;
     let (mut write, mut read) = socket.split();
 
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<OutMsg>();
@@ -386,7 +440,7 @@ async fn run_session(
     let hello = json!({
         "type": "hello",
         "protocol_version": PROTOCOL_VERSION,
-        "device_key": args.device_key,
+        "device_key": device_key,
         "name": args.name,
     });
     let _ = out_tx.send(OutMsg::Text(hello.to_string()));

@@ -114,10 +114,13 @@ pub fn disable() -> anyhow::Result<()> {
 }
 
 /// The agent's own CLI tokens (device key is an arg token, never logged).
+/// Called only after `resolve_endpoint` has guaranteed `server`/`device_key`.
 pub fn build_argv(args: &Args) -> Vec<String> {
+    let server = args.server.as_deref().unwrap_or_default();
+    let device_key = args.device_key.as_deref().unwrap_or_default();
     let mut argv = vec![
-        format!("--server={}", args.server),
-        format!("--device-key={}", args.device_key),
+        format!("--server={server}"),
+        format!("--device-key={device_key}"),
         format!("--name={}", args.name),
         format!("--root={}", args.root.display()),
         format!("--max-output-bytes={}", args.max_output_bytes),
@@ -293,8 +296,8 @@ mod tests {
 
     fn sample_args() -> Args {
         Args {
-            server: "wss://example/api/v1/agent/ws".into(),
-            device_key: "SUPERSECRET".into(),
+            server: Some("wss://example/api/v1/agent/ws".into()),
+            device_key: Some("SUPERSECRET".into()),
             name: "desktop".into(),
             root: std::path::PathBuf::from("/work"),
             allow_commands: vec!["git".into(), "python".into()],
