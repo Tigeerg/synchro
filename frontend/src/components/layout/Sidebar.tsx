@@ -197,6 +197,9 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
 
         <div className={cn('border-t border-line p-2', collapsed && 'lg:hidden')}>
           <div className="safe-bottom">
+            <p className="px-2 pb-1 text-[11px] tabular-nums text-content-muted" title="Synchro">
+              v{__APP_VERSION__}
+            </p>
             <UserMenu />
           </div>
         </div>
