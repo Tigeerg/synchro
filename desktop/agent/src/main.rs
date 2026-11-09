@@ -4,7 +4,14 @@
 //! `run` tasks safely: commands are validated against an allowlist, confined
 //! to a root working directory, run without a shell, under a time limit and
 //! with output truncation. Reconnects with exponential backoff.
+//!
+//! The agent also runs a **local IPC server** (`synchro-ipc`) so the desktop
+//! window can subscribe to live status and trigger "стоп-кран". Status is a
+//! single `tokio::sync::watch` feed shared by the connection loop, the task
+//! executor and the IPC server; a small watcher additionally persists it to a
+//! JSON file for backwards-compatible fallback.
 
+mod autostart;
 mod exec;
 
 use std::collections::VecDeque;
@@ -18,9 +25,10 @@ use anyhow::Result;
 use clap::Parser;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use synchro_ipc::{now_millis, Status, TaskInfo};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::{interval, MissedTickBehavior};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tracing::{info, warn};
@@ -52,8 +60,7 @@ struct Args {
     #[arg(long, env = "SYNCHRO_AGENT_ROOT", default_value = ".")]
     root: PathBuf,
 
-    /// Allowed executable name (bare name, no path). Repeatable; the
-    /// SYNCHRO_AGENT_ALLOW_COMMANDS env var may carry a comma-separated list.
+    /// Allowed executable name (bare name, no path). Repeatable.
     #[arg(
         long = "allow-command",
         env = "SYNCHRO_AGENT_ALLOW_COMMANDS",
@@ -70,13 +77,12 @@ struct Args {
     #[arg(long, default_value_t = DEFAULT_TIMEOUT_SECONDS)]
     default_timeout: u64,
 
-    /// Where the agent writes its status JSON (read by the desktop window).
-    #[arg(long, env = "SYNCHRO_AGENT_STATUS_FILE")]
-    status_file: Option<PathBuf>,
-
-    /// A file whose presence asks the agent to stop all tasks ("стоп-кран").
-    #[arg(long, env = "SYNCHRO_AGENT_STOP_FILE")]
-    stop_file: Option<PathBuf>,
+    /// What to do with OS autostart registration on launch.
+    ///
+    /// `auto` tries once (first run only); `on` forces enable; `off` disables;
+    /// `never` leaves it untouched.
+    #[arg(long, env = "SYNCHRO_AUTOSTART", default_value = "auto")]
+    autostart: String,
 }
 
 /// Immutable execution configuration shared by all task runs.
@@ -99,9 +105,17 @@ struct QueuedTask {
 
 /// Messages handled by the single-threaded task executor.
 enum ExecMsg {
-    Task { task: QueuedTask },
-    Cancel { id: String },
-    Finished { id: String },
+    Task {
+        task: QueuedTask,
+    },
+    Cancel {
+        id: String,
+    },
+    /// Stop every task (running and queued) — the local half of "стоп-кран".
+    CancelAll,
+    Finished {
+        id: String,
+    },
 }
 
 /// Outbound frames; kept as an enum so the forwarder can send binary Pong/Ping.
@@ -147,8 +161,18 @@ impl TaskControl {
 
 struct ActiveTask {
     id: String,
+    argv: Vec<String>,
     control: TaskControl,
 }
+
+/// The current session's channels, so the IPC stop handler can reach the running
+/// executor without owning the connection.
+#[derive(Clone)]
+struct Session {
+    exec: mpsc::UnboundedSender<ExecMsg>,
+}
+
+type SessionSlot = Arc<Mutex<Option<Session>>>;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -163,19 +187,57 @@ async fn main() -> Result<()> {
 
     let args = Args::parse();
     let state_dir = state_dir();
-    let status_file = args
-        .status_file
-        .clone()
-        .unwrap_or_else(|| state_dir.join("agent-status.json"));
-    let stop_file = args
-        .stop_file
-        .clone()
-        .unwrap_or_else(|| state_dir.join("agent-stop.flag"));
     let _ = std::fs::create_dir_all(&state_dir);
-    let mut backoff = Duration::from_secs(1);
+    let status_file = state_dir.join("agent-status.json");
+    let stop_file = state_dir.join("agent-stop.flag");
 
+    // Autostart registration (Windows / Linux), best-effort. `auto` runs once.
+    autostart::handle(&args, &state_dir);
+
+    // Single source of truth for the live status the window sees.
+    let (status_tx, status_rx) = watch::channel(Status::new());
+    let session_slot: SessionSlot = Arc::new(Mutex::new(None));
+
+    // IPC server: subscribe windows get status updates; "stop_all" -> stop_tx.
+    let ipc_dir = state_dir.clone();
+    let (stop_tx, stop_rx) = mpsc::unbounded_channel::<()>();
+    tokio::spawn(async move {
+        if let Err(error) = synchro_ipc::server::serve(&ipc_dir, status_rx, stop_tx).await {
+            warn!(%error, "IPC server stopped");
+        }
+    });
+
+    // Stop handler: reacts to "стоп-кран" from the window at any time.
+    {
+        let session_slot = Arc::clone(&session_slot);
+        let status_tx = status_tx.clone();
+        let stop_file = stop_file.clone();
+        let state_dir = state_dir.clone();
+        tokio::spawn(async move {
+            let mut stop_rx = stop_rx;
+            while let Some(()) = stop_rx.recv().await {
+                apply_stop(&session_slot, &status_tx, &state_dir, &stop_file);
+            }
+        });
+    }
+
+    // File watcher: persist status JSON for any still-file-based consumers.
+    {
+        let status_file = status_file.clone();
+        let mut status_rx = status_tx.subscribe();
+        tokio::spawn(async move {
+            while status_rx.changed().await.is_ok() {
+                let status = status_rx.borrow_and_update().clone();
+                write_status_file(&status_file, &status);
+            }
+        });
+    }
+
+    set_status(&status_tx, "unknown", "Агент запускается", None).await;
+
+    let mut backoff = Duration::from_secs(1);
     loop {
-        match run_session(&args, &status_file, &stop_file).await {
+        match run_session(&args, &status_tx, &session_slot).await {
             Ok(()) => {
                 info!("connection closed by server; reconnecting");
                 backoff = Duration::from_secs(1);
@@ -184,7 +246,13 @@ async fn main() -> Result<()> {
                 warn!(%error, "connection failed; retrying");
             }
         }
-        write_status(&status_file, "disconnected", "Нет соединения с сервером");
+        set_status(
+            &status_tx,
+            "disconnected",
+            "Нет соединения с сервером",
+            None,
+        )
+        .await;
         tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(MAX_BACKOFF);
     }
@@ -200,23 +268,74 @@ fn state_dir() -> PathBuf {
     std::env::temp_dir().join("synchro")
 }
 
-fn write_status(path: &Path, state: &str, detail: &str) {
-    let payload = json!({
-        "state": state,
-        "detail": detail,
-        "updated_at": now_millis(),
-        "protocol_version": PROTOCOL_VERSION,
-    });
-    if let Err(error) = std::fs::write(path, payload.to_string()) {
+/// Update the watch feed with a new connection-level status, preserving tasks.
+async fn set_status(
+    status_tx: &watch::Sender<Status>,
+    state: &str,
+    detail: &str,
+    device_id: Option<String>,
+) {
+    let mut st = status_tx.subscribe().borrow().clone();
+    st.state = state.to_string();
+    st.detail = detail.to_string();
+    if let Some(id) = device_id {
+        st.device_id = Some(id);
+    }
+    st.updated_at = now_millis();
+    let _ = status_tx.send(st);
+}
+
+/// Write the JSON status file (kept for fallback readers).
+fn write_status_file(path: &Path, status: &Status) {
+    if let Err(error) = std::fs::write(
+        path,
+        json!({
+            "state": status.state,
+            "detail": status.detail,
+            "device_id": status.device_id,
+            "tasks": status.tasks,
+            "updated_at": status.updated_at,
+            "protocol_version": PROTOCOL_VERSION,
+        })
+        .to_string(),
+    ) {
         warn!(%error, "failed to write agent status");
     }
+}
+
+/// The local half of "стоп-кран": mark stopped, drop a flag, cancel all tasks.
+fn apply_stop(
+    session_slot: &SessionSlot,
+    status_tx: &watch::Sender<Status>,
+    state_dir: &Path,
+    stop_file: &Path,
+) {
+    let _ = std::fs::write(stop_file, b"stop");
+    if let Some(session) = session_slot.lock().unwrap().as_ref() {
+        let _ = session.exec.send(ExecMsg::CancelAll);
+    }
+    info!("stop requested over IPC; cancelling all tasks");
+    let _ = state_dir;
+    // Schedule the status update; state_file persisted by the watcher.
+    let mut st = status_tx.subscribe().borrow().clone();
+    st.state = "stopped".to_string();
+    st.detail = "Все задачи остановлены (стоп-кран)".to_string();
+    st.updated_at = now_millis();
+    let _ = status_tx.send(st);
 }
 
 fn stop_requested(path: &Path) -> bool {
     path.exists()
 }
 
-async fn run_session(args: &Args, status_file: &Path, stop_file: &Path) -> Result<()> {
+async fn run_session(
+    args: &Args,
+    status_tx: &watch::Sender<Status>,
+    session_slot: &SessionSlot,
+) -> Result<()> {
+    let state_dir = state_dir();
+    let stop_file = state_dir.join("agent-stop.flag");
+
     info!(server = %args.server, "connecting");
     let (socket, _response) = connect_async(&args.server).await?;
     let (mut write, mut read) = socket.split();
@@ -247,11 +366,20 @@ async fn run_session(args: &Args, status_file: &Path, stop_file: &Path) -> Resul
         max_output: args.max_output_bytes,
         default_timeout: args.default_timeout.clamp(1, MAX_TIMEOUT_SECONDS),
     };
+
+    // Publish the exec channel so the IPC stop handler can cancel everything.
+    *session_slot.lock().unwrap() = Some(Session {
+        exec: exec_tx.clone(),
+    });
+
+    let executor_status_rx = status_tx.subscribe();
     let executor = tokio::spawn(executor_loop(
         exec_rx,
         exec_tx.clone(),
         out_tx.clone(),
         cfg.clone(),
+        status_tx.clone(),
+        executor_status_rx,
     ));
     std::mem::drop(executor);
 
@@ -262,7 +390,7 @@ async fn run_session(args: &Args, status_file: &Path, stop_file: &Path) -> Resul
         "name": args.name,
     });
     let _ = out_tx.send(OutMsg::Text(hello.to_string()));
-    write_status(status_file, "connected", "Подключено к серверу");
+    set_status(status_tx, "connected", "Подключено к серверу", None).await;
     info!("hello sent");
 
     let mut ticker = interval(PING_INTERVAL);
@@ -273,9 +401,11 @@ async fn run_session(args: &Args, status_file: &Path, stop_file: &Path) -> Resul
     loop {
         tokio::select! {
             _ = stop_ticker.tick() => {
-                if stop_requested(stop_file) {
-                    let _ = std::fs::remove_file(stop_file);
-                    write_status(status_file, "stopped", "Все задачи остановлены (стоп-кран)");
+                if stop_requested(&stop_file) {
+                    let _ = std::fs::remove_file(&stop_file);
+                    // Legacy file stop: also cancel the running executor.
+                    let _ = exec_tx.send(ExecMsg::CancelAll);
+                    set_status(status_tx, "stopped", "Все задачи остановлены (стоп-кран)", None).await;
                     info!("stop flag detected; stopping tasks");
                 }
             }
@@ -288,7 +418,7 @@ async fn run_session(args: &Args, status_file: &Path, stop_file: &Path) -> Resul
                 let frame = frame?;
                 match frame {
                     Message::Text(text) => {
-                        if handle_inbound(&text, &out_tx, &exec_tx, &cfg).await? {
+                        if handle_inbound(&text, &out_tx, &exec_tx, &cfg, status_tx).await? {
                             return Ok(());
                         }
                     }
@@ -311,6 +441,7 @@ async fn handle_inbound(
     out: &mpsc::UnboundedSender<OutMsg>,
     exec: &mpsc::UnboundedSender<ExecMsg>,
     cfg: &ExecConfig,
+    status_tx: &watch::Sender<Status>,
 ) -> Result<bool> {
     let value: Value = match serde_json::from_str(text) {
         Ok(value) => value,
@@ -324,6 +455,22 @@ async fn handle_inbound(
         Some("ping") => {
             let pong = json!({"type": "pong", "ts": now_millis()});
             let _ = out.send(OutMsg::Text(pong.to_string()));
+        }
+        // hello_ok only carries the device id; status update for the window.
+        Some("hello_ok") => {
+            let device_id = value
+                .get("device_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            info!(device_id = %device_id, "registered with server");
+            set_status(
+                status_tx,
+                "connected",
+                "Подключено к серверу",
+                Some(device_id),
+            )
+            .await;
         }
         Some("task") => {
             let id = value
@@ -392,6 +539,8 @@ async fn executor_loop(
     notify: mpsc::UnboundedSender<ExecMsg>,
     out: mpsc::UnboundedSender<OutMsg>,
     cfg: ExecConfig,
+    status_tx: watch::Sender<Status>,
+    status_rx: watch::Receiver<Status>,
 ) {
     let mut active: Option<ActiveTask> = None;
     let mut queue: VecDeque<QueuedTask> = VecDeque::new();
@@ -405,6 +554,7 @@ async fn executor_loop(
                     info!(task = %task.id, "queued task");
                     queue.push_back(task);
                 }
+                publish_tasks(&status_tx, &status_rx, &active, &queue);
             }
             ExecMsg::Cancel { id } => {
                 let active_matched = active.as_ref().is_some_and(|a| a.id == id);
@@ -419,6 +569,17 @@ async fn executor_loop(
                     queue.retain(|t| t.id != id);
                     send_task_result(&out, &id, "cancelled", None, None, Some("cancelled"));
                 }
+                publish_tasks(&status_tx, &status_rx, &active, &queue);
+            }
+            ExecMsg::CancelAll => {
+                info!("стоп-кран: cancelling all tasks");
+                if let Some(a) = active.as_ref() {
+                    a.control.kill();
+                }
+                for task in queue.drain(..) {
+                    send_task_result(&out, &task.id, "cancelled", None, None, Some("cancelled"));
+                }
+                publish_tasks(&status_tx, &status_rx, &active, &queue);
             }
             ExecMsg::Finished { id } => {
                 if active.as_ref().is_some_and(|a| a.id == id) {
@@ -427,9 +588,36 @@ async fn executor_loop(
                         active = Some(spawn_active(next, notify.clone(), out.clone(), cfg.clone()));
                     }
                 }
+                publish_tasks(&status_tx, &status_rx, &active, &queue);
             }
         }
     }
+}
+
+/// Reflect the current active+queued task set into the status feed.
+fn publish_tasks(
+    status_tx: &watch::Sender<Status>,
+    status_rx: &watch::Receiver<Status>,
+    active: &Option<ActiveTask>,
+    queue: &VecDeque<QueuedTask>,
+) {
+    let mut tasks: Vec<TaskInfo> = Vec::with_capacity(queue.len() + usize::from(active.is_some()));
+    if let Some(a) = active.as_ref() {
+        tasks.push(TaskInfo {
+            id: a.id.clone(),
+            argv: a.argv.clone(),
+        });
+    }
+    for task in queue {
+        tasks.push(TaskInfo {
+            id: task.id.clone(),
+            argv: task.argv.clone(),
+        });
+    }
+    let mut st = status_rx.borrow().clone();
+    st.tasks = tasks;
+    st.updated_at = now_millis();
+    let _ = status_tx.send(st);
 }
 
 fn spawn_active(
@@ -441,10 +629,11 @@ fn spawn_active(
     let control = TaskControl::new();
     let run_control = control.clone();
     let id = task.id.clone();
+    let argv = task.argv.clone();
     tokio::spawn(async move {
         run_task(&task, notify, out, run_control, cfg).await;
     });
-    ActiveTask { id, control }
+    ActiveTask { id, argv, control }
 }
 
 async fn run_task(
@@ -648,9 +837,60 @@ fn send_task_result(
     let _ = out.send(OutMsg::Text(result.to_string()));
 }
 
-fn now_millis() -> u128 {
+/// Simple seconds-since-epoch helper used by tests.
+#[cfg(test)]
+fn epoch_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
+        .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn epoch_secs_is_monotonic() {
+        let a = epoch_secs();
+        let b = epoch_secs();
+        assert!(b >= a);
+    }
+
+    #[test]
+    fn publish_tasks_snapshot_matches_active_queue() {
+        let (tx, rx) = watch::channel(Status::new());
+        let active = Some(ActiveTask {
+            id: "a".into(),
+            argv: vec!["git".into(), "status".into()],
+            control: TaskControl::new(),
+        });
+        let queue: VecDeque<QueuedTask> = vec![QueuedTask {
+            id: "b".into(),
+            argv: vec!["python".into(), "-V".into()],
+            cwd: PathBuf::from("."),
+            timeout: 60,
+        }]
+        .into_iter()
+        .collect();
+        publish_tasks(&tx, &rx, &active, &queue);
+        let st = rx.borrow().clone();
+        assert_eq!(st.tasks.len(), 2);
+        assert_eq!(st.tasks[0].id, "a");
+        assert_eq!(st.tasks[1].id, "b");
+        // Existing fields are preserved, not clobbered.
+        tx.send(Status {
+            state: "connected".into(),
+            detail: "x".into(),
+            device_id: Some("d".into()),
+            tasks: vec![],
+            updated_at: 1,
+        })
+        .unwrap();
+        publish_tasks(&tx, &rx, &active, &queue);
+        let st = rx.borrow().clone();
+        assert_eq!(st.state, "connected");
+        assert_eq!(st.device_id.as_deref(), Some("d"));
+        assert!(!st.tasks.is_empty());
+    }
 }

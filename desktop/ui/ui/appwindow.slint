@@ -2,11 +2,13 @@ import { VerticalBox, HorizontalBox, Button } from "std-widgets.slint";
 
 export component AppWindow inherits Window {
     title: "Synchro Desktop";
-    width: 520px;
-    height: 360px;
+    width: 560px;
+    height: 460px;
 
     in-out property <string> status: "Не подключено";
     in-out property <string> detail: "Агент не подключён к серверу";
+    in-out property <string> device-id: "";
+    in-out property <string> tasks-text: "";
     callback stop-requested();
 
     VerticalBox {
@@ -21,12 +23,37 @@ export component AppWindow inherits Window {
         Text {
             text: root.status;
             font-size: 16px;
+            font-weight: 600;
         }
         Text {
             text: root.detail;
             wrap: word-wrap;
             color: #6b7280;
         }
+        Text {
+            text: root.device-id == "" ? "" : "Устройство: " + root.device-id;
+            color: #374151;
+        }
+
+        Text {
+            text: "Активные задачи:";
+            font-weight: 600;
+        }
+        Rectangle {
+            height: 120px;
+            border-radius: 8px;
+            background: #f3f4f6;
+            border-width: 1px;
+            border-color: #e5e7eb;
+            Text {
+                text: root.tasks-text == "" ? "Нет задач" : root.tasks-text;
+                wrap: word-wrap;
+                vertical-alignment: top;
+                font-family: "monospace";
+                font-size: 13px;
+            }
+        }
+
         HorizontalBox {
             alignment: start;
             spacing: 10px;
