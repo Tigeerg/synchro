@@ -7,6 +7,7 @@ import type {
   Model,
   Preset,
   ProviderProfile,
+  SpeechVoice,
   UpdateConversationRequest,
 } from '../../api/types'
 import { cn } from '../../lib/cn'
@@ -56,6 +57,13 @@ interface ChatSettingsModalProps {
   onToggleSpeech?: () => void
   voices?: SpeechSynthesisVoice[]
   voiceLanguage?: SupportedLanguage
+  /** Server-side neural voices when the server voice engine is selected. */
+  serverVoices?: SpeechVoice[]
+  serverVoicesLoading?: boolean
+  /** Speak a short phrase to test the selected voice (server or browser). */
+  onTestSpeech?: (text: string) => void
+  /** Transient fallback/error notice shown near the voice controls. */
+  noticeKey?: string | null
 }
 
 const FLOW_STYLES: Array<{ value: ConversationStyle; key: string }> = [
@@ -87,6 +95,10 @@ export function ChatSettingsModal({
   onToggleSpeech = () => undefined,
   voices = [],
   voiceLanguage = 'ru',
+  serverVoices = [],
+  serverVoicesLoading = false,
+  onTestSpeech = () => undefined,
+  noticeKey = null,
 }: ChatSettingsModalProps): JSX.Element {
   const { t } = useTranslation()
   const [compressing, setCompressing] = useState(false)
@@ -110,6 +122,18 @@ export function ChatSettingsModal({
 
   function selectVoice(voiceURI: string): void {
     const next = { ...voiceSettings, voiceURI: voiceURI || null }
+    setVoiceSettings(next)
+    writeVoiceSettings(next)
+  }
+
+  function selectServerVoice(id: string): void {
+    const next = { ...voiceSettings, serverVoice: id }
+    setVoiceSettings(next)
+    writeVoiceSettings(next)
+  }
+
+  function selectEngine(engine: VoiceSettings['engine']): void {
+    const next = { ...voiceSettings, engine }
     setVoiceSettings(next)
     writeVoiceSettings(next)
   }
@@ -386,29 +410,98 @@ export function ChatSettingsModal({
 
                 <div>
                   <label
-                    htmlFor="flow-voice-select"
+                    htmlFor="flow-voice-engine"
                     className="block text-xs font-medium text-content-muted"
                   >
-                    {t('flow.voiceSelect')}
+                    {t('settings.voiceEngine')}
                   </label>
                   <select
-                    id="flow-voice-select"
-                    value={selectedVoiceURI}
-                    disabled={!speechSupported || languageVoices.length === 0}
-                    onChange={(event) => selectVoice(event.target.value)}
+                    id="flow-voice-engine"
+                    value={voiceSettings.engine}
+                    onChange={(event) =>
+                      selectEngine(event.target.value === 'server' ? 'server' : 'browser')
+                    }
                     className="mt-1.5 w-full appearance-none rounded-lg border border-line bg-surface-muted px-2.5 py-2 text-sm text-content transition-colors focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
                   >
-                    <option value="">{t('flow.voiceDefault')}</option>
-                    {languageVoices.map((voice) => (
-                      <option key={voice.voiceURI} value={voice.voiceURI}>
-                        {voice.name} ({voice.lang})
-                      </option>
-                    ))}
+                    <option value="browser">{t('settings.voiceEngineBrowser')}</option>
+                    <option value="server">{t('settings.voiceEngineServer')}</option>
                   </select>
-                  {!speechSupported ? (
-                    <p className="mt-1.5 text-[11px] text-content-muted">
-                      {t('flow.voice.unsupported')}
-                    </p>
+                </div>
+
+                {voiceSettings.engine === 'browser' ? (
+                  <div>
+                    <label
+                      htmlFor="flow-voice-select"
+                      className="block text-xs font-medium text-content-muted"
+                    >
+                      {t('flow.voiceSelect')}
+                    </label>
+                    <select
+                      id="flow-voice-select"
+                      value={selectedVoiceURI}
+                      disabled={!speechSupported || languageVoices.length === 0}
+                      onChange={(event) => selectVoice(event.target.value)}
+                      className="mt-1.5 w-full appearance-none rounded-lg border border-line bg-surface-muted px-2.5 py-2 text-sm text-content transition-colors focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
+                    >
+                      <option value="">{t('flow.voiceDefault')}</option>
+                      {languageVoices.map((voice) => (
+                        <option key={voice.voiceURI} value={voice.voiceURI}>
+                          {voice.name} ({voice.lang})
+                        </option>
+                      ))}
+                    </select>
+                    {!speechSupported ? (
+                      <p className="mt-1.5 text-[11px] text-content-muted">
+                        {t('flow.voice.unsupported')}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div>
+                    <label
+                      htmlFor="flow-server-voice"
+                      className="block text-xs font-medium text-content-muted"
+                    >
+                      {t('settings.serverVoice')}
+                    </label>
+                    <select
+                      id="flow-server-voice"
+                      value={voiceSettings.serverVoice}
+                      disabled={serverVoicesLoading || serverVoices.length === 0}
+                      onChange={(event) => selectServerVoice(event.target.value)}
+                      className="mt-1.5 w-full appearance-none rounded-lg border border-line bg-surface-muted px-2.5 py-2 text-sm text-content transition-colors focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
+                    >
+                      <option value="">{t('settings.serverVoiceAuto')}</option>
+                      {serverVoices.map((serverVoice) => (
+                        <option key={serverVoice.id} value={serverVoice.id}>
+                          {serverVoice.label}
+                        </option>
+                      ))}
+                    </select>
+                    {serverVoicesLoading ? (
+                      <p className="mt-1.5 text-[11px] text-content-muted">
+                        {t('settings.serverVoiceLoading')}
+                      </p>
+                    ) : serverVoices.length === 0 ? (
+                      <p className="mt-1.5 text-[11px] text-content-muted">
+                        {t('settings.serverVoiceEmpty')}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onTestSpeech(t('settings.voiceSample'))}
+                  >
+                    {t('settings.serverVoiceTest')}
+                  </Button>
+                  {noticeKey ? (
+                    <span role="status" className="text-[11px] text-content-muted">
+                      {t(noticeKey)}
+                    </span>
                   ) : null}
                 </div>
               </div>

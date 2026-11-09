@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Message } from '../api/types'
+import type { Message, SpeechVoice } from '../api/types'
 import type { SupportedLanguage } from '../i18n/language'
 import { MAX_MESSAGE_LENGTH } from '../lib/constants'
 import { speechLocale, transcriptWithPrefix } from '../lib/speech'
+import type { VoiceEngine } from '../lib/voiceSettings'
 import { useSpeechRecognition } from './useSpeechRecognition'
 import { useSpeechSynthesis } from './useSpeechSynthesis'
 
@@ -27,6 +28,14 @@ export interface FlowVoiceState {
   stopSpeaking: () => void
   /** Voices available for the active language, for the voice picker. */
   voices: SpeechSynthesisVoice[]
+  /** Server-side neural voices for the voice picker when the server engine is selected. */
+  serverVoices: SpeechVoice[]
+  serverVoicesLoading: boolean
+  engine: VoiceEngine
+  /** Speak an arbitrary phrase (used to test the selected voice). */
+  speak: (text: string) => void
+  noticeKey: string | null
+  clearNotice: () => void
 }
 
 export function useFlowVoice({
@@ -122,5 +131,11 @@ export function useFlowVoice({
     toggleSpeech,
     stopSpeaking: synthesis.stop,
     voices: synthesis.voices,
+    serverVoices: synthesis.serverVoices,
+    serverVoicesLoading: synthesis.serverVoicesLoading,
+    engine: synthesis.engine,
+    speak: synthesis.speak,
+    noticeKey: synthesis.noticeKey,
+    clearNotice: synthesis.clearNotice,
   }
 }

@@ -9,8 +9,9 @@ WORKDIR /app
 
 # Legacy Office converters: antiword (.doc) and catdoc (.xls/.ppt). They run as
 # short-lived subprocesses with the extractor's rlimits; the app image stays slim.
+# espeak-ng provides espeak-ng-data used by the Piper TTS binary at runtime.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends antiword catdoc \
+    && apt-get install -y --no-install-recommends antiword catdoc ca-certificates curl espeak-ng \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --gid 10001 appuser \
@@ -20,6 +21,24 @@ RUN groupadd --gid 10001 appuser \
 # unprivileged app user can write uploaded project files.
 RUN mkdir -p /data/workspace \
     && chown -R appuser:appuser /data/workspace
+
+# Piper TTS: the Linux x86_64 release plus the Russian Dmitri medium voice are
+# fetched during the build so the runtime needs no network and no Python
+# dependencies (piper is invoked as a subprocess). Downloads retry on transient
+# failures; a missing/non-executable binary fails the build loudly.
+RUN set -eux \
+    && mkdir -p /opt/piper/voices \
+    && curl -L --retry 5 --retry-delay 5 -o /tmp/piper.tar.gz \
+         https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_linux_x86_64.tar.gz \
+    && tar -xzf /tmp/piper.tar.gz -C /opt/piper --strip-components=1 \
+    && rm /tmp/piper.tar.gz \
+    && curl -L --retry 5 --retry-delay 5 -o /opt/piper/voices/ru_RU-dmitri-medium.onnx \
+         "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx?download=true" \
+    && curl -L --retry 5 --retry-delay 5 -o /opt/piper/voices/ru_RU-dmitri-medium.onnx.json \
+         "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json?download=true" \
+    && test -x /opt/piper/piper \
+    && /opt/piper/piper --help >/dev/null \
+    && chmod -R a+rX /opt/piper
 
 COPY pyproject.toml ./
 COPY app ./app

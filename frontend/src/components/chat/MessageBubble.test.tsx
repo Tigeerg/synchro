@@ -5,6 +5,28 @@ import type { Message } from '../../api/types'
 import i18n from '../../i18n'
 import { MessageBubble } from './MessageBubble'
 
+const speechMocks = vi.hoisted(() => ({
+  speak: vi.fn(),
+  stop: vi.fn(),
+  speaking: false,
+}))
+
+vi.mock('../../hooks/useSpeechSynthesis', () => ({
+  useSpeechSynthesis: () => ({
+    supported: true,
+    speaking: speechMocks.speaking,
+    voices: [],
+    activeVoiceName: null,
+    speak: speechMocks.speak,
+    stop: speechMocks.stop,
+    engine: 'browser',
+    serverVoices: [],
+    serverVoicesLoading: false,
+    noticeKey: null,
+    clearNotice: vi.fn(),
+  }),
+}))
+
 function message(overrides: Partial<Message> = {}): Message {
   return {
     id: 'm-1',
@@ -114,5 +136,43 @@ describe('MessageBubble message attachments', () => {
       <MessageBubble message={message({ role: 'user' })} pending attachments={files} />,
     )
     expect(queryByLabelText('Files sent with the message')).toBeNull()
+  })
+})
+
+describe('MessageBubble speak action', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+    speechMocks.speak.mockClear()
+    speechMocks.stop.mockClear()
+    speechMocks.speaking = false
+  })
+
+  it('shows no speak button on a user message', () => {
+    const { queryByRole } = render(<MessageBubble message={message()} />)
+    expect(queryByRole('button', { name: 'Speak' })).toBeNull()
+  })
+
+  it('shows no speak button on a pending assistant message', () => {
+    const { queryByRole } = render(
+      <MessageBubble message={message({ role: 'assistant' })} pending />,
+    )
+    expect(queryByRole('button', { name: 'Speak' })).toBeNull()
+  })
+
+  it('speaks an assistant message when the speak button is clicked', () => {
+    const { getByRole } = render(
+      <MessageBubble message={message({ role: 'assistant', content: 'Hi there' })} />,
+    )
+    fireEvent.click(getByRole('button', { name: 'Speak' }))
+    expect(speechMocks.speak).toHaveBeenCalledWith('Hi there')
+  })
+
+  it('stops playback when the speaking button is clicked again', () => {
+    speechMocks.speaking = true
+    const { getByRole } = render(
+      <MessageBubble message={message({ role: 'assistant', content: 'Hi' })} />,
+    )
+    fireEvent.click(getByRole('button', { name: 'Stop speaking' }))
+    expect(speechMocks.stop).toHaveBeenCalledTimes(1)
   })
 })

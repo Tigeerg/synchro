@@ -786,3 +786,13 @@ export interface ImportReport {
   /** Human-readable reasons for items that were skipped, e.g. an oversized file. */
   skipped: string[]
 }
+
+/** A server-side neural (Piper) voice available for TTS. */
+export interface SpeechVoice {
+  id: string
+  label: string
+}
+
+export interface SpeechVoiceList {
+  items: SpeechVoice[]
+}

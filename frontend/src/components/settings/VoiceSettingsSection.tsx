@@ -70,33 +70,87 @@ export function VoiceSettingsSection(): JSX.Element {
         <div className="mt-4 space-y-4">
           <div>
             <label
-              htmlFor="voice-select"
+              htmlFor="voice-engine"
               className="text-xs font-medium text-content-muted"
             >
-              {t('settings.voiceLabel')}
+              {t('settings.voiceEngine')}
             </label>
             <select
-              id="voice-select"
-              value={selectedVoiceURI}
-              disabled={languageVoices.length === 0}
-              onChange={(event) => update({ voiceURI: event.target.value || null })}
-              className="mt-1.5 w-full rounded-xl border border-line bg-app/70 px-3 py-2 text-sm text-content outline-none transition-colors focus:border-accent/40 focus:ring-2 focus:ring-accent/30 disabled:opacity-60"
+              id="voice-engine"
+              value={settings.engine}
+              onChange={(event) =>
+                update({ engine: event.target.value === 'server' ? 'server' : 'browser' })
+              }
+              className="mt-1.5 w-full rounded-xl border border-line bg-app/70 px-3 py-2 text-sm text-content outline-none transition-colors focus:border-accent/40 focus:ring-2 focus:ring-accent/30"
             >
-              <option value="">{t('settings.voiceAuto')}</option>
-              {languageVoices.map((voice) => (
-                <option key={voice.voiceURI} value={voice.voiceURI}>
-                  {voice.name} ({voice.lang})
-                </option>
-              ))}
+              <option value="browser">{t('settings.voiceEngineBrowser')}</option>
+              <option value="server">{t('settings.voiceEngineServer')}</option>
             </select>
-            <p className="mt-1.5 text-[11px] text-content-muted">
-              {languageVoices.length === 0
-                ? t('settings.voiceNoVoices')
-                : automaticVoice
-                  ? t('settings.voiceActive', { name: automaticVoice.name })
-                  : null}
-            </p>
           </div>
+
+          {settings.engine === 'server' ? (
+            <div>
+              <label
+                htmlFor="server-voice-select"
+                className="text-xs font-medium text-content-muted"
+              >
+                {t('settings.serverVoice')}
+              </label>
+              <select
+                id="server-voice-select"
+                value={settings.serverVoice}
+                disabled={synthesis.serverVoicesLoading || synthesis.serverVoices.length === 0}
+                onChange={(event) => update({ serverVoice: event.target.value })}
+                className="mt-1.5 w-full rounded-xl border border-line bg-app/70 px-3 py-2 text-sm text-content outline-none transition-colors focus:border-accent/40 focus:ring-2 focus:ring-accent/30 disabled:opacity-60"
+              >
+                <option value="">{t('settings.serverVoiceAuto')}</option>
+                {synthesis.serverVoices.map((serverVoice) => (
+                  <option key={serverVoice.id} value={serverVoice.id}>
+                    {serverVoice.label}
+                  </option>
+                ))}
+              </select>
+              {synthesis.serverVoicesLoading ? (
+                <p className="mt-1.5 text-[11px] text-content-muted">
+                  {t('settings.serverVoiceLoading')}
+                </p>
+              ) : synthesis.serverVoices.length === 0 ? (
+                <p className="mt-1.5 text-[11px] text-content-muted">
+                  {t('settings.serverVoiceEmpty')}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <div>
+              <label
+                htmlFor="voice-select"
+                className="text-xs font-medium text-content-muted"
+              >
+                {t('settings.voiceLabel')}
+              </label>
+              <select
+                id="voice-select"
+                value={selectedVoiceURI}
+                disabled={languageVoices.length === 0}
+                onChange={(event) => update({ voiceURI: event.target.value || null })}
+                className="mt-1.5 w-full rounded-xl border border-line bg-app/70 px-3 py-2 text-sm text-content outline-none transition-colors focus:border-accent/40 focus:ring-2 focus:ring-accent/30 disabled:opacity-60"
+              >
+                <option value="">{t('settings.voiceAuto')}</option>
+                {languageVoices.map((voice) => (
+                  <option key={voice.voiceURI} value={voice.voiceURI}>
+                    {voice.name} ({voice.lang})
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-[11px] text-content-muted">
+                {languageVoices.length === 0
+                  ? t('settings.voiceNoVoices')
+                  : automaticVoice
+                    ? t('settings.voiceActive', { name: automaticVoice.name })
+                    : null}
+              </p>
+            </div>
+          )}
 
           <label className="block">
             <span className="flex items-center justify-between text-xs font-medium text-content-muted">
@@ -149,6 +203,11 @@ export function VoiceSettingsSection(): JSX.Element {
               {synthesis.speaking ? t('settings.voiceStop') : t('settings.voiceTest')}
             </Button>
             <span className="text-[11px] text-content-muted">{t('settings.voiceHint')}</span>
+            {synthesis.noticeKey ? (
+              <span role="status" className="w-full text-[11px] text-amber-100">
+                {t(synthesis.noticeKey)}
+              </span>
+            ) : null}
           </div>
         </div>
       )}

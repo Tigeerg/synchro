@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.47.0"
+    version: str = "0.48.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -146,6 +146,16 @@ class Settings(BaseSettings):
     # Account export/import (Step 2.9). import_max_bytes caps the size of the
     # uploaded .synchro archive; larger uploads are rejected with 413.
     import_max_bytes: int = 500 * 1024 * 1024  # 500 MB
+
+    # Server-side Piper speech synthesis (Russian). Piper runs as a subprocess
+    # with an ONNX voice shipped in the image, so there are no Python deps and
+    # no external TTS network calls at runtime.
+    tts_enabled: bool = True
+    tts_max_chars: int = 2000
+    tts_timeout_seconds: float = 30.0
+    tts_piper_path: str = "/opt/piper/piper"
+    tts_voices_dir: str = "/opt/piper/voices"
+    tts_default_voice: str = "ru_RU-dmitri-medium"
 
     @field_validator("cors_origins", mode="before")
     @classmethod

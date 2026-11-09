@@ -14,6 +14,10 @@ vi.mock('../../api/endpoints', () => ({
     messages: vi.fn(),
     merge: vi.fn(),
   },
+  speechApi: {
+    voices: vi.fn(async () => ({ items: [] })),
+    tts: vi.fn(async () => new Blob(['audio'], { type: 'audio/wav' })),
+  },
 }))
 
 const branch: BranchRead = {

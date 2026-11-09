@@ -51,6 +51,7 @@ import type {
   QuotaUpdate,
   RegisterRequest,
   SkillList,
+  SpeechVoiceList,
   SupportedLocale,
   Tag,
   TagList,
@@ -490,6 +491,26 @@ export const tagsApi = {
 export const usageApi = {
   summary(signal?: AbortSignal): Promise<UsageSummary> {
     return request<UsageSummary>('/usage/summary', signalInit(signal))
+  },
+}
+
+export const speechApi = {
+  /** List the server-side neural (Piper) voices for TTS. */
+  voices(signal?: AbortSignal): Promise<SpeechVoiceList> {
+    return request<SpeechVoiceList>('/speech/voices', signalInit(signal))
+  },
+
+  /** Synthesize `text` with the given (optional) server voice; returns a WAV Blob. */
+  async tts(text: string, voice?: string): Promise<Blob> {
+    const response = await authFetch('/speech/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice }),
+    })
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return await response.blob()
   },
 }
 

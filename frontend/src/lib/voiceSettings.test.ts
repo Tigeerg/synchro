@@ -29,19 +29,54 @@ describe('voice settings', () => {
       voiceURI: null,
       rate: MAX_VOICE_RATE,
       pitch: 0.5,
+      engine: 'browser',
+      serverVoice: '',
     })
     expect(normalizeVoiceSettings({ rate: 9, pitch: 0.1 }).rate).toBe(MAX_VOICE_RATE)
     expect(normalizeVoiceSettings({ rate: 0.1 }).rate).toBe(MIN_VOICE_RATE)
   })
 
-  it('round-trips settings through storage', () => {
+  it('round-trips settings through storage including engine and server voice', () => {
     const store = new Map<string, string>()
     const storage = {
       getItem: (key: string) => store.get(key) ?? null,
       setItem: (key: string, value: string) => store.set(key, value),
     }
-    writeVoiceSettings({ voiceURI: 'ru-1', rate: 1.1, pitch: 0.9 }, storage)
-    expect(readVoiceSettings(storage)).toEqual({ voiceURI: 'ru-1', rate: 1.1, pitch: 0.9 })
+    writeVoiceSettings(
+      { voiceURI: 'ru-1', rate: 1.1, pitch: 0.9, engine: 'server', serverVoice: 'sv-1' },
+      storage,
+    )
+    expect(readVoiceSettings(storage)).toEqual({
+      voiceURI: 'ru-1',
+      rate: 1.1,
+      pitch: 0.9,
+      engine: 'server',
+      serverVoice: 'sv-1',
+    })
+  })
+
+  it('migrates legacy settings that lack the engine fields', () => {
+    const store = new Map<string, string>([
+      ['synchro.voice.settings', JSON.stringify({ voiceURI: 'ru-1', rate: 1.1, pitch: 0.9 })],
+    ])
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    }
+    expect(readVoiceSettings(storage)).toEqual({
+      voiceURI: 'ru-1',
+      rate: 1.1,
+      pitch: 0.9,
+      engine: 'browser',
+      serverVoice: '',
+    })
+  })
+
+  it('keeps a stored server voice but defaults to the browser engine by default', () => {
+    expect(normalizeVoiceSettings({ serverVoice: 'sv-2' })).toEqual({
+      ...DEFAULT_VOICE_SETTINGS,
+      serverVoice: 'sv-2',
+    })
   })
 
   it('returns defaults when storage is empty or broken', () => {

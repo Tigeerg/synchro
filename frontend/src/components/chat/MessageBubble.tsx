@@ -3,7 +3,11 @@ import { useTranslation } from 'react-i18next'
 import type { AttachmentRead, Message } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatNumber, formatRub, formatTime } from '../../lib/format'
-import { ArrowUpRightIcon, BranchIcon, SparklesIcon } from '../ui/Icons'
+import { useSpeechSynthesis } from '../../hooks/useSpeechSynthesis'
+import i18n from '../../i18n'
+import type { SupportedLanguage } from '../../i18n/language'
+import { speechLocale } from '../../lib/speech'
+import { ArrowUpRightIcon, BranchIcon, SparklesIcon, SpeakerIcon, SpeakerOffIcon } from '../ui/Icons'
 import { Markdown } from './Markdown'
 import { MessageAttachments } from './MessageAttachments'
 
@@ -26,9 +30,36 @@ export const MessageBubble = memo(function MessageBubble({
   attachments = [],
 }: MessageBubbleProps): JSX.Element {
   const { t } = useTranslation()
+  const lang = speechLocale((i18n.language as SupportedLanguage) || 'ru')
+  const synthesis = useSpeechSynthesis(lang)
   const isUser = message.role === 'user'
   const totalTokens = message.input_tokens + message.output_tokens
   const hasUsage = totalTokens > 0 || message.cost_rub > 0
+
+  // Assistant messages (not pending/streaming) get a "speak" toggle that reads the
+  // message aloud with the configured engine/voice; a second click stops playback.
+  const speakButton =
+    !isUser && !pending ? (
+      <button
+        type="button"
+        onClick={() => {
+          if (synthesis.speaking) {
+            synthesis.stop()
+            return
+          }
+          synthesis.speak(message.content)
+        }}
+        aria-label={synthesis.speaking ? t('chat.stopSpeaking') : t('chat.speakMessage')}
+        title={synthesis.speaking ? t('chat.stopSpeaking') : t('chat.speakMessage')}
+        className="-m-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-content-muted transition-all hover:bg-accent/10 hover:text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+      >
+        {synthesis.speaking ? (
+          <SpeakerOffIcon className="h-3.5 w-3.5" />
+        ) : (
+          <SpeakerIcon className="h-3.5 w-3.5" />
+        )}
+      </button>
+    ) : null
 
   const promoteButton = onPromote ? (
     <button
@@ -85,7 +116,7 @@ export const MessageBubble = memo(function MessageBubble({
   return (
     <article
       data-message-sequence={message.sequence}
-      className="flex animate-fade-up gap-3"
+      className="group flex animate-fade-up gap-3"
       aria-label={t('chat.assistantMessageAria')}
     >
       <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-line bg-gradient-to-br from-accent/20 to-mint/10 text-accent-soft">
@@ -111,6 +142,7 @@ export const MessageBubble = memo(function MessageBubble({
           ) : null}
           <span aria-hidden="true">·</span>
           <span>{formatTime(message.created_at)}</span>
+          {speakButton}
           {branchButton}
           {promoteButton}
         </div>

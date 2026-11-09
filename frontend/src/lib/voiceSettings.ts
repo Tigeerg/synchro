@@ -6,10 +6,16 @@ export interface VoiceLike {
   default?: boolean
 }
 
+export type VoiceEngine = 'browser' | 'server'
+
 export interface VoiceSettings {
   voiceURI: string | null
   rate: number
   pitch: number
+  /** Which synthesis engine to use: browser Web Speech or server-side neural TTS. */
+  engine: VoiceEngine
+  /** The selected server (neural) voice id, when `engine === 'server'`. */
+  serverVoice: string
 }
 
 interface StorageLike {
@@ -22,6 +28,8 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   voiceURI: null,
   rate: 1,
   pitch: 1,
+  engine: 'browser',
+  serverVoice: '',
 }
 export const MIN_VOICE_RATE = 0.5
 export const MAX_VOICE_RATE = 2
@@ -56,6 +64,12 @@ export function normalizeVoiceSettings(value: unknown): VoiceSettings {
     typeof candidate.voiceURI === 'string' && candidate.voiceURI.trim()
       ? candidate.voiceURI
       : null
+  const engine: VoiceEngine =
+    candidate.engine === 'server' ? 'server' : 'browser'
+  const serverVoice =
+    typeof candidate.serverVoice === 'string' && candidate.serverVoice.trim()
+      ? candidate.serverVoice
+      : ''
   return {
     voiceURI,
     rate: clamp(candidate.rate, MIN_VOICE_RATE, MAX_VOICE_RATE, DEFAULT_VOICE_SETTINGS.rate),
@@ -65,6 +79,8 @@ export function normalizeVoiceSettings(value: unknown): VoiceSettings {
       MAX_VOICE_PITCH,
       DEFAULT_VOICE_SETTINGS.pitch,
     ),
+    engine,
+    serverVoice,
   }
 }
 
