@@ -55,9 +55,7 @@ async def recognize(
             await client.aclose()
 
     if response.status_code != 200:
-        raise STTUnavailableError(
-            f"speech recognition failed with HTTP {response.status_code}"
-        )
+        raise STTUnavailableError(f"speech recognition failed with HTTP {response.status_code}")
     try:
         payload = response.json()
     except ValueError as exc:
