@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import type { Conversation, ConversationUsage, UpdateConversationRequest } from '../../api/types'
 import { usageCompactLabel, usageDetailLabel } from '../../lib/usage'
 import { Button } from '../ui/Button'
-import { GlobeIcon, MenuIcon, SettingsIcon } from '../ui/Icons'
+import { GlobeIcon, FolderIcon, MenuIcon, SettingsIcon } from '../ui/Icons'
 import { ChatActionsMenu } from './ChatActionsMenu'
 import { EditableTitle } from './EditableTitle'
 
@@ -21,6 +21,8 @@ interface ChatHeaderProps {
   canSplit?: boolean
   /** Whether the split panel is currently open, for aria-expanded. */
   splitOpen?: boolean
+  /** Opens the "chat files" dialog (all attachments of this chat). */
+  onOpenFiles?: () => void
 }
 
 export function ChatHeader({
@@ -35,6 +37,7 @@ export function ChatHeader({
   onOpenSplit,
   canSplit = false,
   splitOpen = false,
+  onOpenFiles,
 }: ChatHeaderProps): JSX.Element {
   const { t } = useTranslation()
   const usageLabel = usage ? usageCompactLabel(usage) : null
@@ -67,6 +70,18 @@ export function ChatHeader({
               className="hidden h-9 shrink-0 px-2.5 text-xs xl:inline-flex"
             >
               {t('chat.splitOpen')}
+            </Button>
+          ) : null}
+          {onOpenFiles ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="shrink-0"
+              onClick={onOpenFiles}
+              aria-label={t('chat.filesButton')}
+              title={t('chat.filesButton')}
+            >
+              <FolderIcon className="h-4 w-4" />
             </Button>
           ) : null}
           {usageLabel ? (

@@ -10,6 +10,7 @@ import { ChatTabs } from '../components/chat/ChatTabs'
 import { Composer } from '../components/chat/Composer'
 import { MessageList } from '../components/chat/MessageList'
 import { AttachmentViewer } from '../components/chat/AttachmentViewer'
+import { ChatFilesDialog } from '../components/chat/ChatFilesDialog'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
 import { SplitPane } from '../components/chat/SplitPane'
 import { FlowHeader } from '../components/flow/FlowHeader'
@@ -153,6 +154,7 @@ export function ChatPage(): JSX.Element {
   const [draft, setDraft] = useState('')
   const [viewingAttachment, setViewingAttachment] = useState<AttachmentRead | null>(null)
   const [pendingAttachments, setPendingAttachments] = useState<AttachmentRead[]>([])
+  const [filesOpen, setFilesOpen] = useState(false)
   const [openBranchId, setOpenBranchId] = useState<string | null>(null)
   const [chatDragActive, setChatDragActive] = useState(false)
   const chatDragDepthRef = useRef(0)
@@ -401,6 +403,17 @@ export function ChatPage(): JSX.Element {
     return () => container.removeEventListener('scroll', handleScroll)
   }, [conversation?.id, conversationId, schedulePositionSave])
 
+  // Opening settings can remount the message list (its scroll resets to top).
+  // Flush the current position on open, and re-enable the one-shot restore on
+  // close so the user lands exactly where they were.
+  useEffect(() => {
+    if (settingsOpen) {
+      persistPosition()
+    } else {
+      restoreHandledRef.current = null
+    }
+  }, [settingsOpen, persistPosition])
+
   // Restore the saved position once the first page of messages has loaded.
   // Runs once per chat; a missing position keeps the default bottom behaviour.
   useEffect(() => {
@@ -455,6 +468,7 @@ export function ChatPage(): JSX.Element {
     messages.items,
     messages.loading,
     stream.optimisticUser,
+    settingsOpen,
   ])
 
   // Soft-focus the just-sent message: bring it (and the reply start under it)
@@ -746,6 +760,7 @@ export function ChatPage(): JSX.Element {
           onOpenSplit={splitPane.openSplit}
           canSplit={splitPane.available.length > 0}
           splitOpen={splitPane.open}
+          onOpenFiles={() => setFilesOpen(true)}
         />
       )}
 
@@ -759,6 +774,17 @@ export function ChatPage(): JSX.Element {
           }}
         />
       ) : null}
+
+      <ChatFilesDialog
+        open={filesOpen}
+        attachments={attachments.attachments}
+        onClose={() => setFilesOpen(false)}
+        onView={(attachment) => {
+          setFilesOpen(false)
+          setViewingAttachment(attachment)
+        }}
+        onDownload={handleDownloadAttachment}
+      />
 
       <AttachmentViewer
         conversationId={conversation.id}

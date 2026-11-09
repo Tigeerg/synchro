@@ -638,3 +638,23 @@ def test_0020_attachment_message_upgrade_and_downgrade(tmp_path, monkeypatch) ->
         assert "ix_conversation_attachments_message_id" not in indexes
     finally:
         get_settings.cache_clear()
+
+
+async def test_projectless_chat_files_are_scoped(
+    client: httpx.AsyncClient, owner: dict, ws: str
+) -> None:
+    chat_a = (await client.post("/api/v1/conversations", json={}, headers=owner["headers"])).json()
+    chat_b = (await client.post("/api/v1/conversations", json={}, headers=owner["headers"])).json()
+    created = await upload_attachment(client, owner["headers"], chat_a["id"])
+    assert created.status_code == 201, created.text
+
+    files_b = await client.get(
+        f"/api/v1/conversations/{chat_b['id']}/attachments/files", headers=owner["headers"]
+    )
+    assert files_b.status_code == 200
+    assert files_b.json()["items"] == []
+
+    files_a = await client.get(
+        f"/api/v1/conversations/{chat_a['id']}/attachments/files", headers=owner["headers"]
+    )
+    assert any(f["id"] == created.json()["file_id"] for f in files_a.json()["items"])

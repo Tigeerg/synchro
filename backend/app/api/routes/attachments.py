@@ -14,7 +14,7 @@ from app.models.attachment import ConversationAttachment
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.attachment import AttachmentCreate, AttachmentList, AttachmentRead
-from app.schemas.workspace import ExtractedText, WorkspaceFileList
+from app.schemas.workspace import ExtractedText, WorkspaceFileList, WorkspaceLimits
 from app.services.attachments import (
     attach_file,
     detach_attachment,
@@ -25,7 +25,13 @@ from app.services.conversations import get_owned_conversation
 from app.services.document_extract import is_extractable
 from app.services.errors import ConflictError, NotFoundError
 from app.services.projects import get_owned_project
-from app.services.workspace import create_file, list_files, normalize_path, resolve_file_path
+from app.services.workspace import (
+    create_file,
+    list_files,
+    normalize_path,
+    resolve_file_path,
+    workspace_to_read,
+)
 from app.services.workspace_extract import auto_extract, build_extracted_text
 
 router = APIRouter(prefix="/conversations", tags=["attachments"])
@@ -53,9 +59,33 @@ async def get_attachment_files(
     reattached without uploading again."""
     conversation = await get_owned_conversation(session, user, conversation_id)
     if conversation.project_id is None:
-        project = await get_or_create_attachments_project(session, settings, user)
-    else:
-        project = await get_owned_project(session, user, conversation.project_id)
+        # A chat without a project must not surface files from every other
+        # projectless chat (they share the hidden "Вложения" project); list only
+        # the files attached to this conversation.
+        rows = list(
+            await session.scalars(
+                select(WorkspaceFile)
+                .join(ConversationAttachment, ConversationAttachment.file_id == WorkspaceFile.id)
+                .where(
+                    ConversationAttachment.conversation_id == conversation.id,
+                    ConversationAttachment.user_id == user.id,
+                    WorkspaceFile.user_id == user.id,
+                )
+                .order_by(WorkspaceFile.path)
+                .distinct()
+            )
+        )
+        return WorkspaceFileList(
+            items=[workspace_to_read(row) for row in rows],
+            total=len(rows),
+            used_bytes=sum(row.size_bytes for row in rows),
+            limits=WorkspaceLimits(
+                max_file_bytes=settings.workspace_max_file_bytes,
+                max_project_bytes=settings.workspace_max_project_bytes,
+                max_files=settings.workspace_max_files_per_project,
+            ),
+        )
+    project = await get_owned_project(session, user, conversation.project_id)
     return await list_files(session, user, settings, project.id)
 
 

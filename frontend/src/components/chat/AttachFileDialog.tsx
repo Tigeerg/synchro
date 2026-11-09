@@ -8,7 +8,7 @@ import { filterWorkspaceFiles } from '../../lib/attachments'
 import { formatFileSize } from '../../lib/workspaceFiles'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
-import { AlertIcon, CheckIcon, PlusIcon, SearchIcon } from '../ui/Icons'
+import { AlertIcon, CheckIcon, FolderIcon, PlusIcon, SearchIcon } from '../ui/Icons'
 import { Modal } from '../ui/Modal'
 import { Spinner } from '../ui/Spinner'
 import { cn } from '../../lib/cn'
@@ -87,6 +87,7 @@ export function AttachFileDialog({
 
   const attachedSet = useMemo(() => new Set(attachedIds), [attachedIds])
   const filtered = useMemo(() => filterWorkspaceFiles(files, query), [files, query])
+  const grouped = useMemo(() => groupByDirectory(filtered), [filtered])
 
   async function handleUploadFile(file: File): Promise<void> {
     if (!projectId && !onUpload) {
@@ -218,50 +219,60 @@ export function AttachFileDialog({
         ) : filtered.length === 0 ? (
           <EmptyState compact title={t('attach.dialog.noResults')} />
         ) : (
-          <ul className="max-h-72 space-y-1 overflow-y-auto" aria-label={t('attach.dialog.title')}>
-            {filtered.map((file) => {
-              const attached = attachedSet.has(file.id)
-              const busy = attachingId === file.id
-              return (
-                <li key={file.id}>
-                  <button
-                    type="button"
-                    disabled={attached || busy}
-                    onClick={() => onAttach(file.id)}
-                    aria-label={
-                      attached
-                        ? `${file.name} — ${t('attach.dialog.alreadyAttached')}`
-                        : t('attach.attachFile') + ': ' + file.name
-                    }
-                    className={cn(
-                      'flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-                      attached
-                        ? 'cursor-not-allowed border-line bg-elevated/[0.04]'
-                        : 'border-line bg-surface-muted/60 hover:border-accent/40 hover:bg-elevated/[0.06]',
-                    )}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm text-content">{file.name}</span>
-                      <span className="block truncate text-[11px] text-content-muted">
-                        {file.path}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-[11px] text-content-muted">
-                      {formatFileSize(file.size_bytes)}
-                    </span>
-                    {attached ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-mint/15 px-1.5 py-0.5 text-[11px] font-medium text-mint-soft">
-                        <CheckIcon className="h-3 w-3" />
-                        {t('attach.dialog.alreadyAttached')}
-                      </span>
-                    ) : (
-                      <StatusBadge status={file.extract_status} />
-                    )}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+          <div className="max-h-72 space-y-3 overflow-y-auto" aria-label={t('attach.dialog.title')}>
+            {grouped.map((group) => (
+              <div key={group.dir || '/'}>
+                <p className="flex items-center gap-1 px-1 text-[11px] font-medium text-content-muted">
+                  <FolderIcon className="h-3.5 w-3.5" />
+                  {group.dir || '—'}
+                </p>
+                <ul className="mt-1 space-y-1">
+                  {group.files.map((file) => {
+                    const attached = attachedSet.has(file.id)
+                    const busy = attachingId === file.id
+                    return (
+                      <li key={file.id}>
+                        <button
+                          type="button"
+                          disabled={attached || busy}
+                          onClick={() => onAttach(file.id)}
+                          aria-label={
+                            attached
+                              ? `${file.name} — ${t('attach.dialog.alreadyAttached')}`
+                              : t('attach.attachFile') + ': ' + file.name
+                          }
+                          className={cn(
+                            'flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                            attached
+                              ? 'cursor-not-allowed border-line bg-elevated/[0.04]'
+                              : 'border-line bg-surface-muted/60 hover:border-accent/40 hover:bg-elevated/[0.06]',
+                          )}
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm text-content">{file.name}</span>
+                            <span className="block truncate text-[11px] text-content-muted">
+                              {file.path}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-[11px] text-content-muted">
+                            {formatFileSize(file.size_bytes)}
+                          </span>
+                          {attached ? (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-mint/15 px-1.5 py-0.5 text-[11px] font-medium text-mint-soft">
+                              <CheckIcon className="h-3 w-3" />
+                              {t('attach.dialog.alreadyAttached')}
+                            </span>
+                          ) : (
+                            <StatusBadge status={file.extract_status} />
+                          )}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
         )}
 
         <div className="flex justify-end">
@@ -272,6 +283,22 @@ export function AttachFileDialog({
       </div>
     </Modal>
   )
+}
+
+function groupByDirectory(
+  files: WorkspaceFile[],
+): Array<{ dir: string; files: WorkspaceFile[] }> {
+  const map = new Map<string, WorkspaceFile[]>()
+  for (const file of files) {
+    const slash = file.path.lastIndexOf('/')
+    const dir = slash >= 0 ? file.path.slice(0, slash) : ''
+    const bucket = map.get(dir) ?? []
+    bucket.push(file)
+    map.set(dir, bucket)
+  }
+  return [...map.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([dir, list]) => ({ dir, files: list }))
 }
 
 function StatusBadge({ status }: { status: ExtractStatus }): JSX.Element | null {

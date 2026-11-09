@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AttachmentRead, ExtractedText } from '../../api/types'
 import { attachmentsApi } from '../../api/endpoints'
+import {
+  buildDocumentPreview,
+  revokePreview,
+  type DocumentPreview,
+} from '../../lib/documentPreview'
 import { AttachmentViewerDialog } from './AttachmentViewerDialog'
 
 interface AttachmentViewerProps {
@@ -12,8 +17,8 @@ interface AttachmentViewerProps {
 }
 
 /**
- * Loads the anonymised extracted text (what the model actually receives) for an
- * attached file and shows it in a modal, with the original available to download.
+ * Loads the rendered document (DOCX→HTML, PDF/images natively) and the
+ * anonymised extracted text (what the model receives) for an attached file.
  */
 export function AttachmentViewer({
   conversationId,
@@ -23,7 +28,9 @@ export function AttachmentViewer({
 }: AttachmentViewerProps): JSX.Element {
   const { t } = useTranslation()
   const [text, setText] = useState<ExtractedText | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loadingText, setLoadingText] = useState(false)
+  const [preview, setPreview] = useState<DocumentPreview | null>(null)
+  const [loadingPreview, setLoadingPreview] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -33,7 +40,7 @@ export function AttachmentViewer({
       return
     }
     let alive = true
-    setLoading(true)
+    setLoadingText(true)
     setError(null)
     setText(null)
     attachmentsApi
@@ -45,12 +52,44 @@ export function AttachmentViewer({
         if (alive) setError(t('attach.viewerError'))
       })
       .finally(() => {
-        if (alive) setLoading(false)
+        if (alive) setLoadingText(false)
       })
     return () => {
       alive = false
     }
   }, [attachment, conversationId, t])
+
+  useEffect(() => {
+    if (!attachment) {
+      setPreview(null)
+      return
+    }
+    let alive = true
+    let made: DocumentPreview | null = null
+    setLoadingPreview(true)
+    setPreview(null)
+    attachmentsApi
+      .download(conversationId, attachment.id)
+      .then((blob) => buildDocumentPreview(blob, attachment.name))
+      .then((result) => {
+        made = result
+        if (alive) {
+          setPreview(result)
+        } else {
+          revokePreview(result)
+        }
+      })
+      .catch(() => {
+        if (alive) setPreview({ kind: 'none' })
+      })
+      .finally(() => {
+        if (alive) setLoadingPreview(false)
+      })
+    return () => {
+      alive = false
+      if (made) revokePreview(made)
+    }
+  }, [attachment, conversationId])
 
   if (!attachment) {
     return <></>
@@ -61,7 +100,9 @@ export function AttachmentViewer({
       open
       attachment={attachment}
       text={text}
-      loading={loading}
+      loading={loadingText}
+      preview={preview}
+      previewLoading={loadingPreview}
       error={error}
       onClose={onClose}
       onDownload={() => onDownload(attachment)}
