@@ -132,6 +132,33 @@ async def resolve_conversation_profile(
     return None
 
 
+async def resolve_user_provider(
+    session: AsyncSession,
+    settings: Settings,
+    user_id,
+    default_provider: ChatProvider | None = None,
+) -> ResolvedProvider | None:
+    """Best provider for background work (e.g. file summaries) of one user.
+
+    Prefers the user's default provider profile; otherwise the global provider
+    when it is a real (non-mock) one. Returns ``None`` when nothing usable is
+    configured, so callers can skip instead of storing mock output.
+    """
+    from app.models.user import User
+
+    owner = await session.get(User, user_id)
+    if owner is not None and owner.default_provider_profile_id is not None:
+        profile = await find_profile(
+            session, owner.id, owner.default_provider_profile_id, enabled_only=True
+        )
+        if profile is not None:
+            return resolve_profile_provider(settings, profile)
+    if settings.ai_provider != "mock":
+        provider = default_provider if default_provider is not None else create_provider(settings)
+        return ResolvedProvider(provider=provider, config=None, profile=None)
+    return None
+
+
 async def resolve_conversation_provider(
     session: AsyncSession,
     settings: Settings,

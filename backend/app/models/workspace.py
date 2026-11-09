@@ -39,6 +39,15 @@ class WorkspaceFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # {pages?, chars, entries?, truncated, policy}; JSON column.
     extract_meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     extracted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Step 3.1 (file session): a per-file summary built once from the anonymised
+    # extracted text, used in chat context instead of the whole document.
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="none", server_default="none"
+    )
+    summary_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     __table_args__ = (
         Index("ux_workspace_files_project_path", "project_id", "path", unique=True),

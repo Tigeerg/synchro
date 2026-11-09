@@ -169,8 +169,12 @@ async def build_attachments_context(
         remaining = limit - used
         if remaining <= 0:
             break
-        view = build_extracted_text(file_row)
-        text = view.text
+        # Prefer the precomputed per-file summary (large-file "session"); fall
+        # back to the (anonymised) extracted text when no summary is ready.
+        if file_row.summary_status == "ready" and file_row.summary:
+            text = file_row.summary
+        else:
+            text = build_extracted_text(file_row).text
         if not text:
             continue
         allowance = min(per_file, remaining)

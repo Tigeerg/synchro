@@ -151,6 +151,10 @@ async def auto_extract(
             return
         await to_thread.run_sync(_run_and_store, row, settings)
         await session.commit()
+        # Step 3.1: summarise this file (one file at a time) for lean context.
+        from app.services.file_summary import summarize_workspace_file
+
+        await summarize_workspace_file(db, settings, user_id, project_id, file_id)
 
 
 def build_extracted_text(row: WorkspaceFile) -> ExtractedText:
