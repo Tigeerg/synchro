@@ -70,6 +70,8 @@ class ConversationRead(BaseModel):
     project_name: str | None = None
     provider_profile_id: uuid.UUID | None = None
     style: Literal["brief", "normal", "detailed"] | None = None
+    # Free-form behaviour/presentation prompt for Flow chats.
+    style_prompt: str | None = None
 
 
 class ConversationCreate(BaseModel):
@@ -100,6 +102,8 @@ class ConversationUpdate(BaseModel):
     provider_profile_id: uuid.UUID | None = None
     # Answer style, used for Flow chats. NULL / "normal" change nothing.
     style: Literal["brief", "normal", "detailed"] | None = None
+    # Free-form behaviour/presentation prompt for Flow chats (tone, manner).
+    style_prompt: str | None = Field(default=None, max_length=2000)
 
     @field_validator("title")
     @classmethod

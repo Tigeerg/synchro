@@ -277,6 +277,7 @@ export interface Conversation {
   project_name: string | null
   provider_profile_id: string | null
   style: ConversationStyle | null
+  style_prompt?: string | null
   created_at: string
   updated_at: string
 }
@@ -325,6 +326,8 @@ export interface UpdateConversationRequest {
   provider_profile_id?: string | null
   /** How verbose answers should be. Absent means leave unchanged. */
   style?: ConversationStyle | null
+  /** Free-form behaviour/presentation prompt (Flow). */
+  style_prompt?: string | null
 }
 
 export interface Message {

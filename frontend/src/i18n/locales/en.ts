@@ -462,6 +462,12 @@ export const en: TranslationCatalog = {
     autoScrollEnabled: 'Follow new messages',
     autoScrollHint: 'Automatically scroll to each new answer',
     flowStyleTitle: 'Response style',
+    flowStylePromptTitle: 'Custom style and behaviour',
+    flowStylePromptHint:
+      'Describe the tone, manner and rules. Added on top of the Flow style.',
+    flowStylePromptPlaceholder:
+      'e.g. Answer in a friendly tone, no corporate jargon, end with a clarifying question.',
+    flowStylePromptSave: 'Save style',
     styleBrief: 'Brief',
     styleNormal: 'Normal',
     styleDetailed: 'Detailed',

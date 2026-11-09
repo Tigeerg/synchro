@@ -110,6 +110,7 @@ export function ChatSettingsModal({
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => readVoiceSettings())
 
   const styleValue = conversation.style ?? 'normal'
+  const [stylePrompt, setStylePrompt] = useState(conversation.style_prompt ?? '')
 
   const languageVoices = useMemo(() => {
     const locale = speechLocale(voiceLanguage)
@@ -375,6 +376,35 @@ export function ChatSettingsModal({
                     </button>
                   )
                 })}
+              </div>
+            </SettingsSection>
+
+            <SettingsSection title={t('chat.flowStylePromptTitle')}>
+              <div className="space-y-2 rounded-xl border border-line bg-app/40 p-3">
+                <p className="text-[11px] leading-4 text-content-muted">
+                  {t('chat.flowStylePromptHint')}
+                </p>
+                <textarea
+                  value={stylePrompt}
+                  onChange={(event) => setStylePrompt(event.target.value)}
+                  maxLength={2000}
+                  rows={4}
+                  disabled={streaming}
+                  placeholder={t('chat.flowStylePromptPlaceholder')}
+                  className={cn(controlClassName, 'min-h-[96px] resize-y')}
+                />
+                <div className="flex justify-end">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={streaming}
+                    onClick={() =>
+                      void onPatch({ style_prompt: stylePrompt.trim() || null })
+                    }
+                  >
+                    {t('chat.flowStylePromptSave')}
+                  </Button>
+                </div>
               </div>
             </SettingsSection>
 

@@ -77,6 +77,8 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     # Answer style for Flow chats: "brief" | "normal" | "detailed" (NULL = normal).
     style: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Free-form behaviour/presentation prompt for Flow chats (Step 2.5).
+    style_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="New chat")
     model: Mapped[str] = mapped_column(String(120), nullable=False)
     system_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)

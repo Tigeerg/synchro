@@ -71,8 +71,17 @@ FLOW_STYLE_INSTRUCTIONS: dict[str, str] = {
 
 
 def flow_style_instruction(conversation: Conversation) -> str:
-    """Return the Flow style instruction for a chat, or "" for the normal style."""
-    return FLOW_STYLE_INSTRUCTIONS.get(conversation.style or "normal", "")
+    """Return the Flow style instruction for a chat.
+
+    Combines the preset length style with the chat's free-form behaviour/style
+    prompt. Empty when neither is set (the normal style).
+    """
+    base = FLOW_STYLE_INSTRUCTIONS.get(conversation.style or "normal", "")
+    custom = (conversation.style_prompt or "").strip()
+    if not custom:
+        return base
+    custom_block = "Указания по поведению и стилю изложения:\n" + custom
+    return f"{base}\n{custom_block}" if base else custom_block
 
 
 FLOW_NOTES_MARKER = "[flow-notes]"

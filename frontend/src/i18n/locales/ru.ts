@@ -456,6 +456,12 @@ export const ru = {
     autoScrollEnabled: 'Следить за новыми сообщениями',
     autoScrollHint: 'Автоматически прокручивать к каждому новому ответу',
     flowStyleTitle: 'Стиль ответов',
+    flowStylePromptTitle: 'Свой стиль и поведение',
+    flowStylePromptHint:
+      'Опишите тон, манеру и правила ответов — это добавляется к стилю «Флоу».',
+    flowStylePromptPlaceholder:
+      'Например: отвечай дружелюбно, без канцелярита, в конце задавай уточняющий вопрос.',
+    flowStylePromptSave: 'Сохранить стиль',
     styleBrief: 'Кратко',
     styleNormal: 'Обычно',
     styleDetailed: 'Подробно',
