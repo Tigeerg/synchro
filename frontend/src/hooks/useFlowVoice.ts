@@ -31,6 +31,7 @@ export interface FlowVoiceState {
   /** Server-side neural voices for the voice picker when the server engine is selected. */
   serverVoices: SpeechVoice[]
   serverVoicesLoading: boolean
+  reloadServerVoices: () => void
   engine: VoiceEngine
   /** Speak an arbitrary phrase (used to test the selected voice). */
   speak: (text: string) => void
@@ -133,6 +134,7 @@ export function useFlowVoice({
     voices: synthesis.voices,
     serverVoices: synthesis.serverVoices,
     serverVoicesLoading: synthesis.serverVoicesLoading,
+    reloadServerVoices: synthesis.reloadServerVoices,
     engine: synthesis.engine,
     speak: synthesis.speak,
     noticeKey: synthesis.noticeKey,

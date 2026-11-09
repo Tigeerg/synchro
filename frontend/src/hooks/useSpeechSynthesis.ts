@@ -25,6 +25,8 @@ export interface SpeechSynthesisState {
   /** A short i18n key to surface to the user (e.g. a server→browser fallback), or null. */
   noticeKey: string | null
   clearNotice: () => void
+  /** Force a fresh server voice catalogue fetch (e.g. after a transient error). */
+  reloadServerVoices: () => void
 }
 
 function isSpeechSynthesisSupported(): boolean {
@@ -127,6 +129,15 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
     return () => {
       cancelled = true
     }
+  }, [])
+
+  const reloadServerVoices = useCallback((): void => {
+    serverVoicesLoad = null
+    setServerVoicesLoading(true)
+    loadServerVoices()
+      .then((items) => setServerVoices(items))
+      .catch(() => setServerVoices([]))
+      .finally(() => setServerVoicesLoading(false))
   }, [])
 
   useEffect(
@@ -310,5 +321,6 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
     serverVoicesLoading,
     noticeKey,
     clearNotice,
+    reloadServerVoices,
   }
 }

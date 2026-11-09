@@ -857,6 +857,7 @@ export function ChatPage(): JSX.Element {
         voiceLanguage={language}
         serverVoices={voice.serverVoices}
         serverVoicesLoading={voice.serverVoicesLoading}
+        onReloadServerVoices={voice.reloadServerVoices}
         onTestSpeech={voice.speak}
         noticeKey={voice.noticeKey}
         onAutoScroll={handleSetAutoScroll}

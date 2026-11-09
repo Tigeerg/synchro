@@ -694,6 +694,7 @@ export const ru = {
     serverVoiceAuto: 'Автоматически (лучший доступный)',
     serverVoiceLoading: 'Загружаем нейроголоса…',
     serverVoiceEmpty: 'Серверные нейроголоса пока недоступны.',
+    serverVoiceReload: 'Обновить',
     serverVoiceTest: 'Проверить голос',
     voiceServerFallback: 'Нейроголос недоступен — озвучим браузерным голосом.',
     defaultProviderTitle: 'Провайдер по умолчанию',

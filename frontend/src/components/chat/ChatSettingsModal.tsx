@@ -60,6 +60,7 @@ interface ChatSettingsModalProps {
   /** Server-side neural voices when the server voice engine is selected. */
   serverVoices?: SpeechVoice[]
   serverVoicesLoading?: boolean
+  onReloadServerVoices?: () => void
   /** Speak a short phrase to test the selected voice (server or browser). */
   onTestSpeech?: (text: string) => void
   /** Transient fallback/error notice shown near the voice controls. */
@@ -97,6 +98,7 @@ export function ChatSettingsModal({
   voiceLanguage = 'ru',
   serverVoices = [],
   serverVoicesLoading = false,
+  onReloadServerVoices,
   onTestSpeech = () => undefined,
   noticeKey = null,
 }: ChatSettingsModalProps): JSX.Element {
@@ -483,9 +485,20 @@ export function ChatSettingsModal({
                         {t('settings.serverVoiceLoading')}
                       </p>
                     ) : serverVoices.length === 0 ? (
-                      <p className="mt-1.5 text-[11px] text-content-muted">
-                        {t('settings.serverVoiceEmpty')}
-                      </p>
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <p className="text-[11px] text-content-muted">
+                          {t('settings.serverVoiceEmpty')}
+                        </p>
+                        {onReloadServerVoices ? (
+                          <button
+                            type="button"
+                            onClick={onReloadServerVoices}
+                            className="text-[11px] font-medium text-accent-soft underline underline-offset-2 hover:text-accent"
+                          >
+                            {t('settings.serverVoiceReload')}
+                          </button>
+                        ) : null}
+                      </div>
                     ) : null}
                   </div>
                 )}

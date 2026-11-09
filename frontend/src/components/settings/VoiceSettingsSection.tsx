@@ -115,9 +115,18 @@ export function VoiceSettingsSection(): JSX.Element {
                   {t('settings.serverVoiceLoading')}
                 </p>
               ) : synthesis.serverVoices.length === 0 ? (
-                <p className="mt-1.5 text-[11px] text-content-muted">
-                  {t('settings.serverVoiceEmpty')}
-                </p>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <p className="text-[11px] text-content-muted">
+                    {t('settings.serverVoiceEmpty')}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={synthesis.reloadServerVoices}
+                    className="text-[11px] font-medium text-accent-soft underline underline-offset-2 hover:text-accent"
+                  >
+                    {t('settings.serverVoiceReload')}
+                  </button>
+                </div>
               ) : null}
             </div>
           ) : (

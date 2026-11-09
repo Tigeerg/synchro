@@ -52,7 +52,19 @@ def clear_tts_cache() -> None:
     _cache.clear()
 
 
+_RU_NAMES = {
+    "dmitri": "Дмитрий",
+    "irina": "Ирина",
+    "ruslan": "Руслан",
+    "denis": "Денис",
+}
+
+
 def _label(voice_id: str) -> str:
+    """Human label for a Piper voice id, e.g. ru_RU-dmitri-medium."""
+    if voice_id.startswith("ru_RU-"):
+        name = voice_id.split("-")[1] if "-" in voice_id else voice_id
+        return f"Русский — {_RU_NAMES.get(name, name.title())} (Piper)"
     parts = voice_id.replace("_", " ").replace("-", " ").split()
     return " ".join(part.title() for part in parts)
 
