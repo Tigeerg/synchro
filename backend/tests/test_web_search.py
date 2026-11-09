@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import base64
+
+import httpx
+import pytest
+
+from app.core.config import Settings
+from app.services.web_search import (
+    WebSearchError,
+    _decode_yandex_results,
+    _parse_searxng_results,
+    run_web_search,
+)
+from tests.conftest import TEST_SECRET
+
+_XML = """<?xml version="1.0" encoding="utf-8"?>
+<yandexsearch version="1.0"><response><results><grouping><group>
+<doc>
+  <url>https://example.com/a</url>
+  <title>Заголовок <hlword>А</hlword></title>
+  <passages><passage>Фрагмент текста</passage></passages>
+</doc>
+<doc>
+  <url>https://example.com/b</url>
+  <title>Второй</title>
+</doc>
+</group></grouping></results></response></yandexsearch>"""
+
+
+def _settings(**overrides: object) -> Settings:
+    base = {
+        "environment": "test",
+        "jwt_secret": TEST_SECRET,
+        "web_search_provider": "yandex",
+        "yandex_tts_api_key": "search-key",
+        "yandex_tts_folder_id": "folder-1",
+    }
+    base.update(overrides)
+    return Settings(**base)  # type: ignore[arg-type]
+
+
+# --- Yandex provider ------------------------------------------------------
+
+
+def test_decode_yandex_results_parses_docs() -> None:
+    raw = base64.b64encode(_XML.encode()).decode()
+    results = _decode_yandex_results(raw, 5)
+    assert len(results) == 2
+    assert results[0]["url"] == "https://example.com/a"
+    assert "Заголовок" in results[0]["title"] and "А" in results[0]["title"]
+    assert results[0]["snippet"] == "Фрагмент текста"
+    assert results[1]["title"] == "Второй"
+    assert results[1]["snippet"] == ""
+
+
+def test_decode_yandex_results_respects_limit() -> None:
+    raw = base64.b64encode(_XML.encode()).decode()
+    assert len(_decode_yandex_results(raw, 1)) == 1
+
+
+def test_decode_yandex_results_handles_garbage() -> None:
+    assert _decode_yandex_results("", 5) == []
+    assert _decode_yandex_results("not-base64!!", 5) == []
+
+
+async def test_run_web_search_yandex_returns_results() -> None:
+    raw = base64.b64encode(_XML.encode()).decode()
+    seen: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = request.read().decode()
+        return httpx.Response(200, json={"rawData": raw})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        results = await run_web_search(_settings(), "яндекс облако", 3, client=client)
+    finally:
+        await client.aclose()
+
+    assert [r["url"] for r in results] == ["https://example.com/a", "https://example.com/b"]
+    assert seen["auth"] == "Api-Key search-key"
+    assert "яндекс облако" in seen["body"]
+    assert "FORMAT_XML" in seen["body"]
+
+
+async def test_run_web_search_yandex_http_error() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="boom")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(WebSearchError):
+            await run_web_search(_settings(), "q", 5, client=client)
+    finally:
+        await client.aclose()
+
+
+# --- SearXNG provider -----------------------------------------------------
+
+
+def test_parse_searxng_results() -> None:
+    payload = {
+        "results": [
+            {"url": "https://a.example", "title": "A", "content": "первый"},
+            {"url": "https://b.example", "title": "B", "content": "второй"},
+            {"url": "", "title": "no url", "content": "skip"},
+        ]
+    }
+    results = _parse_searxng_results(payload, 5)
+    assert [r["url"] for r in results] == ["https://a.example", "https://b.example"]
+    assert results[0]["snippet"] == "первый"
+
+
+def test_parse_searxng_results_respects_limit() -> None:
+    payload = {"results": [{"url": f"https://x/{i}"} for i in range(5)]}
+    assert len(_parse_searxng_results(payload, 2)) == 2
+
+
+async def test_run_web_search_searxng_returns_results() -> None:
+    seen: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        return httpx.Response(
+            200,
+            json={"results": [{"url": "https://ex.org", "title": "Ex", "content": "текст"}]},
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(web_search_provider="searxng", searxng_url="http://searxng:8080")
+    try:
+        results = await run_web_search(settings, "запрос", 4, client=client)
+    finally:
+        await client.aclose()
+
+    assert results == [{"title": "Ex", "url": "https://ex.org", "snippet": "текст"}]
+    assert "format=json" in seen["url"] and "q=" in seen["url"]
+
+
+async def test_run_web_search_not_configured() -> None:
+    settings = _settings(web_search_provider="none")
+    with pytest.raises(WebSearchError):
+        await run_web_search(settings, "q", 5)

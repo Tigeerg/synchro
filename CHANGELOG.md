@@ -3,6 +3,17 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.54.0] - 2026-11-09
+
+### Добавлено
+
+- Веб-поиск для ассистента (скил `web_search`), доступный во всех чатах, включая «Флоу».
+  Провайдер переключаемый (`SYNCHRO_WEB_SEARCH_PROVIDER`): `searxng` — свой контейнер,
+  бесплатно и без ключей (по умолчанию); `yandex` — Yandex Search API (по гранту Yandex
+  Cloud); `none` — выключено.
+- Контейнер SearXNG в `docker-compose.yml` (внутренний, JSON API) и конфиг
+  `deploy/searxng/settings.yml`.
+
 ## [0.53.0] - 2026-11-09
 
 ### Изменено

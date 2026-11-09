@@ -163,6 +163,21 @@ async def get_current_time(context: SkillContext, arguments: dict[str, Any]) -> 
     )
 
 
+async def web_search(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    # Imported lazily to keep the service graph acyclic, like other handlers.
+    from app.services.web_search import WebSearchError, run_web_search
+
+    data = _as_object(arguments)
+    query = _string_arg(data, "query", required=True)
+    limit = _int_arg(data, "limit", default=5, minimum=1, maximum=10)
+    settings = context.settings or get_settings()
+    try:
+        results = await run_web_search(settings, query or "", limit)
+    except WebSearchError as exc:
+        raise SkillError(str(exc)) from exc
+    return SkillResult(summary=f"найдено {len(results)}", payload={"items": results})
+
+
 # --- chat management (Step 2.2 §2.1, always-on) -------------------------------
 
 
@@ -274,6 +289,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
     "get_current_time": get_current_time,
+    "web_search": web_search,
     "get_chat_settings": get_chat_settings,
     "rename_chat": rename_chat,
     "set_chat_preset": set_chat_preset,

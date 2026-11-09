@@ -1,0 +1,18 @@
+# SearXNG settings for the Synchro web_search tool.
+#
+# The instance is internal-only (not published on host ports); the backend
+# queries it over the Docker network at http://searxng:8080. JSON output is
+# enabled so the backend can consume results; the limiter is disabled because
+# the service is reachable only from our own containers.
+use_default_settings: true
+
+server:
+  limiter: false
+  image_proxy: false
+  method: "GET"
+
+search:
+  safe_search: 1
+  formats:
+    - html
+    - json

@@ -314,7 +314,7 @@ async def stream_reply(
     yield ChatEvent(kind="meta", data=meta_data)
 
     resolved_user = user or await session.get(User, conversation.user_id)
-    allowed_skills = _resolve_skills(conversation)
+    allowed_skills = _resolve_skills(conversation, settings)
     allowed = {skill.key: skill for skill in allowed_skills}
     tools = _tool_specs(allowed_skills)
 
@@ -479,7 +479,10 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
 )
 
 
-def _resolve_skills(conversation: Conversation) -> tuple[Skill, ...]:
+def _resolve_skills(
+    conversation: Conversation,
+    settings: Settings | None = None,
+) -> tuple[Skill, ...]:
     try:
         role_skills = skills_for_agent(conversation.agent_key)
     except RuntimeError:
@@ -489,8 +492,12 @@ def _resolve_skills(conversation: Conversation) -> tuple[Skill, ...]:
         )
         role_skills = ()
     catalog = {skill.key: skill for skill in load_skills()}
-    management = tuple(catalog[key] for key in CHAT_MANAGEMENT_SKILL_KEYS if key in catalog)
-    return role_skills + management
+    always = [catalog[key] for key in CHAT_MANAGEMENT_SKILL_KEYS if key in catalog]
+    # Web search is offered in every chat (including Flow) once configured. It is
+    # billed per request by Yandex Cloud, so it only appears when ready.
+    if settings is not None and settings.web_search_ready and "web_search" in catalog:
+        always.append(catalog["web_search"])
+    return role_skills + tuple(always)
 
 
 def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:

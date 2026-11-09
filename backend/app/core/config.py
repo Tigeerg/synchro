@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.53.0"
+    version: str = "0.54.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -171,6 +171,21 @@ class Settings(BaseSettings):
     yandex_tts_lang: str = "ru-RU"
     yandex_tts_format: Literal["mp3", "oggopus", "lpcm"] = "mp3"
     yandex_tts_endpoint: str = "https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize"
+    # Web search tool (model function calling). Provider-pluggable, mirroring how
+    # OpenCode does it: "searxng" uses a self-hosted meta-search container (free,
+    # no key); "yandex" uses Yandex Search API v2 (billed per request, covered by
+    # the Yandex Cloud grant); "none" disables the tool.
+    web_search_enabled: bool = True
+    web_search_provider: Literal["searxng", "yandex", "none"] = "searxng"
+    web_search_max_results: int = 5
+    web_search_timeout_seconds: float = 20.0
+    # Self-hosted SearXNG JSON API base URL (internal Docker network).
+    searxng_url: str = "http://searxng:8080"
+    # Yandex Search API v2 fallback; credentials default to the SpeechKit
+    # key/folder when dedicated ones are unset.
+    yandex_search_api_key: SecretStr | None = None
+    yandex_search_folder_id: str | None = None
+    yandex_search_endpoint: str = "https://searchapi.api.cloud.yandex.net/v2/web/search"
     # Yandex SpeechKit API v1 price, RUB per 1M characters (incl. VAT). Used only
     # to meter how much of the owner's budget a user's synthesis consumes; billing
     # still happens in Yandex Cloud.
@@ -184,6 +199,27 @@ class Settings(BaseSettings):
             and self.yandex_tts_api_key.get_secret_value()
             and self.yandex_tts_folder_id
         )
+
+    @property
+    def yandex_search_credentials(self) -> tuple[str, str]:
+        """(api_key, folder_id) for web search; falls back to SpeechKit creds."""
+        key = ""
+        if self.yandex_search_api_key is not None:
+            key = self.yandex_search_api_key.get_secret_value().strip()
+        if not key and self.yandex_tts_api_key is not None:
+            key = self.yandex_tts_api_key.get_secret_value().strip()
+        folder = (self.yandex_search_folder_id or self.yandex_tts_folder_id or "").strip()
+        return key, folder
+
+    @property
+    def web_search_ready(self) -> bool:
+        """True when web search is enabled and the selected provider is usable."""
+        if not self.web_search_enabled or self.web_search_provider == "none":
+            return False
+        if self.web_search_provider == "searxng":
+            return bool(self.searxng_url.strip())
+        key, folder = self.yandex_search_credentials
+        return bool(key) and bool(folder)
 
     @field_validator("cors_origins", mode="before")
     @classmethod

@@ -39,6 +39,26 @@
     properties: {}
     additionalProperties: false
 
+- key: web_search
+  name: "Веб-поиск"
+  description: "Найти актуальную информацию в интернете (Яндекс). Верни заголовки, ссылки и фрагменты. Используй, когда нужны свежие данные, факты после даты обучения или проверка источника."
+  danger: safe
+  input_schema:
+    type: object
+    properties:
+      query:
+        type: string
+        minLength: 1
+        description: "Поисковый запрос"
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 10
+        default: 5
+        description: "Сколько результатов вернуть"
+    required: [query]
+    additionalProperties: false
+
 # Step 2.2 §2.1 (0.35.0): always-on skills to manage the current chat. They are
 # added in addition to the role's skills and exist in every chat (standard,
 # project and flow), including chats without an agent role.

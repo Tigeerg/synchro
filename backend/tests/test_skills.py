@@ -25,12 +25,13 @@ from tests.conftest import register_second_user
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 11
-    assert len({skill.key for skill in skills}) == 11
+    assert len(skills) == 12
+    assert len({skill.key for skill in skills}) == 12
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
         "get_current_time",
+        "web_search",
         "get_chat_settings",
         "rename_chat",
         "set_chat_preset",
@@ -69,7 +70,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "11"
+    assert result.stdout.strip() == "12"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -116,6 +117,7 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "search_history",
         "list_project_chats",
         "get_current_time",
+        "web_search",
         "get_chat_settings",
         "rename_chat",
         "set_chat_preset",

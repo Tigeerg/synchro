@@ -37,6 +37,9 @@ services:
       SYNCHRO_YANDEX_TTS_FOLDER_ID: ${SYNCHRO_YANDEX_TTS_FOLDER_ID:-}
       SYNCHRO_TTS_PIPER_ENABLED: ${SYNCHRO_TTS_PIPER_ENABLED:-true}
       SYNCHRO_TTS_PROVIDER: ${SYNCHRO_TTS_PROVIDER:-piper}
+      SYNCHRO_WEB_SEARCH_ENABLED: ${SYNCHRO_WEB_SEARCH_ENABLED:-true}
+      SYNCHRO_WEB_SEARCH_PROVIDER: ${SYNCHRO_WEB_SEARCH_PROVIDER:-searxng}
+      SYNCHRO_SEARXNG_URL: ${SYNCHRO_SEARXNG_URL:-http://searxng:8080}
       SYNCHRO_DEFAULT_MODEL: ${SYNCHRO_DEFAULT_MODEL:-gemini-3.8-flash}
       SYNCHRO_AVAILABLE_MODELS: ${SYNCHRO_AVAILABLE_MODELS:-gemini-3.8-flash,gemini-3.1-pro-preview,deepseek-v4-pro,deepseek-v4-flash}
       SYNCHRO_PUBLIC_BASE_URL: ${SYNCHRO_PUBLIC_BASE_URL:-https://synchroai.ru}
@@ -83,6 +86,19 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+  # Self-hosted meta-search for the web_search model tool (free, no API key).
+  # Internal-only: not published on host ports; reached via http://searxng:8080.
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-change-me-searxng-session-secret-please}
+    volumes:
+      - ./deploy/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    expose:
+      - "8080"
 
   # Optional outbound tunnel for phone access when inbound 80/443 are closed.
   # Enable with: docker compose --profile tunnel up -d
