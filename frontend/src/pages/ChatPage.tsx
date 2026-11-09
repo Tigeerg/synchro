@@ -17,7 +17,7 @@ import { ArrowDownIcon } from '../components/ui/Icons'
 import { useAutoScroll } from '../hooks/useAutoScroll'
 import { useBranches } from '../hooks/useBranches'
 import { useChatStreams } from '../hooks/useChatStream'
-import { branchesApi, workspaceApi } from '../api/endpoints'
+import { attachmentsApi, branchesApi } from '../api/endpoints'
 import { useChatTabs } from '../hooks/useChatTabs'
 import { useConversation } from '../hooks/useConversation'
 import { useConversationActions } from '../hooks/useConversationActions'
@@ -593,18 +593,17 @@ export function ChatPage(): JSX.Element {
 
   const handleDownloadAttachment = useCallback(
     (attachment: AttachmentRead): void => {
-      const projectId = conversation?.project_id
-      if (!projectId) {
+      if (!conversationId) {
         return
       }
-      void workspaceApi
-        .download(projectId, attachment.file_id)
+      void attachmentsApi
+        .download(conversationId, attachment.id)
         .then((blob) => triggerBlobDownload(blob, attachment.name))
         .catch(() => {
           // The hook surfaces attachment errors; a failed download is non-fatal.
         })
     },
-    [conversation?.project_id],
+    [conversationId],
   )
 
   const handleUploadAttachment = useCallback(

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import uuid
+from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings, get_current_user, get_session
 from app.core.config import Settings
+from app.models.attachment import ConversationAttachment
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.attachment import AttachmentCreate, AttachmentList, AttachmentRead
@@ -20,9 +23,9 @@ from app.services.attachments import (
 )
 from app.services.conversations import get_owned_conversation
 from app.services.document_extract import is_extractable
-from app.services.errors import ConflictError
+from app.services.errors import ConflictError, NotFoundError
 from app.services.projects import get_owned_project
-from app.services.workspace import create_file, list_files, normalize_path
+from app.services.workspace import create_file, list_files, normalize_path, resolve_file_path
 from app.services.workspace_extract import auto_extract
 
 router = APIRouter(prefix="/conversations", tags=["attachments"])
@@ -117,6 +120,47 @@ async def upload_attachment(
             auto_extract, request.app.state.db, settings, user.id, project.id, row.id
         )
     return await attach_file(session, user, conversation, row.id, settings)
+
+
+@router.get("/{conversation_id}/attachments/{attachment_id}/download")
+async def download_attachment(
+    conversation_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> FileResponse:
+    """Download an attached file's bytes.
+
+    Works for chats with and without a project (attachments for projectless
+    chats live under the hidden "Вложения" project), unlike the project file
+    endpoint which needs a project id.
+    """
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    attachment = await session.scalar(
+        select(ConversationAttachment).where(
+            ConversationAttachment.id == attachment_id,
+            ConversationAttachment.conversation_id == conversation.id,
+            ConversationAttachment.user_id == user.id,
+        )
+    )
+    if attachment is None:
+        raise NotFoundError("attachment not found")
+    file_row = await session.get(WorkspaceFile, attachment.file_id)
+    if file_row is None or file_row.user_id != user.id:
+        raise NotFoundError("file not found")
+    disk_path = resolve_file_path(settings, file_row)
+    if not disk_path.is_file():
+        raise NotFoundError("file not found")
+    safe_name = quote(file_row.name)
+    return FileResponse(
+        disk_path,
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{safe_name}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.delete("/{conversation_id}/attachments/{attachment_id}", status_code=204)

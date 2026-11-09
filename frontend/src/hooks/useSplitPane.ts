@@ -52,14 +52,16 @@ export function useSplitPane(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId])
 
-  // Persist the selection per user so a reload restores the same chat.
+  // Persist the selection per user so a reload restores the same chat. The
+  // choice is stored only while the panel is open: closing it must not make the
+  // split reappear after a reload (bug: it reopened every time).
   useEffect(() => {
     const key = splitPaneStorageKey(userId)
     if (!key) {
       return
     }
-    writeSplitIdToKey(key, secondId)
-  }, [userId, secondId])
+    writeSplitIdToKey(key, open ? secondId : null)
+  }, [userId, open, secondId])
 
   // Keep the second chat valid: when its tab is closed or it becomes the
   // active chat, reset the selection and close the panel.

@@ -91,6 +91,17 @@ describe('useSplitPane', () => {
     expect(second.result.current.secondId).toBe('chat-2')
   })
 
+  it('does not restore an open panel after the user closed it', () => {
+    const tabs = makeTabs(3)
+    const first = renderHook(() => useSplitPane('u1', tabs, 'chat-0'))
+    act(() => first.result.current.select('chat-2'))
+    act(() => first.result.current.closeSplit())
+    first.unmount()
+
+    const second = renderHook(() => useSplitPane('u1', tabs, 'chat-0'))
+    expect(second.result.current.open).toBe(false)
+  })
+
   it('restores only when the stored chat still exists and is not the active one', () => {
     const tabs = makeTabs(3)
     const first = renderHook(() => useSplitPane('u1', tabs, 'chat-1'))

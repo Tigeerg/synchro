@@ -412,6 +412,22 @@ export const attachmentsApi = {
     )
   },
 
+  /** Download an attached file's bytes (works for chats with or without a project). */
+  async download(
+    conversationId: string,
+    attachmentId: string,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    const response = await authFetch(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/download`,
+      signalInit(signal),
+    )
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return await response.blob()
+  },
+
   attach(conversationId: string, fileId: string): Promise<AttachmentRead> {
     return request<AttachmentRead>(
       `/conversations/${encodeURIComponent(conversationId)}/attachments`,
