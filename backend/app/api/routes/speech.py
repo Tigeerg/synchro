@@ -4,7 +4,7 @@ import logging
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -14,6 +14,7 @@ from app.api.deps import get_app_settings, get_current_user, get_session
 from app.core.config import Settings
 from app.models.tts_usage import TTSUsage
 from app.models.user import User
+from app.services.stt import recognize
 from app.services.tts import list_voices, synthesize_with_type
 
 router = APIRouter(prefix="/speech", tags=["speech"])
@@ -40,6 +41,28 @@ async def get_voices(
 ) -> dict:
     # Yandex server voices are currently available to the owner only.
     return {"items": list_voices(settings, yandex=user.is_owner)}
+
+
+@router.get("/stt")
+async def get_stt_capabilities(
+    settings: Settings = Depends(get_app_settings),
+    user: User = Depends(get_current_user),
+) -> dict:
+    """Whether the server can transcribe audio (browser without Web Speech API)."""
+    return {"enabled": settings.stt_ready, "sample_rate": settings.stt_sample_rate}
+
+
+@router.post("/stt")
+async def post_stt(
+    request: Request,
+    sample_rate: int = 16000,
+    settings: Settings = Depends(get_app_settings),
+    user: User = Depends(get_current_user),
+) -> dict:
+    """Transcribe raw 16-bit little-endian mono PCM (voice input fallback)."""
+    audio = await request.body()
+    text = await recognize(settings, audio, sample_rate)
+    return {"text": text}
 
 
 async def _tts_usage_summary(session: AsyncSession, user: User) -> TTSUsageSummary:

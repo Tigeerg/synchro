@@ -804,3 +804,9 @@ export interface SpeechUsage {
   month_characters: number
   month_cost_rub: number
 }
+
+/** Server-side speech recognition (STT) availability. */
+export interface SpeechSttCapabilities {
+  enabled: boolean
+  sample_rate: number
+}

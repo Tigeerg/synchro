@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.54.1"
+    version: str = "0.55.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -186,6 +186,14 @@ class Settings(BaseSettings):
     yandex_search_api_key: SecretStr | None = None
     yandex_search_folder_id: str | None = None
     yandex_search_endpoint: str = "https://searchapi.api.cloud.yandex.net/v2/web/search"
+    # Server-side speech recognition (STT) fallback for browsers without the Web
+    # Speech API (e.g. Opera). Uses Yandex SpeechKit short-audio recognition,
+    # billed by Yandex Cloud; credentials default to the SpeechKit key/folder.
+    stt_enabled: bool = True
+    stt_sample_rate: int = 16000
+    stt_max_bytes: int = 1_000_000  # Yandex short-audio limit ~1 MB / 30 s
+    yandex_stt_lang: str = "ru-RU"
+    yandex_stt_endpoint: str = "https://stt.api.cloud.yandex.net/speech/v1/stt:recognize"
     # Yandex SpeechKit API v1 price, RUB per 1M characters (incl. VAT). Used only
     # to meter how much of the owner's budget a user's synthesis consumes; billing
     # still happens in Yandex Cloud.
@@ -218,6 +226,14 @@ class Settings(BaseSettings):
             return False
         if self.web_search_provider == "searxng":
             return bool(self.searxng_url.strip())
+        key, folder = self.yandex_search_credentials
+        return bool(key) and bool(folder)
+
+    @property
+    def stt_ready(self) -> bool:
+        """True when server-side speech recognition is enabled and configured."""
+        if not self.stt_enabled:
+            return False
         key, folder = self.yandex_search_credentials
         return bool(key) and bool(folder)
 

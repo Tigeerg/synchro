@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { speechApi } from '../api/endpoints'
+import { startAudioCapture, supportsServerRecording, type AudioCapture } from '../lib/audioPcm'
 import { transcriptWithPrefix } from '../lib/speech'
 
 export type SpeechRecognitionErrorCode =
@@ -86,6 +88,24 @@ function mapSpeechError(error: string): SpeechRecognitionErrorCode | null {
   }
 }
 
+function mapCaptureError(error: unknown): SpeechRecognitionErrorCode {
+  const name =
+    typeof error === 'object' && error !== null && 'name' in error
+      ? String((error as { name?: unknown }).name)
+      : ''
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'notAllowed'
+  }
+  if (
+    name === 'NotFoundError' ||
+    name === 'NotReadableError' ||
+    name === 'OverconstrainedError'
+  ) {
+    return 'audioCapture'
+  }
+  return 'failed'
+}
+
 export function useSpeechRecognition({
   lang,
   onTranscript,
@@ -94,9 +114,13 @@ export function useSpeechRecognition({
     getSpeechRecognitionConstructor(),
   )
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
+  const captureRef = useRef<AudioCapture | null>(null)
+  const serverModeRef = useRef(false)
+  const wantedRef = useRef(false)
   const langRef = useRef(lang)
   const onTranscriptRef = useRef(onTranscript)
   const finalTextRef = useRef('')
+  const [serverEnabled, setServerEnabled] = useState(false)
   const [listening, setListening] = useState(false)
   const [interim, setInterim] = useState('')
   const [errorCode, setErrorCode] = useState<SpeechRecognitionErrorCode | null>(null)
@@ -104,17 +128,95 @@ export function useSpeechRecognition({
   langRef.current = lang
   onTranscriptRef.current = onTranscript
 
+  // Ask the server whether it can transcribe audio (fallback when the browser
+  // has no Web Speech API, e.g. Opera).
+  useEffect(() => {
+    if (constructorRef.current !== null || !supportsServerRecording()) {
+      return
+    }
+    let alive = true
+    speechApi
+      .sttCapabilities()
+      .then((capabilities) => {
+        if (alive) {
+          setServerEnabled(capabilities.enabled)
+        }
+      })
+      .catch(() => {
+        // Leave disabled; the mic simply stays hidden.
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
   const clearError = useCallback((): void => {
     setErrorCode(null)
   }, [])
 
   const stop = useCallback((): void => {
+    wantedRef.current = false
+    if (serverModeRef.current) {
+      const capture = captureRef.current
+      captureRef.current = null
+      serverModeRef.current = false
+      if (!capture) {
+        setListening(false)
+        return
+      }
+      capture
+        .stop()
+        .then(async (pcm) => {
+          try {
+            const text = await speechApi.stt(pcm, 16000)
+            if (text) {
+              onTranscriptRef.current(text, true)
+            }
+          } catch {
+            setErrorCode('network')
+          }
+          setListening(false)
+          setInterim('')
+        })
+        .catch(() => {
+          setErrorCode('audioCapture')
+          setListening(false)
+          setInterim('')
+        })
+      return
+    }
     recognitionRef.current?.stop()
   }, [])
+
+  const startServer = useCallback(async (): Promise<void> => {
+    if (!supportsServerRecording() || !serverEnabled) {
+      setErrorCode('failed')
+      return
+    }
+    wantedRef.current = true
+    setErrorCode(null)
+    setInterim('')
+    setListening(true)
+    try {
+      const capture = await startAudioCapture()
+      if (!wantedRef.current) {
+        capture.cancel()
+        return
+      }
+      captureRef.current = capture
+      serverModeRef.current = true
+    } catch (error) {
+      wantedRef.current = false
+      serverModeRef.current = false
+      setListening(false)
+      setErrorCode(mapCaptureError(error))
+    }
+  }, [serverEnabled])
 
   const start = useCallback((): void => {
     const Recognition = constructorRef.current
     if (!Recognition) {
+      void startServer()
       return
     }
 
@@ -186,17 +288,21 @@ export function useSpeechRecognition({
       recognitionRef.current = null
       setErrorCode('failed')
     }
-  }, [])
+  }, [startServer])
 
   useEffect(() => {
     return () => {
+      wantedRef.current = false
       recognitionRef.current?.abort()
       recognitionRef.current = null
+      captureRef.current?.cancel()
+      captureRef.current = null
+      serverModeRef.current = false
     }
   }, [])
 
   return {
-    supported: constructorRef.current !== null,
+    supported: constructorRef.current !== null || serverEnabled,
     listening,
     interim,
     errorKey: errorCode ? ERROR_KEYS[errorCode] : null,

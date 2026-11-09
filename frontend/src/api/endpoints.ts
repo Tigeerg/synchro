@@ -51,6 +51,7 @@ import type {
   QuotaUpdate,
   RegisterRequest,
   SkillList,
+  SpeechSttCapabilities,
   SpeechUsage,
   SpeechVoiceList,
   SupportedLocale,
@@ -518,6 +519,30 @@ export const speechApi = {
   /** Metered server-side TTS spend (characters and RUB) for the current user. */
   usage(signal?: AbortSignal): Promise<SpeechUsage> {
     return request<SpeechUsage>('/speech/usage', signalInit(signal))
+  },
+
+  /** Whether the server can transcribe audio (fallback for browsers without STT). */
+  sttCapabilities(signal?: AbortSignal): Promise<SpeechSttCapabilities> {
+    return request<SpeechSttCapabilities>('/speech/stt', signalInit(signal))
+  },
+
+  /** Transcribe raw 16-bit mono PCM; returns the recognized text. */
+  async stt(pcm: Int16Array, sampleRate = 16000, signal?: AbortSignal): Promise<string> {
+    const body = (pcm.buffer as ArrayBuffer).slice(
+      pcm.byteOffset,
+      pcm.byteOffset + pcm.byteLength,
+    )
+    const response = await authFetch(`/speech/stt?sample_rate=${sampleRate}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body,
+      ...(signal ? { signal } : {}),
+    })
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    const data = (await response.json()) as { text?: string }
+    return data.text ?? ''
   },
 }
 
