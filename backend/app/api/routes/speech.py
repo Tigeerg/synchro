@@ -38,7 +38,8 @@ async def get_voices(
     settings: Settings = Depends(get_app_settings),
     user: User = Depends(get_current_user),
 ) -> dict:
-    return {"items": list_voices(settings)}
+    # Yandex server voices are currently available to the owner only.
+    return {"items": list_voices(settings, yandex=user.is_owner)}
 
 
 async def _tts_usage_summary(session: AsyncSession, user: User) -> TTSUsageSummary:
@@ -101,7 +102,11 @@ async def post_tts(
             await session.rollback()
 
     audio, content_type = await synthesize_with_type(
-        settings, payload.text, payload.voice, on_synthesized=record_usage
+        settings,
+        payload.text,
+        payload.voice,
+        on_synthesized=record_usage,
+        allow_yandex=user.is_owner,
     )
     suffix = "wav" if content_type == "audio/wav" else "mp3"
     return Response(

@@ -75,7 +75,12 @@ def _label(voice_id: str) -> str:
 
 
 def _piper_voices(settings: Settings) -> list[dict]:
-    """[{id, label}] for voices with both .onnx and .onnx.json in the dir."""
+    """[{id, label}] for voices with both .onnx and .onnx.json in the dir.
+
+    Empty when Piper is disabled (tts_piper_enabled=False).
+    """
+    if not settings.tts_piper_enabled:
+        return []
     voices_dir = Path(settings.tts_voices_dir)
     if not voices_dir.is_dir():
         return []
@@ -89,13 +94,16 @@ def _piper_voices(settings: Settings) -> list[dict]:
     return items
 
 
-def list_voices(settings: Settings) -> list[dict]:
-    """Return [{id, label}] for Piper voices plus Yandex voices when configured.
+def list_voices(settings: Settings, *, yandex: bool = False) -> list[dict]:
+    """Return [{id, label}] for Piper voices plus Yandex voices when allowed.
 
     Yandex voice ids carry the ``yandex:`` prefix so a plain id stays Piper.
+    Piper is included only while ``tts_piper_enabled``; Yandex is included only
+    when it is configured *and* ``yandex`` is true (the caller gates it by the
+    current user's authorization, e.g. owner-only).
     """
     items = _piper_voices(settings)
-    if settings.yandex_tts_enabled:
+    if yandex and settings.yandex_tts_enabled:
         for voice in _YANDEX_VOICES:
             items.append({"id": f"{_YANDEX_PREFIX}{voice}", "label": f"Яндекс: {voice}"})
     return items
@@ -171,6 +179,8 @@ def _piper_bytes(
 ) -> bytes:
     if not settings.tts_enabled:
         raise TTSUnavailableError("speech synthesis is disabled")
+    if not settings.tts_piper_enabled:
+        raise TTSUnavailableError("piper speech synthesis is disabled")
 
     available = {item["id"] for item in _piper_voices(settings)}
     if voice_id not in available:
@@ -301,6 +311,7 @@ async def synthesize_with_type(
     runner: Runner | None = None,
     http_client: httpx.AsyncClient | None = None,
     on_synthesized: UsageSink | None = None,
+    allow_yandex: bool = True,
 ) -> tuple[bytes, str]:
     """Synthesize ``text`` and return ``(audio_bytes, content_type)``.
 
@@ -308,11 +319,15 @@ async def synthesize_with_type(
     (or none) uses Piper. ``http_client`` is injectable for tests; a default
     timeout-bounded client is created otherwise. ``on_synthesized`` is awaited
     once per real Yandex synthesis (cache miss) with ``(provider, voice, chars,
-    cost_rub)`` so callers can meter external spending.
+    cost_rub)`` so callers can meter external spending. ``allow_yandex`` gates
+    Yandex voices (e.g. to the owner account); Piper is locally disabled by
+    ``tts_piper_enabled``.
     """
     stripped = _validate_text(settings, text)
     provider, voice_id = _resolve_provider(settings, voice)
     if provider == "yandex":
+        if not allow_yandex:
+            raise TTSUnavailableError("yandex voices are not enabled for this account")
         audio = await _yandex_bytes(settings, voice_id, stripped, http_client, on_synthesized)
         return audio, _YANDEX_FORMAT_CONTENT_TYPE[settings.yandex_tts_format]
     return _piper_bytes(settings, voice_id, stripped, runner), "audio/wav"

@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.52.0"
+    version: str = "0.53.0"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False
@@ -151,6 +151,10 @@ class Settings(BaseSettings):
     # with an ONNX voice shipped in the image, so there are no Python deps and
     # no external TTS network calls at runtime.
     tts_enabled: bool = True
+    # Master switch for server-side Piper. When False, Piper is disabled entirely
+    # (it no longer consumes CPU/RAM on the host); the only server voice available
+    # to an authorized owner is then Yandex SpeechKit.
+    tts_piper_enabled: bool = True
     tts_max_chars: int = 2000
     tts_timeout_seconds: float = 30.0
     tts_piper_path: str = "/opt/piper/piper"

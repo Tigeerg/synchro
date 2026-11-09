@@ -63,7 +63,7 @@ def test_list_voices_requires_both_key_and_folder(tmp_path) -> None:
 def test_list_voices_adds_yandex_when_configured(tmp_path) -> None:
     _make_voice(tmp_path / "voices")
     settings = _yandex_settings(tmp_path)
-    voices = tts_service.list_voices(settings)
+    voices = tts_service.list_voices(settings, yandex=True)
     ids = [v["id"] for v in voices]
     assert VOICE_ID in ids
     assert "yandex:ermil" in ids
@@ -267,7 +267,82 @@ async def test_piper_path_unbroken_via_with_type(tmp_path) -> None:
     assert calls["n"] == 1
 
 
-# --- tts (api) ------------------------------------------------------------
+def test_list_voices_omits_yandex_by_default(tmp_path) -> None:
+    """Yandex voices are excluded unless the caller opts in (owner-only gate)."""
+    _make_voice(tmp_path / "voices")
+    settings = _yandex_settings(tmp_path)
+    ids = [v["id"] for v in tts_service.list_voices(settings)]
+    assert VOICE_ID in ids
+    assert not any(v.startswith("yandex:") for v in ids)
+
+
+def test_piper_disabled_hides_voices(tmp_path) -> None:
+    _make_voice(tmp_path / "voices")
+    settings = _yandex_settings(tmp_path)
+    settings.tts_piper_enabled = False
+    ids = [v["id"] for v in tts_service.list_voices(settings, yandex=True)]
+    assert VOICE_ID not in ids
+    assert "yandex:ermil" in ids
+
+
+def test_piper_disabled_blocks_synthesis(tmp_path) -> None:
+    _make_voice(tmp_path / "voices")
+    settings = _yandex_settings(tmp_path)
+    settings.tts_piper_enabled = False
+    with pytest.raises(tts_service.TTSUnavailableError):
+        tts_service.synthesize(settings, "hi", runner=lambda *_, **__: None)
+
+
+async def test_yandex_denied_when_not_allowed(tmp_path) -> None:
+    settings = _yandex_settings(tmp_path)
+    client = _mock_client(lambda request: httpx.Response(200, content=b"AUD"))
+    try:
+        with pytest.raises(tts_service.TTSUnavailableError):
+            await tts_service.synthesize_with_type(
+                settings,
+                "hi",
+                voice="yandex:ermil",
+                http_client=client,
+                allow_yandex=False,
+            )
+    finally:
+        await client.aclose()
+
+
+async def test_yandex_synthesize_requires_owner(tmp_path, api, monkeypatch) -> None:
+    """A non-owner account must not see or use Yandex server voices."""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"AUD")
+
+    monkeypatch.setattr(tts_service, "_build_client", lambda settings: _mock_client(handler))
+    client, headers = api
+
+    # The fixture's first user is auto-promoted to owner; register a second user
+    # to exercise the non-owner restriction.
+    second = (
+        await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "plain@example.com",
+                "password": PASSWORD,
+                "display_name": "Plain",
+            },
+        )
+    ).json()
+    plain_headers = {"Authorization": f"Bearer {second['tokens']['access_token']}"}
+
+    voices = (await client.get("/api/v1/speech/voices", headers=plain_headers)).json()
+    assert not any(v.startswith("yandex:") for v in [i["id"] for i in voices["items"]])
+
+    resp = await client.post(
+        "/api/v1/speech/tts",
+        headers=plain_headers,
+        json={"text": "hi", "voice": "yandex:ermil"},
+    )
+    assert resp.status_code == 503
+
+    # --- tts (api) ------------------------------------------------------------
 
 
 @pytest.fixture
