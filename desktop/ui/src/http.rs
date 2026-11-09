@@ -55,11 +55,15 @@ pub struct Api {
 }
 
 impl Api {
-    /// `base_url` may carry a trailing slash; it is normalised away.
+    /// `base_url` may carry a trailing slash; it is normalised away and the
+    /// REST prefix `/api/v1` is appended (unless already present), so callers
+    /// pass the plain origin like `https://synchroai.ru`.
     pub fn new(base_url: &str) -> Self {
-        Self {
-            base: base_url.trim_end_matches('/').to_string(),
+        let mut base = base_url.trim_end_matches('/').to_string();
+        if !base.ends_with("/api/v1") {
+            base.push_str("/api/v1");
         }
+        Self { base }
     }
 
     fn url(&self, path: &str) -> String {
@@ -85,7 +89,7 @@ impl Api {
 
     /// `POST /auth/refresh` — exchange a refresh token for a fresh pair.
     ///
-    /// Note: the refresh endpoint returns a *flat* `TokenPairRead`, not a
+    /// The refresh endpoint returns a *flat* `TokenPairRead`, not a
     /// `{tokens: ...}` wrapper, unlike `/auth/login`.
     pub fn refresh(&self, refresh_token: &str) -> Result<LoginResult, ApiError> {
         let resp = Self::client()
@@ -93,7 +97,23 @@ impl Api {
             .json(&json!({ "refresh_token": refresh_token }))
             .send()
             .map_err(|e| ApiError::Other(format!("не удалось обновить сессию: {e}")))?;
-        finish_tokens(resp, "сессия истекла, войдите заново")
+        let status = resp.status();
+        if status.as_u16() == 401 {
+            return Err(ApiError::Unauthorized);
+        }
+        if !status.is_success() {
+            return Err(ApiError::Other(format!(
+                "сессия истекла, войдите заново: {}",
+                error_text(resp)
+            )));
+        }
+        let body: TokenPair = resp
+            .json()
+            .map_err(|e| ApiError::Other(format!("неверный ответ сервера: {e}")))?;
+        Ok(LoginResult {
+            access_token: body.access_token,
+            refresh_token: body.refresh_token,
+        })
     }
 
     /// `POST /devices` — enroll a new device; returns the device and its key.

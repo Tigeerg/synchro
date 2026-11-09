@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.57.0"
+    version: str = "0.57.1"
 
     database_url: str = "sqlite+aiosqlite:///./synchro.db"
     database_echo: bool = False

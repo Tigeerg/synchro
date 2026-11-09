@@ -203,13 +203,13 @@ fn write_0600(path: &Path, bytes: &[u8]) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn tmp_dir() -> PathBuf {
-        std::env::temp_dir().join(format!("synchro-auth-test-{}", std::process::id()))
+    fn tmp_dir(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("synchro-auth-test-{}-{}", std::process::id(), name))
     }
 
     #[test]
     fn agent_config_round_trips() {
-        let dir = tmp_dir();
+        let dir = tmp_dir("agent-config");
         let _ = std::fs::remove_dir_all(&dir);
         let cfg = AgentConfig {
             server_ws: "wss://synchroai.ru/api/v1/agent/ws".into(),
@@ -230,7 +230,7 @@ mod tests {
     fn refresh_token_falls_back_to_file_when_no_keyring() {
         // Setting is best-effort: without an OS credential store this must
         // still persist into auth.json and come back.
-        let dir = tmp_dir();
+        let dir = tmp_dir("refresh");
         let _ = std::fs::remove_dir_all(&dir);
         store_refresh_token("tok-abc", &dir).unwrap();
         // A real OS store may have stored it; read the file too and ensure the
