@@ -1,0 +1,58 @@
+# Capability catalog (Step 3.1, Э5). Each entry describes a platform capability,
+# who can execute it, and (in code) the availability rule. Clients read the
+# resolved status from GET /api/v1/capabilities and hide/annotate the unavailable.
+
+- id: chat
+  name: "Чат и Флоу"
+  description: "Диалоги, память, ветвление, стриминг."
+  executors: [server]
+
+- id: files
+  name: "Файлы и вложения"
+  description: "Файлы проектов, вложения в чате."
+  executors: [server]
+
+- id: documents.view_edit
+  name: "Просмотрщик документов"
+  description: "Просмотр DOCX/PDF, правка текста с версиями, комментарии."
+  executors: [server]
+
+- id: search.web
+  name: "Веб-поиск"
+  description: "Поиск в интернете через облачный провайдер."
+  executors: [cloud]
+
+- id: speech.stt
+  name: "Распознавание речи"
+  description: "Голосовой ввод (облако или локальный движок на устройстве)."
+  executors: [cloud, device]
+
+- id: speech.tts
+  name: "Синтез речи"
+  description: "Озвучка ответов (облако или локальный движок на устройстве)."
+  executors: [cloud, device]
+
+- id: code.compile
+  name: "Компиляция и сборка"
+  description: "Сборка кода/проектов на подключённом устройстве."
+  executors: [device, cloud]
+
+- id: mcp.run
+  name: "Инструменты MCP"
+  description: "Выполнение MCP-инструментов на устройстве."
+  executors: [device]
+
+- id: llm.local
+  name: "Локальная модель"
+  description: "Локальная LLM (Ollama и т.п.) на устройстве."
+  executors: [device]
+
+- id: webapp.deploy
+  name: "Развёртывание веб-приложения"
+  description: "Локальная сборка и запуск веб-приложения на устройстве."
+  executors: [device, cloud]
+
+- id: webapp.preview
+  name: "Предпросмотр веб-приложения"
+  description: "Локальный сервер предпросмотра на устройстве."
+  executors: [device]

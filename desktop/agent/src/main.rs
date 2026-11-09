@@ -79,6 +79,18 @@ struct Args {
     )]
     allow_commands: Vec<String>,
 
+    /// Capability ids this device can execute (advertised to the server on
+    /// `hello`). The agent can run build/shell tasks, so it declares
+    /// `code.compile` by default.
+    #[arg(
+        long = "capability",
+        env = "SYNCHRO_AGENT_CAPABILITIES",
+        value_delimiter = ',',
+        action = clap::ArgAction::Append,
+        default_value = "code.compile"
+    )]
+    capabilities: Vec<String>,
+
     /// Maximum captured output bytes per task before truncation.
     #[arg(long, default_value_t = DEFAULT_MAX_OUTPUT_BYTES)]
     max_output_bytes: usize,
@@ -445,6 +457,7 @@ async fn run_session(
         "protocol_version": PROTOCOL_VERSION,
         "device_key": device_key,
         "name": args.name,
+        "capabilities": &args.capabilities,
     });
     let _ = out_tx.send(OutMsg::Text(hello.to_string()));
     set_status(status_tx, "connected", "Подключено к серверу", None).await;

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_session
+from app.capabilities.registry import known_capability_ids
 from app.core.security import hash_device_key
 from app.models.user import DeviceKey, User
 from app.schemas.agent import AgentTaskCreate, AgentTaskList, AgentTaskRead
@@ -101,6 +102,13 @@ async def agent_ws(websocket: WebSocket) -> None:
             return
         device_id = str(device.id)
         device.last_used_at = datetime.now(UTC)
+        # Step 3.1 (Э5): record the capabilities the agent declared.
+        declared = hello.get("capabilities")
+        if isinstance(declared, list):
+            known = known_capability_ids()
+            device.capabilities = [
+                cap for cap in declared if isinstance(cap, str) and cap in known
+            ][:32]
         await session.commit()
         await websocket.send_json(
             {"type": "hello_ok", "protocol_version": 1, "device_id": device_id}

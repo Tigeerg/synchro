@@ -301,6 +301,7 @@ mod tests {
             name: "desktop".into(),
             root: std::path::PathBuf::from("/work"),
             allow_commands: vec!["git".into(), "python".into()],
+            capabilities: vec!["code.compile".into()],
             max_output_bytes: 100,
             default_timeout: 60,
             autostart: "never".into(),
