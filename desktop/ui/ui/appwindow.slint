@@ -55,10 +55,8 @@ component Field inherits Rectangle {
         color: #e2e8f0;
         font-size: 14px;
         single-line: true;
-        text: root.value;
-        edited => {
-            root.value = self.text;
-        }
+        vertical-alignment: center;
+        text <=> root.value;
     }
     if root.value == "": Text {
         x: 12px;
@@ -86,11 +84,9 @@ component PasswordField inherits Rectangle {
         color: #e2e8f0;
         font-size: 14px;
         single-line: true;
+        vertical-alignment: center;
         input-type: password;
-        text: root.value;
-        edited => {
-            root.value = self.text;
-        }
+        text <=> root.value;
     }
     if root.value == "": Text {
         x: 12px;
@@ -209,17 +205,17 @@ export component AppWindow inherits Window {
                 }
                 Label { text: "Сервер"; }
                 Field {
-                    value: root.server-input;
+                    value <=> root.server-input;
                     placeholder: "https://synchroai.ru";
                 }
                 Label { text: "Email"; }
                 Field {
-                    value: root.email-input;
+                    value <=> root.email-input;
                     placeholder: "you@example.com";
                 }
                 Label { text: "Пароль"; }
                 PasswordField {
-                    value: root.password-input;
+                    value <=> root.password-input;
                     placeholder: "Пароль аккаунта";
                 }
                 if root.login-error != "" : Text {
