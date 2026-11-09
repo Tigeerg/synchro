@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.services.ai.base import ProviderResult
 from app.services.file_summary import (
     SUMMARIZE_CHUNK,
+    SUMMARY_MAX,
     split_text,
     summarize_text,
 )
@@ -11,13 +12,15 @@ from app.services.file_summary import (
 class FakeProvider:
     name = "fake"
 
-    def __init__(self) -> None:
+    def __init__(self, size: int = 0) -> None:
         self.calls = 0
+        self.size = size
 
     async def complete(self, messages, model, tools=()):  # noqa: ANN001
         self.calls += 1
+        text = "я" * self.size if self.size else f"конспект-{self.calls}"
         return ProviderResult(
-            text=f"конспект-{self.calls}",
+            text=text,
             input_tokens=0,
             output_tokens=0,
             cost_rub=0.0,
@@ -50,3 +53,12 @@ async def test_summarize_text_long_makes_multiple_sequential_calls() -> None:
     await summarize_text(provider, "m", text)
     assert provider.calls >= 2
     assert len(text) > SUMMARIZE_CHUNK
+
+
+async def test_summarize_text_reduces_long_partials_under_cap() -> None:
+    provider = FakeProvider(size=800)
+    text = ("Пункт документа. " * 2000).strip()
+    result = await summarize_text(provider, "m", text)
+    assert len(result) <= SUMMARY_MAX
+    # Reduction adds passes beyond the initial per-chunk summarisation.
+    assert provider.calls > 3
