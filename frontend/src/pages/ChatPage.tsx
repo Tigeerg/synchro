@@ -36,6 +36,7 @@ import { findPreset } from '../lib/conversations'
 import { freeAttachments } from '../lib/attachments'
 import type { AttachmentRead, Message } from '../api/types'
 import {
+  anchorScrollTop,
   chatScrollStorageKey,
   restorePlan,
   softRevealScrollTop,
@@ -299,22 +300,27 @@ export function ChatPage(): JSX.Element {
     autoScroll,
   )
 
-  // Find the sequence of the message at the top edge of the viewport, used as
-  // the anchor for restoring this chat's scroll position on the next open.
-  const firstVisibleSequence = useCallback((): number | null => {
+  // Find the message at the top edge of the viewport and how far its top edge
+  // sits from the container top, used as the anchor for restoring this chat's
+  // scroll position on the next open. Keeping the offset reproduces the exact
+  // position instead of snapping that message to the top (which shifted the view
+  // by up to one message height and looked like a "random middle").
+  const firstVisibleAnchor = useCallback((): {
+    sequence: number
+    offset: number
+  } | null => {
     const container = scrollRef.current
     if (!container) {
       return null
     }
     const containerTop = container.getBoundingClientRect().top
-    let anchor: number | null = null
     for (const node of container.querySelectorAll<HTMLElement>('[data-message-sequence]')) {
+      const top = node.getBoundingClientRect().top - containerTop
       if (node.getBoundingClientRect().bottom >= containerTop) {
-        anchor = Number(node.getAttribute('data-message-sequence'))
-        break
+        return { sequence: Number(node.getAttribute('data-message-sequence')), offset: top }
       }
     }
-    return anchor
+    return null
   }, [])
 
   const persistPosition = useCallback((): void => {
@@ -329,8 +335,10 @@ export function ChatPage(): JSX.Element {
     if (!conversationId || !key || !container) {
       return
     }
+    const anchor = firstVisibleAnchor()
     const position: ChatScrollPosition = {
-      anchorSequence: firstVisibleSequence(),
+      anchorSequence: anchor?.sequence ?? null,
+      anchorOffset: anchor?.offset ?? null,
       scrollTop: container.scrollTop,
       savedAt: Date.now(),
     }
@@ -339,7 +347,7 @@ export function ChatPage(): JSX.Element {
     } catch {
       // Private mode or a disabled storage must not break scrolling.
     }
-  }, [autoScrollUserId, conversationId, firstVisibleSequence])
+  }, [autoScrollUserId, conversationId, firstVisibleAnchor])
 
   // Throttle position saves while the user scrolls so reopening the chat (or
   // switching away) returns to the same place without hammering localStorage.
@@ -379,8 +387,10 @@ export function ChatPage(): JSX.Element {
     revealSequenceRef.current = null
     restoreHandledRef.current = null
     belongsRef.current = false
-    scrollToBottom('auto')
-    // Reset local state only when the chat changes; helpers are stable enough here.
+    // The outgoing chat's position is already saved by the cleanup effect above.
+    // Do not force a bottom scroll here: it would fire a scroll event that can
+    // persist a "bottom" position before the restore effect reads the saved one.
+    // The restore effect bottoms out on its own for chats without a saved spot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId])
 
@@ -514,17 +524,26 @@ export function ChatPage(): JSX.Element {
           `[data-message-sequence="${plan.sequence}"]`,
         )
         if (target) {
-          target.scrollIntoView({ block: 'start', behavior: 'auto' })
+          // Restore through useAutoScroll so its "follow the bottom" flag is
+          // cleared; otherwise a later autoscroll revision would snap the list
+          // back to the bottom and undo the restore.
+          if (plan.offset !== null) {
+            const currentTop =
+              target.getBoundingClientRect().top - container.getBoundingClientRect().top
+            scrollToPosition(anchorScrollTop(currentTop, container.scrollTop, plan.offset), 'auto')
+          } else {
+            target.scrollIntoView({ block: 'start', behavior: 'auto' })
+          }
           return
         }
-        container.scrollTop = position?.scrollTop ?? 0
+        scrollToPosition(position?.scrollTop ?? 0, 'auto')
         return
       }
       if (plan.kind === 'scrollTop') {
-        container.scrollTop = plan.scrollTop
+        scrollToPosition(plan.scrollTop, 'auto')
         return
       }
-      container.scrollTop = container.scrollHeight
+      scrollToBottom('auto')
     }
     applyPlan()
     // Late layout (markdown, images, fonts) can grow the list after this effect

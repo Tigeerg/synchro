@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  anchorScrollTop,
   chatScrollStorageKey,
   restorePlan,
   shouldStickOnDraftSend,
@@ -8,7 +9,7 @@ import {
 } from './chatScroll'
 
 function position(overrides: Partial<ChatScrollPosition> = {}): ChatScrollPosition {
-  return { anchorSequence: null, scrollTop: 0, savedAt: 0, ...overrides }
+  return { anchorSequence: null, anchorOffset: null, scrollTop: 0, savedAt: 0, ...overrides }
 }
 
 describe('chatScrollStorageKey', () => {
@@ -28,9 +29,22 @@ describe('restorePlan', () => {
     expect(restorePlan(null, new Set())).toEqual({ kind: 'bottom' })
   })
 
-  it('prefers the anchor when its sequence is loaded', () => {
+  it('prefers the anchor when its sequence is loaded, keeping the saved offset', () => {
+    const saved = position({ anchorSequence: 7, anchorOffset: -120, scrollTop: 500 })
+    expect(restorePlan(saved, new Set([7, 8, 9]))).toEqual({
+      kind: 'anchor',
+      sequence: 7,
+      offset: -120,
+    })
+  })
+
+  it('keeps a null offset when the saved position predates offsets', () => {
     const saved = position({ anchorSequence: 7, scrollTop: 500 })
-    expect(restorePlan(saved, new Set([7, 8, 9]))).toEqual({ kind: 'anchor', sequence: 7 })
+    expect(restorePlan(saved, new Set([7, 8, 9]))).toEqual({
+      kind: 'anchor',
+      sequence: 7,
+      offset: null,
+    })
   })
 
   it('falls back to scrollTop when the anchor is not loaded', () => {
@@ -46,6 +60,24 @@ describe('restorePlan', () => {
     expect(restorePlan(position({ anchorSequence: null, scrollTop: 0 }), new Set())).toEqual({
       kind: 'bottom',
     })
+  })
+})
+
+describe('anchorScrollTop', () => {
+  it('restores the exact position from the anchor offset', () => {
+    // Anchor top was 120px above the viewport edge (offset -120); its current
+    // top is -1000 relative to the container at scrollTop 12000.
+    // New scrollTop = currentTop + scrollTop - offset = -1000 + 12000 + 120 = 11120.
+    expect(anchorScrollTop(-1000, 12000, -120)).toBe(11120)
+  })
+
+  it('keeps the position when the anchor sits at the top edge', () => {
+    expect(anchorScrollTop(0, 5000, 0)).toBe(5000)
+  })
+
+  it('clamps to zero near the start of the list', () => {
+    // target = -10 + 5 - 100 = -105 -> clamped to 0.
+    expect(anchorScrollTop(-10, 5, 100)).toBe(0)
   })
 })
 
