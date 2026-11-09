@@ -53,6 +53,8 @@ interface MessageListProps {
   onCancelQueued?: (id: string) => void
   /** Opens the file viewer for an attachment chip on a message. */
   onViewAttachment?: (attachment: AttachmentRead) => void
+  /** Attachments just sent with the optimistic message (shown immediately). */
+  pendingAttachments?: AttachmentRead[]
   /** Read-only mode (split view): no suggestions or branch actions. */
   readOnly?: boolean
 }
@@ -86,6 +88,7 @@ export function MessageList({
   queued = [],
   onCancelQueued,
   onViewAttachment,
+  pendingAttachments = [],
   readOnly = false,
 }: MessageListProps): JSX.Element {
   const { t } = useTranslation()
@@ -197,7 +200,12 @@ export function MessageList({
           )
         })}
         {optimisticUser ? (
-          <MessageBubble message={optimisticUser} pending />
+          <MessageBubble
+            message={optimisticUser}
+            pending
+            attachments={pendingAttachments}
+            onViewAttachment={onViewAttachment}
+          />
         ) : null}
 
         {streaming || streamText || tool || tools.length > 0 || streamError || stopped ? (

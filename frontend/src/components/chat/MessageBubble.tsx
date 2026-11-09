@@ -101,7 +101,13 @@ export const MessageBubble = memo(function MessageBubble({
               {message.content}
             </p>
           </div>
-          {!pending ? <MessageAttachments attachments={attachments} className="pl-1" onView={onViewAttachment} /> : null}
+          {attachments.length > 0 ? (
+            <MessageAttachments
+              attachments={attachments}
+              className="pl-1"
+              onView={onViewAttachment}
+            />
+          ) : null}
           <div className="mt-1 flex items-center justify-end gap-2 pr-1 text-[10px] text-content-muted">
             {branchButton}
             {promoteButton}

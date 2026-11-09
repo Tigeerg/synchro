@@ -131,11 +131,11 @@ describe('MessageBubble message attachments', () => {
     expect(queryByLabelText('Files sent with the message')).toBeNull()
   })
 
-  it('hides the chips on a pending (optimistic) message', () => {
+  it('shows chips on a pending (optimistic) message so files leave the composer', () => {
     const { queryByLabelText } = render(
       <MessageBubble message={message({ role: 'user' })} pending attachments={files} />,
     )
-    expect(queryByLabelText('Files sent with the message')).toBeNull()
+    expect(queryByLabelText('Files sent with the message')).not.toBeNull()
   })
 })
 

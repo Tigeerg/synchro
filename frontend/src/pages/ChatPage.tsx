@@ -152,6 +152,7 @@ export function ChatPage(): JSX.Element {
   const saveTimerRef = useRef<number | null>(null)
   const [draft, setDraft] = useState('')
   const [viewingAttachment, setViewingAttachment] = useState<AttachmentRead | null>(null)
+  const [pendingAttachments, setPendingAttachments] = useState<AttachmentRead[]>([])
   const [openBranchId, setOpenBranchId] = useState<string | null>(null)
   const [chatDragActive, setChatDragActive] = useState(false)
   const chatDragDepthRef = useRef(0)
@@ -547,6 +548,13 @@ export function ChatPage(): JSX.Element {
     voice.stopRecognition()
     resetDraft()
     actions.clearActionError()
+    // Move the free attachments onto the message immediately (they leave the
+    // composer and show under the optimistic bubble) instead of lingering in
+    // the input while the reply streams.
+    const movingAttachments = stream.streaming ? [] : freeAttachments(attachments.attachments)
+    if (movingAttachments.length > 0) {
+      setPendingAttachments(movingAttachments)
+    }
     // Soft-focus the sent message instead of pinning to the absolute bottom; a
     // dedicated effect reveals it so the reply start stays visible while the
     // user can still scroll below the growing answer.
@@ -558,15 +566,22 @@ export function ChatPage(): JSX.Element {
       // into the conversation by the header.
       model: '',
       sequence: lastSequence + 1,
-      onSettled: () => refreshAfterStream(sendConversationId),
+      onSettled: async () => {
+        await refreshAfterStream(sendConversationId)
+        if (movingAttachments.length > 0) {
+          setPendingAttachments([])
+        }
+      },
     })
   }, [
     actions,
+    attachments.attachments,
     conversation,
     draft,
     messages.items,
     refreshAfterStream,
     resetDraft,
+    stream.streaming,
     streams,
     voice.stopRecognition,
   ])
@@ -798,6 +813,7 @@ export function ChatPage(): JSX.Element {
             queued={stream.queue}
             onCancelQueued={(id) => streams.cancelQueueItem(conversationId, id)}
             onViewAttachment={setViewingAttachment}
+            pendingAttachments={pendingAttachments}
             emptyTitle={isFlow ? t('flow.emptyTitle') : undefined}
             emptyDescription={isFlow ? t('flow.emptyDescription') : undefined}
           />
@@ -836,7 +852,9 @@ export function ChatPage(): JSX.Element {
         canAttach={conversation.mode !== 'flow'}
         conversationId={conversation.id}
         projectId={conversation.project_id}
-        attachments={freeAttachments(attachments.attachments)}
+        attachments={freeAttachments(attachments.attachments).filter(
+          (attachment) => !pendingAttachments.some((pending) => pending.id === attachment.id),
+        )}
         attachingId={attachments.attachingId}
         detachingId={attachments.detachingId}
         attachmentsError={attachments.error}

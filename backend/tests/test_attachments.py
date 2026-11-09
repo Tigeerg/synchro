@@ -166,17 +166,19 @@ async def test_chat_without_project_rejects_foreign_file(
     assert response.status_code == 404
 
 
-async def test_duplicate_attachment_is_409(client: httpx.AsyncClient, owner: dict, ws: str) -> None:
+async def test_duplicate_attachment_returns_existing(
+    client: httpx.AsyncClient, owner: dict, ws: str
+) -> None:
     project = await create_project(client, owner["headers"])
     conversation = await create_project_conversation(client, owner["headers"], project["id"])
     file_row = await upload(client, owner["headers"], project["id"])
 
-    assert (
-        await attach(client, owner["headers"], conversation["id"], file_row["id"])
-    ).status_code == 201
-    assert (
-        await attach(client, owner["headers"], conversation["id"], file_row["id"])
-    ).status_code == 409
+    first = await attach(client, owner["headers"], conversation["id"], file_row["id"])
+    assert first.status_code == 201
+    # Attaching the same free file again returns the same (unbound) attachment.
+    second = await attach(client, owner["headers"], conversation["id"], file_row["id"])
+    assert second.status_code == 201
+    assert first.json()["id"] == second.json()["id"]
 
 
 async def test_extract_status_ready_includes_and_pending_failed_exclude(
@@ -395,7 +397,8 @@ async def test_upload_chat_with_project_uses_project(
     attachment = await attach(
         client, owner["headers"], conversation["id"], created.json()["file_id"]
     )
-    assert attachment.status_code == 409  # already attached by the upload endpoint
+    assert attachment.status_code == 201  # upload already attached it; returns that row
+    assert attachment.json()["id"] == created.json()["id"]
 
     listed = await client.get(
         f"/api/v1/conversations/{conversation['id']}/attachments", headers=owner["headers"]

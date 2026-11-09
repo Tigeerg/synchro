@@ -349,6 +349,7 @@ async def stream_reply(
     cost_rub = 0.0
     response_model = prepared.model
     final_text = ""
+    empty_retries = 0
 
     for round_number in range(MAX_TOOL_ROUNDS):
         round_pieces: list[str] = []
@@ -392,6 +393,15 @@ async def stream_reply(
 
         if not calls:
             final_text = "".join(round_pieces).strip()
+            # Providers occasionally return an empty completion; retry once
+            # before surfacing "empty response" to the user.
+            if not final_text and empty_retries < 1 and round_number + 1 < MAX_TOOL_ROUNDS:
+                empty_retries += 1
+                logger.warning(
+                    "empty model response; retrying once conversation=%s",
+                    conversation.id,
+                )
+                continue
             break
         if round_number + 1 >= MAX_TOOL_ROUNDS:
             final_text = "".join(round_pieces).strip()

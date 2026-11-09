@@ -118,14 +118,16 @@ async def attach_file(
         raise NotFoundError("file not found")
 
     existing = await session.scalar(
-        select(ConversationAttachment.id).where(
+        select(ConversationAttachment).where(
             ConversationAttachment.conversation_id == conversation.id,
             ConversationAttachment.file_id == file_id,
             ConversationAttachment.user_id == user.id,
+            ConversationAttachment.message_id.is_(None),
         )
     )
     if existing is not None:
-        raise ConflictError("this file is already attached")
+        # Already an unbound chip in this chat: return it instead of a duplicate.
+        return _to_read(existing, file_row)
 
     attachment = ConversationAttachment(
         conversation_id=conversation.id,

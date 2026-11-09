@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, UUIDPrimaryKeyMixin
@@ -44,9 +44,3 @@ class ConversationAttachment(UUIDPrimaryKeyMixin, Base):
 
     conversation: Mapped[Conversation] = relationship(lazy="raise")
     file: Mapped[WorkspaceFile] = relationship(lazy="raise")
-
-    __table_args__ = (
-        UniqueConstraint(
-            "conversation_id", "file_id", name="uq_conversation_attachments_conversation_file"
-        ),
-    )
