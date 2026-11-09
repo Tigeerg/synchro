@@ -70,16 +70,14 @@ export function ChatHeader({
             </Button>
           ) : null}
           {usageLabel ? (
-            <button
-              type="button"
-              onClick={onOpenSettings}
+            <span
               title={usageDetail ?? undefined}
               aria-label={usageDetail ?? usageLabel}
-              className="hidden shrink-0 items-center gap-1 rounded-lg border border-line bg-elevated/[0.06] px-2 py-1 text-[11px] text-content-muted transition-colors hover:bg-elevated/[0.1] hover:text-content sm:inline-flex"
+              className="hidden shrink-0 items-center gap-1 px-1 py-1 text-[11px] text-content-muted sm:inline-flex"
             >
               <GlobeIcon className="h-3.5 w-3.5" />
               <span className="tabular-nums">{usageLabel}</span>
-            </button>
+            </span>
           ) : null}
           <Button
             variant="ghost"

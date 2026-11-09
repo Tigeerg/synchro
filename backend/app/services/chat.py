@@ -159,18 +159,27 @@ async def build_attachments_context(
     ).all()
 
     parts: list[str] = []
-    budget = limit
+    # Fair-share the budget across files so every attachment is represented in
+    # the context, instead of the first big file consuming the whole budget and
+    # hiding the rest ("видит только один / 4 из 5" — bug 1/3).
+    count = max(1, len(rows))
+    per_file = max(300, limit // count)
+    used = 0
     for _attachment, file_row in rows:
+        remaining = limit - used
+        if remaining <= 0:
+            break
         view = build_extracted_text(file_row)
         text = view.text
         if not text:
             continue
-        block = f"--- {file_row.path} ---\n{text}"
-        if len(block) > budget:
-            parts.append(block[:budget] + ATTACHMENT_CONTEXT_TRUNC_MARKER)
-            break
+        allowance = min(per_file, remaining)
+        body = text[:allowance]
+        block = f"--- {file_row.path} ---\n{body}"
+        if len(text) > len(body):
+            block += ATTACHMENT_CONTEXT_TRUNC_MARKER
         parts.append(block)
-        budget -= len(block)
+        used += len(block)
     if not parts:
         return ""
     return ATTACHMENT_CONTEXT_HEADER + "\n" + "\n\n".join(parts)
