@@ -370,7 +370,7 @@ backend/app/models/         — модели таблиц
 backend/app/schemas/        — схемы данных
 backend/alembic/versions/   — миграции
 frontend/src/components/    — свои экраны
-agent/                      — desktop-агент
+desktop/                    — desktop-агент
 skills/                     — описания скилов (YAML)
 scripts/                    — служебные скрипты
 ```

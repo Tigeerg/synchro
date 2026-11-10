@@ -37,7 +37,7 @@ API (AITunnel, OpenRouter, Ollama и др.), управление проекта
 ```
 backend/    FastAPI-оркестратор, async SQLAlchemy, Alembic, тесты
 frontend/   React + Vite + TypeScript + Tailwind, PWA
-agent/      Desktop-агент — Шаг 3
+desktop/    Desktop-агент — Шаг 3
 docs/       устав, архитектура, план, процесс, эксплуатация
 scripts/    деплой, smoke-тест, резервное копирование
 ```

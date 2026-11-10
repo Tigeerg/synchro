@@ -1,0 +1,120 @@
+<svg viewBox="0 0 1120 500" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    text { font-family: 'Inter','Segoe UI','Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif; }
+  </style>
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#a0b0c0" flood-opacity="0.16"/>
+    </filter>
+    <marker id="arrow" markerWidth="11" markerHeight="11" refX="2" refY="5.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L11,5.5 L0,11 L2,5.5 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="565" y="34" text-anchor="middle" font-size="20" font-weight="600" fill="#0f172a">Что внутри Synchro</text>
+
+  <!-- LEFT: user column -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="90" width="160" height="48" rx="12" fill="#d1e9ff" stroke="#9fc6e8" stroke-width="1.5"/>
+  </g>
+  <text x="120" y="119" text-anchor="middle" font-size="13" font-weight="600" fill="#00477a">Вы</text>
+
+  <g filter="url(#shadow)">
+    <rect x="40" y="166" width="160" height="48" rx="12" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/>
+  </g>
+  <text x="120" y="195" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">Телефон · ПК · браузер</text>
+
+  <path d="M120,144 L120,153" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M206,190 L327,190" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- CENTER: core container -->
+  <rect x="340" y="80" width="540" height="290" rx="10" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="356" y="98" font-size="12" font-weight="600" fill="#475569">Ядро Synchro</text>
+
+  <!-- 2x4 feature grid -->
+  <g filter="url(#shadow)">
+    <rect x="360" y="112" width="250" height="44" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="485" y="139" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Чаты с ИИ</text>
+
+  <g filter="url(#shadow)">
+    <rect x="630" y="112" width="250" height="44" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="755" y="139" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">«Флоу» — свободный диалог</text>
+
+  <g filter="url(#shadow)">
+    <rect x="360" y="170" width="250" height="44" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="485" y="197" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Проекты · пресеты · роли</text>
+
+  <g filter="url(#shadow)">
+    <rect x="630" y="170" width="250" height="44" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="755" y="197" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Файлы и документы</text>
+
+  <g filter="url(#shadow)">
+    <rect x="360" y="228" width="250" height="44" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="485" y="255" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Голос (ввод и озвучка)</text>
+
+  <g filter="url(#shadow)">
+    <rect x="630" y="228" width="250" height="44" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="755" y="255" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Веб-поиск</text>
+
+  <g filter="url(#shadow)">
+    <rect x="360" y="286" width="250" height="44" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="485" y="313" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Экспорт · импорт</text>
+
+  <g filter="url(#shadow)">
+    <rect x="630" y="286" width="250" height="44" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="755" y="313" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Настройки · учёт</text>
+
+  <!-- RIGHT: connectable -->
+  <g filter="url(#shadow)">
+    <rect x="920" y="100" width="170" height="48" rx="10" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/>
+  </g>
+  <text x="1005" y="129" text-anchor="middle" font-size="13" font-weight="600" fill="#7a5900">Ваши нейросети</text>
+
+  <g filter="url(#shadow)">
+    <rect x="920" y="176" width="170" height="44" rx="8" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/>
+  </g>
+  <text x="1005" y="203" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">Провайдер</text>
+
+  <g filter="url(#shadow)">
+    <rect x="920" y="250" width="170" height="48" rx="10" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/>
+  </g>
+  <text x="1005" y="279" text-anchor="middle" font-size="13" font-weight="600" fill="#7a5900">Настольный агент</text>
+
+  <g filter="url(#shadow)">
+    <rect x="920" y="328" width="170" height="40" rx="8" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/>
+  </g>
+  <text x="1005" y="353" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">Инструменты MCP</text>
+
+  <g filter="url(#shadow)">
+    <rect x="920" y="398" width="170" height="40" rx="8" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/>
+  </g>
+  <text x="1005" y="423" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">Ваши программы</text>
+
+  <!-- connectors right (with clearance) -->
+  <path d="M886,124 L907,124" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M1005,154 L1005,163" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M886,274 L907,274" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M1005,304 L1005,315" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M1005,374 L1005,385" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- LEGEND -->
+  <g transform="translate(40, 462)">
+    <rect x="0" y="0" width="16" height="16" rx="4" fill="#d1e9ff" stroke="#9fc6e8"/>
+    <text x="22" y="13" font-size="11" fill="#334155">вы (вход)</text>
+    <rect x="120" y="0" width="16" height="16" rx="4" fill="#cbf1d8" stroke="#9ed4b2"/>
+    <text x="142" y="13" font-size="11" fill="#334155">функциональность</text>
+    <rect x="300" y="0" width="16" height="16" rx="4" fill="#fbeea3" stroke="#e3d27a"/>
+    <text x="322" y="13" font-size="11" fill="#334155">подключаемое</text>
+    <rect x="470" y="0" width="16" height="16" rx="4" fill="#f1f5f9" stroke="#d5dce4"/>
+    <text x="492" y="13" font-size="11" fill="#334155">устройства · инфраструктура</text>
+  </g>
+</svg>
