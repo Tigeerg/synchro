@@ -276,5 +276,5 @@ Synchro сочетает то, что на рынке есть только по
 ## Источники
 
 Этот документ построен на: `docs/charter.md`, `docs/architecture.md`, `docs/business-model.md`,
-`docs/competitive-analysis.md`, `docs/marketing-usps.md`, `docs/packages.md`,
+`docs/go-to-market.md`, `docs/packages.md`,
 `docs/roadmap.md`, `CHANGELOG.md`.

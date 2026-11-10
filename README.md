@@ -113,7 +113,7 @@ npm.cmd run build
 - [`docs/architecture.md`](docs/architecture.md) — архитектура, компоненты, ADR, схемы.
 - [`docs/roadmap.md`](docs/roadmap.md) — план фаз и шагов.
 - [`docs/business-model.md`](docs/business-model.md) — сегменты, тарифы, риски.
-- [`docs/competitive-analysis.md`](docs/competitive-analysis.md) — конкуренты.
+- [`docs/go-to-market.md`](docs/go-to-market.md) — конкуренты и позиционирование.
 - [`docs/ideas.md`](docs/ideas.md) — бэклог идей и порядок работ.
 
 Для разработки:

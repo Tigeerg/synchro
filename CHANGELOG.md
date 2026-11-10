@@ -3,6 +3,20 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.66.2] - 2026-11-10
+
+### Изменено
+
+- **Документация консолидирована: −4 файла.** Объединены связанные документы без потери
+  содержания:
+  - четыре контракта Этапа 3.1 (`async-stt`, `device-routing`, `device-settings-ui`,
+    `voice-mcp`) → один [`docs/design/step-3.1-voice-design.md`](docs/design/step-3.1-voice-design.md)
+    с разделами A/Б/Г/Д;
+  - `competitive-analysis.md` + `marketing-usps.md` → один
+    [`docs/go-to-market.md`](docs/go-to-market.md) (рынок, конкуренты, позиционирование и
+    маркетинговая упаковка).
+  Ссылки во всех документах обновлены; блок-схема `docs/assets/docs-map.svg` актуализирована.
+
 ## [0.66.1] - 2026-11-10
 
 ### Исправлено

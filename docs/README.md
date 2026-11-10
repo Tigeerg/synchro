@@ -16,8 +16,7 @@
 ## Бизнес и продвижение
 
 - [`business-model.md`](business-model.md) — сегменты, себестоимость, тарифы, мультиклиентность.
-- [`competitive-analysis.md`](competitive-analysis.md) — конкуренты и позиционирование.
-- [`marketing-usps.md`](marketing-usps.md) — преимущества для текстов и продаж.
+- [`go-to-market.md`](go-to-market.md) — конкуренты, позиционирование, преимущества для текстов и продаж.
 - [`packages.md`](packages.md) — каталог пакетов готовых решений (товар слоя 2).
 - [`ideas.md`](ideas.md) — бэклог идей: что хотим, статусы, порядок выполнения.
 

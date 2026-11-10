@@ -1,8 +1,7 @@
 # Идеи развития Synchro
 
 > Бэклог идей, сгруппированных **по разделам продукта** (как устроен Synchro). Дата
-> ревизии: 2026-11-10. Конкурентный контекст — [`competitive-analysis.md`](competitive-analysis.md),
-> упаковка — [`marketing-usps.md`](marketing-usps.md), тарифы — [`business-model.md`](business-model.md).
+> ревизии: 2026-11-10. Конкурентный контекст — [`go-to-market.md`](go-to-market.md) (конкуренты и упаковка), тарифы — [`business-model.md`](business-model.md).
 >
 > **Статусы:** ✅ сделано · 🟡 частично (часть есть) · ⬜ предстоит.
 > Приоритеты: **P0** — сейчас (усиливает уникальность/воронку), **P1** — скоро,
@@ -197,5 +196,4 @@
 
 Из дифференциаторов, которых нет у конкурентов (мультипровайдерность, роли, ветвление,
 self-host, учёт расхода) и из их же сильных сторон (воронка, голос, каталоги, UX):
-полный разбор — [`competitive-analysis.md`](competitive-analysis.md), упаковка —
-[`marketing-usps.md`](marketing-usps.md).
+полный разбор и упаковка — [`go-to-market.md`](go-to-market.md).

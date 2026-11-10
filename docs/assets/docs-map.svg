@@ -53,20 +53,16 @@
   <text x="424" y="252" font-size="10.5" fill="#8a6c00">сегменты, тарифы, себестоимость, риски</text>
 
   <g filter="url(#shadow)"><rect x="410" y="276" width="360" height="54" rx="9" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/></g>
-  <text x="424" y="298" font-size="12.5" font-weight="600" fill="#7a5900">competitive-analysis.md</text>
-  <text x="424" y="316" font-size="10.5" fill="#8a6c00">конкуренты и позиционирование</text>
+  <text x="424" y="298" font-size="12.5" font-weight="600" fill="#7a5900">go-to-market.md</text>
+  <text x="424" y="316" font-size="10.5" fill="#8a6c00">конкуренты, позиционирование, преимущества</text>
 
   <g filter="url(#shadow)"><rect x="410" y="340" width="360" height="54" rx="9" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/></g>
-  <text x="424" y="362" font-size="12.5" font-weight="600" fill="#7a5900">marketing-usps.md</text>
-  <text x="424" y="380" font-size="10.5" fill="#8a6c00">преимущества для текстов и продаж</text>
+  <text x="424" y="362" font-size="12.5" font-weight="600" fill="#7a5900">packages.md</text>
+  <text x="424" y="380" font-size="10.5" fill="#8a6c00">пакеты готовых решений (товар)</text>
 
   <g filter="url(#shadow)"><rect x="410" y="404" width="360" height="54" rx="9" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/></g>
-  <text x="424" y="426" font-size="12.5" font-weight="600" fill="#7a5900">packages.md</text>
-  <text x="424" y="444" font-size="10.5" fill="#8a6c00">пакеты готовых решений (товар)</text>
-
-  <g filter="url(#shadow)"><rect x="410" y="468" width="360" height="54" rx="9" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/></g>
-  <text x="424" y="490" font-size="12.5" font-weight="600" fill="#7a5900">ideas.md</text>
-  <text x="424" y="508" font-size="10.5" fill="#8a6c00">бэклог идей и порядок работ</text>
+  <text x="424" y="426" font-size="12.5" font-weight="600" fill="#7a5900">ideas.md</text>
+  <text x="424" y="444" font-size="10.5" fill="#8a6c00">бэклог идей и порядок работ</text>
 
   <!-- ===== COLUMN 3 ===== -->
   <text x="790" y="196" font-size="13" font-weight="600" fill="#334155">Разработка · ИИ-агенты</text>
