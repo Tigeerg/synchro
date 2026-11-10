@@ -27,5 +27,7 @@ Read `docs/process/workflow.md` (gates G4–G7), `docs/process/standards.md` and
   the change is not proof.
 - Do not weaken, skip or delete tests to make the build green.
 - Environment failure is `ENV`, not `PASS`.
+- Put temporary artifacts from checks (dumps, screenshots, scratch logs) in `_scratch/`, never
+  in the repo root or `docs/`. That folder is gitignored and not deployed.
 - Report: verdict (`accepted` / `returned`), commands with exit codes, findings, residual
   risks. Do not edit files.

@@ -19,6 +19,7 @@ try {
     tar -czf $Archive `
         --exclude=.git `
         --exclude=.env `
+        --exclude=_scratch `
         --exclude=backend/.venv `
         --exclude=backend/__pycache__ `
         --exclude=backend/.pytest_cache `
@@ -27,6 +28,10 @@ try {
         --exclude=frontend/node_modules `
         --exclude=frontend/dist `
         --exclude=frontend/.vite `
+        --exclude=desktop/target `
+        --exclude=desktop/*/target `
+        --exclude=desktop/Synchro-Setup.exe `
+        --exclude=*.wav `
         .
     if ($LASTEXITCODE -ne 0) { throw "tar failed with exit code $LASTEXITCODE" }
 } finally {

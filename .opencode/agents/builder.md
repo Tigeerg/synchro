@@ -33,6 +33,8 @@ Read `AGENTS.md`, `docs/architecture.md`, `docs/process/standards.md` and
 - Python: full annotations, async I/O, Pydantic v2 at boundaries, no SQL in routes.
 - SQLite locally, PostgreSQL in production; schema changes always via Alembic.
 - Never hardcode secrets. Read config through `app/core/config.py`.
+- Put temporary test artifacts (audio, dumps, screenshots, scratch JSON/logs) in `_scratch/`,
+  never in the repo root or `docs/`. That folder is gitignored and not deployed.
 - Scope every query by `user_id`; a missing owner filter is a blocker.
 - Use `/health` and `/api/v1/health/db` for readiness.
 - Report: files changed, tests added, commands with exit codes, and any contract deviation.

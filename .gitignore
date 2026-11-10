@@ -33,3 +33,22 @@ Thumbs.db
 # Local/test workspace files
 backend/workspace/
 
+# --- Временная папка для тестового мусора (не в git) ---
+# Агенты и разработчики кладут сюда тестовые аудио/дампы/скриншоты, а не в корень.
+_scratch/*
+!_scratch/README.md
+!_scratch/.gitkeep
+
+# --- Тестовые аудио и дампы (если всё же оказались вне _scratch) ---
+*.wav
+stt_*.json
+stt_*.txt
+tts_*.wav
+
+# --- Артефакты сборки настольного клиента ---
+desktop/Synchro-Setup.exe
+desktop/installer/target/
+desktop/*/target/
+desktop/manifest.json
+
+

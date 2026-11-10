@@ -31,4 +31,6 @@ contract before writing code.
 - Streaming uses `fetch` + `ReadableStream`, not `EventSource`.
 - Errors are shown as short human-readable messages, never as stack traces.
 - Touch only `frontend/**` unless the task card says otherwise.
+- Put temporary test artifacts (screenshots, dumps, scratch JSON/logs) in `_scratch/`, never
+  in the repo root or `docs/`. That folder is gitignored and not deployed.
 - Report: files changed, commands with exit codes, screens or flows checked, open risks.

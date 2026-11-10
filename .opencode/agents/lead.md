@@ -32,6 +32,8 @@ Read `AGENTS.md`, `docs/process/workflow.md`, `docs/process/standards.md` and
 - Never push or deploy without a direct owner command.
 - Keep code, comments, identifiers and commits in English; docs and chat in Russian.
 - Update `CHANGELOG.md`, `VERSION` and affected docs in the same commit as the code.
+- Temporary artifacts (test audio, dumps, screenshots, scratch logs) go to `_scratch/`, never
+  the repo root or `docs/`. It is gitignored and excluded from deploy; do not commit it.
 
 ## Handoff format
 
