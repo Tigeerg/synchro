@@ -267,14 +267,12 @@ describe('ChatSettingsModal preset selection', () => {
     key: 'pA',
     name: 'Preset A',
     description: '',
-    instructions: '',
     default_agent_keys: ['agent-1'],
   }
   const presetB = {
     key: 'pB',
     name: 'Preset B',
     description: '',
-    instructions: '',
     default_agent_keys: ['agent-2'],
   }
   const presetAgents: Agent[] = [

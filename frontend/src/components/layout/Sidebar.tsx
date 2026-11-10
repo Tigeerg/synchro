@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
+import { useState } from 'react'
 import { useAuth } from '../../auth/AuthContext'
 import { cn } from '../../lib/cn'
 import { useWorkspace } from '../../workspace/WorkspaceContext'
@@ -10,6 +11,7 @@ import { ConversationListPanel } from '../chat/ConversationListPanel'
 import { Button } from '../ui/Button'
 import { CloseIcon } from '../ui/Icons'
 import { LanguageSwitch } from '../ui/LanguageSwitch'
+import { UserPresetManagerModal } from '../userPresets/UserPresetManagerModal'
 import { PresetSection } from './PresetSection'
 import { ProjectAccordionList } from './ProjectAccordionList'
 import { SidebarActions } from './SidebarActions'
@@ -30,6 +32,7 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
   const { t } = useTranslation()
   const { user } = useAuth()
   const userId = user?.id ?? null
+  const [managePresetsOpen, setManagePresetsOpen] = useState(false)
   const {
     conversations,
     total,
@@ -52,6 +55,9 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
     creatingPresetKey,
     presetChatError,
     clearPresetChatError,
+    userPresets,
+    creatingUserPresetKey,
+    startUserPresetChat,
     startFlow,
     startingFlow,
     flowError,
@@ -130,6 +136,10 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
             creatingKey={creatingPresetKey}
             onStart={(presetKey) => void startPresetChat(presetKey)}
             userId={userId}
+            userPresets={userPresets}
+            creatingUserPresetKey={creatingUserPresetKey}
+            onStartUserPreset={(presetId) => void startUserPresetChat(presetId)}
+            onManage={() => setManagePresetsOpen(true)}
           />
 
           {sidebarError ? (
@@ -178,6 +188,7 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
             <ConversationListPanel
               conversations={conversations}
               presets={presets}
+              userPresets={userPresets}
               loading={conversationsLoading}
               error={conversationsError}
               hasActiveFilters={hasActiveFilters}
@@ -208,6 +219,11 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
           </div>
         </div>
       </aside>
+
+      <UserPresetManagerModal
+        open={managePresetsOpen}
+        onClose={() => setManagePresetsOpen(false)}
+      />
     </>
   )
 }

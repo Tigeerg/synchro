@@ -63,7 +63,7 @@ const agent: Agent = {
 
 const detail: ProjectDetail = {
   ...project,
-  preset: { key: 'preset-1', name: 'Preset', description: '', instructions: '', default_agent_keys: ['a1'] },
+  preset: { key: 'preset-1', name: 'Preset', description: '', default_agent_keys: ['a1'] },
   agents: [agent],
   provider: null,
 }

@@ -7,7 +7,6 @@ const preset: Preset = {
   key: 'personal_assistant',
   name: 'Assistant',
   description: 'Plans and reminders',
-  instructions: '',
   default_agent_keys: ['curator', 'secretary', 'curator'],
 }
 

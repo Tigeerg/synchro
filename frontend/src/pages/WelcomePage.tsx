@@ -37,8 +37,15 @@ const FEATURES = [
 
 export function WelcomePage(): JSX.Element {
   const { t } = useTranslation()
-  const { conversations, presets, startNewChat, creatingChat, createError, clearCreateError } =
-    useWorkspace()
+  const {
+    conversations,
+    presets,
+    userPresets,
+    startNewChat,
+    creatingChat,
+    createError,
+    clearCreateError,
+  } = useWorkspace()
   const { openSidebar } = useShell()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -148,7 +155,7 @@ export function WelcomePage(): JSX.Element {
                   <ConversationItem
                     key={conversation.id}
                     conversation={conversation}
-                    origin={conversationOrigin(conversation, presets)}
+                    origin={conversationOrigin(conversation, presets, userPresets)}
                   />
                 ))}
               </div>

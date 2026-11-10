@@ -1,4 +1,5 @@
-import type { Conversation, Preset } from '../api/types'
+import type { Conversation, Preset, UserPreset } from '../api/types'
+import { findUserPreset } from './userPresets'
 
 export type ConversationOrigin =
   | { kind: 'project'; label: string }
@@ -22,10 +23,13 @@ export function findPreset(
 /**
  * A conversation belongs to a project first. Standalone thematic chats have no
  * project and carry the preset key that should label them in lists and headers.
+ * A user preset is referenced as `user:<id>` and labels come from the user's own
+ * preset list (base system prompts are never exposed).
  */
 export function conversationOrigin(
   conversation: ConversationOriginSource,
   presets: Preset[],
+  userPresets?: UserPreset[],
 ): ConversationOrigin | null {
   if (conversation.project_id) {
     return conversation.project_name
@@ -35,8 +39,10 @@ export function conversationOrigin(
   if (!conversation.preset_key) {
     return null
   }
-  return {
-    kind: 'preset',
-    label: findPreset(presets, conversation.preset_key)?.name ?? conversation.preset_key,
-  }
+  const userPreset = userPresets ? findUserPreset(userPresets, conversation.preset_key) : undefined
+  const label =
+    findPreset(presets, conversation.preset_key)?.name ??
+    userPreset?.name ??
+    conversation.preset_key
+  return { kind: 'preset', label }
 }

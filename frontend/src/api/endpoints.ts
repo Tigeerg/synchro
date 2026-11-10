@@ -63,6 +63,14 @@ import type {
   UpdateConversationRequest,
   UsageSummary,
   User,
+  UserPreset,
+  UserPresetCreate,
+  UserPresetList,
+  UserPresetUpdate,
+  UserRole,
+  UserRoleCreate,
+  UserRoleList,
+  UserRoleUpdate,
   WorkspaceFile,
   WorkspaceFileList,
 } from './types'
@@ -216,6 +224,52 @@ export const catalogApi = {
 export const skillsApi = {
   list(signal?: AbortSignal): Promise<SkillList> {
     return request<SkillList>('/skills', signalInit(signal))
+  },
+}
+
+export const userPresetsApi = {
+  list(signal?: AbortSignal): Promise<UserPresetList> {
+    return request<UserPresetList>('/user-presets', signalInit(signal))
+  },
+
+  get(id: string, signal?: AbortSignal): Promise<UserPreset> {
+    return request<UserPreset>(`/user-presets/${encodeURIComponent(id)}`, signalInit(signal))
+  },
+
+  create(payload: UserPresetCreate): Promise<UserPreset> {
+    return request<UserPreset>('/user-presets', jsonBody(payload))
+  },
+
+  update(id: string, payload: UserPresetUpdate): Promise<UserPreset> {
+    return request<UserPreset>(`/user-presets/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  remove(id: string): Promise<void> {
+    return request<void>(`/user-presets/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+}
+
+export const userRolesApi = {
+  list(signal?: AbortSignal): Promise<UserRoleList> {
+    return request<UserRoleList>('/user-roles', signalInit(signal))
+  },
+
+  create(payload: UserRoleCreate): Promise<UserRole> {
+    return request<UserRole>('/user-roles', jsonBody(payload))
+  },
+
+  update(id: string, payload: UserRoleUpdate): Promise<UserRole> {
+    return request<UserRole>(`/user-roles/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  remove(id: string): Promise<void> {
+    return request<void>(`/user-roles/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
 }
 

@@ -14,6 +14,7 @@ import { ChatFilesDialog } from '../components/chat/ChatFilesDialog'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
 import { SplitPane } from '../components/chat/SplitPane'
 import { FlowHeader } from '../components/flow/FlowHeader'
+import { UserPresetManagerModal } from '../components/userPresets/UserPresetManagerModal'
 import { useShell } from '../components/layout/ShellContext'
 import { ArrowDownIcon } from '../components/ui/Icons'
 import { useAutoScroll } from '../hooks/useAutoScroll'
@@ -79,6 +80,7 @@ export function ChatPage(): JSX.Element {
     modelsLoading,
     agents: catalogAgents,
     presets,
+    userPresets,
     providerProfiles,
     projects,
     refreshConversations,
@@ -217,6 +219,7 @@ export function ChatPage(): JSX.Element {
   }, [conversationId, draftUserId])
   const [projectOpen, setProjectOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [managePresetsOpen, setManagePresetsOpen] = useState(false)
   const autoScrollUserId = user?.id ?? null
   const [autoScroll, setAutoScroll] = useState<boolean>(() => readAutoScroll(autoScrollUserId))
   const isFlow = conversation?.mode === 'flow'
@@ -1086,6 +1089,8 @@ export function ChatPage(): JSX.Element {
         providerProfiles={providerProfiles}
         preset={chatPreset ?? null}
         presets={presets}
+        userPresets={userPresets}
+        onManagePresets={() => setManagePresetsOpen(true)}
         projectAgents={projectState.project?.agents ?? []}
         catalogAgents={catalogAgents}
         streaming={stream.streaming}
@@ -1105,6 +1110,10 @@ export function ChatPage(): JSX.Element {
         onPatch={actions.patchConversation}
         onSaveSummary={actions.saveSummary}
         onCompress={actions.compress}
+      />
+      <UserPresetManagerModal
+        open={managePresetsOpen}
+        onClose={() => setManagePresetsOpen(false)}
       />
       </div>
       {splitPane.open ? (

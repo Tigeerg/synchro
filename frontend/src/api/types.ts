@@ -142,7 +142,6 @@ export interface Preset {
   key: string
   name: string
   description: string
-  instructions: string
   default_agent_keys: string[]
 }
 
@@ -175,6 +174,86 @@ export interface Skill {
 export interface SkillList {
   items: Skill[]
 }
+
+/** A role inside a user preset: either a built-in catalog role or the user's own role. */
+export interface UserPresetRole {
+  /** Built-in catalog role key (from `GET /agents`). Null for a custom role. */
+  role_key: string | null
+  /** The user's own role key (from user-roles). Null for a catalog role. */
+  user_role_key: string | null
+  /** Extra skill keys added on top of the role's own skills. */
+  extra_skills: string[]
+  /** Per-role override text (user's own text; base prompts never leave the server). */
+  overrides: string | null
+  /** Optional model override; null means the role uses its default. */
+  model: string | null
+  position: number
+  enabled: boolean
+}
+
+export interface UserPreset {
+  id: string
+  name: string
+  description: string
+  /** Built-in preset this was cloned from, null when created from scratch. */
+  base_preset_key: string | null
+  /** The user's own extra/overriding instructions (never the base system prompt). */
+  override_instructions: string
+  /** True replaces the base instructions, false appends. */
+  replace_instructions: boolean
+  enabled: boolean
+  roles: UserPresetRole[]
+  created_at: string
+  updated_at: string
+}
+
+export interface UserPresetList {
+  items: UserPreset[]
+}
+
+export interface UserPresetRoleInput {
+  role_key?: string | null
+  user_role_key?: string | null
+  extra_skills?: string[]
+  overrides?: string | null
+  model?: string | null
+  position?: number
+  enabled?: boolean
+}
+
+export interface UserPresetCreate {
+  name: string
+  description?: string
+  /** Set to duplicate a built-in preset (server copies its name/description + default roles). */
+  base_preset_key?: string
+  override_instructions?: string
+  replace_instructions?: boolean
+  enabled?: boolean
+  roles?: UserPresetRoleInput[]
+}
+
+export type UserPresetUpdate = Partial<UserPresetCreate>
+
+/** A role created by the user (stage 2.3): `system_prompt` here is the user's own text. */
+export interface UserRole {
+  id: string
+  key: string
+  name: string
+  system_prompt: string
+  skills: string[]
+}
+
+export interface UserRoleList {
+  items: UserRole[]
+}
+
+export interface UserRoleCreate {
+  name: string
+  system_prompt: string
+  skills?: string[]
+}
+
+export type UserRoleUpdate = Partial<UserRoleCreate>
 
 export type ToolRunStatus = 'ok' | 'error' | 'pending'
 

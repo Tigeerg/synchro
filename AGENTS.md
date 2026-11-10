@@ -39,6 +39,9 @@
   продуктовые режимы и задел под биллинг, контракт ещё не заморожен.
 - [docs/analysis/python-to-rust-go.md](docs/analysis/python-to-rust-go.md) — анализ перехода
   сервера с Python на Rust/C/Go (что даёт, когда начинать).
+- [docs/analysis/agent-skills.md](docs/analysis/agent-skills.md) — обзор готовых агентных
+  скиллов из сети (Anthropic/Vercel/docs), рейтинг под проект и план слияния с нашими
+  пресетами/ролями и `.opencode/skills/*` (2026-11-11).
 - [docs/design/step-3.1-voice-design.md](docs/design/step-3.1-voice-design.md) —
   контракт Этапа 3.1, Задача Д (заморожен): маршрутизация речи на устройство
   (`speech.stt`/`speech.tts`), агент `kind=mcp`, облачный фолбэк.

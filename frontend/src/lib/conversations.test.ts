@@ -7,7 +7,6 @@ const presets: Preset[] = [
     key: 'finance',
     name: 'Personal finance',
     description: 'Budgets and spending',
-    instructions: '',
     default_agent_keys: ['analyst', 'advisor'],
   },
 ]

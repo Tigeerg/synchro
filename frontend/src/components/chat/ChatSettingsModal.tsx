@@ -9,10 +9,12 @@ import type {
   ProviderProfile,
   SpeechVoice,
   UpdateConversationRequest,
+  UserPreset,
 } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { presetRoleOptions } from '../../lib/presetRoles'
 import { speechLocale } from '../../lib/speech'
+import { userPresetKey } from '../../lib/userPresets'
 import type { SupportedLanguage } from '../../i18n/language'
 import {
   readVoiceSettings,
@@ -21,7 +23,7 @@ import {
   type VoiceSettings,
 } from '../../lib/voiceSettings'
 import { Button } from '../ui/Button'
-import { ArchiveIcon, BookIcon, PinIcon, SpeakerIcon } from '../ui/Icons'
+import { ArchiveIcon, BookIcon, PencilIcon, PinIcon, SpeakerIcon } from '../ui/Icons'
 import { Modal } from '../ui/Modal'
 import { AutoscrollToggle } from './AutoscrollToggle'
 import { ChatProviderSelect } from './ChatProviderSelect'
@@ -40,6 +42,10 @@ interface ChatSettingsModalProps {
   providerProfiles: ProviderProfile[]
   preset: Preset | null
   presets: Preset[]
+  /** The user's own presets, selectable via `preset_key: 'user:<id>'`. */
+  userPresets?: UserPreset[]
+  /** Opens the "my presets" manager to duplicate/create/edit user presets. */
+  onManagePresets?: () => void
   projectAgents: Agent[]
   catalogAgents: Agent[]
   streaming: boolean
@@ -82,6 +88,8 @@ export function ChatSettingsModal({
   providerProfiles,
   preset,
   presets,
+  userPresets = [],
+  onManagePresets,
   projectAgents,
   catalogAgents,
   streaming,
@@ -279,7 +287,22 @@ export function ChatSettingsModal({
                       {item.name}
                     </option>
                   ))}
+                  {userPresets.length > 0 ? (
+                    <optgroup label={t('chat.userPresetsGroup')}>
+                      {userPresets.map((item) => (
+                        <option key={item.id} value={userPresetKey(item.id)}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
                 </select>
+                {onManagePresets ? (
+                  <Button variant="secondary" size="sm" onClick={onManagePresets}>
+                    <PencilIcon className="h-4 w-4" />
+                    {t('chat.managePresets')}
+                  </Button>
+                ) : null}
               </div>
               {preset ? (
                 <div className="space-y-1.5">

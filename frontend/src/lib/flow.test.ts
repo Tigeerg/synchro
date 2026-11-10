@@ -35,7 +35,6 @@ function project(overrides: Partial<ProjectDetail> = {}): ProjectDetail {
       key: 'personal_assistant',
       name: 'Assistant',
       description: '',
-      instructions: '',
       default_agent_keys: ['curator'],
     },
     agents: [curator, secretary],
