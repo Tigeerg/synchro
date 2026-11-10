@@ -68,7 +68,7 @@
 Дать агенту сводку по файлам там, где у клиента уже лежат документы, не заставляя
 грузить их вручную.
 - **Яндекс Диск:** REST API (`cloud-api.yandex.net /v1/disk`) + OAuth2 (Яндекс ID,
-  уже есть, Этап 1.6). Read-only = скоуп `cloud_api:disk.read`; клиент `yadisk`.
+  уже есть, Этап 1.1). Read-only = скоуп `cloud_api:disk.read`; клиент `yadisk`.
   Токен — в ключницу (ADR-0013). Логично как развитие 2.9.1.
 - **RU-S3 как внешнее хранилище:** Yandex OS, VK Cloud, Selectel, Cloud.ru, Timeweb —
   S3-совместимые; подключение через ADR-0018.

@@ -40,7 +40,7 @@ OAuth providers are enabled only when both Client ID and Secret are configured. 
 returns an authorize URL; `mode=login` is public, `mode=link` requires a bearer token.
 The callback redirects to the frontend and puts tokens only in the URL fragment. A login
 without an existing link never creates a user; a link that belongs to another user returns
-`conflict`. See `docs/design/step-1.6-design.md` for state, PKCE and redirect details.
+`conflict`. See `docs/design/step-1.1-design.md` for state, PKCE and redirect details.
 
 ```ts
 type User = {
