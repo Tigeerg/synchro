@@ -1,0 +1,131 @@
+<svg viewBox="0 0 1180 700" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    text { font-family: 'Inter','Segoe UI','Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif; }
+  </style>
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#a0b0c0" flood-opacity="0.16"/>
+    </filter>
+  </defs>
+
+  <text x="590" y="32" text-anchor="middle" font-size="19" font-weight="600" fill="#0f172a">Карта документации: что читать и за что отвечает файл</text>
+  <text x="590" y="54" text-anchor="middle" font-size="11.5" fill="#64748b">Слева направо — по вашей роли. Каждая карточка: имя файла и назначение.</text>
+
+  <!-- START HERE -->
+  <text x="30" y="92" font-size="13" font-weight="600" fill="#0e5927">Начните здесь</text>
+
+  <g filter="url(#shadow)">
+    <rect x="30" y="104" width="545" height="60" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.6"/>
+  </g>
+  <text x="46" y="128" font-size="13" font-weight="600" fill="#0e5927">README.md</text>
+  <text x="46" y="148" font-size="10.5" fill="#166534">обзор проекта, быстрый старт, ссылки на всё остальное</text>
+
+  <g filter="url(#shadow)">
+    <rect x="605" y="104" width="545" height="60" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.6"/>
+  </g>
+  <text x="621" y="128" font-size="13" font-weight="600" fill="#0e5927">docs/README.md</text>
+  <text x="621" y="148" font-size="10.5" fill="#166534">карта раздела docs: какой файл для какой роли</text>
+
+  <!-- ===== COLUMN 1 ===== -->
+  <text x="30" y="196" font-size="13" font-weight="600" fill="#00477a">Владелец · новый участник</text>
+
+  <g filter="url(#shadow)"><rect x="30" y="212" width="360" height="54" rx="9" fill="#d1e9ff" stroke="#9fc6e8" stroke-width="1.5"/></g>
+  <text x="44" y="234" font-size="12.5" font-weight="600" fill="#00477a">product-overview.md</text>
+  <text x="44" y="252" font-size="10.5" fill="#37718f">что это и что умеет, простыми словами</text>
+
+  <g filter="url(#shadow)"><rect x="30" y="276" width="360" height="54" rx="9" fill="#d1e9ff" stroke="#9fc6e8" stroke-width="1.5"/></g>
+  <text x="44" y="298" font-size="12.5" font-weight="600" fill="#00477a">charter.md</text>
+  <text x="44" y="316" font-size="10.5" fill="#37718f">зачем проект: цели, не-цели, принципы, риски</text>
+
+  <g filter="url(#shadow)"><rect x="30" y="340" width="360" height="54" rx="9" fill="#d1e9ff" stroke="#9fc6e8" stroke-width="1.5"/></g>
+  <text x="44" y="362" font-size="12.5" font-weight="600" fill="#00477a">architecture.md</text>
+  <text x="44" y="380" font-size="10.5" fill="#37718f">как устроено: компоненты, потоки, ADR, схемы</text>
+
+  <g filter="url(#shadow)"><rect x="30" y="404" width="360" height="54" rx="9" fill="#d1e9ff" stroke="#9fc6e8" stroke-width="1.5"/></g>
+  <text x="44" y="426" font-size="12.5" font-weight="600" fill="#00477a">roadmap.md</text>
+  <text x="44" y="444" font-size="10.5" fill="#37718f">план по этапам: что сделано и что дальше</text>
+
+  <!-- ===== COLUMN 2 ===== -->
+  <text x="410" y="196" font-size="13" font-weight="600" fill="#7a5900">Бизнес · продвижение</text>
+
+  <g filter="url(#shadow)"><rect x="410" y="212" width="360" height="54" rx="9" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/></g>
+  <text x="424" y="234" font-size="12.5" font-weight="600" fill="#7a5900">business-model.md</text>
+  <text x="424" y="252" font-size="10.5" fill="#8a6c00">сегменты, тарифы, себестоимость, риски</text>
+
+  <g filter="url(#shadow)"><rect x="410" y="276" width="360" height="54" rx="9" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/></g>
+  <text x="424" y="298" font-size="12.5" font-weight="600" fill="#7a5900">competitive-analysis.md</text>
+  <text x="424" y="316" font-size="10.5" fill="#8a6c00">конкуренты и позиционирование</text>
+
+  <g filter="url(#shadow)"><rect x="410" y="340" width="360" height="54" rx="9" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/></g>
+  <text x="424" y="362" font-size="12.5" font-weight="600" fill="#7a5900">marketing-usps.md</text>
+  <text x="424" y="380" font-size="10.5" fill="#8a6c00">преимущества для текстов и продаж</text>
+
+  <g filter="url(#shadow)"><rect x="410" y="404" width="360" height="54" rx="9" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/></g>
+  <text x="424" y="426" font-size="12.5" font-weight="600" fill="#7a5900">packages.md</text>
+  <text x="424" y="444" font-size="10.5" fill="#8a6c00">пакеты готовых решений (товар)</text>
+
+  <g filter="url(#shadow)"><rect x="410" y="468" width="360" height="54" rx="9" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/></g>
+  <text x="424" y="490" font-size="12.5" font-weight="600" fill="#7a5900">ideas.md</text>
+  <text x="424" y="508" font-size="10.5" fill="#8a6c00">бэклог идей и порядок работ</text>
+
+  <!-- ===== COLUMN 3 ===== -->
+  <text x="790" y="196" font-size="13" font-weight="600" fill="#334155">Разработка · ИИ-агенты</text>
+
+  <g filter="url(#shadow)"><rect x="790" y="212" width="360" height="54" rx="9" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/></g>
+  <text x="804" y="234" font-size="12.5" font-weight="600" fill="#334155">AGENTS.md (в корне)</text>
+  <text x="804" y="252" font-size="10.5" fill="#64748b">правила для ИИ-агентов, индекс документации</text>
+
+  <g filter="url(#shadow)"><rect x="790" y="276" width="360" height="54" rx="9" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/></g>
+  <text x="804" y="298" font-size="12.5" font-weight="600" fill="#334155">api-contract.md</text>
+  <text x="804" y="316" font-size="10.5" fill="#64748b">замороженный контракт API</text>
+
+  <g filter="url(#shadow)"><rect x="790" y="340" width="360" height="54" rx="9" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/></g>
+  <text x="804" y="362" font-size="12.5" font-weight="600" fill="#334155">ops/operations.md</text>
+  <text x="804" y="380" font-size="10.5" fill="#64748b">запуск, доступ, обновление, бэкапы</text>
+
+  <g filter="url(#shadow)"><rect x="790" y="404" width="360" height="54" rx="9" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/></g>
+  <text x="804" y="426" font-size="12.5" font-weight="600" fill="#334155">process/workflow.md</text>
+  <text x="804" y="444" font-size="10.5" fill="#64748b">роли, цикл задачи, ворота G0–G7</text>
+
+  <g filter="url(#shadow)"><rect x="790" y="468" width="360" height="54" rx="9" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/></g>
+  <text x="804" y="490" font-size="12.5" font-weight="600" fill="#334155">process/standards.md</text>
+  <text x="804" y="508" font-size="10.5" fill="#64748b">стандарты кода, данных, безопасности, git</text>
+
+  <!-- ===== FOLDERS ===== -->
+  <text x="30" y="572" font-size="13" font-weight="600" fill="#0f172a">Папки и служебное — где что лежит</text>
+
+  <g filter="url(#shadow)"><rect x="30" y="588" width="150" height="66" rx="9" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/></g>
+  <text x="105" y="612" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">design/</text>
+  <text x="105" y="630" text-anchor="middle" font-size="9.5" fill="#64748b">контракты шагов</text>
+  <text x="105" y="644" text-anchor="middle" font-size="9.5" fill="#64748b">(step-*.md)</text>
+
+  <g filter="url(#shadow)"><rect x="190" y="588" width="150" height="66" rx="9" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/></g>
+  <text x="265" y="612" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">ops/</text>
+  <text x="265" y="630" text-anchor="middle" font-size="9.5" fill="#64748b">эксплуатация:</text>
+  <text x="265" y="644" text-anchor="middle" font-size="9.5" fill="#64748b">операции, дизайн, perf</text>
+
+  <g filter="url(#shadow)"><rect x="350" y="588" width="150" height="66" rx="9" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/></g>
+  <text x="425" y="612" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">process/</text>
+  <text x="425" y="630" text-anchor="middle" font-size="9.5" fill="#64748b">как работаем:</text>
+  <text x="425" y="644" text-anchor="middle" font-size="9.5" fill="#64748b">роли, ворота, стандарты</text>
+
+  <g filter="url(#shadow)"><rect x="510" y="588" width="150" height="66" rx="9" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/></g>
+  <text x="585" y="612" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">analysis/</text>
+  <text x="585" y="630" text-anchor="middle" font-size="9.5" fill="#64748b">аналитические</text>
+  <text x="585" y="644" text-anchor="middle" font-size="9.5" fill="#64748b">записки</text>
+
+  <g filter="url(#shadow)"><rect x="670" y="588" width="150" height="66" rx="9" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/></g>
+  <text x="745" y="612" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">archive/</text>
+  <text x="745" y="630" text-anchor="middle" font-size="9.5" fill="#64748b">история</text>
+  <text x="745" y="644" text-anchor="middle" font-size="9.5" fill="#64748b">(не актуальна)</text>
+
+  <g filter="url(#shadow)"><rect x="830" y="588" width="150" height="66" rx="9" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/></g>
+  <text x="905" y="612" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">assets/</text>
+  <text x="905" y="630" text-anchor="middle" font-size="9.5" fill="#64748b">SVG-схемы</text>
+  <text x="905" y="644" text-anchor="middle" font-size="9.5" fill="#64748b">к документам</text>
+
+  <g filter="url(#shadow)"><rect x="990" y="588" width="150" height="66" rx="9" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/></g>
+  <text x="1065" y="612" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">pdf/</text>
+  <text x="1065" y="630" text-anchor="middle" font-size="9.5" fill="#64748b">печатные</text>
+  <text x="1065" y="644" text-anchor="middle" font-size="9.5" fill="#64748b">версии</text>
+</svg>
