@@ -31,10 +31,13 @@ interface QuotaIndicatorProps {
   limit: number | null
 }
 
-function QuotaIndicator({ used, limit }: QuotaIndicatorProps): JSX.Element | null {
+export function QuotaIndicator({ used, limit }: QuotaIndicatorProps): JSX.Element | null {
   const { t } = useTranslation()
   const level = quotaLevel(used, limit)
-  if (!level) {
+  // Only warn when actually near or over the limit. `null` (no limit) and
+  // `'ok'` (below 80%) must render nothing — otherwise every user with any
+  // limit shows a spurious "near limit" badge (BUG-002).
+  if (level !== 'near' && level !== 'exceeded') {
     return null
   }
   const exceeded = level === 'exceeded'
