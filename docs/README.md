@@ -38,6 +38,17 @@
   структура, архитектура, голосовой сценарий.
 - `assets/architecture.*.svg` — схемы к [`architecture.md`](architecture.md): компоненты
   и связи, три сценария, технологический стек.
+- `assets/charter.vision.svg` — схема к [`charter.md`](charter.md): видение, направления,
+  принципы, границы.
+- `assets/workflow.gates.svg` — схема к [`process/workflow.md`](process/workflow.md):
+  цикл задачи и ворота G0–G7.
+- `assets/roles.hierarchy.svg` — схема к [`process/roles.md`](process/roles.md): иерархия
+  ролей.
+- `assets/operations.topology.svg` — схема к [`ops/operations.md`](ops/operations.md):
+  топология сервера и устройств.
+- `assets/design-system.palette.svg` — схема к [`ops/design-system.md`](ops/design-system.md):
+  палитра светлой темы и доступность.
+- `assets/packages.structure.svg` — схема к [`packages.md`](packages.md): анатомия пакета.
 
 ## PDF (`pdf/`)
 
@@ -47,6 +58,12 @@
 - `pdf/business-model.pdf` — бизнес-модель [`business-model.md`](business-model.md).
 - `pdf/roadmap.pdf` — план этапов [`roadmap.md`](roadmap.md).
 - `pdf/go-to-market.pdf` — рынок, конкуренты и позиционирование [`go-to-market.md`](go-to-market.md).
+- `pdf/charter.pdf` — устав проекта [`charter.md`](charter.md).
+- `pdf/workflow.pdf` — протокол и ворота [`process/workflow.md`](process/workflow.md).
+- `pdf/roles.pdf` — роли и словарь [`process/roles.md`](process/roles.md).
+- `pdf/operations.pdf` — эксплуатация и топология [`ops/operations.md`](ops/operations.md).
+- `pdf/design-system.pdf` — дизайн-система [`ops/design-system.md`](ops/design-system.md).
+- `pdf/packages.pdf` — каталог пакетов [`packages.md`](packages.md).
 
 ## Контракты шагов (`design/`)
 

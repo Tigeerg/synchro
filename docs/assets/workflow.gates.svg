@@ -1,0 +1,127 @@
+<svg viewBox="0 0 1180 560" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    text { font-family: 'Inter','Segoe UI','Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif; }
+  </style>
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#a0b0c0" flood-opacity="0.16"/>
+    </filter>
+    <marker id="arrow" markerWidth="11" markerHeight="11" refX="2" refY="5.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L11,5.5 L0,11 L2,5.5 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <text x="590" y="34" text-anchor="middle" font-size="19" font-weight="600" fill="#0f172a">Цикл задачи и ворота приёмки G0–G7</text>
+  <text x="590" y="56" text-anchor="middle" font-size="11.5" fill="#475569">Каждая работа проходит все ворота подряд; заход, меняющий безопасность, добавляет «Безопасность/приватность» к G1, G2, G4, G6.</text>
+
+  <!-- 8 gates -->
+  <g filter="url(#shadow)">
+    <rect x="30" y="120" width="120" height="96" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="90" y="144" text-anchor="middle" font-size="16" font-weight="700" fill="#0e5927">G0</text>
+  <text x="90" y="164" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0e5927">Заявка</text>
+  <text x="90" y="182" text-anchor="middle" font-size="9.5" fill="#166534">распорядитель</text>
+  <text x="90" y="198" text-anchor="middle" font-size="9.5" fill="#166534">роль названа</text>
+
+  <g filter="url(#shadow)">
+    <rect x="172" y="120" width="120" height="96" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="232" y="144" text-anchor="middle" font-size="16" font-weight="700" fill="#0e5927">G1</text>
+  <text x="232" y="164" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0e5927">Готовность</text>
+  <text x="232" y="182" text-anchor="middle" font-size="9.5" fill="#166534">PM + распорядитель</text>
+  <text x="232" y="198" text-anchor="middle" font-size="9.5" fill="#166534">карточка, критерии</text>
+
+  <g filter="url(#shadow)">
+    <rect x="314" y="120" width="120" height="96" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="374" y="144" text-anchor="middle" font-size="16" font-weight="700" fill="#0e5927">G2</text>
+  <text x="374" y="164" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0e5927">Решение</text>
+  <text x="374" y="182" text-anchor="middle" font-size="9.5" fill="#166534">Архитектор</text>
+  <text x="374" y="198" text-anchor="middle" font-size="9.5" fill="#166534">записка, тест-план</text>
+
+  <g filter="url(#shadow)">
+    <rect x="456" y="120" width="120" height="96" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="516" y="144" text-anchor="middle" font-size="16" font-weight="700" fill="#0e5927">G3</text>
+  <text x="516" y="164" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0e5927">Локальная зелень</text>
+  <text x="516" y="182" text-anchor="middle" font-size="9.5" fill="#166534">исполнитель</text>
+  <text x="516" y="198" text-anchor="middle" font-size="9.5" fill="#166534">красный → зелёный</text>
+
+  <g filter="url(#shadow)">
+    <rect x="598" y="120" width="120" height="96" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="658" y="144" text-anchor="middle" font-size="16" font-weight="700" fill="#0e5927">G4</text>
+  <text x="658" y="164" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0e5927">Полная проверка</text>
+  <text x="658" y="182" text-anchor="middle" font-size="9.5" fill="#166534">Тестировщик</text>
+  <text x="658" y="198" text-anchor="middle" font-size="9.5" fill="#166534">versioning, коды</text>
+
+  <g filter="url(#shadow)">
+    <rect x="740" y="120" width="120" height="96" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="800" y="144" text-anchor="middle" font-size="16" font-weight="700" fill="#0e5927">G5</text>
+  <text x="800" y="164" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0e5927">Ревью</text>
+  <text x="800" y="182" text-anchor="middle" font-size="9.5" fill="#166534">Ревьюер</text>
+  <text x="800" y="198" text-anchor="middle" font-size="9.5" fill="#166534">блокеров нет</text>
+
+  <g filter="url(#shadow)">
+    <rect x="882" y="120" width="120" height="96" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="942" y="144" text-anchor="middle" font-size="16" font-weight="700" fill="#0e5927">G6</text>
+  <text x="942" y="164" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0e5927">Приёмка</text>
+  <text x="942" y="182" text-anchor="middle" font-size="9.5" fill="#166534">PM + распорядитель</text>
+  <text x="942" y="198" text-anchor="middle" font-size="9.5" fill="#166534">критерии показаны</text>
+
+  <g filter="url(#shadow)">
+    <rect x="1024" y="120" width="120" height="96" rx="10" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/>
+  </g>
+  <text x="1084" y="144" text-anchor="middle" font-size="16" font-weight="700" fill="#7a5900">G7</text>
+  <text x="1084" y="164" text-anchor="middle" font-size="11.5" font-weight="600" fill="#7a5900">Фиксация</text>
+  <text x="1084" y="182" text-anchor="middle" font-size="9.5" fill="#8a6c00">ведущий заход</text>
+  <text x="1084" y="198" text-anchor="middle" font-size="9.5" fill="#8a6c00">журнал, версия, коммит</text>
+
+  <!-- arrows between gates -->
+  <path d="M150,168 L160,168" fill="none" stroke="#64748b" stroke-width="1.4"/>
+  <path d="M292,168 L302,168" fill="none" stroke="#64748b" stroke-width="1.4"/>
+  <path d="M434,168 L444,168" fill="none" stroke="#64748b" stroke-width="1.4"/>
+  <path d="M576,168 L586,168" fill="none" stroke="#64748b" stroke-width="1.4"/>
+  <path d="M718,168 L728,168" fill="none" stroke="#64748b" stroke-width="1.4"/>
+  <path d="M860,168 L870,168" fill="none" stroke="#64748b" stroke-width="1.4"/>
+  <path d="M1002,168 L1012,168" fill="none" stroke="#64748b" stroke-width="1.4"/>
+
+  <!-- role chain below -->
+  <text x="590" y="286" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Кто это делает (цепочка и параллель)</text>
+
+  <g filter="url(#shadow)">
+    <rect x="90" y="306" width="210" height="52" rx="10" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <text x="195" y="330" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0f172a">Распорядитель → lead →</text>
+  <text x="195" y="347" text-anchor="middle" font-size="10" fill="#475569">вопросы и результат — через lead</text>
+
+  <g filter="url(#shadow)">
+    <rect x="360" y="306" width="460" height="52" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="590" y="330" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0e5927">builder · product-ux · verifier</text>
+  <text x="590" y="347" text-anchor="middle" font-size="10" fill="#166534">субагенты на непересекающихся файлах; не вызывают друг друга</text>
+
+  <g filter="url(#shadow)">
+    <rect x="880" y="306" width="210" height="52" rx="10" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/>
+  </g>
+  <text x="985" y="330" text-anchor="middle" font-size="12.5" font-weight="600" fill="#7a5900">Приёмка + фиксация</text>
+  <text x="985" y="347" text-anchor="middle" font-size="10" fill="#8a6c00">документация, версия, commit</text>
+
+  <path d="M300,330 L348,330" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M820,330 L868,330" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <text x="590" y="436" text-anchor="middle" font-size="12" fill="#475569">Безопасность/приватность включается при изменениях auth, секретов, обезличивания или агента на ПК.</text>
+  <text x="590" y="456" text-anchor="middle" font-size="12" fill="#475569">Отказы: критерий нельзя проверить → PM; записка не сходится с кодом → Архитектор; один блокер после двух циклов → Архитектор + распорядитель.</text>
+
+  <!-- legend -->
+  <g transform="translate(30, 496)">
+    <rect x="0" y="0" width="16" height="16" rx="4" fill="#cbf1d8" stroke="#9ed4b2"/>
+    <text x="22" y="13" font-size="11" fill="#334155">основные ворота</text>
+    <rect x="170" y="0" width="16" height="16" rx="4" fill="#fbeea3" stroke="#e3d27a"/>
+    <text x="192" y="13" font-size="11" fill="#334155">финальная фиксация</text>
+    <rect x="360" y="0" width="16" height="16" rx="4" fill="#f9fafb" stroke="#e2e8f0"/>
+    <text x="382" y="13" font-size="11" fill="#334155">роли/цепи</text>
+  </g>
+</svg>

@@ -1,0 +1,86 @@
+<svg viewBox="0 0 940 560" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    text { font-family: 'Inter','Segoe UI','Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif; }
+  </style>
+  <defs>
+    <marker id="arrow" markerWidth="11" markerHeight="11" refX="2" refY="5.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L11,5.5 L0,11 L2,5.5 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <text x="470" y="34" text-anchor="middle" font-size="19" font-weight="600" fill="#0f172a">Дизайн-система: палитра светлой темы</text>
+  <text x="470" y="56" text-anchor="middle" font-size="11.5" fill="#475569">Тема system | dark | light, по умолчанию system. Цвета — только токены, hex на месте не подбираем.</text>
+
+  <!-- light theme -->
+  <text x="60" y="100" font-size="13" font-weight="600" fill="#0f172a">Светлая тема</text>
+  <text x="60" y="118" font-size="11" fill="#475569">пастельно-серая, без «чистого белого» на больших площадях</text>
+
+  <g filter="url(#shadow)">
+    <rect x="60" y="134" width="250" height="52" rx="10" fill="#f6f7f8" stroke="#d9dde2" stroke-width="1.5"/>
+    <text x="78" y="156" font-size="12" font-weight="600" fill="#1f2933">bg  #f6f7f8</text>
+    <text x="78" y="174" font-size="10" fill="#5b6570">фон приложения</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="340" y="134" width="250" height="52" rx="10" fill="#ffffff" stroke="#d9dde2" stroke-width="1.5"/>
+    <text x="358" y="156" font-size="12" font-weight="600" fill="#1f2933">surface  #ffffff</text>
+    <text x="358" y="174" font-size="10" fill="#5b6570">карточки, панели</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="620" y="134" width="250" height="52" rx="10" fill="#eef0f2" stroke="#d9dde2" stroke-width="1.5"/>
+    <text x="638" y="156" font-size="12" font-weight="600" fill="#1f2933">surface-muted  #eef0f2</text>
+    <text x="638" y="174" font-size="10" fill="#5b6570">вторичные блоки, поля</text>
+  </g>
+
+  <g filter="url(#shadow)">
+    <rect x="60" y="204" width="250" height="52" rx="10" fill="#ffffff" stroke="#d9dde2" stroke-width="1.5"/>
+    <text x="78" y="226" font-size="12" font-weight="600" fill="#1f2933">border  #d9dde2</text>
+    <text x="78" y="244" font-size="10" fill="#5b6570">границы, разделители</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="340" y="204" width="250" height="52" rx="10" fill="#ffffff" stroke="#d9dde2" stroke-width="1.5"/>
+    <text x="358" y="226" font-size="12" font-weight="600" fill="#1f2933">text  #1f2933</text>
+    <text x="358" y="244" font-size="10" fill="#5b6570">основной текст</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="620" y="204" width="250" height="52" rx="10" fill="#ffffff" stroke="#d9dde2" stroke-width="1.5"/>
+    <text x="638" y="226" font-size="12" font-weight="600" fill="#5b6570">text-muted  #5b6570</text>
+    <text x="638" y="244" font-size="10" fill="#94a3b8">подписи, подсказки</text>
+  </g>
+
+  <g filter="url(#shadow)">
+    <rect x="60" y="274" width="250" height="52" rx="10" fill="#0891b2" stroke="#0891b2" stroke-width="1.5"/>
+    <text x="78" y="296" font-size="12" font-weight="600" fill="#ffffff">accent  #0891b2</text>
+    <text x="78" y="314" font-size="10" fill="#cffafe">ссылки, активные</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="340" y="274" width="250" height="52" rx="10" fill="#22d3ee" stroke="#22d3ee" stroke-width="1.5"/>
+    <text x="358" y="296" font-size="12" font-weight="600" fill="#083344">accent-soft  #22d3ee</text>
+    <text x="358" y="314" font-size="10" fill="#164e63">подсветка, фокус</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="620" y="274" width="250" height="52" rx="10" fill="#059669" stroke="#059669" stroke-width="1.5"/>
+    <text x="638" y="296" font-size="12" font-weight="600" fill="#ffffff">mint  #059669</text>
+    <text x="638" y="314" font-size="10" fill="#d1fae5">успех, готово</text>
+  </g>
+
+  <g filter="url(#shadow)">
+    <rect x="60" y="344" width="250" height="52" rx="10" fill="#b45309" stroke="#b45309" stroke-width="1.5"/>
+    <text x="78" y="366" font-size="12" font-weight="600" fill="#ffffff">warning  #b45309</text>
+    <text x="78" y="384" font-size="10" fill="#fef3c7">предупреждения</text>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="340" y="344" width="250" height="52" rx="10" fill="#b91c1c" stroke="#b91c1c" stroke-width="1.5"/>
+    <text x="358" y="366" font-size="12" font-weight="600" fill="#ffffff">danger  #b91c1c</text>
+    <text x="358" y="384" font-size="10" fill="#fee2e2">ошибки, удаление</text>
+  </g>
+
+  <!-- contrast bar -->
+  <g filter="url(#shadow)">
+    <rect x="60" y="428" width="810" height="60" rx="10" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <text x="80" y="452" font-size="12.5" font-weight="600" fill="#0f172a">Доступность WCAG AA</text>
+  <text x="80" y="472" font-size="11" fill="#475569">основной текст 4.5:1 · иконки и рамки 3:1 · состояния видны не только цветом · ошибки дублируются текстом</text>
+
+  <!-- note -->
+  <text x="470" y="518" text-anchor="middle" font-size="11.5" font-style="italic" fill="#475569">Тонкие декоративные границы на почти-чёрном не достигают 3:1 — осознанное отступление, записано в TODO.md.</text>
+</svg>

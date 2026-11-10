@@ -1,0 +1,115 @@
+<svg viewBox="0 0 1140 660" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    text { font-family: 'Inter','Segoe UI','Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif; }
+  </style>
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#a0b0c0" flood-opacity="0.16"/>
+    </filter>
+    <marker id="arrow" markerWidth="11" markerHeight="11" refX="2" refY="5.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L11,5.5 L0,11 L2,5.5 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <text x="570" y="34" text-anchor="middle" font-size="19" font-weight="600" fill="#0f172a">Устав Synchro: видение и принципы</text>
+
+  <!-- vision -->
+  <g filter="url(#shadow)">
+    <rect x="180" y="64" width="780" height="70" rx="12" fill="#d1e9ff" stroke="#9fc6e8" stroke-width="1.5"/>
+  </g>
+  <text x="570" y="92" text-anchor="middle" font-size="14" font-weight="600" fill="#00477a">Видение — одна личная среда</text>
+  <text x="570" y="112" text-anchor="middle" font-size="11.5" fill="#37718f">чаты с ИИ · проекты · удалённое исполнение на своих устройствах</text>
+
+  <!-- four capability pillars -->
+  <g filter="url(#shadow)">
+    <rect x="60" y="196" width="235" height="66" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="177" y="222" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Хаб чатов</text>
+  <text x="177" y="240" text-anchor="middle" font-size="10.5" fill="#166534">модели через один контракт</text>
+
+  <g filter="url(#shadow)">
+    <rect x="321" y="196" width="235" height="66" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="438" y="222" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Проекты и агенты</text>
+  <text x="438" y="240" text-anchor="middle" font-size="10.5" fill="#166534">пресеты, роли, скилы</text>
+
+  <g filter="url(#shadow)">
+    <rect x="582" y="196" width="235" height="66" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="699" y="222" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Работа с документами</text>
+  <text x="699" y="240" text-anchor="middle" font-size="10.5" fill="#166534">ответы, правка, возврат файла</text>
+
+  <g filter="url(#shadow)">
+    <rect x="843" y="196" width="235" height="66" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="960" y="222" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Исполнение на ПК</text>
+  <text x="960" y="240" text-anchor="middle" font-size="10.5" fill="#166534">агент на вашем устройстве</text>
+
+  <path d="M570,134 L570,164" fill="none" stroke="#64748b" stroke-width="1.4"/>
+  <path d="M177,164 L960,164" fill="none" stroke="#64748b" stroke-width="1.4"/>
+  <path d="M177,164 L177,190" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M438,164 L438,190" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M699,164 L699,190" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M960,164 L960,190" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- principles strip -->
+  <g filter="url(#shadow)">
+    <rect x="60" y="330" width="300" height="74" rx="10" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <text x="78" y="354" font-size="12.5" font-weight="600" fill="#0f172a">Принцип 1</text>
+  <text x="78" y="372" font-size="11" fill="#475569">Сервер — оркестрация и хранение,</text>
+  <text x="78" y="388" font-size="11" fill="#475569">тяжёлое — на устройствах</text>
+
+  <g filter="url(#shadow)">
+    <rect x="386" y="330" width="300" height="74" rx="10" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <text x="404" y="354" font-size="12.5" font-weight="600" fill="#0f172a">Принцип 2</text>
+  <text x="404" y="372" font-size="11" fill="#475569">Безопасность по умолчанию:</text>
+  <text x="404" y="388" font-size="11" fill="#475569">read-only, подтверждения, изоляция</text>
+
+  <g filter="url(#shadow)">
+    <rect x="712" y="330" width="300" height="74" rx="10" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <text x="730" y="354" font-size="12.5" font-weight="600" fill="#0f172a">Принцип 3–4</text>
+  <text x="730" y="372" font-size="11" fill="#475569">Провайдеро-независимость;</text>
+  <text x="730" y="388" font-size="11" fill="#475569">обезличивание — гигиена, не граница</text>
+
+  <g filter="url(#shadow)">
+    <rect x="60" y="428" width="300" height="74" rx="10" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <text x="78" y="452" font-size="12.5" font-weight="600" fill="#0f172a">Принцип 5–6</text>
+  <text x="78" y="470" font-size="11" fill="#475569">Скилы как конфигурация (YAML);</text>
+  <text x="78" y="486" font-size="11" fill="#475569">tenant-ready, но просто</text>
+
+  <g filter="url(#shadow)">
+    <rect x="386" y="428" width="300" height="74" rx="10" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <text x="404" y="452" font-size="12.5" font-weight="600" fill="#0f172a">Принцип 7–8</text>
+  <text x="404" y="470" font-size="11" fill="#475569">Живой продукт раньше идеального;</text>
+  <text x="404" y="486" font-size="11" fill="#475569">строки — только из каталога</text>
+
+  <!-- non-goals & risks -->
+  <g filter="url(#shadow)">
+    <rect x="712" y="428" width="300" height="74" rx="10" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/>
+  </g>
+  <text x="730" y="452" font-size="12.5" font-weight="600" fill="#7a5900">Не-цели / риски</text>
+  <text x="730" y="470" font-size="11" fill="#7a5900">не публичный SaaS на старте;</text>
+  <text x="730" y="486" font-size="11" fill="#7a5900">обезличивание не «100% анонимность»</text>
+
+  <text x="60" y="322" font-size="11" font-weight="600" fill="#334155">Принципы и рамки</text>
+
+  <!-- note -->
+  <text x="570" y="546" text-anchor="middle" font-size="12" fill="#475569">Ключевое: все данные — у пользователя; полный экспорт и импорт без привязки к сервису.</text>
+
+  <!-- legend -->
+  <g transform="translate(60, 596)">
+    <rect x="0" y="0" width="16" height="16" rx="4" fill="#d1e9ff" stroke="#9fc6e8"/>
+    <text x="22" y="13" font-size="11" fill="#334155">видение</text>
+    <rect x="110" y="0" width="16" height="16" rx="4" fill="#cbf1d8" stroke="#9ed4b2"/>
+    <text x="132" y="13" font-size="11" fill="#334155">наша функциональность</text>
+    <rect x="330" y="0" width="16" height="16" rx="4" fill="#f9fafb" stroke="#e2e8f0"/>
+    <text x="352" y="13" font-size="11" fill="#334155">принципы</text>
+    <rect x="440" y="0" width="16" height="16" rx="4" fill="#fbeea3" stroke="#e3d27a"/>
+    <text x="462" y="13" font-size="11" fill="#334155">границы</text>
+  </g>
+</svg>

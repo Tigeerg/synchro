@@ -3,6 +3,17 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.67.2] - 2026-11-10
+
+### Добавлено
+
+- **Схемы и PDF к шести документам** в едином пастельном «house style»: устав
+  (`charter.md`), протокол и ворота (`process/workflow.md`), роли (`process/roles.md`),
+  эксплуатация и топология (`ops/operations.md`), дизайн-система (`ops/design-system.md`),
+  каталог пакетов (`packages.md`). Новые SVG — в `docs/assets/`, печатные версии — в
+  `docs/pdf/` (собраны `build_pdf3.py`, схемы встроены). `docs/README.md` обновлён:
+  перечни графики и PDF.
+
 ## [0.67.1] - 2026-11-10
 
 ### Добавлено
