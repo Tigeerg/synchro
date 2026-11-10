@@ -221,3 +221,32 @@
           additionalProperties: false
     required: [title, nodes]
     additionalProperties: false
+
+- key: doc_generate
+  name: "Создать файл"
+  description: "Создать настоящий скачиваемый файл (DOCX/XLSX/PDF) по содержимому: документ, таблица или отчёт. Файл появляется вложением в чате. Для DOCX/PDF content — текст (строки с '- ' или '* ' — маркированные списки), для XLSX — строки таблицы (значения через табуляцию или запятую, первая строка — шапка)."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      format:
+        type: string
+        enum: [docx, xlsx, pdf]
+        description: "Формат файла"
+      title:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Заголовок документа"
+      content:
+        type: string
+        minLength: 1
+        description: "Содержимое: текст (docx/pdf) или строки таблицы с шапкой (xlsx)"
+      filename:
+        type: string
+        minLength: 1
+        maxLength: 255
+        description: "Имя файла (по умолчанию из title)"
+    required: [format, title, content]
+    additionalProperties: false

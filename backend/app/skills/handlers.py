@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import csv
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from io import BytesIO
 from typing import Any
 
 from sqlalchemy import select
@@ -573,6 +575,249 @@ async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> Sk
     return SkillResult(summary=summary, payload=payload)
 
 
+# --- generated documents (doc_generate) --------------------------------------
+#
+# The assistant creates a REAL DOCX/XLSX/PDF file (not chat text) and stores it
+# as a downloadable conversation attachment. All formats are built in memory
+# from validated input; the bytes land only in the sandboxed workspace storage,
+# never at a path derived from user input.
+
+_DG_FORMATS = ("docx", "xlsx", "pdf")
+_DG_EXT: dict[str, str] = {"docx": ".docx", "xlsx": ".xlsx", "pdf": ".pdf"}
+_DG_MIME: dict[str, str] = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pdf": "application/pdf",
+}
+_DG_MAX_TITLE_CHARS = 200
+_DG_MAX_CONTENT_CHARS = 200_000
+_DG_MAX_XLSX_ROWS = 2_000
+_DG_MAX_XLSX_COLS = 50
+# Generated files are capped well below the per-file workspace limit so a single
+# tool call can never corner the user's project quota with a huge document.
+_DG_MAX_BYTES = 5 * 1024 * 1024
+_DG_FALLBACK_NAME = "документ"
+
+
+def _build_docx(title: str, content: str) -> bytes:
+    from docx import Document
+
+    document = Document()
+    document.add_heading(title, level=0)
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith(("- ", "* ", "• ")):
+            document.add_paragraph(line[2:].strip(), style="List Bullet")
+        elif line.startswith("# "):
+            document.add_heading(line[2:].strip(), level=1)
+        else:
+            document.add_paragraph(line)
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def _build_xlsx(content: str) -> bytes:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    delimiter = "\t" if "\t" in content else ","
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Данные"
+    header_bold = Font(bold=True)
+    first = True
+    for raw in csv.reader(content.splitlines(), delimiter=delimiter):
+        row = [cell.strip() for cell in raw]
+        if not any(row):  # skip blank rows
+            continue
+        sheet.append(row)
+        if first:
+            # Style AFTER appending: indexing an un-appended row would
+            # materialize an empty row and skew max_row.
+            for cell in sheet[sheet.max_row]:
+                cell.font = header_bold
+            first = False
+    # Column widths proportional to the widest cell, bounded to a sane range.
+    for column in sheet.columns:
+        max_len = 0
+        for cell in column:
+            if cell.value is not None:
+                max_len = max(max_len, len(str(cell.value)))
+        letter = get_column_letter(column[0].column)
+        sheet.column_dimensions[letter].width = min(max(max_len + 2, 10), 60)
+    buffer = BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _build_pdf(title: str, content: str) -> bytes:
+    from xml.sax.saxutils import escape
+
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+    buffer = BytesIO()
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        topMargin=18 * mm,
+        bottomMargin=18 * mm,
+        leftMargin=18 * mm,
+        rightMargin=18 * mm,
+    )
+    styles = getSampleStyleSheet()
+    body = ParagraphStyle("dg-body", parent=styles["BodyText"], spaceAfter=6)
+    bullet = ParagraphStyle("dg-bullet", parent=styles["Bullet"], spaceAfter=6)
+    story: list[Any] = [Paragraph(escape(title), styles["Title"]), Spacer(1, 8 * mm)]
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith(("- ", "* ", "• ")):
+            story.append(Paragraph(escape("• " + line[2:].strip()), bullet))
+        else:
+            story.append(Paragraph(escape(line), body))
+    document.build(story)
+    return buffer.getvalue()
+
+
+def _check_xlsx_shape(content: str) -> None:
+    delimiter = "\t" if "\t" in content else ","
+    nonempty = [
+        row
+        for row in csv.reader(content.splitlines(), delimiter=delimiter)
+        if any(cell.strip() for cell in row)
+    ]
+    if len(nonempty) > _DG_MAX_XLSX_ROWS:
+        raise SkillError(f"xlsx содержание превышает лимит в {_DG_MAX_XLSX_ROWS} строк")
+    for row in nonempty:
+        if len(row) > _DG_MAX_XLSX_COLS:
+            raise SkillError(f"xlsx строка превышает лимит в {_DG_MAX_XLSX_COLS} столбцов")
+
+
+def _safe_filename(title: str, filename: str | None, fmt: str) -> str:
+    """Collapse a user-supplied name to one safe path segment with the format's extension.
+
+    Path separators and control characters are stripped; the extension is forced
+    to match the chosen format so a content-type never contradicts the bytes.
+    """
+    base = (filename if filename else title) or _DG_FALLBACK_NAME
+    base = base.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    base = base.replace("/", "").replace("\\", "")
+    base = "".join(ch for ch in base if ord(ch) >= 32)
+    if not base or base in (".", ".."):
+        base = _DG_FALLBACK_NAME
+    ext = _DG_EXT[fmt]
+    stem = base.rsplit(".", 1)[0] if "." in base else base
+    if not stem:
+        stem = _DG_FALLBACK_NAME
+    max_stem = _DG_MAX_TITLE_CHARS - len(ext)
+    return stem[:max_stem].rstrip(" .") + ext
+
+
+def _suffixed_filename(name: str, attempt: int) -> str:
+    stem, ext = name.rsplit(".", 1)
+    return f"{stem} ({attempt + 1}).{ext}"
+
+
+class _BytesStream:
+    """In-memory async-readable stream so create_file's ``await read()`` works."""
+
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+        self._offset = 0
+
+    async def read(self, size: int = -1) -> bytes:
+        if self._offset >= len(self._data):
+            return b""
+        if size is None or size < 0:
+            chunk = self._data[self._offset :]
+        else:
+            chunk = self._data[self._offset : self._offset + size]
+        self._offset += len(chunk)
+        return chunk
+
+
+async def _store_generated_attachment(
+    context: SkillContext, data: bytes, filename: str, mime: str
+) -> Any:
+    # Lazy imports keep the service graph acyclic (app.services.* imports chat,
+    # which imports this module).
+    from app.services.attachments import attach_file, get_or_create_attachments_project
+    from app.services.errors import ConflictError, PayloadTooLargeError, ValidationError
+    from app.services.projects import get_owned_project
+    from app.services.workspace import create_file
+
+    session = context.session
+    user = context.user
+    conversation = context.conversation
+    settings = context.settings or get_settings()
+
+    if conversation.project_id is None:
+        # A chat without a project hosts attachments under the hidden system
+        # project (the same path the upload endpoint serves for projectless chats).
+        project = await get_or_create_attachments_project(session, settings, user)
+    else:
+        project = await get_owned_project(session, user, conversation.project_id)
+
+    for attempt in range(20):  # disambiguate a repeated filename in the project
+        candidate = filename if attempt == 0 else _suffixed_filename(filename, attempt)
+        try:
+            row = await create_file(
+                session, user, project, settings, _BytesStream(data), candidate, mime, None
+            )
+        except ConflictError:
+            continue  # name taken: retry with a numeric suffix
+        except (PayloadTooLargeError, ValidationError) as exc:
+            raise SkillError(str(exc)) from exc
+        attachment = await attach_file(session, user, conversation, row.id, settings)
+        return attachment
+    raise SkillError("не удалось создать файл: имя занято")
+
+
+async def doc_generate(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Build a real DOCX/XLSX/PDF file and expose it as a downloadable attachment."""
+    data = _as_object(arguments)
+    fmt = _string_arg(data, "format", required=True)
+    if fmt is not None and fmt not in _DG_FORMATS:
+        raise SkillError(f"format должен быть одним из: {', '.join(_DG_FORMATS)}")
+    title = _string_arg(data, "title", required=True) or ""
+    if len(title) > _DG_MAX_TITLE_CHARS:
+        raise SkillError(f"title не длиннее {_DG_MAX_TITLE_CHARS} символов")
+    content = _string_arg(data, "content", required=True) or ""
+    if len(content) > _DG_MAX_CONTENT_CHARS:
+        raise SkillError(f"content превышает лимит в {_DG_MAX_CONTENT_CHARS} символов")
+    filename = _string_arg(data, "filename")
+    name = _safe_filename(title, filename, fmt)
+
+    if fmt == "xlsx":
+        _check_xlsx_shape(content)
+        payload_bytes = _build_xlsx(content)
+    elif fmt == "docx":
+        payload_bytes = _build_docx(title, content)
+    else:  # pdf
+        payload_bytes = _build_pdf(title, content)
+
+    if len(payload_bytes) > _DG_MAX_BYTES:
+        raise SkillError("сгенерированный файл превышает лимит размера")
+
+    attachment = await _store_generated_attachment(context, payload_bytes, name, _DG_MIME[fmt])
+    return SkillResult(
+        summary=f"Создан файл {name}",
+        payload={
+            "attachment_id": str(attachment.id),
+            "filename": name,
+            "format": fmt,
+        },
+    )
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
@@ -587,6 +832,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "list_presets": list_presets,
     "list_models": list_models,
     "create_diagram": create_diagram,
+    "doc_generate": doc_generate,
 }
 
 
