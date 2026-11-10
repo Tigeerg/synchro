@@ -19,6 +19,7 @@ from app.api.routes import (
     search,
     skills,
     speech,
+    speech_device,
     speech_stt_tasks,
     tags,
     tool_runs,
@@ -43,6 +44,7 @@ api_router.include_router(provider_profiles.router)
 api_router.include_router(tags.router)
 api_router.include_router(search.router)
 api_router.include_router(speech.router)
+api_router.include_router(speech_device.router)
 api_router.include_router(speech_stt_tasks.router)
 api_router.include_router(usage.router)
 api_router.include_router(devices.router)

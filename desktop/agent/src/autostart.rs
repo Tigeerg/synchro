@@ -301,6 +301,7 @@ mod tests {
             name: "desktop".into(),
             root: std::path::PathBuf::from("/work"),
             allow_commands: vec!["git".into(), "python".into()],
+            allow_mcp_tools: vec!["speech.stt".into()],
             capabilities: vec!["code.compile".into()],
             max_output_bytes: 100,
             default_timeout: 60,

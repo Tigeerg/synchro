@@ -16,6 +16,7 @@
 
 mod autostart;
 mod exec;
+mod mcp;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -30,7 +31,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use synchro_ipc::{now_millis, Status, TaskInfo};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{interval, MissedTickBehavior};
@@ -79,6 +80,16 @@ struct Args {
     )]
     allow_commands: Vec<String>,
 
+    /// Allowed MCP tool name for `kind=mcp` tasks (e.g. `speech.stt`).
+    /// Repeatable. Defaults to the agent's built-in MCP tool set.
+    #[arg(
+        long = "allow-mcp-tool",
+        env = "SYNCHRO_AGENT_ALLOW_MCP_TOOLS",
+        value_delimiter = ',',
+        action = clap::ArgAction::Append
+    )]
+    allow_mcp_tools: Vec<String>,
+
     /// Capability ids this device can execute (advertised to the server on
     /// `hello`). The agent can run build/shell tasks, so it declares
     /// `code.compile` by default. When omitted, the ids are taken from
@@ -113,17 +124,36 @@ struct Args {
 struct ExecConfig {
     root: PathBuf,
     allow: Vec<String>,
+    allow_mcp: Vec<String>,
     max_output: usize,
     default_timeout: u64,
 }
 
-/// A validated, ready-to-run task.
+/// A validated, ready-to-run task. Distinguishes the classic shell `run` task
+/// from an MCP tool call so the executor can route to the right runner.
 #[derive(Clone)]
 struct QueuedTask {
     id: String,
-    argv: Vec<String>,
-    cwd: PathBuf,
+    kind: TaskKind,
     timeout: u64,
+}
+
+#[derive(Clone)]
+enum TaskKind {
+    /// `kind=run`: a bare command + arguments under a confined working dir.
+    Run { argv: Vec<String>, cwd: PathBuf },
+    /// `kind=mcp`: invoke a local tool via the `synchro-mcp` binary over stdio.
+    Mcp { tool: String, arguments: Value },
+}
+
+impl QueuedTask {
+    /// The argv-shaped description published in task status (active/queue).
+    fn display_argv(&self) -> Vec<String> {
+        match &self.kind {
+            TaskKind::Run { argv, .. } => argv.clone(),
+            TaskKind::Mcp { tool, .. } => vec![format!("mcp:{tool}")],
+        }
+    }
 }
 
 /// Messages handled by the single-threaded task executor.
@@ -437,9 +467,20 @@ async fn run_session(
         .root
         .canonicalize()
         .unwrap_or_else(|_| args.root.clone());
+    // An empty `--allow-mcp-tool` falls back to the agent's built-in set.
+    let allow_mcp = if args.allow_mcp_tools.is_empty() {
+        mcp::DEFAULT_MCP_TOOLS
+            .iter()
+            .map(|s| s.to_string())
+            .collect()
+    } else {
+        args.allow_mcp_tools.iter().map(String::clone).collect()
+    };
+
     let cfg = ExecConfig {
         root,
         allow: args.allow_commands.iter().map(String::clone).collect(),
+        allow_mcp,
         max_output: args.max_output_bytes,
         default_timeout: args.default_timeout.clamp(1, MAX_TIMEOUT_SECONDS),
     };
@@ -556,24 +597,7 @@ async fn handle_inbound(
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string();
-            let argv: Vec<String> =
-                serde_json::from_value(value.get("argv").cloned().unwrap_or(Value::Null))
-                    .unwrap_or_default();
-
-            if let Err(error) = exec::validate_argv(&argv, &cfg.allow) {
-                send_task_result(out, &id, "failed", None, None, Some(&error));
-                return Ok(false);
-            }
-
-            let cwd = value.get("cwd").and_then(Value::as_str).map(String::from);
-            let resolved = match exec::resolve_cwd(&cfg.root, cwd.as_deref()) {
-                Ok(path) => path,
-                Err(error) => {
-                    send_task_result(out, &id, "failed", None, None, Some(&error));
-                    return Ok(false);
-                }
-            };
-
+            let kind = value.get("kind").and_then(Value::as_str).unwrap_or("run");
             let timeout = value
                 .get("timeout_seconds")
                 .and_then(Value::as_i64)
@@ -581,12 +605,56 @@ async fn handle_inbound(
                 .unwrap_or(cfg.default_timeout)
                 .clamp(1, MAX_TIMEOUT_SECONDS);
 
-            let task = QueuedTask {
-                id: id.clone(),
-                argv,
-                cwd: resolved,
-                timeout,
+            let task = match kind {
+                "run" => {
+                    let argv: Vec<String> =
+                        serde_json::from_value(value.get("argv").cloned().unwrap_or(Value::Null))
+                            .unwrap_or_default();
+                    if let Err(error) = exec::validate_argv(&argv, &cfg.allow) {
+                        send_task_result(out, &id, "failed", None, None, Some(&error));
+                        return Ok(false);
+                    }
+                    let cwd = value.get("cwd").and_then(Value::as_str).map(String::from);
+                    let resolved = match exec::resolve_cwd(&cfg.root, cwd.as_deref()) {
+                        Ok(path) => path,
+                        Err(error) => {
+                            send_task_result(out, &id, "failed", None, None, Some(&error));
+                            return Ok(false);
+                        }
+                    };
+                    QueuedTask {
+                        id: id.clone(),
+                        kind: TaskKind::Run {
+                            argv,
+                            cwd: resolved,
+                        },
+                        timeout,
+                    }
+                }
+                "mcp" => {
+                    let tool = value
+                        .get("tool")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    if let Err(error) = mcp::validate_tool(&tool, &cfg.allow_mcp) {
+                        send_task_result(out, &id, "failed", None, None, Some(&error));
+                        return Ok(false);
+                    }
+                    let arguments = value.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                    QueuedTask {
+                        id: id.clone(),
+                        kind: TaskKind::Mcp { tool, arguments },
+                        timeout,
+                    }
+                }
+                other => {
+                    let message = format!("unknown task kind: {other}");
+                    send_task_result(out, &id, "failed", None, None, Some(&message));
+                    return Ok(false);
+                }
             };
+
             let ack = json!({"type": "task_ack", "id": id, "status": "accepted"});
             let _ = out.send(OutMsg::Text(ack.to_string()));
             let _ = exec.send(ExecMsg::Task { task });
@@ -689,7 +757,7 @@ fn publish_tasks(
     for task in queue {
         tasks.push(TaskInfo {
             id: task.id.clone(),
-            argv: task.argv.clone(),
+            argv: task.display_argv(),
         });
     }
     let mut st = status_rx.borrow().clone();
@@ -707,7 +775,7 @@ fn spawn_active(
     let control = TaskControl::new();
     let run_control = control.clone();
     let id = task.id.clone();
-    let argv = task.argv.clone();
+    let argv = task.display_argv();
     tokio::spawn(async move {
         run_task(&task, notify, out, run_control, cfg).await;
     });
@@ -721,11 +789,30 @@ async fn run_task(
     control: TaskControl,
     cfg: ExecConfig,
 ) {
-    info!(task = %task.id, argv = ?task.argv, "executing task");
+    match &task.kind {
+        TaskKind::Run { argv, cwd } => {
+            run_exec_task(task, argv, cwd, notify, out, control, cfg).await
+        }
+        TaskKind::Mcp { tool, arguments } => {
+            run_mcp_task(task, tool, arguments, notify, out, control, cfg).await
+        }
+    }
+}
 
-    let mut cmd = Command::new(&task.argv[0]);
-    cmd.args(&task.argv[1..])
-        .current_dir(&task.cwd)
+async fn run_exec_task(
+    task: &QueuedTask,
+    argv: &[String],
+    cwd: &Path,
+    notify: mpsc::UnboundedSender<ExecMsg>,
+    out: mpsc::UnboundedSender<OutMsg>,
+    control: TaskControl,
+    cfg: ExecConfig,
+) {
+    info!(task = %task.id, argv = ?argv, "executing task");
+
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..])
+        .current_dir(cwd)
         .env_clear()
         .envs(exec::sanitized_env())
         .stdin(Stdio::null())
@@ -867,6 +954,142 @@ fn notify_finished(notify: &mpsc::UnboundedSender<ExecMsg>, id: &str) {
     let _ = notify.send(ExecMsg::Finished { id: id.to_string() });
 }
 
+/// Execute an MCP tool call by driving `synchro-mcp` over stdio.
+///
+/// Sequence: `initialize`, then `tools/call` for the requested tool. The child
+/// is stored in `control` so "стоп-кран" and the deadline can kill it mid-call.
+/// Missing binary, protocol error, tool error and timeout all surface as a
+/// clean `task_result` instead of a crash.
+async fn run_mcp_task(
+    task: &QueuedTask,
+    tool: &str,
+    arguments: &Value,
+    notify: mpsc::UnboundedSender<ExecMsg>,
+    out: mpsc::UnboundedSender<OutMsg>,
+    control: TaskControl,
+    cfg: ExecConfig,
+) {
+    info!(task = %task.id, tool = %tool, "executing mcp task");
+
+    // Defense in depth: parse-time validation already ran, but re-check so a
+    // queued task can never reach a tool outside the allowlist.
+    if let Err(error) = mcp::validate_tool(tool, &cfg.allow_mcp) {
+        send_task_result(&out, &task.id, "failed", None, None, Some(&error));
+        notify_finished(&notify, &task.id);
+        return;
+    }
+
+    let mut child = match mcp::spawn_mcp(&cfg.root).await {
+        Ok(child) => child,
+        Err(error) => {
+            send_task_result(&out, &task.id, "failed", None, None, Some(&error));
+            notify_finished(&notify, &task.id);
+            return;
+        }
+    };
+
+    let mut stdin = match child.stdin.take() {
+        Some(stream) => stream,
+        None => {
+            control.store_child(child);
+            send_task_result(
+                &out,
+                &task.id,
+                "failed",
+                None,
+                None,
+                Some("mcp stdin pipe unavailable"),
+            );
+            notify_finished(&notify, &task.id);
+            return;
+        }
+    };
+    let stdout = match child.stdout.take() {
+        Some(stream) => stream,
+        None => {
+            control.store_child(child);
+            send_task_result(
+                &out,
+                &task.id,
+                "failed",
+                None,
+                None,
+                Some("mcp stdout pipe unavailable"),
+            );
+            notify_finished(&notify, &task.id);
+            return;
+        }
+    };
+    // Bound the bytes read from the child so a runaway tool cannot exhaust us.
+    let mut reader = BufReader::new(stdout.take(cfg.max_output as u64));
+    control.store_child(child);
+
+    let deadline = Instant::now() + Duration::from_secs(task.timeout);
+    let mut buf = String::new();
+
+    // 1) Handshake with the protocol server.
+    let init_request = mcp::build_initialize(1);
+    let init_resp =
+        mcp::exchange(&mut stdin, &mut reader, &mut buf, deadline, init_request, 1).await;
+    let early = match init_resp {
+        mcp::Exchange::Reply(value) => match mcp::extract_jsonrpc_error(&value) {
+            Ok(()) => None,
+            Err(error) => Some(mcp::Exit::Io(error)),
+        },
+        mcp::Exchange::Timeout => Some(mcp::Exit::Timeout),
+        mcp::Exchange::Io(error) => Some(mcp::Exit::Io(error)),
+    };
+    if let Some(exit) = early {
+        finish_mcp(exit, &out, task, &notify, &control).await;
+        return;
+    }
+
+    // 2) Call the requested tool and reduce its result to the task payload.
+    let call_request = mcp::build_call_request(2, tool, arguments);
+    let call_resp =
+        mcp::exchange(&mut stdin, &mut reader, &mut buf, deadline, call_request, 2).await;
+    let exit = match call_resp {
+        mcp::Exchange::Reply(value) => match mcp::extract_result(&value) {
+            Ok(text) => mcp::Exit::Ok(mcp::output_for_tool(tool, &text)),
+            Err(error) => mcp::Exit::Io(error),
+        },
+        mcp::Exchange::Timeout => mcp::Exit::Timeout,
+        mcp::Exchange::Io(error) => mcp::Exit::Io(error),
+    };
+    finish_mcp(exit, &out, task, &notify, &control).await;
+}
+
+/// Send the `task_result` for an MCP run and reap the (killed) child.
+async fn finish_mcp(
+    exit: mcp::Exit,
+    out: &mpsc::UnboundedSender<OutMsg>,
+    task: &QueuedTask,
+    notify: &mpsc::UnboundedSender<ExecMsg>,
+    control: &TaskControl,
+) {
+    let (status, output, error) = match &exit {
+        mcp::Exit::Ok(text) => ("ok", Some(text.clone()), None),
+        mcp::Exit::Timeout => ("failed", None, Some("timeout".to_string())),
+        mcp::Exit::Io(message) => ("failed", None, Some(message.clone())),
+    };
+    if !matches!(&exit, mcp::Exit::Ok(_)) {
+        control.kill();
+    }
+    if let Some(mut child) = control.take_child() {
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+    }
+    send_task_result(
+        out,
+        &task.id,
+        status,
+        None,
+        output.as_deref(),
+        error.as_deref(),
+    );
+    notify_finished(notify, &task.id);
+}
+
 #[allow(clippy::too_many_arguments)]
 fn forward_chunk(
     chunk: &[u8],
@@ -999,8 +1222,10 @@ mod tests {
         });
         let queue: VecDeque<QueuedTask> = vec![QueuedTask {
             id: "b".into(),
-            argv: vec!["python".into(), "-V".into()],
-            cwd: PathBuf::from("."),
+            kind: TaskKind::Run {
+                argv: vec!["python".into(), "-V".into()],
+                cwd: PathBuf::from("."),
+            },
             timeout: 60,
         }]
         .into_iter()

@@ -31,6 +31,10 @@ class AgentTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     kind: Mapped[str] = mapped_column(String(32), nullable=False, default="run")
     argv: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     cwd: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # kind == "mcp": the tool name and argument object forwarded to the agent's
+    # MCP stdio bridge (Step 3.1). NULL for ordinary shell (run) tasks.
+    tool: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    arguments: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued", index=True)
     exit_code: Mapped[int | None] = mapped_column(Integer, nullable=True)

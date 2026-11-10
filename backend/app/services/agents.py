@@ -34,11 +34,19 @@ async def get_owned_device(
 
 
 async def get_owned_task(
-    session: AsyncSession, user_id: uuid.UUID, task_id: uuid.UUID
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    task_id: uuid.UUID,
+    *,
+    populate_existing: bool = False,
 ) -> AgentTask:
-    task = await session.scalar(
-        select(AgentTask).where(AgentTask.id == task_id, AgentTask.user_id == user_id)
-    )
+    stmt = select(AgentTask).where(AgentTask.id == task_id, AgentTask.user_id == user_id)
+    if populate_existing:
+        # Re-read the row and overwrite the identity-mapped instance, so a
+        # caller polling an already-loaded task sees external (committed by a
+        # separate session) changes instead of a stale snapshot.
+        stmt = stmt.execution_options(populate_existing=True)
+    task = await session.scalar(stmt)
     if task is None:
         raise NotFoundError("task not found")
     return task
@@ -54,8 +62,11 @@ async def create_task(
     task = AgentTask(
         user_id=user.id,
         device_id=device.id,
-        argv=payload.argv,
+        kind=payload.kind,
+        argv=payload.argv or [],
         cwd=payload.cwd,
+        tool=payload.tool,
+        arguments=payload.arguments,
         timeout_seconds=payload.timeout_seconds,
     )
     session.add(task)
@@ -176,7 +187,7 @@ def _task_id_from_msg(msg: dict) -> uuid.UUID | None:
 
 
 def _task_message(task: AgentTask) -> dict:
-    return {
+    message = {
         "type": "task",
         "id": str(task.id),
         "kind": task.kind,
@@ -184,6 +195,45 @@ def _task_message(task: AgentTask) -> dict:
         "cwd": task.cwd,
         "timeout_seconds": task.timeout_seconds,
     }
+    if task.kind == "mcp":
+        message["tool"] = task.tool
+        message["arguments"] = task.arguments
+    return message
+
+
+async def online_devices_for_capability(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    connections: dict[str, set],
+    capability: str,
+) -> list[DeviceKey]:
+    """The user's online, non-revoked devices that declared ``capability``.
+
+    In-memory ``agent_connections`` keyed by ``str(device_id)`` is the source of
+    truth for liveness; DB rows are re-fetched to scope by the current user and
+    exclude revoked devices and any declared capability that slipped past the
+    ``hello`` filter into the catalog set.
+    """
+    online_ids: list[uuid.UUID] = []
+    for device_id, sockets in connections.items():
+        if not sockets:
+            continue
+        try:
+            online_ids.append(uuid.UUID(device_id))
+        except ValueError:
+            continue
+    if not online_ids:
+        return []
+    rows = await session.scalars(
+        select(DeviceKey).where(
+            DeviceKey.user_id == uuid.UUID(str(user_id)),
+            DeviceKey.id.in_(online_ids),
+            DeviceKey.revoked_at.is_(None),
+        )
+    )
+    devices = [device for device in rows if capability in (device.capabilities or [])]
+    devices.sort(key=lambda device: device.created_at or datetime.min.replace(tzinfo=UTC))
+    return devices
 
 
 async def _send_to_sockets(sockets: set, message: dict) -> None:
