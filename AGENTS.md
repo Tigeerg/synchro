@@ -9,64 +9,64 @@
 - [docs/roadmap.md](docs/roadmap.md) — план фаз и вех (включая стек по фазам).
 - [docs/api-contract.md](docs/api-contract.md) — замороженный контракт API для параллельной
   работы бэкенда и фронтенда.
-- [docs/operations.md](docs/operations.md) — запуск, доступ, обновление и резервные копии
+- [docs/ops/operations.md](docs/ops/operations.md) — запуск, доступ, обновление и резервные копии
   на сервере.
-- [docs/step-2-design.md](docs/step-2-design.md) — контракт Шага 2.1: проекты, пресеты,
+- [docs/design/step-2-design.md](docs/design/step-2-design.md) — контракт Шага 2.1: проекты, пресеты,
   роли.
-- [docs/step-2.2-design.md](docs/step-2.2-design.md) — контракт Шага 2.2: скилы и вызов
+- [docs/design/step-2.2-design.md](docs/design/step-2.2-design.md) — контракт Шага 2.2: скилы и вызов
   инструментов.
-- [docs/step-2.4-design.md](docs/step-2.4-design.md) — контракт Шага 2.4: профили API и
+- [docs/design/step-2.4-design.md](docs/design/step-2.4-design.md) — контракт Шага 2.4: профили API и
   шифрование ключей.
-- [docs/step-2.5-design.md](docs/step-2.5-design.md) — контракт Шага 2.5: режим «Флоу»,
+- [docs/design/step-2.5-design.md](docs/design/step-2.5-design.md) — контракт Шага 2.5: режим «Флоу»,
   короткая память, голос и перенос в проект.
-- [docs/step-2.6-design.md](docs/step-2.6-design.md) — контракт Шага 2.6: плоский сайдбар,
+- [docs/design/step-2.6-design.md](docs/design/step-2.6-design.md) — контракт Шага 2.6: плоский сайдбар,
   пресеты, проекты-фильтры и тематические чаты.
-- [docs/step-1.6-design.md](docs/step-1.6-design.md) — контракт Шага 1.6: OAuth-вход
+- [docs/design/step-1.6-design.md](docs/design/step-1.6-design.md) — контракт Шага 1.6: OAuth-вход
   через Яндекс, Mail.ru и Google.
-- [docs/step-2.1.1-design.md](docs/step-2.1.1-design.md) — контракт Шага 2.1.1: модели
+- [docs/design/step-2.1.1-design.md](docs/design/step-2.1.1-design.md) — контракт Шага 2.1.1: модели
   по ролям проекта.
-- [docs/step-2.6.7-design.md](docs/step-2.6.7-design.md) — контракт Шага 2.6.7: очередь
+- [docs/design/step-2.6.7-design.md](docs/design/step-2.6.7-design.md) — контракт Шага 2.6.7: очередь
   отправки во время стрима.
-- [docs/step-2.7.2-design.md](docs/step-2.7.2-design.md) — контракт Шага 2.7.2: файлы
+- [docs/design/step-2.7.2-design.md](docs/design/step-2.7.2-design.md) — контракт Шага 2.7.2: файлы
   в чате, режимы проекта.
-- [docs/step-2.5.2-design.md](docs/step-2.5.2-design.md) — контракт Шага 2.5.2: модель
+- [docs/design/step-2.5.2-design.md](docs/design/step-2.5.2-design.md) — контракт Шага 2.5.2: модель
   во «Флоу» и перенос конкретного сообщения.
-- [docs/step-2.8-design.md](docs/step-2.8-design.md) — контракт Шага 2.8: ветвление
+- [docs/design/step-2.8-design.md](docs/design/step-2.8-design.md) — контракт Шага 2.8: ветвление
   диалога.
-- [docs/step-3-design.md](docs/step-3-design.md) — рамки Шага 3: настольный агент и клиент
+- [docs/design/step-3-design.md](docs/design/step-3-design.md) — рамки Шага 3: настольный агент и клиент
   на Rust (без Python), оболочка Tauri (WebView с нашим веб-UI); разделы 9–15 — черновик
   Шага 3.1 (роли клиентов, каталог возможностей, просмотрщик документов), разделы 16–17 —
   продуктовые режимы и задел под биллинг, контракт ещё не заморожен.
 - [docs/analysis/python-to-rust-go.md](docs/analysis/python-to-rust-go.md) — анализ перехода
   сервера с Python на Rust/C/Go (что даёт, когда начинать).
-- [docs/step-3.1-device-routing-design.md](docs/step-3.1-device-routing-design.md) —
+- [docs/design/step-3.1-device-routing-design.md](docs/design/step-3.1-device-routing-design.md) —
   контракт Шага 3.1, Задача Д (заморожен): маршрутизация речи на устройство
   (`speech.stt`/`speech.tts`), агент `kind=mcp`, облачный фолбэк.
-- [docs/step-2.9-design.md](docs/step-2.9-design.md) — контракт Шага 2.9: экспорт/импорт
+- [docs/design/step-2.9-design.md](docs/design/step-2.9-design.md) — контракт Шага 2.9: экспорт/импорт
   всех данных.
-- [docs/step-2.11-design.md](docs/step-2.11-design.md) — контракт Шага 2.11: диагностика
+- [docs/design/step-2.11-design.md](docs/design/step-2.11-design.md) — контракт Шага 2.11: диагностика
   сервера и сбор логов.
-- [docs/step-2.7.3-design.md](docs/step-2.7.3-design.md) — контракт Шага 2.7.3:
+- [docs/design/step-2.7.3-design.md](docs/design/step-2.7.3-design.md) — контракт Шага 2.7.3:
   безопасные документы, ZIP и входное обезличивание.
-- [docs/step-2.14-design.md](docs/step-2.14-design.md) — контракт Шага 2.14: аналитика
+- [docs/design/step-2.14-design.md](docs/design/step-2.14-design.md) — контракт Шага 2.14: аналитика
   бета-тестов.
-- [docs/step-2.7-design.md](docs/step-2.7-design.md) — контракт Шага 2.7.1: файлы проекта
+- [docs/design/step-2.7-design.md](docs/design/step-2.7-design.md) — контракт Шага 2.7.1: файлы проекта
   и проводник.
-- [docs/step-2.12-design.md](docs/step-2.12-design.md) — черновик Шага 2.12: голосовое
+- [docs/design/step-2.12-design.md](docs/design/step-2.12-design.md) — черновик Шага 2.12: голосовое
   устройство (Яндекс Станция Лайт 2 с часами), контракт ещё не заморожен.
-- [docs/step-2.13-design.md](docs/step-2.13-design.md) — черновик Шага 2.13: умный дом
+- [docs/design/step-2.13-design.md](docs/design/step-2.13-design.md) — черновик Шага 2.13: умный дом
   хаб (локальное управление устройствами), контракт ещё не заморожен.
-- [docs/step-2.9.1-design.md](docs/step-2.9.1-design.md) — черновик Шага 2.9.1: импорт
+- [docs/design/step-2.9.1-design.md](docs/design/step-2.9.1-design.md) — черновик Шага 2.9.1: импорт
   чатов из внешних ИИ (ссылки «Поделиться» и файлы экспорта), контракт ещё не заморожен.
-- [docs/step-2.10.1-invite-design.md](docs/step-2.10.1-invite-design.md) — черновик
+- [docs/design/step-2.10.1-invite-design.md](docs/design/step-2.10.1-invite-design.md) — черновик
   Шага 2.10.1: инвайт-ключи закрытой регистрации и два уровня аккаунтов (`byok`/`managed`).
 - [docs/packages.md](docs/packages.md) — каталог пакетов готовых решений (первый —
   «Бизнес-документы»), товар слоя 2.
-- [docs/step-4.5.1-design.md](docs/step-4.5.1-design.md) — черновик Шага 4.5.1: журнал
+- [docs/design/step-4.5.1-design.md](docs/design/step-4.5.1-design.md) — черновик Шага 4.5.1: журнал
   дел и задач (задачи, события, заметки) — автономное ядро личного секретаря,
   контракт ещё не заморожен.
-- [docs/design-system.md](docs/design-system.md) — темы, светлая палитра и доступность.
-- [docs/performance.md](docs/performance.md) — измерения, узкие места и план ускорения.
+- [docs/ops/design-system.md](docs/ops/design-system.md) — темы, светлая палитра и доступность.
+- [docs/ops/performance.md](docs/ops/performance.md) — измерения, узкие места и план ускорения.
 - [docs/business-model.md](docs/business-model.md) — сегменты, себестоимость, тарифы,
   мультиклиентность и юридические риски.
 - [docs/product-overview.md](docs/product-overview.md) — витрина продукта простыми
@@ -144,7 +144,7 @@ API-провайдеров с зашифрованными ключами) ре�
 диалога (ветка от сообщения, перенос вывода в основную, удаление), закрытие вкладки при удалении
 чата, скачивание вложений из чата, запрет веток во флоу. В `0.28.0`: загрузка файлов из
 чата и drag&drop, вложения для чатов без проекта (скрытый проект «Вложения»). Рамки Шага 3
-(настольный агент/клиент на Rust, нативный UI) — `docs/step-3-design.md`. В `0.29.0`: экспорт/
+(настольный агент/клиент на Rust, нативный UI) — `docs/design/step-3-design.md`. В `0.29.0`: экспорт/
 импорт данных (2.9), «Ход выполнения» (2.8), каркас Rust-агента и MCP (Шаг 3), анализ Python→Rust.
 В `0.30.0`: скрываемый сайдбар (2.6.2), MCP-инструменты (read-only `sys_info`/`fs_list`/`fs_read`).
 В `0.31.0`: rate limit на вход/регистрацию/refresh. В `0.32.0`: LSP-транспорт и связка
@@ -205,7 +205,7 @@ Yandex SpeechKit как второй провайдер синтеза (по к�
 перезаписи из соседнего чата). В `0.63.7`: позиция восстанавливается точно — сохраняется
 смещение верхнего сообщения относительно кромки, поэтому нет «прыжка» на высоту сообщения.
 В `0.64.0`: локальный голос в MCP-агенте (Э7a) — `audio.preprocess`, `speech.stt` (whisper.cpp),
-`speech.tts` (Piper), контракт заморожен (`docs/step-3.1-voice-mcp-design.md`), прод недоступен.
+`speech.tts` (Piper), контракт заморожен (`docs/design/step-3.1-voice-mcp-design.md`), прод недоступен.
 В `0.65.0`: асинхронный серверный STT (Задача Б) — длинные записи в фоне, `stt_tasks` (миграция
 `0031`); экран «Настройки устройства» в десктоп-клиенте (Задача Г) — ключ подключения и выбор
 функционала ПК (capabilities). В `0.65.1`: голосовой ввод в Opera — нативный распознаватель
@@ -219,7 +219,7 @@ Yandex SpeechKit как второй провайдер синтеза (по к�
 В `0.65.4`: маршрутизация речи на устройство (Задача Д) — агент умеет задачи `kind=mcp`
 (локальный `synchro-mcp`: whisper.cpp/Piper), бэкенд выбирает онлайн-устройство с нужной
 возможностью и выполняет `speech.stt`/`speech.tts` (устройство → облако → ошибка). Контракт —
-`docs/step-3.1-device-routing-design.md`; миграция `0032`. В `0.65.5`: фикс живого теста —
+`docs/design/step-3.1-device-routing-design.md`; миграция `0032`. В `0.65.5`: фикс живого теста —
 агент `kind=mcp` писал запросы к `synchro-mcp` без `\n` (обмен зависал до таймаута); теперь
 кадры завершаются переводом строки, ответ приходит за ~0.8 с с чистой ошибкой о не настроенном
 Piper. В `0.65.4` добавлена также
@@ -230,15 +230,15 @@ Piper. В `0.65.4` добавлена также
 аккаунт), 2.11 (диагностика нагрузки для администратора), 2.5.2 (модель во «Флоу» и
 добавление рассуждения в чат проекта) и 2.12 (голосовое устройство — Яндекс Станция
 Лайт 2 с часами как голосовой терминал платформы; черновик контракта —
-`docs/step-2.12-design.md`, ещё не заморожен) и 2.13 (умный дом хаб — локальное
-управление устройствами голосом и скилами; черновик — `docs/step-2.13-design.md`, ещё
+`docs/design/step-2.12-design.md`, ещё не заморожен) и 2.13 (умный дом хаб — локальное
+управление устройствами голосом и скилами; черновик — `docs/design/step-2.13-design.md`, ещё
 не заморожен). Также в план добавлены 2.9.1 (импорт чатов из внешних ИИ по ссылкам
-«Поделиться» и файлам экспорта; черновик — `docs/step-2.9.1-design.md`) и 3.1 (роли
+«Поделиться» и файлам экспорта; черновик — `docs/design/step-2.9.1-design.md`) и 3.1 (роли
 клиентов и локальные возможности: веб/Android — тонкие клиенты, десктоп — полный клиент
 и локальный сервис, каталог возможностей и маршрутизация, просмотрщик документов;
-черновик — разделы 9–15 `docs/step-3-design.md`) и 4.5.1 (журнал дел и задач: задачи,
+черновик — разделы 9–15 `docs/design/step-3-design.md`) и 4.5.1 (журнал дел и задач: задачи,
 события, заметки — автономное ядро личного секретаря; черновик —
-`docs/step-4.5.1-design.md`). Бизнес-выводы — в `docs/business-model.md`.
+`docs/design/step-4.5.1-design.md`). Бизнес-выводы — в `docs/business-model.md`.
 
 ## Как разговаривать с распорядителем
 
@@ -253,8 +253,10 @@ Piper. В `0.65.4` добавлена также
 ```
 backend/    FastAPI-оркестратор, async SQLAlchemy, Alembic, тесты
 frontend/   React + Vite + TypeScript + Tailwind, PWA
-agent/      Desktop-агент — Шаг 3 (Rust): `desktop/agent`, `desktop/mcp`
-docs/       charter, architecture, roadmap, process, archive, API, эксплуатация
+desktop/    Desktop-агент — Шаг 3 (Rust): `desktop/agent`, `desktop/mcp`
+docs/       для человека (charter, architecture, roadmap, обзор, бизнес),
+            подпапки: `design/` (контракты шагов), `ops/` (эксплуатация),
+            `process/` (правила), `analysis/`, `archive/`
 scripts/    деплой, smoke-тест, резервное копирование
 .opencode/  Агенты, скилы, конфиг OpenCode
 ```

@@ -90,7 +90,7 @@ npm.cmd run build
 - Ubuntu 24.04, Docker Compose, PostgreSQL+pgvector, nginx-фронтенд.
 - Наружу открыт только SSH; веб слушает `127.0.0.1:8080` и доступен через SSH-туннель
   или исходящий туннель.
-- Подробно: [`docs/operations.md`](docs/operations.md).
+- Подробно: [`docs/ops/operations.md`](docs/ops/operations.md).
 - Обновление: `.\scripts\deploy.ps1`.
 
 ## Документация
@@ -100,14 +100,14 @@ npm.cmd run build
 - `docs/architecture.md` — архитектура простыми словами, стек и ADR.
 - `docs/roadmap.md` — план фаз и вех (включая стек по фазам).
 - `docs/api-contract.md` — контракт API.
-- `docs/operations.md` — запуск, доступ, обновление, бэкапы.
-- `docs/step-2-design.md` — проекты, пресеты и роли (Шаг 2.1).
-- `docs/step-2.2-design.md` — скилы и вызов инструментов (Шаг 2.2).
-- `docs/step-2.4-design.md` — профили API-провайдеров (Шаг 2.4).
-- `docs/step-2.5-design.md` — режим «Флоу» (Шаг 2.5).
-- `docs/step-2.6-design.md` — навигация и тематические чаты (Шаг 2.6).
-- `docs/design-system.md` — темы, светлая палитра и доступность.
-- `docs/performance.md` — измерения, узкие места и план ускорения.
+- `docs/ops/operations.md` — запуск, доступ, обновление, бэкапы.
+- `docs/design/step-2-design.md` — проекты, пресеты и роли (Шаг 2.1).
+- `docs/design/step-2.2-design.md` — скилы и вызов инструментов (Шаг 2.2).
+- `docs/design/step-2.4-design.md` — профили API-провайдеров (Шаг 2.4).
+- `docs/design/step-2.5-design.md` — режим «Флоу» (Шаг 2.5).
+- `docs/design/step-2.6-design.md` — навигация и тематические чаты (Шаг 2.6).
+- `docs/ops/design-system.md` — темы, светлая палитра и доступность.
+- `docs/ops/performance.md` — измерения, узкие места и план ускорения.
 
 Для ИИ (процесс):
 - `docs/process/workflow.md` — роли, ворота G0–G7, форматы передач.

@@ -40,7 +40,7 @@ OAuth providers are enabled only when both Client ID and Secret are configured. 
 returns an authorize URL; `mode=login` is public, `mode=link` requires a bearer token.
 The callback redirects to the frontend and puts tokens only in the URL fragment. A login
 without an existing link never creates a user; a link that belongs to another user returns
-`conflict`. See `docs/step-1.6-design.md` for state, PKCE and redirect details.
+`conflict`. See `docs/design/step-1.6-design.md` for state, PKCE and redirect details.
 
 ```ts
 type User = {
@@ -250,7 +250,7 @@ relative path with `/` separators, no leading slash, no `..`, no empty segments,
 characters. A duplicate path in one project is `409`. Uploading beyond the per-file or
 per-project limit is `413`; an invalid path is `422`. Downloads are always returned as
 `Content-Disposition: attachment` with `X-Content-Type-Options: nosniff`, so HTML and SVG
-are never rendered inline. See `docs/step-2.7-design.md` for storage and quota details.
+are never rendered inline. See `docs/design/step-2.7-design.md` for storage and quota details.
 
 ## Conversations
 
