@@ -61,6 +61,8 @@
   хаб (локальное управление устройствами), контракт ещё не заморожен.
 - [docs/design/step-2.9.1-design.md](docs/design/step-2.9.1-design.md) — черновик Этапа 2.9.1: импорт
   чатов из внешних ИИ (ссылки «Поделиться» и файлы экспорта), контракт ещё не заморожен.
+- [docs/design/step-2.2.1-doc-generate-design.md](docs/design/step-2.2.1-doc-generate-design.md) —
+  черновик скилла `doc_generate`: настоящие DOCX/XLSX/PDF из чата, контракт ещё не заморожен.
 - [docs/design/step-2.3-user-presets-design.md](docs/design/step-2.3-user-presets-design.md) —
   черновик Этапа 2.3: пользовательские пресеты и роли без утечки контента (идея №16),
   контракт ещё не заморожен.
