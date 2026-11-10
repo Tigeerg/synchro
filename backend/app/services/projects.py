@@ -37,7 +37,6 @@ def preset_to_read(preset: Preset) -> PresetRead:
         key=preset.key,
         name=preset.name,
         description=preset.description,
-        instructions=preset.instructions,
         default_agent_keys=list(preset.default_agent_keys),
     )
 

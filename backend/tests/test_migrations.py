@@ -468,3 +468,99 @@ def test_0019_adds_project_instructions_column(tmp_path, monkeypatch) -> None:
         assert "instructions" not in columns
     finally:
         get_settings.cache_clear()
+
+
+def test_0033_user_presets_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "user_presets.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    preset_id = "9" * 32
+    user_id = "b" * 32
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0032_agent_task_mcp")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (user_id, "presets@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.commit()
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            user_presets_cols = {
+                row[1] for row in connection.execute("PRAGMA table_info(user_presets)")
+            }
+            preset_roles_cols = {
+                row[1] for row in connection.execute("PRAGMA table_info(user_preset_roles)")
+            }
+            user_roles_cols = {
+                row[1] for row in connection.execute("PRAGMA table_info(user_roles)")
+            }
+            indexes = {tuple(r) for r in connection.execute("PRAGMA index_list(user_roles)")}
+            connection.execute(
+                "INSERT INTO user_presets "
+                "(id, user_id, name, base_preset_key, replace_instructions, enabled, "
+                "created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                (preset_id, user_id, "Copy", "personal_assistant", 0, 1),
+            )
+            connection.commit()
+
+        assert {
+            "id",
+            "user_id",
+            "name",
+            "description",
+            "base_preset_key",
+            "override_instructions",
+            "replace_instructions",
+            "enabled",
+            "created_at",
+            "updated_at",
+        } <= user_presets_cols
+        assert {
+            "id",
+            "user_preset_id",
+            "role_key",
+            "user_role_key",
+            "extra_skills",
+            "overrides",
+            "model",
+            "position",
+            "enabled",
+        } <= preset_roles_cols
+        assert {
+            "id",
+            "user_id",
+            "key",
+            "name",
+            "system_prompt",
+            "skills",
+            "created_at",
+            "updated_at",
+        } <= user_roles_cols
+        assert "uq_user_roles_user_key" in {row[1]: row for row in indexes} or any(
+            row[2] and row[3] == "u" for row in indexes
+        )
+
+        command.downgrade(config, "0032_agent_task_mcp")
+
+        with sqlite3.connect(database_path) as connection:
+            tables = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+
+        assert "user_presets" not in tables
+        assert "user_preset_roles" not in tables
+        assert "user_roles" not in tables
+    finally:
+        get_settings.cache_clear()

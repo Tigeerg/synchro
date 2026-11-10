@@ -24,6 +24,7 @@ from app.api.routes import (
     tags,
     tool_runs,
     usage,
+    user_presets,
     workspace,
 )
 
@@ -51,4 +52,5 @@ api_router.include_router(devices.router)
 api_router.include_router(export_import.router)
 api_router.include_router(skills.router)
 api_router.include_router(tool_runs.router)
+api_router.include_router(user_presets.router)
 api_router.include_router(workspace.router)

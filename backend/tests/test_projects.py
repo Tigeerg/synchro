@@ -49,7 +49,10 @@ async def test_catalog_endpoints_return_items(client: httpx.AsyncClient, owner: 
     assert len(presets.json()["items"]) == 12
     assert len(agents.json()["items"]) == 16
     first = presets.json()["items"][0]
-    assert {"key", "name", "description", "instructions", "default_agent_keys"} <= set(first)
+    assert {"key", "name", "description", "default_agent_keys"} <= set(first)
+    # Idea #16: base instructions are commercial content and must never be
+    # serialized to the client, even for built-in presets.
+    assert "instructions" not in first
 
 
 async def test_project_endpoints_require_auth(client: httpx.AsyncClient) -> None:

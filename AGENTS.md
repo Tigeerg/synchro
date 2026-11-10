@@ -58,6 +58,9 @@
   хаб (локальное управление устройствами), контракт ещё не заморожен.
 - [docs/design/step-2.9.1-design.md](docs/design/step-2.9.1-design.md) — черновик Этапа 2.9.1: импорт
   чатов из внешних ИИ (ссылки «Поделиться» и файлы экспорта), контракт ещё не заморожен.
+- [docs/design/step-2.3-user-presets-design.md](docs/design/step-2.3-user-presets-design.md) —
+  черновик Этапа 2.3: пользовательские пресеты и роли без утечки контента (идея №16),
+  контракт ещё не заморожен.
 - [docs/design/step-2.10.1-invite-design.md](docs/design/step-2.10.1-invite-design.md) — черновик
   Этапа 2.10.1: инвайт-ключи закрытой регистрации и два уровня аккаунтов (`byok`/`managed`).
 - [docs/packages.md](docs/packages.md) — каталог пакетов готовых решений (первый —

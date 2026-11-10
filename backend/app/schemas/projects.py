@@ -32,10 +32,11 @@ def _clean_color(value: str | None) -> str | None:
 
 
 class PresetRead(BaseModel):
+    # Public fields only. The base `instructions` (commercial content) never
+    # leaves the server: clients get key/name/description/default_agent_keys.
     key: str
     name: str
     description: str
-    instructions: str
     default_agent_keys: list[str]
 
 

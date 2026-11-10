@@ -20,11 +20,13 @@ from app.schemas.chat import (
     ConversationUpdate,
     TagRead,
 )
+from app.schemas.user_presets import USER_PRESET_PREFIX
 from app.services.errors import ConflictError, NotFoundError, ValidationError
 from app.services.like import contains_pattern
 from app.services.projects import get_owned_project
 from app.services.provider_profiles import find_profile
 from app.services.provider_resolution import resolve_conversation_profile, resolve_project_profile
+from app.services.user_presets import resolve_conversation_user_preset
 
 MAX_PAGE_SIZE = 100
 
@@ -153,20 +155,28 @@ async def create_conversation(
     system_prompt = payload.system_prompt
 
     if payload.preset_key is not None:
-        preset = get_preset(payload.preset_key)
-        if preset is None:
-            raise ValidationError(f"unknown preset key: {payload.preset_key}")
-        preset_key = preset.key
-        if agent_key is None:
-            agent_key = preset.default_agent_keys[0]
-        if agent_key not in preset.default_agent_keys:
-            raise ValidationError(f"agent is not available in this preset: {agent_key}")
-        agent = get_agent(agent_key)
-        if agent is None:
-            raise ValidationError(f"unknown agent key: {agent_key}")
-        # A preset chat is bound to the preset + role prompt. A client system
-        # prompt is ignored so it cannot bypass the preset instructions.
-        system_prompt = build_system_prompt(preset, agent)
+        if payload.preset_key.startswith(USER_PRESET_PREFIX):
+            # A user-preset chat: the composed prompt is assembled server-side
+            # from the user's own preset (base + override + role + skills), and
+            # the base instructions never leave the server.
+            preset_key, agent_key, system_prompt = await resolve_conversation_user_preset(
+                session, user, payload.preset_key, agent_key
+            )
+        else:
+            preset = get_preset(payload.preset_key)
+            if preset is None:
+                raise ValidationError(f"unknown preset key: {payload.preset_key}")
+            preset_key = preset.key
+            if agent_key is None:
+                agent_key = preset.default_agent_keys[0]
+            if agent_key not in preset.default_agent_keys:
+                raise ValidationError(f"agent is not available in this preset: {agent_key}")
+            agent = get_agent(agent_key)
+            if agent is None:
+                raise ValidationError(f"unknown agent key: {agent_key}")
+            # A preset chat is bound to the preset + role prompt. A client system
+            # prompt is ignored so it cannot bypass the preset instructions.
+            system_prompt = build_system_prompt(preset, agent)
     elif agent_key is not None:
         raise ValidationError("agent_key requires preset_key")
 
@@ -376,19 +386,26 @@ async def update_conversation(
             if model_override is not None:
                 data["model"] = model_override
         elif conversation.preset_key is not None:
-            preset = get_preset(conversation.preset_key)
-            if preset is None:
-                raise RuntimeError(
-                    f"conversation {conversation.id} references preset "
-                    f"'{conversation.preset_key}' that is missing from the catalog"
+            if conversation.preset_key.startswith(USER_PRESET_PREFIX):
+                stored_key, resolved_agent, prompt = await resolve_conversation_user_preset(
+                    session, user, conversation.preset_key, agent_key
                 )
-            if agent_key not in preset.default_agent_keys:
-                raise ValidationError(f"agent is not available in this preset: {agent_key}")
-            agent = get_agent(agent_key)
-            if agent is None:
-                raise ValidationError(f"unknown agent key: {agent_key}")
-            data["agent_key"] = agent_key
-            data["system_prompt"] = build_system_prompt(preset, agent)
+                data["agent_key"] = resolved_agent
+                data["system_prompt"] = prompt
+            else:
+                preset = get_preset(conversation.preset_key)
+                if preset is None:
+                    raise RuntimeError(
+                        f"conversation {conversation.id} references preset "
+                        f"'{conversation.preset_key}' that is missing from the catalog"
+                    )
+                if agent_key not in preset.default_agent_keys:
+                    raise ValidationError(f"agent is not available in this preset: {agent_key}")
+                agent = get_agent(agent_key)
+                if agent is None:
+                    raise ValidationError(f"unknown agent key: {agent_key}")
+                data["agent_key"] = agent_key
+                data["system_prompt"] = build_system_prompt(preset, agent)
         else:
             raise ValidationError("agent_key requires a project or preset")
     for field, value in data.items():
