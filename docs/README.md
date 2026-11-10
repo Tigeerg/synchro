@@ -44,6 +44,7 @@
 Готовые печатные версии документов (собранные из markdown со встроенными схемами).
 
 - `pdf/product-overview.pdf` — витрина продукта [`product-overview.md`](product-overview.md).
+- `pdf/business-model.pdf` — бизнес-модель [`business-model.md`](business-model.md).
 
 ## Контракты шагов (`design/`)
 
