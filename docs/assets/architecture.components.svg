@@ -1,0 +1,92 @@
+<svg viewBox="0 0 1180 500" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    text { font-family: 'Inter','Segoe UI','Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif; }
+  </style>
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#a0b0c0" flood-opacity="0.16"/>
+    </filter>
+    <marker id="arrow" markerWidth="11" markerHeight="11" refX="2" refY="5.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L11,5.5 L0,11 L2,5.5 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <text x="590" y="32" text-anchor="middle" font-size="19" font-weight="600" fill="#0f172a">Из чего состоит Synchro и как это связано</text>
+
+  <!-- top chain -->
+  <g filter="url(#shadow)">
+    <rect x="30" y="130" width="170" height="54" rx="10" fill="#d1e9ff" stroke="#9fc6e8" stroke-width="1.5"/>
+  </g>
+  <text x="115" y="162" text-anchor="middle" font-size="13" font-weight="600" fill="#00477a">Вы</text>
+  <text x="115" y="178" text-anchor="middle" font-size="10.5" fill="#37718f">телефон · ноутбук</text>
+
+  <g filter="url(#shadow)">
+    <rect x="240" y="130" width="180" height="54" rx="10" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="330" y="155" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Веб-приложение</text>
+  <text x="330" y="172" text-anchor="middle" font-size="10.5" fill="#166534">браузер · PWA</text>
+
+  <g filter="url(#shadow)">
+    <rect x="460" y="130" width="150" height="54" rx="10" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/>
+  </g>
+  <text x="535" y="155" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">HTTPS · Caddy</text>
+  <text x="535" y="172" text-anchor="middle" font-size="10.5" fill="#64748b">щит трафика</text>
+
+  <g filter="url(#shadow)">
+    <rect x="650" y="130" width="230" height="54" rx="12" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <text x="765" y="155" text-anchor="middle" font-size="14" font-weight="600" fill="#0e5927">Оркестратор (сервер)</text>
+  <text x="765" y="172" text-anchor="middle" font-size="10.5" fill="#166534">доступ · маршрут моделей · учёт</text>
+
+  <g filter="url(#shadow)">
+    <rect x="920" y="130" width="230" height="54" rx="10" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/>
+  </g>
+  <text x="1035" y="155" text-anchor="middle" font-size="13" font-weight="600" fill="#7a5900">Провайдер LLM</text>
+  <text x="1035" y="172" text-anchor="middle" font-size="10.5" fill="#8a6c00">AITunnel · OpenRouter · Gemini…</text>
+
+  <path d="M206,157 L227,157" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M426,157 L447,157" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M616,157 L637,157" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M886,157 L907,157" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <text x="1035" y="204" text-anchor="middle" font-size="10.5" fill="#94a3b8">→ уходит во внешнюю модель (после обезличивания)</text>
+
+  <!-- storage tier under orchestrator -->
+  <g filter="url(#shadow)">
+    <rect x="665" y="250" width="200" height="50" rx="10" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/>
+  </g>
+  <text x="765" y="280" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">PostgreSQL (БД)</text>
+
+  <g filter="url(#shadow)">
+    <rect x="665" y="330" width="200" height="50" rx="10" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/>
+  </g>
+  <text x="765" y="360" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">Хранилище файлов</text>
+
+  <path d="M765,190 L765,237" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M765,306 L765,317" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- agent on PC -->
+  <g filter="url(#shadow)">
+    <rect x="120" y="320" width="220" height="54" rx="10" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/>
+  </g>
+  <text x="230" y="345" text-anchor="middle" font-size="13" font-weight="600" fill="#7a5900">Агент на вашем ПК</text>
+  <text x="230" y="362" text-anchor="middle" font-size="10.5" fill="#8a6c00">сборка · программы</text>
+
+  <path d="M344,340 C 470,340 560,235 648,196" fill="none" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+  <text x="470" y="300" text-anchor="middle" font-size="10.5" fill="#475569" paint-order="stroke fill" stroke="#f9fafb" stroke-width="4" stroke-linejoin="round">WebSocket · постоянное соединение</text>
+
+  <!-- note -->
+  <text x="590" y="428" text-anchor="middle" font-size="11.5" font-style="italic" fill="#475569">Сервер не делает тяжёлую работу: сборку и программы запускает ваш ПК.</text>
+
+  <!-- legend -->
+  <g transform="translate(30, 455)">
+    <rect x="0" y="0" width="16" height="16" rx="4" fill="#d1e9ff" stroke="#9fc6e8"/>
+    <text x="22" y="13" font-size="11" fill="#334155">вы</text>
+    <rect x="90" y="0" width="16" height="16" rx="4" fill="#cbf1d8" stroke="#9ed4b2"/>
+    <text x="112" y="13" font-size="11" fill="#334155">наши сервисы</text>
+    <rect x="240" y="0" width="16" height="16" rx="4" fill="#fbeea3" stroke="#e3d27a"/>
+    <text x="262" y="13" font-size="11" fill="#334155">подключаемое</text>
+    <rect x="400" y="0" width="16" height="16" rx="4" fill="#f1f5f9" stroke="#d5dce4"/>
+    <text x="422" y="13" font-size="11" fill="#334155">данные · инфраструктура</text>
+  </g>
+</svg>

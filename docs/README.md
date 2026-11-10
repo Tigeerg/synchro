@@ -27,6 +27,17 @@
 - [`ops/performance.md`](ops/performance.md) — измерения, узкие места, план ускорения.
 - [`ops/design-system.md`](ops/design-system.md) — темы, палитра, доступность (WCAG).
 
+## Графика (`assets/`)
+
+Векторные блок-схемы (SVG) к документам. Стиль — пастельный «house style» (см. скил
+`.opencode/skills/synchro-drawio`). Рисуются вручную как SVG, встраиваются в markdown
+через `![](assets/...)`.
+
+- `assets/product-overview.*.svg` — схемы к [`product-overview.md`](product-overview.md):
+  структура, архитектура, голосовой сценарий.
+- `assets/architecture.*.svg` — схемы к [`architecture.md`](architecture.md): компоненты
+  и связи, три сценария, технологический стек.
+
 ## Контракты шагов (`design/`)
 
 Замороженные и черновые контракты по каждому шагу плана — **что именно** реализуется
