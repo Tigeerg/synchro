@@ -184,6 +184,35 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     });
 
+    // --- device settings: paste a connection key from the system clipboard ---
+    let weak = ui.as_weak();
+    ui.on_paste_key(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut clipboard = match arboard::Clipboard::new() {
+            Ok(c) => c,
+            Err(_) => {
+                ui.set_device_msg("Не удалось открыть буфер обмена".into());
+                return;
+            }
+        };
+        let text = clipboard.get_text();
+        match text {
+            Ok(txt) => {
+                let tidy: String = txt.trim().to_string();
+                if tidy.is_empty() {
+                    ui.set_device_msg("Буфер обмена пуст".into());
+                } else {
+                    ui.set_device_key_input(tidy.into());
+                }
+            }
+            Err(_) => {
+                ui.set_device_msg("В буфере обмена нет текста".into());
+            }
+        }
+    });
+
     // --- device settings: paste a connection key ---
     let weak = ui.as_weak();
     ui.on_connect_device(move |key| {

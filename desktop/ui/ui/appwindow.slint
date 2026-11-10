@@ -191,6 +191,7 @@ export component AppWindow inherits Window {
     callback connect-device(key: string);
     callback issue-key();
     callback refresh-capabilities();
+    callback paste-key();
     callback toggle-capability(idx: int, checked: bool);
 
     // --- voice setup ---
@@ -368,6 +369,16 @@ export component AppWindow inherits Window {
                                 value <=> root.device-key-input;
                                 placeholder: "sk_agent_...";
                                 horizontal-stretch: 1;
+                            }
+                            ActionButton {
+                                label: "Вставить";
+                                fill: #111a23;
+                                ink: #e2e8f0;
+                                width: 90px;
+                                height: 42px;
+                                clicked => {
+                                    root.paste-key();
+                                }
                             }
                             ActionButton {
                                 label: "Подключить";
