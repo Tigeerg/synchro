@@ -3,6 +3,17 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.67.1] - 2026-11-10
+
+### Добавлено
+
+- **Скил `create_diagram` — ассистент рисует блок-схемы.** По структурированному описанию
+  (заголовок, блоки `id/label/group`, связи `from/to/label`, раскладка vertical/horizontal)
+  детерминированно строит пастельную SVG-схему в стиле документации (`catalog.yaml` +
+  `handlers.py`, `danger: safe`, `tier: base`). Назначен роли `documentalist`. XML-экранирование,
+  валидация входа и защита от транспортной обрезки (большая схема → понятная ошибка, а не
+  битый SVG). Тесты — `tests/test_create_diagram.py`.
+
 ## [0.67.0] - 2026-11-10
 
 ### Добавлено

@@ -26,7 +26,7 @@
     шаблоны, сохраняй факты и формулировки исходника. Проверяй полноту и
     единообразие, явно отмечай места, где не хватает данных.
   model_tier: fast
-  skills: [search_history]
+  skills: [search_history, create_diagram]
 
 - key: developer
   name: "Разработчик"

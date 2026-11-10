@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -285,6 +286,293 @@ async def list_models(context: SkillContext, arguments: dict[str, Any]) -> Skill
     )
 
 
+# --- block diagrams (create_diagram) ------------------------------------------
+#
+# Deterministic, offline SVG generation in the Synchro "house style" (pastel,
+# editorial). No network access, no external model calls.
+
+_CD_BLOCK_H = 60
+_CD_GAP = 40
+_CD_STEP = _CD_BLOCK_H + _CD_GAP  # 100; between-block gap is always >= 30
+_CD_MARGIN_X = 40
+_CD_MARGIN_BOTTOM = 40
+_CD_TITLE_Y = 30
+_CD_TITLE_GAP = 60
+_CD_MIN_BLOCK_W = 180
+
+# The transport truncates tool results to 4000 chars: chat.py
+# MAX_TOOL_MESSAGE_CHARS = 4_000 (via _serialize_result) and
+# tool_runs.py MAX_RESULT_CHARS = 4_000. Duplicating the value here is
+# intentional — importing from app.services.chat/tool_runs would create a
+# circular import. If a serialized diagram would be cut off silently (SVG
+# without closing </svg>), we raise SkillError instead of returning a broken
+# payload. See _cd_serialized_len.
+_CD_MAX_SERIALIZED_CHARS = 4_000
+
+_CD_PALETTE = {
+    "block_fill": "#cbf1d8",
+    "block_stroke": "#9ed4b2",
+    "block_text": "#0e5927",
+    "title": "#0f172a",
+    "arrow": "#64748b",
+    "background": "#f9fafb",
+    "edge_text": "#334155",
+    "group_fill": "#eef2f7",
+    "group_stroke": "#cbd5e1",
+    "group_text": "#475569",
+}
+
+
+def _escape_xml(text: str) -> str:
+    """Escape XML special characters so a label cannot corrupt the SVG."""
+    return (
+        text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    )
+
+
+def _cd_serialized_len(summary: str, payload: dict[str, Any]) -> int:
+    """Length of the exact JSON the transport will send the model.
+
+    Mirrors chat.py `_serialize_result` (json.dumps of {"summary", "data"}),
+    so the handler can refuse to produce a payload that the transport would
+    silently truncate.
+    """
+    return len(json.dumps({"summary": summary, "data": payload}, ensure_ascii=False, default=str))
+
+
+def _round_up_10(value: int) -> int:
+    return ((value + 9) // 10) * 10
+
+
+def _diagram_block_width(nodes: list[dict[str, object]]) -> int:
+    label_len = 0
+    for node in nodes:
+        label_len = max(label_len, len(str(node["label"])))
+    return max(_CD_MIN_BLOCK_W, _round_up_10(label_len * 9 + 60))
+
+
+def _render_diagram_svg(
+    title: str,
+    nodes: list[dict[str, object]],
+    edges: list[dict[str, object]],
+    direction: str,
+) -> tuple[str, int, int]:
+    pal = _CD_PALETTE
+    block_w = _diagram_block_width(nodes)
+    count = len(nodes)
+
+    # Place the blocks. All coordinates stay multiples of 10.
+    boxes: dict[str, dict[str, int]] = {}
+    if direction == "vertical":
+        for index, node in enumerate(nodes):
+            boxes[str(node["id"])] = {
+                "x": _CD_MARGIN_X,
+                "y": _CD_TITLE_Y + _CD_TITLE_GAP + index * _CD_STEP,
+            }
+        width = block_w + 2 * _CD_MARGIN_X
+        height = (
+            _CD_TITLE_Y + _CD_TITLE_GAP + (count - 1) * _CD_STEP + _CD_BLOCK_H + _CD_MARGIN_BOTTOM
+        )
+    else:  # horizontal: one row, left to right
+        for index, node in enumerate(nodes):
+            boxes[str(node["id"])] = {
+                "x": _CD_MARGIN_X + index * (block_w + _CD_GAP),
+                "y": _CD_TITLE_Y + _CD_TITLE_GAP,
+            }
+        width = _CD_MARGIN_X + count * (block_w + _CD_GAP) - _CD_GAP + _CD_MARGIN_X
+        height = _CD_TITLE_Y + _CD_TITLE_GAP + _CD_BLOCK_H + _CD_MARGIN_BOTTOM
+
+    half = _CD_BLOCK_H // 2
+    order = {str(node["id"]): index for index, node in enumerate(nodes)}
+
+    def right_of(node_id: str) -> int:
+        return boxes[node_id]["x"] + block_w
+
+    def centre_of(node_id: str) -> int:
+        return boxes[node_id]["x"] + block_w // 2
+
+    def mid_y_of(node_id: str) -> int:
+        return boxes[node_id]["y"] + half
+
+    def bottom_of(node_id: str) -> int:
+        return boxes[node_id]["y"] + _CD_BLOCK_H
+
+    rightmost = max(right_of(str(node["id"])) for node in nodes)
+    lowest = max(bottom_of(str(node["id"])) for node in nodes)
+
+    marker_id = "cd-arrow"
+    out: list[str] = []
+    out.append(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'width="100%" height="auto" role="img" font-family="-apple-system, Segoe UI, '
+        f'Roboto, Helvetica, Arial, sans-serif">'
+    )
+    out.append(f'<rect x="0" y="0" width="{width}" height="{height}" fill="{pal["background"]}"/>')
+    out.append(
+        f'<defs><marker id="{marker_id}" markerWidth="10" markerHeight="10" '
+        f'refX="9" refY="5" orient="auto" markerUnits="strokeWidth">'
+        f'<path d="M0,0 L10,5 L0,10 z" fill="{pal["arrow"]}"/></marker></defs>'
+    )
+
+    # Groups: dashed container placed behind edges and blocks, labelled top-left.
+    by_group: dict[str, list[str]] = {}
+    for node in nodes:
+        group = node.get("group")
+        if group:
+            by_group.setdefault(str(group), []).append(str(node["id"]))
+    for group, members in by_group.items():
+        x0 = min(boxes[m]["x"] for m in members)
+        y0 = min(boxes[m]["y"] for m in members)
+        x1 = max(right_of(m) for m in members)
+        y1 = max(bottom_of(m) for m in members)
+        x0 -= 20
+        y0 -= 20
+        x1 += 20
+        y1 += 20
+        out.append(
+            f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="12" '
+            f'fill="{pal["group_fill"]}" stroke="{pal["group_stroke"]}" '
+            f'stroke-dasharray="6,6" stroke-width="1.5"/>'
+        )
+        out.append(
+            f'<text x="{x0 + 14}" y="{y0 + 18}" font-size="13" font-weight="600" '
+            f'fill="{pal["group_text"]}">{_escape_xml(group)}</text>'
+        )
+
+    # Edges: orthogonal lines between block boundaries with an arrowhead.
+    for edge in edges:
+        src = str(edge["from"])
+        dst = str(edge["to"])
+        label = str(edge.get("label") or "")
+        if direction == "vertical":
+            if order[src] < order[dst]:
+                d = f"M{centre_of(src)},{bottom_of(src)} L{centre_of(dst)},{boxes[dst]['y']}"
+                mlabel_x = centre_of(src)
+                mlabel_y = (bottom_of(src) + boxes[dst]["y"]) // 2
+            else:  # upward edge, routed around the right side
+                exit_x = rightmost + 40
+                d = f"M{right_of(src)},{mid_y_of(src)} H{exit_x} V{mid_y_of(dst)} H{right_of(dst)}"
+                mlabel_x = exit_x - 14
+                mlabel_y = (mid_y_of(src) + mid_y_of(dst)) // 2
+        else:  # horizontal
+            if order[src] < order[dst]:
+                d = f"M{right_of(src)},{mid_y_of(src)} L{boxes[dst]['x']},{mid_y_of(dst)}"
+                mlabel_x = (right_of(src) + boxes[dst]["x"]) // 2
+                mlabel_y = mid_y_of(src)
+            else:  # backward edge, routed along the bottom
+                exit_y = lowest + 40
+                d = (
+                    f"M{centre_of(src)},{bottom_of(src)} V{exit_y} "
+                    f"H{centre_of(dst)} V{boxes[dst]['y']}"
+                )
+                mlabel_x = (centre_of(src) + centre_of(dst)) // 2
+                mlabel_y = exit_y - 8
+        out.append(
+            f'<path d="{d}" fill="none" stroke="{pal["arrow"]}" stroke-width="2" '
+            f'marker-end="url(#{marker_id})"/>'
+        )
+        if label:
+            out.append(
+                f'<text x="{mlabel_x}" y="{mlabel_y - 6}" text-anchor="middle" font-size="12" '
+                f'fill="{pal["edge_text"]}" stroke="#ffffff" stroke-width="3" '
+                f'paint-order="stroke">{_escape_xml(label)}</text>'
+            )
+
+    # Blocks: rounded rectangles, label centred.
+    for node in nodes:
+        node_id = str(node["id"])
+        x = boxes[node_id]["x"]
+        y = boxes[node_id]["y"]
+        out.append(
+            f'<rect x="{x}" y="{y}" width="{block_w}" height="{_CD_BLOCK_H}" rx="10" '
+            f'fill="{pal["block_fill"]}" stroke="{pal["block_stroke"]}" stroke-width="1.5"/>'
+        )
+        out.append(
+            f'<text x="{x + block_w // 2}" y="{y + half}" text-anchor="middle" '
+            f'dominant-baseline="middle" font-size="14" fill="{pal["block_text"]}" '
+            f'font-weight="500">{_escape_xml(str(node["label"]))}</text>'
+        )
+
+    # Title on top.
+    out.append(
+        f'<text x="{width // 2}" y="{_CD_TITLE_Y}" text-anchor="middle" font-size="20" '
+        f'font-weight="600" fill="{pal["title"]}">{_escape_xml(title)}</text>'
+    )
+    out.append("</svg>")
+    return "".join(out), width, height
+
+
+async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Draw a block diagram as SVG from a title, nodes and edges (offline)."""
+    del context  # the generator is pure: no session/network access
+    data = _as_object(arguments)
+    title = _string_arg(data, "title", required=True)
+    if len(title) > 120:
+        raise SkillError("title must be at most 120 characters")
+    direction = _string_arg(data, "direction") or "vertical"
+    if direction not in ("vertical", "horizontal"):
+        raise SkillError("direction must be 'vertical' or 'horizontal'")
+
+    raw_nodes = data.get("nodes")
+    if not isinstance(raw_nodes, list) or not raw_nodes:
+        raise SkillError("argument 'nodes' is required and must be a non-empty array")
+    if len(raw_nodes) > 20:
+        raise SkillError("nodes must contain at most 20 items")
+
+    nodes: list[dict[str, object]] = []
+    node_ids: set[str] = set()
+    for index, raw in enumerate(raw_nodes):
+        if not isinstance(raw, dict):
+            raise SkillError(f"nodes[{index}] must be an object")
+        node_id = _string_arg(raw, "id", required=True)
+        if node_id is None:  # pragma: no cover - _string_arg raises for empty
+            continue
+        if node_id in node_ids:
+            raise SkillError(f"duplicate node id: '{node_id}'")
+        node_ids.add(node_id)
+        label = _string_arg(raw, "label", required=True)
+        if label is None:  # pragma: no cover - _string_arg raises for empty
+            continue
+        if len(label) > 80:
+            raise SkillError(f"node '{node_id}' label must be at most 80 characters")
+        group = _string_arg(raw, "group")
+        if group is not None and len(group) > 40:
+            raise SkillError(f"node '{node_id}' group must be at most 40 characters")
+        nodes.append({"id": node_id, "label": label, "group": group})
+
+    raw_edges = data.get("edges") or []
+    if not isinstance(raw_edges, list):
+        raise SkillError("argument 'edges' must be an array")
+    if len(raw_edges) > 40:
+        raise SkillError("edges must contain at most 40 items")
+
+    edges: list[dict[str, object]] = []
+    for index, raw in enumerate(raw_edges):
+        if not isinstance(raw, dict):
+            raise SkillError(f"edges[{index}] must be an object")
+        from_id = _string_arg(raw, "from", required=True)
+        to_id = _string_arg(raw, "to", required=True)
+        if from_id is None or to_id is None:  # pragma: no cover - _string_arg raises
+            continue
+        if from_id not in node_ids:
+            raise SkillError(f"edge {index} references unknown node 'from': '{from_id}'")
+        if to_id not in node_ids:
+            raise SkillError(f"edge {index} references unknown node 'to': '{to_id}'")
+        label = _string_arg(raw, "label")
+        if label is not None and len(label) > 60:
+            raise SkillError(f"edge {index} label must be at most 60 characters")
+        edges.append({"from": from_id, "to": to_id, "label": label})
+
+    svg, width, height = _render_diagram_svg(title, nodes, edges, direction)
+    payload: dict[str, Any] = {"svg": svg, "width": width, "height": height, "title": title}
+    summary = f"Схема «{title}»: {len(nodes)} бл., {len(edges)} связ."
+    if _cd_serialized_len(summary, payload) >= _CD_MAX_SERIALIZED_CHARS:
+        # The transport would truncate this SVG mid-document (missing </svg>).
+        # Fail honestly instead of returning a silently corrupted diagram.
+        raise SkillError("Схема слишком большая — упростите: меньше блоков/короче подписи")
+    return SkillResult(summary=summary, payload=payload)
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
@@ -298,6 +586,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "set_chat_archived": set_chat_archived,
     "list_presets": list_presets,
     "list_models": list_models,
+    "create_diagram": create_diagram,
 }
 
 
