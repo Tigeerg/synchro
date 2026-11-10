@@ -107,6 +107,17 @@ pub fn match_response_id(message: &Value, id: u64) -> bool {
     message.get("id").and_then(Value::as_u64) == Some(id)
 }
 
+/// Serialize a JSON-RPC request as a single line for `synchro-mcp`.
+///
+/// MCP reads line-delimited JSON over stdio; without the trailing `\n` the
+/// child's `lines()` reader never concludes the frame. The request is serialized
+/// compact (single line) so exactly one newline terminates one frame.
+pub fn frame_line(request: &Value) -> String {
+    let mut line = serde_json::to_string(request).unwrap_or_else(|_| "{}".to_string());
+    line.push('\n');
+    line
+}
+
 /// Detect a JSON-RPC protocol `error` (used for `initialize`).
 pub fn extract_jsonrpc_error(response: &Value) -> Result<(), String> {
     if let Some(error) = response.get("error") {
@@ -237,16 +248,13 @@ where
     S: AsyncWriteExt + Unpin,
     R: AsyncBufReadExt + Unpin,
 {
-    let serialized = match serde_json::to_string(&request) {
-        Ok(serialized) => serialized,
-        Err(error) => return Exchange::Io(format!("serialize request: {error}")),
-    };
+    let line = frame_line(&request);
 
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
         return Exchange::Timeout;
     }
-    match tokio::time::timeout(remaining, stdin.write_all(serialized.as_bytes())).await {
+    match tokio::time::timeout(remaining, stdin.write_all(line.as_bytes())).await {
         Ok(Ok(())) => {}
         Ok(Err(error)) => return Exchange::Io(format!("mcp stdin write: {error}")),
         Err(_) => return Exchange::Timeout,
@@ -325,6 +333,22 @@ mod tests {
         assert_eq!(req["method"], "initialize");
         assert_eq!(req["params"]["protocolVersion"], PROTOCOL_VERSION);
         assert_eq!(req["id"], 7);
+    }
+
+    #[test]
+    fn frame_line_is_single_line_with_newline() {
+        // MCP reads line-delimited JSON; the frame must be compact and end in
+        // `\n` or the child's lines() reader blocks and the request times out.
+        let req = build_call_request(2, "speech.stt", &json!({ "path": "a.wav" }));
+        let line = frame_line(&req);
+        assert!(
+            line.ends_with('\n'),
+            "frame must end with a newline: {line:?}"
+        );
+        assert_eq!(line.matches('\n').count(), 1, "must be exactly one line");
+        // And the first segment parses back to the same request id.
+        let parsed: Value = serde_json::from_str(line.trim_end()).unwrap();
+        assert_eq!(parsed["id"], 2);
     }
 
     #[test]
