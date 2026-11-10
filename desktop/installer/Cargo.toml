@@ -1,0 +1,13 @@
+[package]
+name = "synchro-installer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Single self-extracting installer for the Synchro desktop client"
+
+[[bin]]
+name = "synchro-installer"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"

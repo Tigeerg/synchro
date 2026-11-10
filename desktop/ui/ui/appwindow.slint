@@ -2,13 +2,7 @@
 // (frontend/src/index.css): bg #05080b, surface #0b1118, line #2c3138,
 // content #e2e8f0, muted #94a3b8, accent #22d3ee, mint #34d399, danger #f87171.
 
-import { ListView, ScrollView } from "std-widgets.slint";
-
-export struct DeviceRecord {
-    id: string,
-    name: string,
-    meta: string,
-}
+import { ListView, ScrollView, ProgressIndicator } from "std-widgets.slint";
 
 export struct CapabilityRecord {
     id: string,
@@ -112,46 +106,6 @@ component Label inherits Text {
     font-weight: 600;
 }
 
-component DeviceRow inherits Rectangle {
-    in property <string> dev-name: "";
-    in property <string> dev-meta: "";
-    callback revoke();
-    height: 48px;
-    border-radius: 10px;
-    background: #0f1720;
-    border-width: 1px;
-    border-color: #2c3138;
-
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 10px;
-        spacing: 10px;
-        Text {
-            text: root.dev-name;
-            color: #e2e8f0;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-        Text {
-            text: root.dev-meta;
-            color: #94a3b8;
-            font-size: 12px;
-            horizontal-stretch: 1;
-            vertical-alignment: center;
-        }
-        ActionButton {
-            label: "Отключить";
-            fill: #f87171;
-            ink: #05080b;
-            width: 110px;
-            height: 30px;
-            clicked => {
-                root.revoke();
-            }
-        }
-    }
-}
-
 component CapabilityRow inherits Rectangle {
     in property <string> cap-name: "";
     in property <string> cap-desc: "";
@@ -224,12 +178,9 @@ export component AppWindow inherits Window {
     in-out property <string> server-input: "https://synchroai.ru";
     in-out property <string> email-input: "";
     in-out property <string> password-input: "";
-    in-out property <[DeviceRecord]> devices: [];
 
     callback login-requested(srv: string, email: string, password: string);
-    callback refresh-devices();
     callback launch-agent();
-    callback revoke-device(idx: int);
     callback stop-requested();
 
     // --- device settings ---
@@ -242,12 +193,21 @@ export component AppWindow inherits Window {
     callback refresh-capabilities();
     callback toggle-capability(idx: int, checked: bool);
 
+    // --- voice setup ---
+    in-out property <bool> voice-busy: false;
+    in-out property <bool> voice-installed: false;
+    in-out property <float> voice-progress: 0.0;
+    in-out property <string> voice-status: "";
+    callback enable-voice();
+
     // --- live status (main view) ---
-    in-out property <string> status: "Не подключено";
+    in-out property <string> status: "Агент не запущен";
     in-out property <string> detail: "";
     in-out property <string> device-id: "";
-    in-out property <string> tasks-text: "";
     in-out property <bool> agent-running: false;
+    // Connection indicator severity: 0 = not running, 1 = process up but no
+    // server link, 2 = connected to server. Only 2 shows green/"онлайн".
+    in-out property <int> conn-state: 0;
 
     Rectangle {
         background: #05080b;
@@ -339,15 +299,16 @@ export component AppWindow inherits Window {
                             spacing: 8px;
                             Text {
                                 text: root.status;
-                                color: #f8fafc;
+                                color: root.conn-state == 0 ? #f8fafc : (root.conn-state == 1 ? #fbbf24 : #f8fafc);
                                 font-size: 16px;
                                 font-weight: 700;
                                 vertical-alignment: center;
                             }
                             Text {
-                                text: root.agent-running ? "● онлайн" : "○ офлайн";
-                                color: root.agent-running ? #34d399 : #94a3b8;
+                                text: root.conn-state == 2 ? "● онлайн" : (root.conn-state == 1 ? "◐ процесс запущен" : "○ офлайн");
+                                color: root.conn-state == 2 ? #34d399 : (root.conn-state == 1 ? #fbbf24 : #94a3b8);
                                 font-size: 12px;
+                                font-weight: 600;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
                             }
@@ -359,7 +320,7 @@ export component AppWindow inherits Window {
                             font-size: 13px;
                         }
                         Text {
-                            text: root.device-id == "" ? "" : "Устройство: " + root.device-id;
+                            text: root.device-id == "" ? "" : "Локальный агент: " + root.device-id;
                             color: #64748b;
                             font-size: 12px;
                         }
@@ -367,66 +328,10 @@ export component AppWindow inherits Window {
                 }
 
                 Text {
-                    text: "Это панель управления агентом. Чаты и запуск задач — в веб-версии synchroai.ru.";
+                    text: "Здесь настраивается локальный помощник на этом ПК (агент и инструменты MCP). Чаты, задачи и управление устройствами — в веб-версии synchroai.ru.";
                     color: #64748b;
                     font-size: 12px;
                     wrap: word-wrap;
-                }
-
-                Label { text: "Активные задачи"; }
-                Rectangle {
-                    height: 84px;
-                    border-radius: 10px;
-                    background: #0f1720;
-                    border-width: 1px;
-                    border-color: #2c3138;
-                    Text {
-                        x: 10px;
-                        y: 8px;
-                        width: parent.width - 20px;
-                        height: parent.height - 16px;
-                        text: root.tasks-text == "" ? "Нет задач" : root.tasks-text;
-                        color: root.tasks-text == "" ? #64748b : #e2e8f0;
-                        wrap: word-wrap;
-                        font-family: "monospace";
-                        font-size: 13px;
-                        vertical-alignment: top;
-                    }
-                }
-
-                HorizontalLayout {
-                    spacing: 8px;
-                    Label {
-                        text: "Устройства";
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    ActionButton {
-                        label: "Обновить";
-                        fill: #111a23;
-                        ink: #e2e8f0;
-                        width: 110px;
-                        height: 30px;
-                        clicked => {
-                            root.refresh-devices();
-                        }
-                    }
-                }
-                Rectangle {
-                    height: 150px;
-                    border-radius: 10px;
-                    background: #0b1118;
-                    border-width: 1px;
-                    border-color: #2c3138;
-                    ListView {
-                        for d[idx] in root.devices : DeviceRow {
-                            dev-name: d.name;
-                            dev-meta: d.meta;
-                            revoke => {
-                                root.revoke-device(idx);
-                            }
-                        }
-                    }
                 }
 
                 // Device settings: connection key + capability picker.
@@ -522,6 +427,48 @@ export component AppWindow inherits Window {
                             color: #94a3b8;
                             font-size: 12px;
                             wrap: word-wrap;
+                        }
+                        Label { text: "Голос (локально)"; }
+                        Rectangle {
+                            border-radius: 12px;
+                            background: #0b1118;
+                            border-width: 1px;
+                            border-color: #2c3138;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Скачайте Piper и whisper один раз — голос на этом ПК заработает автономно (около 100 МБ).";
+                                    color: #94a3b8;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ActionButton {
+                                        label: root.voice-busy ? "Устанавливаю…" : (root.voice-installed ? "Голос установлен" : "Включить голос");
+                                        is-enabled: !root.voice-busy && !root.voice-installed;
+                                        fill: root.voice-installed ? #111a23 : #22d3ee;
+                                        width: 190px;
+                                        height: 38px;
+                                        clicked => {
+                                            root.enable-voice();
+                                        }
+                                    }
+                                    Text {
+                                        text: root.voice-status;
+                                        color: root.voice-installed ? #34d399 : (root.voice-busy ? #94a3b8 : #f8a5a5);
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                                if root.voice-busy : ProgressIndicator {
+                                    progress: root.voice-progress;
+                                    height: 8px;
+                                }
+                            }
                         }
                     }
                 }

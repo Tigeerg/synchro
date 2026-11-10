@@ -43,6 +43,29 @@ pub struct AgentConfig {
     /// Capability ids this device advertises to the server on `hello`.
     #[serde(default)]
     pub capabilities: Vec<String>,
+    /// Absolute paths to the local Piper/whisper binaries and models, written
+    /// when the user enables voice. `synchro-agent` reads them at startup and
+    /// forwards them to `synchro-mcp` as `SYNCHRO_*` env vars. Absent before
+    /// voice is installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub piper_bin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub piper_voice: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whisper_bin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whisper_model: Option<String>,
+}
+
+/// The four voice paths that map 1:1 to the `SYNCHRO_*` env vars consumed by
+/// `synchro-mcp` (`SYNCHRO_PIPER_BIN`, `SYNCHRO_PIPER_VOICE`,
+/// `SYNCHRO_WHISPER_BIN`, `SYNCHRO_WHISPER_MODEL`).
+#[derive(Clone, Debug, Default)]
+pub struct VoicePaths {
+    pub piper_bin: String,
+    pub piper_voice: String,
+    pub whisper_bin: String,
+    pub whisper_model: String,
 }
 
 /// Non-secret session state persisted to `auth.json`.
@@ -103,6 +126,10 @@ pub fn save_session(dir: &Path, session: &Session, device_key: &str) -> Result<(
             device_id: session.device_id.clone(),
             name: session.device_name.clone(),
             capabilities: Vec::new(),
+            piper_bin: None,
+            piper_voice: None,
+            whisper_bin: None,
+            whisper_model: None,
         },
     )
 }
@@ -155,6 +182,10 @@ fn load_or_default_config(dir: &Path) -> AgentConfig {
         device_id: String::new(),
         name: String::new(),
         capabilities: Vec::new(),
+        piper_bin: None,
+        piper_voice: None,
+        whisper_bin: None,
+        whisper_model: None,
     })
 }
 
@@ -186,6 +217,18 @@ pub fn save_device_identity(dir: &Path, device_id: &str, key: &str) -> Result<()
 pub fn save_capabilities(dir: &Path, capabilities: &[String]) -> Result<()> {
     let mut cfg = load_or_default_config(dir);
     cfg.capabilities = capabilities.to_vec();
+    write_agent_config(dir, &cfg)
+}
+
+/// Record the local voice binary/model paths so `synchro-agent` (and through it
+/// `synchro-mcp`) can pick up a downloaded Piper + whisper without manual env.
+/// Keeps every other field (server, device key, capabilities) untouched.
+pub fn save_voice_paths(dir: &Path, voice: &VoicePaths) -> Result<()> {
+    let mut cfg = load_or_default_config(dir);
+    cfg.piper_bin = Some(voice.piper_bin.clone());
+    cfg.piper_voice = Some(voice.piper_voice.clone());
+    cfg.whisper_bin = Some(voice.whisper_bin.clone());
+    cfg.whisper_model = Some(voice.whisper_model.clone());
     write_agent_config(dir, &cfg)
 }
 
@@ -264,6 +307,10 @@ mod tests {
             device_id: "uuid-1".into(),
             name: "Мой ПК".into(),
             capabilities: vec![],
+            piper_bin: None,
+            piper_voice: None,
+            whisper_bin: None,
+            whisper_model: None,
         };
         write_agent_config(&dir, &cfg).unwrap();
         let data = std::fs::read_to_string(dir.join("agent-config.json")).unwrap();
@@ -284,6 +331,10 @@ mod tests {
             device_id: "uuid-1".into(),
             name: "ПК".into(),
             capabilities: vec!["code.compile".into()],
+            piper_bin: None,
+            piper_voice: None,
+            whisper_bin: None,
+            whisper_model: None,
         };
         write_agent_config(&dir, &cfg).unwrap();
 
@@ -304,6 +355,50 @@ mod tests {
         assert_eq!(c.device_id, "uuid-2");
         assert_eq!(c.device_key, "another_key");
         assert_eq!(c.capabilities, vec!["speech.stt", "speech.tts"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn voice_paths_persist_and_preserve_other_fields() {
+        let dir = tmp_dir("voice");
+        let _ = std::fs::remove_dir_all(&dir);
+        let cfg = AgentConfig {
+            server_ws: "wss://s/api/v1/agent/ws".into(),
+            device_key: "key".into(),
+            device_id: "uuid-1".into(),
+            name: "ПК".into(),
+            capabilities: vec!["speech.stt".into()],
+            piper_bin: None,
+            piper_voice: None,
+            whisper_bin: None,
+            whisper_model: None,
+        };
+        write_agent_config(&dir, &cfg).unwrap();
+
+        save_voice_paths(
+            &dir,
+            &VoicePaths {
+                piper_bin: "C:/Synchro/piper/piper/piper.exe".into(),
+                piper_voice: "C:/Synchro/piper/ru_RU-dmitri-medium.onnx".into(),
+                whisper_bin: "C:/Synchro/whisper/Release/whisper-cli.exe".into(),
+                whisper_model: "C:/Synchro/whisper/ggml-base.bin".into(),
+            },
+        )
+        .unwrap();
+
+        let c = read_agent_config(&dir).unwrap();
+        assert_eq!(
+            c.piper_bin.as_deref(),
+            Some("C:/Synchro/piper/piper/piper.exe")
+        );
+        assert_eq!(
+            c.whisper_model.as_deref(),
+            Some("C:/Synchro/whisper/ggml-base.bin")
+        );
+        // Unrelated fields are untouched.
+        assert_eq!(c.server_ws, "wss://s/api/v1/agent/ws");
+        assert_eq!(c.device_key, "key");
+        assert_eq!(c.capabilities, vec!["speech.stt"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

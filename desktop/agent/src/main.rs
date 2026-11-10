@@ -331,6 +331,54 @@ struct AgentFileConfig {
     device_key: String,
     #[serde(default)]
     capabilities: Vec<String>,
+    /// Local voice paths (written when the user enables voice in the window).
+    /// Forwarded to `synchro-mcp` as `SYNCHRO_*` env vars for speech.stt/tts.
+    #[serde(default)]
+    piper_bin: Option<String>,
+    #[serde(default)]
+    piper_voice: Option<String>,
+    #[serde(default)]
+    whisper_bin: Option<String>,
+    #[serde(default)]
+    whisper_model: Option<String>,
+}
+
+/// The `SYNCHRO_*` env pairs a config's voice paths map to, skipping any empty
+/// value. Pure so it can be unit-tested without touching the process env.
+fn voice_env_pairs(cfg: &AgentFileConfig) -> Vec<(&'static str, String)> {
+    let entries = [
+        ("SYNCHRO_PIPER_BIN", cfg.piper_bin.as_deref()),
+        ("SYNCHRO_PIPER_VOICE", cfg.piper_voice.as_deref()),
+        ("SYNCHRO_WHISPER_BIN", cfg.whisper_bin.as_deref()),
+        ("SYNCHRO_WHISPER_MODEL", cfg.whisper_model.as_deref()),
+    ];
+    entries
+        .into_iter()
+        .filter_map(|(var, value)| {
+            value
+                .filter(|v| !v.is_empty())
+                .map(|value| (var, value.to_string()))
+        })
+        .collect()
+}
+
+/// Inject the voice paths from the desktop-written config into `SYNCHRO_*` env
+/// vars so `forward_synchro_env` (in `mcp.rs`) carries them to `synchro-mcp`.
+/// Any explicitly-set machine env vars still win (they are not overwritten).
+fn apply_voice_env(file_cfg: Option<&AgentFileConfig>) {
+    let Some(cfg) = file_cfg else {
+        return;
+    };
+    let mut updated = false;
+    for (var, value) in voice_env_pairs(cfg) {
+        if std::env::var_os(var).is_none() {
+            std::env::set_var(var, value);
+            updated = true;
+        }
+    }
+    if updated {
+        info!("applied local voice paths from agent-config.json");
+    }
 }
 
 /// Prefer `--server`/`--device-key` (or env vars), falling back to the config
@@ -338,6 +386,9 @@ struct AgentFileConfig {
 /// Exits with a clear message when neither server nor key is available.
 fn resolve_endpoint(mut args: Args, state_dir: &Path) -> Args {
     let file_cfg = read_agent_config(state_dir);
+    // Surface the desktop-written voice paths as SYNCHRO_* env so speech tools
+    // work from the window's "Включить голос" without manual configuration.
+    apply_voice_env(file_cfg.as_ref());
     if args.server.is_none() {
         args.server = file_cfg.as_ref().map(|c| c.server_ws.clone());
     }
@@ -1210,6 +1261,33 @@ mod tests {
         let resolved = resolve_endpoint(args, &dir);
         assert_eq!(resolved.capabilities, vec!["code.compile"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn voice_env_pairs_maps_only_nonempty_paths() {
+        let cfg = AgentFileConfig {
+            server_ws: "ws://s/api/v1/agent/ws".into(),
+            device_key: "k".into(),
+            capabilities: vec![],
+            piper_bin: Some("C:/Synchro/piper/piper/piper.exe".into()),
+            piper_voice: None,
+            whisper_bin: Some("C:/Synchro/whisper/Release/whisper-cli.exe".into()),
+            whisper_model: Some(String::new()),
+        };
+        let pairs = voice_env_pairs(&cfg);
+        let map: std::collections::HashMap<_, _> = pairs.into_iter().collect();
+        assert_eq!(
+            map.get("SYNCHRO_PIPER_BIN").map(String::as_str),
+            Some("C:/Synchro/piper/piper/piper.exe")
+        );
+        assert_eq!(
+            map.get("SYNCHRO_WHISPER_BIN").map(String::as_str),
+            Some("C:/Synchro/whisper/Release/whisper-cli.exe")
+        );
+        // Empty and absent values are omitted; PIPER_VOICE and MODEL must be missing.
+        assert!(!map.contains_key("SYNCHRO_PIPER_VOICE"));
+        assert!(!map.contains_key("SYNCHRO_WHISPER_MODEL"));
+        assert_eq!(map.len(), 2);
     }
 
     #[test]

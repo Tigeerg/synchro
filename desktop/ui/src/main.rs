@@ -19,6 +19,7 @@
 mod auth;
 mod caps;
 mod http;
+mod voice;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -29,7 +30,7 @@ use slint::ComponentHandle;
 use synchro_ipc::client::IpcClient;
 
 use auth::Session;
-use http::{Api, ApiError, Capability, Device};
+use http::{Api, ApiError, Capability};
 
 slint::include_modules!();
 
@@ -42,6 +43,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     let dir = state_dir();
     let _ = std::fs::create_dir_all(&dir);
+
+    // Voice state: pre-fill "installed" when a saved config already points at
+    // existing local binaries (so the button is hidden once set up).
+    apply_voice_state(&ui, &dir);
 
     // Shared, mutably-accessible session state (tokens, server, device).
     let session: Arc<Mutex<Option<Session>>> = Arc::new(Mutex::new(None));
@@ -58,10 +63,6 @@ fn main() -> Result<(), slint::PlatformError> {
         *session.lock().unwrap() = Some(sess.clone());
         apply_session(&ui, &sess);
         ui.set_authenticated(true);
-        match refresh_devices_blocking(&session) {
-            Ok(devices) => set_devices(&ui, &devices),
-            Err(LoggedOut::Msg(msg)) => return_to_login(&ui, &session, &msg),
-        }
         if let Ok(()) = refresh_capabilities_blocking(&session, &caps_catalog, &caps_selection) {
             apply_capabilities(&ui, &caps_catalog, &caps_selection);
         }
@@ -87,13 +88,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 match IpcClient::connect(&synchro_ipc::state_dir()) {
                     Ok(ipc) => {
                         *guard = Some(ipc);
-                        ui.set_agent_running(true);
                     }
                     Err(_) => {
-                        apply_status(&ui, "Агент не запущен", "Нажмите «Запустить агент»", false);
-                        ui.set_agent_running(false);
+                        apply_status(&ui, 0, "Агент не запущен", "Нажмите «Запустить агент»");
                         ui.set_device_id("".into());
-                        ui.set_tasks_text("".into());
                         return;
                     }
                 }
@@ -102,17 +100,29 @@ fn main() -> Result<(), slint::PlatformError> {
             let ipc = guard.as_mut().expect("client present after connect");
             match ipc.read_status() {
                 Ok(Some(status)) => {
-                    let (label, detail) = match status.state.as_str() {
-                        "connected" => ("Подключено", status.detail.clone()),
-                        "stopped" => ("Остановлено", status.detail.clone()),
-                        "disconnected" => ("Нет соединения", status.detail.clone()),
-                        _ => ("Подключение", status.detail.clone()),
+                    // Three clear states driven by the agent's server feed:
+                    // only `connected` is green/"онлайн". Everything else while
+                    // the process is alive is amber "процесс запущен".
+                    let (level, label, detail) = match status.state.as_str() {
+                        "connected" => (
+                            2,
+                            "Подключено".to_string(),
+                            "Подключено к серверу".to_string(),
+                        ),
+                        "disconnected" => (
+                            1,
+                            "Процесс запущен, нет связи с сервером".to_string(),
+                            "Нет связи с сервером — проверьте интернет".to_string(),
+                        ),
+                        "stopped" => (
+                            1,
+                            "Процесс запущен".to_string(),
+                            "Задачи остановлены".to_string(),
+                        ),
+                        _ => (1, "Процесс запущен".to_string(), status.detail.clone()),
                     };
-                    let tasks: Vec<String> =
-                        status.tasks.iter().map(|t| t.argv.join(" ")).collect();
-                    apply_status(&ui, label, &detail, true);
+                    apply_status(&ui, level, &label, &detail);
                     ui.set_device_id(status.device_id.clone().unwrap_or_default().into());
-                    ui.set_tasks_text(tasks.join("\n").into());
                 }
                 Ok(None) => {
                     // Socket idle: keep the current display, nothing to do.
@@ -120,8 +130,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 Err(_) => {
                     // Agent went away; reconnect next tick.
                     *guard = None;
-                    apply_status(&ui, "Агент не запущен", "Нажмите «Запустить агент»", false);
-                    ui.set_agent_running(false);
+                    apply_status(&ui, 0, "Агент не запущен", "Нажмите «Запустить агент»");
                 }
             }
         },
@@ -159,10 +168,6 @@ fn main() -> Result<(), slint::PlatformError> {
                         apply_session(&ui, &sess);
                         ui.set_authenticated(true);
                         ui.set_login_busy(false);
-                        match refresh_devices_blocking(&session) {
-                            Ok(devices) => set_devices(&ui, &devices),
-                            Err(LoggedOut::Msg(_msg)) => {}
-                        }
                         if let Ok(()) =
                             refresh_capabilities_blocking(&session, &caps_catalog, &caps_selection)
                         {
@@ -176,91 +181,6 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                 }
             });
-        });
-    });
-
-    // --- devices: refresh + revoke ---
-    let weak = ui.as_weak();
-    let session_refresh = Arc::clone(&session);
-    ui.on_refresh_devices(move || {
-        let weak = weak.clone();
-        let session = Arc::clone(&session_refresh);
-        std::thread::spawn(move || {
-            let result = refresh_devices_blocking(&session);
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(ui) = weak.upgrade() else {
-                    return;
-                };
-                match result {
-                    Ok(devices) => set_devices(&ui, &devices),
-                    Err(LoggedOut::Msg(msg)) => return_to_login(&ui, &session, &msg),
-                }
-            });
-        });
-    });
-
-    let weak = ui.as_weak();
-    let session_revoke = Arc::clone(&session);
-    let client_revoke = Arc::clone(&client);
-    ui.on_revoke_device(move |index| {
-        let weak = weak.clone();
-        let session = Arc::clone(&session_revoke);
-        let client = Arc::clone(&client_revoke);
-        std::thread::spawn(move || {
-            let idx = usize::try_from(index).ok();
-            let target: Option<Device> = {
-                // Best-effort: fetch the device id for the clicked row.
-                refresh_devices_blocking(&session)
-                    .ok()
-                    .and_then(|devs| idx.and_then(|i| devs.get(i).cloned()))
-            };
-            let revoke_result: Result<Device, LoggedOut> = match target {
-                Some(dev) => {
-                    let id = dev.id.clone();
-                    with_valid_access(&session, |api, token| api.revoke_device(token, &id))
-                        .map(|_| dev)
-                }
-                None => Err(LoggedOut::Msg("не удалось найти устройство".to_string())),
-            };
-            match revoke_result {
-                Ok(dev) => {
-                    let current_is_self = {
-                        session
-                            .lock()
-                            .unwrap()
-                            .as_ref()
-                            .map(|s| s.device_id == dev.id)
-                            .unwrap_or(false)
-                    };
-                    let _ = slint::invoke_from_event_loop(move || {
-                        let Some(ui) = weak.upgrade() else {
-                            return;
-                        };
-                        // Ask the daemon to stop and refresh the list.
-                        let _ = stop_agent(&client);
-                        if current_is_self {
-                            let mut guard = session.lock().unwrap();
-                            *guard = None;
-                            drop(guard);
-                            ui.set_authenticated(false);
-                            ui.set_login_error("Устройство отключено, войдите заново".into());
-                        } else {
-                            match refresh_devices_blocking(&session) {
-                                Ok(devices) => set_devices(&ui, &devices),
-                                Err(LoggedOut::Msg(msg)) => return_to_login(&ui, &session, &msg),
-                            }
-                        }
-                    });
-                }
-                Err(LoggedOut::Msg(msg)) => {
-                    let _ = slint::invoke_from_event_loop(move || {
-                        let Some(ui) = weak.upgrade() else {
-                            return;
-                        };
-                        return_to_login(&ui, &session, &msg);
-                    });
-                }
-            }
         });
     });
 
@@ -321,12 +241,6 @@ fn main() -> Result<(), slint::PlatformError> {
                             ui.set_device_msg(
                                 format!("Ключ для «{}» выпущен и сохранён.", device.name).into(),
                             );
-                            match refresh_devices_blocking(&session) {
-                                Ok(devices) => set_devices(&ui, &devices),
-                                Err(LoggedOut::Msg(msg)) => {
-                                    return_to_login(&ui, &session, &msg);
-                                }
-                            }
                         } else {
                             ui.set_device_msg(
                                 "Ключ выпущен, но не удалось сохранить настройки".into(),
@@ -424,21 +338,98 @@ fn main() -> Result<(), slint::PlatformError> {
         let _ = stop_agent(&stop_client);
     });
 
+    // --- enable voice: download + unpack Piper & whisper, persist the paths ---
+    let weak = ui.as_weak();
+    ui.on_enable_voice(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_voice_busy(true);
+            ui.set_voice_installed(false);
+            ui.set_voice_progress(0.0);
+            ui.set_voice_status("Начинаю установку…".into());
+        }
+        let weak = weak.clone();
+        std::thread::spawn(move || {
+            let state = state_dir();
+            // Stream progress back to the window as files download/unpack.
+            let result = voice::install_voice(&state, |msg, fraction| {
+                let weak = weak.clone();
+                let owned = msg.to_string();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_voice_status(owned.into());
+                        ui.set_voice_progress(fraction);
+                    }
+                });
+            });
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                ui.set_voice_busy(false);
+                match result {
+                    Ok(paths) => match auth::save_voice_paths(&state_dir(), &paths) {
+                        Ok(()) => {
+                            ui.set_voice_installed(true);
+                            ui.set_voice_progress(1.0);
+                            ui.set_voice_status(
+                                "Голос установлен. Перезапустите агент, чтобы начать говорить.".into(),
+                            );
+                        }
+                        Err(error) => {
+                            ui.set_voice_installed(false);
+                            ui.set_voice_status(
+                                format!("Файлы готовы, но не удалось сохранить настройки: {error}").into(),
+                            );
+                        }
+                    },
+                    Err(error) => {
+                        ui.set_voice_installed(false);
+                        ui.set_voice_progress(0.0);
+                        ui.set_voice_status(
+                            format!("Не удалось установить голос: {error}. Проверьте интернет и повторите.").into(),
+                        );
+                    }
+                }
+            });
+        });
+    });
+
     ui.run()
 }
 
-/// Update the three headline fields on the window.
-fn apply_status(ui: &AppWindow, status: &str, detail: &str, live: bool) {
+/// Update the connection-status fields on the window.
+///
+/// `level` is the connection severity drawn by the status indicator:
+/// 0 = agent not running, 1 = process up but no server link, 2 = connected.
+/// Only level 2 must ever show green/"онлайн".
+fn apply_status(ui: &AppWindow, level: i32, status: &str, detail: &str) {
+    ui.set_conn_state(level);
+    ui.set_agent_running(level > 0);
     ui.set_status(status.into());
     ui.set_detail(detail.into());
-    let _ = live;
 }
 
-/// Populate the title/device fields once a session is ready.
+/// Reflect the persisted voice config into the window on startup.
+fn apply_voice_state(ui: &AppWindow, dir: &std::path::Path) {
+    let installed = auth::read_agent_config(dir)
+        .map(|cfg| voice::is_installed(&cfg))
+        .unwrap_or(false);
+    ui.set_voice_installed(installed);
+    ui.set_voice_status(
+        if installed {
+            "Голос установлен"
+        } else {
+            "Не установлен — скачается локально (~100 МБ)"
+        }
+        .into(),
+    );
+}
+
+/// Populate the identity/status fields once a session is ready (the live timer
+/// overwrites the state shortly after).
 fn apply_session(ui: &AppWindow, sess: &Session) {
     ui.set_device_id(sess.device_id.clone().into());
-    ui.set_status("Готово".into());
-    ui.set_detail("Запустите агент, чтобы подключаться к серверу".into());
+    apply_status(ui, 0, "Агент не запущен", "Нажмите «Запустить агент»");
 }
 
 /// Send "стоп-кран" to the agent over IPC (with the legacy file flag fallback).
@@ -513,13 +504,6 @@ fn refresh_and_store(
     }
 }
 
-/// Fetch the device list, refreshing the access token if needed.
-fn refresh_devices_blocking(
-    session: &Arc<Mutex<Option<Session>>>,
-) -> Result<Vec<Device>, LoggedOut> {
-    with_valid_access(session, |api, token| api.list_devices(token))
-}
-
 /// Fetch the capability catalog and settle the selection: reuse the value
 /// already stored in the agent config when present, otherwise pick the
 /// sensible defaults; sanitise against availability and persist the result so
@@ -567,33 +551,6 @@ fn apply_capabilities(
         .collect();
     ui.set_capabilities(std::rc::Rc::new(slint::VecModel::from(records)).into());
     ui.set_capabilities_text(caps::describe_selection(&selection).into());
-}
-
-/// Populate the Slint device model from server records.
-fn set_devices(ui: &AppWindow, devices: &[Device]) {
-    let records: Vec<DeviceRecord> = devices
-        .iter()
-        .map(|d| DeviceRecord {
-            id: d.id.clone().into(),
-            name: d.name.clone().into(),
-            meta: format_last_used(&d.last_used_at).into(),
-        })
-        .collect();
-    ui.set_devices(std::rc::Rc::new(slint::VecModel::from(records)).into());
-}
-
-/// Format an ISO `last_used_at` for display, tolerant of `null` and junk.
-fn format_last_used(last: &Option<String>) -> String {
-    let Some(value) = last else {
-        return "не использовалось".to_string();
-    };
-    let display = value
-        .replace('T', " ")
-        .trim_end_matches("Z".to_string().as_str())
-        .to_string();
-    // Keep only the first 16 chars: "YYYY-MM-DD HH:MM".
-    let cut: String = display.chars().take(16).collect();
-    format!("последний раз: {cut}")
 }
 
 /// Log the user out (drop session, back to the login view).

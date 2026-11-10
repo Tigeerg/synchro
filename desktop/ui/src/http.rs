@@ -13,13 +13,11 @@ use std::fmt;
 use serde::Deserialize;
 use serde_json::json;
 
-/// A server-side registered device.
+/// A server-side registered device (returned by device enrollment).
 #[derive(Clone, Debug, Deserialize)]
 pub struct Device {
     pub id: String,
     pub name: String,
-    #[serde(default)]
-    pub last_used_at: Option<String>,
 }
 
 /// A platform capability from the server catalog (`GET /capabilities`).
@@ -152,20 +150,6 @@ impl Api {
         Ok((body.device, body.key))
     }
 
-    /// `GET /devices` — list every device of the current account.
-    pub fn list_devices(&self, access_token: &str) -> Result<Vec<Device>, ApiError> {
-        let resp = Self::client()
-            .get(self.url("/devices"))
-            .bearer_auth(access_token)
-            .send()
-            .map_err(|e| ApiError::Other(format!("не удалось получить устройства: {e}")))?;
-        guard(resp.status())?;
-        let body: DeviceList = resp
-            .json()
-            .map_err(|e| ApiError::Other(format!("неверный ответ сервера: {e}")))?;
-        Ok(body.items)
-    }
-
     /// `GET /capabilities` — the platform capability catalog for this account.
     pub fn list_capabilities(&self, access_token: &str) -> Result<Vec<Capability>, ApiError> {
         let resp = Self::client()
@@ -178,17 +162,6 @@ impl Api {
             .json()
             .map_err(|e| ApiError::Other(format!("неверный ответ сервера: {e}")))?;
         Ok(body.items)
-    }
-
-    /// `DELETE /devices/{id}` — revoke a device.
-    pub fn revoke_device(&self, access_token: &str, id: &str) -> Result<(), ApiError> {
-        let resp = Self::client()
-            .delete(self.url(&format!("/devices/{id}")))
-            .bearer_auth(access_token)
-            .send()
-            .map_err(|e| ApiError::Other(format!("не удалось отключить устройство: {e}")))?;
-        guard(resp.status())?;
-        Ok(())
     }
 }
 
@@ -207,11 +180,6 @@ struct TokenPair {
 struct DeviceCreated {
     device: Device,
     key: String,
-}
-
-#[derive(Deserialize)]
-struct DeviceList {
-    items: Vec<Device>,
 }
 
 #[derive(Deserialize)]

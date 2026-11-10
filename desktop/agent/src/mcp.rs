@@ -184,11 +184,34 @@ pub fn output_for_tool(tool: &str, text: &str) -> String {
     text.to_string()
 }
 
+/// The env vars the agent deliberately passes through to `synchro-mcp`.
+///
+/// `sanitized_env()` keeps only PATH/HOME/LANG (no secrets). The voice tools in
+/// `synchro-mcp` (Э7a) read their binaries/models from `SYNCHRO_*` env vars
+/// (`SYNCHRO_WHISPER_BIN`, `SYNCHRO_WHISPER_MODEL`, `SYNCHRO_PIPER_BIN`,
+/// `SYNCHRO_PIPER_VOICE`, `SYNCHRO_PIPER_VOICE_<name>`). The user sets those on
+/// the machine; unless we forward them, an installed Piper/whisper would be
+/// invisible to the MCP subprocess and `speech.tts`/`speech.stt` would report
+/// "not configured". We forward the whole `SYNCHRO_` namespace so future voice
+/// knobs keep working without a code change. Nothing secret lives there (keys
+/// are server-side; the agent carries no secrets to forward).
+fn forward_synchro_env() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (key, value) in std::env::vars_os() {
+        let key_str = key.to_string_lossy();
+        if key_str.starts_with("SYNCHRO_") {
+            out.push((key_str.into_owned(), value.to_string_lossy().into_owned()));
+        }
+    }
+    out
+}
+
 /// Spawn `synchro-mcp` with stdio stdin/stdout pipes under the sandbox root.
 ///
 /// The child inherits only a secret-free environment (`sanitized_env`) plus
-/// `SYNCHRO_MCP_ROOT`, and runs with the working directory set to the root. A
-/// missing or unspawnable binary degrades to a clean error, never a panic.
+/// `SYNCHRO_MCP_ROOT` and the forwarded `SYNCHRO_*` voice knobs, and runs with
+/// the working directory set to the root. A missing or unspawnable binary
+/// degrades to a clean error, never a panic.
 pub async fn spawn_mcp(root: &Path) -> Result<Child, String> {
     let binary = mcp_bin_path();
     if !binary.is_file() {
@@ -205,7 +228,8 @@ pub async fn spawn_mcp(root: &Path) -> Result<Child, String> {
         .current_dir(root)
         .env_clear()
         .envs(crate::exec::sanitized_env())
-        .env("SYNCHRO_MCP_ROOT", root);
+        .env("SYNCHRO_MCP_ROOT", root)
+        .envs(forward_synchro_env());
     #[cfg(windows)]
     {
         // CREATE_NO_WINDOW keeps a console window from flashing for the child.
@@ -349,6 +373,31 @@ mod tests {
         // And the first segment parses back to the same request id.
         let parsed: Value = serde_json::from_str(line.trim_end()).unwrap();
         assert_eq!(parsed["id"], 2);
+    }
+
+    #[test]
+    fn forward_synchro_env_forwards_only_synchro_namespace() {
+        // Set a voice knob and an unrelated variable; only the SYNCHRO_ ones
+        // must be forwarded so an installed Piper/whisper reaches synchro-mcp.
+        unsafe {
+            std::env::set_var("SYNCHRO_PIPER_BIN", "C:/piper.exe");
+            std::env::set_var("SYNCHRO_WHISPER_MODEL", "C:/ggml-base.bin");
+            std::env::set_var("TEMP_UNRELATED", "xxx");
+            std::env::set_var("SYNCHRO_MCP_ROOT", "C:/root");
+        }
+        let forwarded = forward_synchro_env();
+        let map: std::collections::HashMap<_, _> = forwarded.into_iter().collect();
+        assert_eq!(
+            map.get("SYNCHRO_PIPER_BIN").map(String::as_str),
+            Some("C:/piper.exe")
+        );
+        assert_eq!(
+            map.get("SYNCHRO_WHISPER_MODEL").map(String::as_str),
+            Some("C:/ggml-base.bin")
+        );
+        assert!(map.contains_key("SYNCHRO_MCP_ROOT"));
+        assert!(!map.contains_key("TEMP_UNRELATED"));
+        assert!(!map.contains_key("PATH"));
     }
 
     #[test]

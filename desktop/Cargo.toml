@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["agent", "ipc", "mcp", "ui", "lsp"]
+members = ["agent", "ipc", "mcp", "ui", "lsp", "installer"]
 
 [workspace.package]
 version = "0.1.0"
