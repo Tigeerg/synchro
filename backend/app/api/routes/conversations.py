@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.models.user import User
 from app.schemas.chat import (
     ChatRequest,
+    ContextUsageRead,
     ConversationCreate,
     ConversationList,
     ConversationRead,
@@ -24,6 +25,7 @@ from app.schemas.chat import (
 )
 from app.services.ai.base import ChatProvider
 from app.services.chat import prepare_chat, stream_reply
+from app.services.context_window import estimate_conversation_context
 from app.services.conversations import (
     _reload_conversation,
     attach_tag,
@@ -86,6 +88,24 @@ async def get_conversation_usage(
 ) -> UsageRead:
     conversation = await get_owned_conversation(session, user, conversation_id)
     return await conversation_usage(session, conversation)
+
+
+@router.get("/{conversation_id}/context", response_model=ContextUsageRead)
+async def get_conversation_context(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> ContextUsageRead:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    estimate = await estimate_conversation_context(session, conversation, settings)
+    return ContextUsageRead(
+        model=estimate.model,
+        used_tokens=estimate.used_tokens,
+        limit_tokens=estimate.limit_tokens,
+        percent=estimate.percent,
+        parts=estimate.parts,
+    )
 
 
 @router.post("", response_model=ConversationRead, status_code=201)

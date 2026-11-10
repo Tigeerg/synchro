@@ -518,6 +518,9 @@ export const en: TranslationCatalog = {
     usageCompact: '{{tokens}} tok. · {{cost}}',
     usageDetail: '{{input}} in / {{output}} out · {{cost}}',
     usageAria: 'Chat usage: {{value}}',
+    contextTooltip:
+      'The model context is {{percent}}% full ({{used}} of {{limit}} tokens). As it fills, older messages are compressed.',
+    contextAria: 'Model context: {{percent}}% full ({{used}} of {{limit}} tokens)',
     closeTabAria: 'Close chat tab “{{title}}”',
     splitOpen: 'Split',
     splitClose: 'Close side panel',

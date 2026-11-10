@@ -38,6 +38,20 @@ _DIRECT_AI_PROVIDERS = frozenset(DEFAULT_AI_BASE_URLS)
 _GEMINI_MODEL_PREFIXES = ("gemini-", "models/gemini-")
 _ANTHROPIC_MODEL_PREFIXES = ("claude-", "anthropic/", "anthropic.claude-")
 
+# Default context-window sizes (tokens) per model family (Step 2.6.8). Keys are
+# prefixes so provider-specific variants (e.g. "deepseek-v4-flash-0731") are
+# matched by the longest known prefix; unknown models fall back to
+# Settings.default_context_window. The task bar uses these to show "how full is
+# the context", so they are advisory, not exact provider limits.
+DEFAULT_MODEL_CONTEXT_WINDOWS: dict[str, int] = {
+    "deepseek-": 131072,
+    "gemini-": 131072,
+    "claude-": 200000,
+    "gpt-oss-": 131072,
+    "qwen3-": 131072,
+    "mistral-": 131072,
+}
+
 
 class Settings(BaseSettings):
     """Runtime configuration. Every value is read from SYNCHRO_* env variables."""
@@ -46,7 +60,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.66.1"
+    version: str = "0.67.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -99,6 +113,16 @@ class Settings(BaseSettings):
     # Model prices in RUB per 1M tokens: {"model": [input, output]}. Empty means 0.
     # NoDecode lets the validator accept an empty env value instead of failing in JSON.
     ai_prices: Annotated[dict[str, tuple[float, float]], NoDecode] = Field(default_factory=dict)
+    # Model context-window sizes in tokens, used to show how full the chat's
+    # context is (Step 2.6.8). Keys are model names or name prefixes; exact keys
+    # win, otherwise the longest matching prefix, otherwise default_context_window.
+    # NoDecode lets the validator accept an empty env value like ai_prices.
+    model_context_windows: Annotated[dict[str, int], NoDecode] = Field(
+        default_factory=lambda: dict(DEFAULT_MODEL_CONTEXT_WINDOWS)
+    )
+    # Safe fallback context-window size for models not listed in
+    # model_context_windows.
+    default_context_window: int = 32768
     ai_request_timeout_seconds: float = 120.0
     ai_max_output_tokens: int = 8192
     default_model: str = "gemini-3.8-flash"
@@ -279,6 +303,20 @@ class Settings(BaseSettings):
                 ) from exc
         return value
 
+    @field_validator("model_context_windows", mode="before")
+    @classmethod
+    def parse_model_context_windows(cls, value: object) -> object:
+        if value in (None, ""):
+            return {}
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    'SYNCHRO_MODEL_CONTEXT_WINDOWS must be JSON like {"model": 131072}'
+                ) from exc
+        return value
+
     @property
     def model_list(self) -> list[str]:
         models = [item.strip() for item in self.available_models.split(",") if item.strip()]
@@ -373,3 +411,19 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def context_window_for_model(settings: Settings, model: str) -> int:
+    """Resolve a model's advisory context-window size in tokens.
+
+    An exact model key wins; otherwise the longest known name prefix that the
+    model starts with (so variants like "deepseek-v4-flash-0731" are matched);
+    otherwise the safe ``default_context_window``.
+    """
+    windows = settings.model_context_windows
+    if model in windows:
+        return windows[model]
+    for prefix, size in sorted(windows.items(), key=lambda item: len(item[0]), reverse=True):
+        if model.startswith(prefix):
+            return size
+    return settings.default_context_window

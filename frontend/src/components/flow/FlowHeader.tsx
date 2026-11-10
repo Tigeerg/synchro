@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next'
+import type { ConversationContext } from '../../api/types'
 import { cn } from '../../lib/cn'
+import { ContextUsageIndicator } from '../chat/ContextUsageIndicator'
 import { Button } from '../ui/Button'
 import {
   BookIcon,
@@ -14,6 +16,8 @@ import {
 
 interface FlowHeaderProps {
   streaming: boolean
+  /** Context-window fill shown in the header; null hides the indicator. */
+  context?: ConversationContext | null
   notesOpen: boolean
   onOpenNotes: () => void
   onRequestReset: () => void
@@ -28,6 +32,7 @@ interface FlowHeaderProps {
 
 export function FlowHeader({
   streaming,
+  context,
   notesOpen,
   onOpenNotes,
   onRequestReset,
@@ -71,6 +76,7 @@ export function FlowHeader({
         </div>
 
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {context ? <ContextUsageIndicator context={context} /> : null}
           {streaming ? (
             <span className="mr-1 inline-flex shrink-0 items-center gap-1.5 text-[11px] text-accent-soft">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />

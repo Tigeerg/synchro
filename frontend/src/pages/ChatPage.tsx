@@ -25,6 +25,7 @@ import { useConversation } from '../hooks/useConversation'
 import { useConversationActions } from '../hooks/useConversationActions'
 import { useConversationAttachments } from '../hooks/useConversationAttachments'
 import { useConversationCache } from '../hooks/useConversationCache'
+import { useConversationContext } from '../hooks/useConversationContext'
 import { useConversationUsage } from '../hooks/useConversationUsage'
 import { useFlowActions } from '../hooks/useFlowActions'
 import { useFlowVoice } from '../hooks/useFlowVoice'
@@ -95,6 +96,11 @@ export function ChatPage(): JSX.Element {
   const chatTabs = useChatTabs(user?.id ?? null)
   const splitPane = useSplitPane(user?.id ?? null, chatTabs.tabs, conversationId)
   const usage = useConversationUsage(conversationId, conversation?.message_count)
+  const contextState = useConversationContext(
+    conversationId,
+    conversation?.message_count,
+    conversation?.model,
+  )
   const projectState = useProject(conversation?.project_id ?? undefined)
   const messages = useMessages(conversationId, conversationCache)
   const branchesState = useBranches(conversationId)
@@ -884,6 +890,7 @@ export function ChatPage(): JSX.Element {
         {isFlow ? (
           <FlowHeader
           streaming={stream.streaming}
+          context={contextState.context}
           notesOpen={flow.notesOpen}
           onOpenNotes={flow.openNotes}
           onRequestReset={flow.requestReset}
@@ -899,6 +906,7 @@ export function ChatPage(): JSX.Element {
         <ChatHeader
           conversation={conversation}
           usage={usage.usage}
+          context={contextState.context}
           onOpenProject={() => setProjectOpen(true)}
           onOpenSettings={openSettings}
           onOpenSidebar={openSidebar}

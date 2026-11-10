@@ -12,6 +12,7 @@ import type {
   AuthResponse,
   BranchList,
   BranchRead,
+  ConversationContext,
   DiagnosticsHistory,
   DiagnosticsLog,
   DiagnosticsLogService,
@@ -292,6 +293,14 @@ export const conversationsApi = {
   usage(id: string, signal?: AbortSignal): Promise<ConversationUsage> {
     return request<ConversationUsage>(
       `/conversations/${encodeURIComponent(id)}/usage`,
+      signalInit(signal),
+    )
+  },
+
+  /** Context-window fill of the open chat (owner-scoped; 404 for other users). */
+  context(id: string, signal?: AbortSignal): Promise<ConversationContext> {
+    return request<ConversationContext>(
+      `/conversations/${encodeURIComponent(id)}/context`,
       signalInit(signal),
     )
   },

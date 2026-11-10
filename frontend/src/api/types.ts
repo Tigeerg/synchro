@@ -398,6 +398,25 @@ export interface ConversationUsage {
   messages: number
 }
 
+/** Per-part token breakdown of the context that will be sent to the model (Step 2.6.8). */
+export interface ConversationContextParts {
+  system: number
+  memory: number
+  recent: number
+  attachments: number
+  rules: number
+}
+
+/** Context-window fill for an open chat (Step 2.6.8), from `GET /conversations/{id}/context`. */
+export interface ConversationContext {
+  model: string
+  used_tokens: number
+  limit_tokens: number
+  /** used / limit * 100, rounded to 0.1. */
+  percent: number
+  parts: ConversationContextParts
+}
+
 export interface ProjectUsagePeriod {
   days: number
   from: string

@@ -163,6 +163,16 @@ class UsageRead(BaseModel):
     messages: int
 
 
+class ContextUsageRead(BaseModel):
+    """Estimated context-window fill for a chat's next model turn (Step 2.6.8)."""
+
+    model: str
+    used_tokens: int
+    limit_tokens: int
+    percent: float
+    parts: dict[str, int]
+
+
 class SearchHit(BaseModel):
     conversation_id: uuid.UUID
     conversation_title: str

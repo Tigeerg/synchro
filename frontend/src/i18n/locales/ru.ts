@@ -512,6 +512,9 @@ export const ru = {
     usageCompact: '{{tokens}} ток. · {{cost}}',
     usageDetail: '{{input}} вход / {{output}} выход · {{cost}}',
     usageAria: 'Расход чата: {{value}}',
+    contextTooltip:
+      'Контекст модели заполнен на {{percent}}% ({{used}} из {{limit}} токенов). При заполнении старые сообщения сжимаются.',
+    contextAria: 'Контекст модели: заполнен на {{percent}}% ({{used}} из {{limit}} токенов)',
     closeTabAria: 'Закрыть вкладку чата «{{title}}»',
     splitOpen: 'Сплит',
     splitClose: 'Закрыть панель справа',

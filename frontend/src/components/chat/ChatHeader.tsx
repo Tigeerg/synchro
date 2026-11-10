@@ -1,14 +1,22 @@
 import { useTranslation } from 'react-i18next'
-import type { Conversation, ConversationUsage, UpdateConversationRequest } from '../../api/types'
+import type {
+  Conversation,
+  ConversationContext,
+  ConversationUsage,
+  UpdateConversationRequest,
+} from '../../api/types'
 import { usageCompactLabel, usageDetailLabel } from '../../lib/usage'
 import { Button } from '../ui/Button'
 import { GlobeIcon, FolderIcon, MenuIcon, SettingsIcon } from '../ui/Icons'
 import { ChatActionsMenu } from './ChatActionsMenu'
+import { ContextUsageIndicator } from './ContextUsageIndicator'
 import { EditableTitle } from './EditableTitle'
 
 interface ChatHeaderProps {
   conversation: Conversation
   usage?: ConversationUsage | null
+  /** Context-window fill shown next to the usage; null hides the indicator. */
+  context?: ConversationContext | null
   onOpenProject: () => void
   onOpenSettings: () => void
   onOpenSidebar: () => void
@@ -28,6 +36,7 @@ interface ChatHeaderProps {
 export function ChatHeader({
   conversation,
   usage,
+  context,
   onOpenProject,
   onOpenSettings,
   onOpenSidebar,
@@ -84,6 +93,7 @@ export function ChatHeader({
               <FolderIcon className="h-4 w-4" />
             </Button>
           ) : null}
+          {context ? <ContextUsageIndicator context={context} /> : null}
           {usageLabel ? (
             <span
               title={usageDetail ?? undefined}
