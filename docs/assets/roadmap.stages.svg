@@ -1,0 +1,129 @@
+<svg viewBox="0 0 1160 720" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    text { font-family: 'Inter','Segoe UI','Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif; }
+  </style>
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#a0b0c0" flood-opacity="0.16"/>
+    </filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="2" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L10,5 L0,10 L2,5 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <text x="580" y="32" text-anchor="middle" font-size="19" font-weight="600" fill="#0f172a">Карта этапов: что сделано, что в работе, что дальше</text>
+  <text x="580" y="54" text-anchor="middle" font-size="11.5" fill="#64748b">Слева направо по порядку; под-шаги — под своим этапом</text>
+
+  <!-- legend -->
+  <g transform="translate(60, 72)">
+    <rect x="0" y="0" width="14" height="14" rx="3" fill="#cbf1d8" stroke="#9ed4b2"/>
+    <text x="20" y="11.5" font-size="11" fill="#334155">сделано</text>
+    <rect x="110" y="0" width="14" height="14" rx="3" fill="#fbeea3" stroke="#e3d27a"/>
+    <text x="130" y="11.5" font-size="11" fill="#334155">в работе</text>
+    <rect x="230" y="0" width="14" height="14" rx="3" fill="#f1f5f9" stroke="#d5dce4"/>
+    <text x="250" y="11.5" font-size="11" fill="#334155">дальше / черновик</text>
+  </g>
+
+  <!-- ================= ROW 1: stages 1..3 ================= -->
+  <!-- Stage 1 -->
+  <g filter="url(#shadow)"><rect x="30" y="120" width="330" height="64" rx="12" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.6"/></g>
+  <text x="50" y="150" font-size="14.5" font-weight="700" fill="#0e5927">Этап 1 · Фундамент + хаб чатов</text>
+  <text x="50" y="170" font-size="11" fill="#166534">вход · БД · чат · память · поиск · PWA · учёт ✓</text>
+  <!-- subchips -->
+  <g font-size="10.5" fill="#0e5927">
+    <rect x="50" y="192" width="96" height="20" rx="6" fill="#e7f8ee" stroke="#9ed4b2"/>
+    <text x="98" y="206" text-anchor="middle">1.1 вход OAuth ✓</text>
+    <rect x="152" y="192" width="102" height="20" rx="6" fill="#e7f8ee" stroke="#9ed4b2"/>
+    <text x="203" y="206" text-anchor="middle">1.2 прямые API ✓</text>
+    <rect x="260" y="192" width="86" height="20" rx="6" fill="#e7f8ee" stroke="#9ed4b2"/>
+    <text x="303" y="206" text-anchor="middle">1.3 язык ✓</text>
+  </g>
+
+  <!-- Stage 2 -->
+  <g filter="url(#shadow)"><rect x="415" y="120" width="330" height="64" rx="12" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.6"/></g>
+  <text x="435" y="150" font-size="14.5" font-weight="700" fill="#0e5927">Этап 2 · Проекты и скилы</text>
+  <text x="435" y="170" font-size="11" fill="#166534">пресеты · роли · файлы · ветвление · экспорт ✓</text>
+  <g font-size="10.5" fill="#7a5900">
+    <rect x="435" y="192" width="120" height="20" rx="6" fill="#fef8dd" stroke="#e3d27a"/>
+    <text x="495" y="206" text-anchor="middle">2.9.1 импорт</text>
+  </g>
+
+  <!-- Stage 3 -->
+  <g filter="url(#shadow)"><rect x="800" y="120" width="330" height="64" rx="12" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.6"/></g>
+  <text x="820" y="150" font-size="14.5" font-weight="700" fill="#7a5900">Этап 3 · Настольный агент</text>
+  <text x="820" y="170" font-size="11" fill="#8a6c00">WS-задачи · MCP · голос в работе</text>
+  <g font-size="10.5" fill="#7a5900">
+    <rect x="820" y="192" width="150" height="20" rx="6" fill="#fef8dd" stroke="#e3d27a"/>
+    <text x="895" y="206" text-anchor="middle">3.1 роли клиентов</text>
+  </g>
+
+  <!-- arrows row1 -->
+  <path d="M360,152 L411,152" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M745,152 L796,152" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- ================= ROW 2: stages 3.5..6 ================= -->
+  <!-- Stage 3.5 -->
+  <g filter="url(#shadow)"><rect x="30" y="300" width="220" height="70" rx="12" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.6"/></g>
+  <text x="48" y="330" font-size="13.5" font-weight="700" fill="#334155">Этап 3.5 · Документы</text>
+  <text x="48" y="350" font-size="10.5" fill="#64748b">RAG · ссылки · правка</text>
+
+  <!-- Stage 4 -->
+  <g filter="url(#shadow)"><rect x="280" y="300" width="200" height="70" rx="12" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.6"/></g>
+  <text x="298" y="330" font-size="13.5" font-weight="700" fill="#334155">Этап 4 · Ключница</text>
+  <text x="298" y="350" font-size="10.5" fill="#64748b">секреты · статистика</text>
+
+  <!-- Stage 4.5 -->
+  <g filter="url(#shadow)"><rect x="510" y="300" width="240" height="70" rx="12" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.6"/></g>
+  <text x="528" y="330" font-size="13.5" font-weight="700" fill="#334155">Этап 4.5 · Секретарь</text>
+  <text x="528" y="350" font-size="10.5" fill="#64748b">почта · календарь · заметки</text>
+  <g font-size="10" fill="#64748b">
+    <rect x="528" y="358" width="150" height="18" rx="6" fill="#f9fafb" stroke="#e2e8f0"/>
+    <text x="603" y="370.5" text-anchor="middle">4.5.1 журнал дел</text>
+  </g>
+
+  <!-- Stage 5 -->
+  <g filter="url(#shadow)"><rect x="780" y="300" width="160" height="70" rx="12" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.6"/></g>
+  <text x="798" y="330" font-size="13.5" font-weight="700" fill="#334155">Этап 5 · Программы</text>
+  <text x="798" y="350" font-size="10.5" fill="#64748b">SolidWorks и др.</text>
+
+  <!-- Stage 6 -->
+  <g filter="url(#shadow)"><rect x="970" y="300" width="160" height="70" rx="12" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.6"/></g>
+  <text x="988" y="330" font-size="13.5" font-weight="700" fill="#334155">Этап 6 · Натив</text>
+  <text x="988" y="350" font-size="10.5" fill="#64748b">Android/iOS</text>
+
+  <!-- arrows row2 -->
+  <path d="M250,335 L276,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M480,335 L506,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M750,335 L776,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M940,335 L966,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- connector from row1 to row2 (3 -> 3.5) -->
+  <path d="M965,220 L965,250 C 965,270 200,270 140,290" fill="none" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+  <!-- note -->
+  <text x="30" y="430" font-size="11" font-style="italic" fill="#475569">Этапы идут по порядку; каждый даёт пользу сам по себе. Под-шаги (1.1, 2.9.1, 3.1, 4.5.1) — уточнения внутри этапа. Подробности — в разделах ниже.</text>
+
+  <!-- ================= STATUS SUMMARY ================= -->
+  <text x="30" y="474" font-size="13" font-weight="600" fill="#0f172a">Итог по статусам</text>
+  <g transform="translate(30, 492)">
+    <rect x="0" y="0" width="340" height="96" rx="10" fill="#e7f8ee" stroke="#9ed4b2" stroke-width="1.5"/>
+    <text x="16" y="26" font-size="13" font-weight="600" fill="#0e5927">Сделано</text>
+    <text x="16" y="48" font-size="11" fill="#166534">Этап 1 (1.1–1.3), Этап 2 (2.1–2.9, 2.11, 4 частично)</text>
+    <text x="16" y="66" font-size="11" fill="#166534">2.14, 2.6.2–2.6.7, 2.5, 2.5.2, 2.7.1–2.7.3, 2.8, 2.9</text>
+    <text x="16" y="84" font-size="11" fill="#166534">≈ всё ядро продукта уже в работе у владельца</text>
+  </g>
+  <g transform="translate(400, 492)">
+    <rect x="0" y="0" width="340" height="96" rx="10" fill="#fef8dd" stroke="#e3d27a" stroke-width="1.5"/>
+    <text x="16" y="26" font-size="13" font-weight="600" fill="#7a5900">В работе</text>
+    <text x="16" y="48" font-size="11" fill="#8a6c00">Этап 3 — настольный агент (WS-задачи,</text>
+    <text x="16" y="66" font-size="11" fill="#8a6c00">MCP, локальный голос, маршрутизация речи)</text>
+    <text x="16" y="84" font-size="11" fill="#8a6c00">кирпичи есть, идёт доводка</text>
+  </g>
+  <g transform="translate(770, 492)">
+    <rect x="0" y="0" width="360" height="96" rx="10" fill="#f1f5f9" stroke="#d5dce4" stroke-width="1.5"/>
+    <text x="16" y="26" font-size="13" font-weight="600" fill="#334155">Дальше / черновики</text>
+    <text x="16" y="48" font-size="11" fill="#64748b">3.5 документы · 4 ключница · 4.5 секретарь</text>
+    <text x="16" y="66" font-size="11" fill="#64748b">5 программы · 6 нативные приложения</text>
+    <text x="16" y="84" font-size="11" fill="#64748b">+ черновики: 2.9.1, 2.10, 2.12, 2.13, 3.1, 4.5.1</text>
+  </g>
+</svg>

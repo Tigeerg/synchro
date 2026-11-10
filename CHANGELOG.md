@@ -25,6 +25,9 @@
   экономика (выручка/затраты/прибыль по 20–40 клиентам, точка безубыточности), монетизационная
   лестница (слои 0→3) и продуктовая матрица (где сервер × готовность). Файлы —
   `docs/assets/business.{economics,ladder,matrix}.svg`; печать — `docs/pdf/business-model.pdf`.
+- **`roadmap.md` и `go-to-market.md` проиллюстрированы и собраны в PDF.** Карта этапов
+  (статусы + под-шаги, `assets/roadmap.stages.svg`) и «три лагеря рынка и где место Synchro»
+  (`assets/gtm.market.svg`); печать — `docs/pdf/roadmap.pdf`, `docs/pdf/go-to-market.pdf`.
 
 ## [0.66.2] - 2026-11-10
 

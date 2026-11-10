@@ -45,6 +45,8 @@
 
 - `pdf/product-overview.pdf` — витрина продукта [`product-overview.md`](product-overview.md).
 - `pdf/business-model.pdf` — бизнес-модель [`business-model.md`](business-model.md).
+- `pdf/roadmap.pdf` — план этапов [`roadmap.md`](roadmap.md).
+- `pdf/go-to-market.pdf` — рынок, конкуренты и позиционирование [`go-to-market.md`](go-to-market.md).
 
 ## Контракты шагов (`design/`)
 
