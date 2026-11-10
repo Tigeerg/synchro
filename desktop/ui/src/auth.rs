@@ -40,6 +40,9 @@ pub struct AgentConfig {
     pub device_key: String,
     pub device_id: String,
     pub name: String,
+    /// Capability ids this device advertises to the server on `hello`.
+    #[serde(default)]
+    pub capabilities: Vec<String>,
 }
 
 /// Non-secret session state persisted to `auth.json`.
@@ -99,6 +102,7 @@ pub fn save_session(dir: &Path, session: &Session, device_key: &str) -> Result<(
             device_key: device_key.to_string(),
             device_id: session.device_id.clone(),
             name: session.device_name.clone(),
+            capabilities: Vec::new(),
         },
     )
 }
@@ -140,6 +144,49 @@ pub fn write_agent_config(dir: &Path, cfg: &AgentConfig) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
     let path = dir.join(AGENT_CONFIG_FILE);
     write_0600(&path, &serde_json::to_vec_pretty(cfg)?)
+}
+
+/// Read the current agent config, or a blank one when absent/malformed. The
+/// returned value is a merge target for single-field updates.
+fn load_or_default_config(dir: &Path) -> AgentConfig {
+    read_agent_config(dir).unwrap_or(AgentConfig {
+        server_ws: String::new(),
+        device_key: String::new(),
+        device_id: String::new(),
+        name: String::new(),
+        capabilities: Vec::new(),
+    })
+}
+
+/// Read the config consumed by `synchro-agent` (None when not present yet).
+pub fn read_agent_config(dir: &Path) -> Option<AgentConfig> {
+    let path = dir.join(AGENT_CONFIG_FILE);
+    let bytes = std::fs::read(&path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Save a device connection key into the agent config, keeping every other
+/// field. The key is never logged by the caller.
+pub fn save_device_key(dir: &Path, key: &str) -> Result<()> {
+    let mut cfg = load_or_default_config(dir);
+    cfg.device_key = key.to_string();
+    write_agent_config(dir, &cfg)
+}
+
+/// Record a freshly-issued device identity (id + key) into the agent config.
+pub fn save_device_identity(dir: &Path, device_id: &str, key: &str) -> Result<()> {
+    let mut cfg = load_or_default_config(dir);
+    cfg.device_id = device_id.to_string();
+    cfg.device_key = key.to_string();
+    write_agent_config(dir, &cfg)
+}
+
+/// Persist the selected capability ids so the agent advertises them on `hello`.
+/// The list is already sanitised by the caller against the server catalog.
+pub fn save_capabilities(dir: &Path, capabilities: &[String]) -> Result<()> {
+    let mut cfg = load_or_default_config(dir);
+    cfg.capabilities = capabilities.to_vec();
+    write_agent_config(dir, &cfg)
 }
 
 /// Human-friendly machine name for the enrolled device.
@@ -216,6 +263,7 @@ mod tests {
             device_key: "sk_agent_test".into(),
             device_id: "uuid-1".into(),
             name: "Мой ПК".into(),
+            capabilities: vec![],
         };
         write_agent_config(&dir, &cfg).unwrap();
         let data = std::fs::read_to_string(dir.join("agent-config.json")).unwrap();
@@ -223,6 +271,47 @@ mod tests {
         assert_eq!(read["server_ws"], "wss://synchroai.ru/api/v1/agent/ws");
         assert_eq!(read["device_key"], "sk_agent_test");
         assert_eq!(read["device_id"], "uuid-1");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn capabilities_and_key_updates_preserve_other_fields() {
+        let dir = tmp_dir("updates");
+        let _ = std::fs::remove_dir_all(&dir);
+        let cfg = AgentConfig {
+            server_ws: "wss://s/api/v1/agent/ws".into(),
+            device_key: "old_key".into(),
+            device_id: "uuid-1".into(),
+            name: "ПК".into(),
+            capabilities: vec!["code.compile".into()],
+        };
+        write_agent_config(&dir, &cfg).unwrap();
+
+        save_device_key(&dir, "sk_agent_new").unwrap();
+        let c = read_agent_config(&dir).unwrap();
+        assert_eq!(c.device_key, "sk_agent_new");
+        assert_eq!(c.server_ws, "wss://s/api/v1/agent/ws");
+        assert_eq!(c.device_id, "uuid-1");
+
+        save_capabilities(&dir, &["speech.stt".into(), "speech.tts".into()]).unwrap();
+        let c = read_agent_config(&dir).unwrap();
+        assert_eq!(c.capabilities, vec!["speech.stt", "speech.tts"]);
+        assert_eq!(c.device_key, "sk_agent_new");
+        assert_eq!(c.server_ws, "wss://s/api/v1/agent/ws");
+
+        save_device_identity(&dir, "uuid-2", "another_key").unwrap();
+        let c = read_agent_config(&dir).unwrap();
+        assert_eq!(c.device_id, "uuid-2");
+        assert_eq!(c.device_key, "another_key");
+        assert_eq!(c.capabilities, vec!["speech.stt", "speech.tts"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_config_reads_as_none() {
+        let dir = tmp_dir("missing");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(read_agent_config(&dir).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

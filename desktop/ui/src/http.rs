@@ -22,6 +22,18 @@ pub struct Device {
     pub last_used_at: Option<String>,
 }
 
+/// A platform capability from the server catalog (`GET /capabilities`).
+/// Only the fields the UI shows are modelled; `executors`/`hint` are ignored.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Capability {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub available: bool,
+}
+
 /// Successful auth response with a pair of tokens.
 #[derive(Clone, Debug)]
 pub struct LoginResult {
@@ -154,6 +166,20 @@ impl Api {
         Ok(body.items)
     }
 
+    /// `GET /capabilities` — the platform capability catalog for this account.
+    pub fn list_capabilities(&self, access_token: &str) -> Result<Vec<Capability>, ApiError> {
+        let resp = Self::client()
+            .get(self.url("/capabilities"))
+            .bearer_auth(access_token)
+            .send()
+            .map_err(|e| ApiError::Other(format!("не удалось получить возможности: {e}")))?;
+        guard(resp.status())?;
+        let body: CapabilityList = resp
+            .json()
+            .map_err(|e| ApiError::Other(format!("неверный ответ сервера: {e}")))?;
+        Ok(body.items)
+    }
+
     /// `DELETE /devices/{id}` — revoke a device.
     pub fn revoke_device(&self, access_token: &str, id: &str) -> Result<(), ApiError> {
         let resp = Self::client()
@@ -186,6 +212,11 @@ struct DeviceCreated {
 #[derive(Deserialize)]
 struct DeviceList {
     items: Vec<Device>,
+}
+
+#[derive(Deserialize)]
+struct CapabilityList {
+    items: Vec<Capability>,
 }
 
 /// Turn an auth-shaped response into `LoginResult`, mapping 401/5xx cleanly.

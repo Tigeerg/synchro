@@ -15,6 +15,7 @@ from app.models.chat import (
 from app.models.oauth_account import UserOAuthAccount
 from app.models.project import Project
 from app.models.provider_profile import ProviderProfile
+from app.models.stt_task import SttTask
 from app.models.tool_run import ToolRun
 from app.models.tts_usage import TTSUsage
 from app.models.user import DeviceKey, RefreshSession, User
@@ -35,6 +36,7 @@ __all__ = [
     "Project",
     "ProviderProfile",
     "RefreshSession",
+    "SttTask",
     "Tag",
     "ToolRun",
     "TTSUsage",

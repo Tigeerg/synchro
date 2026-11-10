@@ -81,13 +81,14 @@ struct Args {
 
     /// Capability ids this device can execute (advertised to the server on
     /// `hello`). The agent can run build/shell tasks, so it declares
-    /// `code.compile` by default.
+    /// `code.compile` by default. When omitted, the ids are taken from
+    /// `agent-config.json` (written by `synchro-desktop`), falling back to
+    /// `code.compile`.
     #[arg(
         long = "capability",
         env = "SYNCHRO_AGENT_CAPABILITIES",
         value_delimiter = ',',
-        action = clap::ArgAction::Append,
-        default_value = "code.compile"
+        action = clap::ArgAction::Append
     )]
     capabilities: Vec<String>,
 
@@ -298,19 +299,26 @@ fn state_dir() -> PathBuf {
 struct AgentFileConfig {
     server_ws: String,
     device_key: String,
+    #[serde(default)]
+    capabilities: Vec<String>,
 }
 
 /// Prefer `--server`/`--device-key` (or env vars), falling back to the config
-/// file. Exits with a clear message when neither is available.
+/// file. Capabilities also fall back to the config (then `code.compile`).
+/// Exits with a clear message when neither server nor key is available.
 fn resolve_endpoint(mut args: Args, state_dir: &Path) -> Args {
-    if args.server.is_none() || args.device_key.is_none() {
-        let file_cfg = read_agent_config(state_dir);
-        if args.server.is_none() {
-            args.server = file_cfg.as_ref().map(|c| c.server_ws.clone());
-        }
-        if args.device_key.is_none() {
-            args.device_key = file_cfg.as_ref().map(|c| c.device_key.clone());
-        }
+    let file_cfg = read_agent_config(state_dir);
+    if args.server.is_none() {
+        args.server = file_cfg.as_ref().map(|c| c.server_ws.clone());
+    }
+    if args.device_key.is_none() {
+        args.device_key = file_cfg.as_ref().map(|c| c.device_key.clone());
+    }
+    if args.capabilities.is_empty() {
+        let from_config = file_cfg
+            .as_ref()
+            .and_then(|c| (!c.capabilities.is_empty()).then(|| c.capabilities.clone()));
+        args.capabilities = from_config.unwrap_or_else(|| vec!["code.compile".to_string()]);
     }
     if args.server.is_none() || args.device_key.is_none() {
         eprintln!(
@@ -925,6 +933,60 @@ mod tests {
         let a = epoch_secs();
         let b = epoch_secs();
         assert!(b >= a);
+    }
+
+    #[test]
+    fn capabilities_fall_back_to_config_file() {
+        let dir =
+            std::env::temp_dir().join(format!("synchro-agent-caps-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("agent-config.json"),
+            json!({
+                "server_ws": "ws://s/api/v1/agent/ws",
+                "device_key": "sk_test",
+                "capabilities": ["speech.stt", "speech.tts", "code.compile"],
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let args = Args::parse_from([
+            "synchro-agent",
+            "--server",
+            "ws://cli/api/v1/agent/ws",
+            "--device-key",
+            "sk_cli",
+        ]);
+        let resolved = resolve_endpoint(args, &dir);
+        assert_eq!(
+            resolved.capabilities,
+            vec!["speech.stt", "speech.tts", "code.compile"]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn capabilities_default_to_code_compile_without_config() {
+        let dir =
+            std::env::temp_dir().join(format!("synchro-agent-nocaps-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("agent-config.json"),
+            json!({
+                "server_ws": "ws://s/api/v1/agent/ws",
+                "device_key": "sk_test",
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let args = Args::parse_from(["synchro-agent", "--server", "ws://s", "--device-key", "k"]);
+        let resolved = resolve_endpoint(args, &dir);
+        assert_eq!(resolved.capabilities, vec!["code.compile"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

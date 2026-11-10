@@ -2,12 +2,20 @@
 // (frontend/src/index.css): bg #05080b, surface #0b1118, line #2c3138,
 // content #e2e8f0, muted #94a3b8, accent #22d3ee, mint #34d399, danger #f87171.
 
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 
 export struct DeviceRecord {
     id: string,
     name: string,
     meta: string,
+}
+
+export struct CapabilityRecord {
+    id: string,
+    name: string,
+    description: string,
+    available: bool,
+    checked: bool,
 }
 
 component ActionButton inherits Rectangle {
@@ -144,10 +152,70 @@ component DeviceRow inherits Rectangle {
     }
 }
 
+component CapabilityRow inherits Rectangle {
+    in property <string> cap-name: "";
+    in property <string> cap-desc: "";
+    in property <bool> cap-available: true;
+    in-out property <bool> checked: false;
+    callback toggled(checked: bool);
+    height: 52px;
+    border-radius: 8px;
+    background: #0f1720;
+    border-width: 1px;
+    border-color: #2c3138;
+
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        x: 12px;
+        y: (root.height - 18px) / 2;
+        border-radius: 4px;
+        background: root.checked ? #22d3ee : #0f1720;
+        border-width: 1px;
+        border-color: root.checked ? #22d3ee : #2c3138;
+        if root.checked : Text {
+            text: "✓";
+            width: 18px;
+            height: 18px;
+            color: #05080b;
+            font-size: 12px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    VerticalLayout {
+        x: 42px;
+        y: 7px;
+        width: root.width - 54px;
+        height: 38px;
+        spacing: 2px;
+        Text {
+            text: root.cap-name;
+            color: root.cap-available ? #e2e8f0 : #64748b;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        Text {
+            text: root.cap-desc;
+            color: #94a3b8;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+    TouchArea {
+        enabled: root.cap-available;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Synchro";
     width: 680px;
-    height: 620px;
+    height: 760px;
 
     // --- auth / view control ---
     in-out property <bool> authenticated: false;
@@ -163,6 +231,16 @@ export component AppWindow inherits Window {
     callback launch-agent();
     callback revoke-device(idx: int);
     callback stop-requested();
+
+    // --- device settings ---
+    in-out property <string> device-key-input: "";
+    in-out property <[CapabilityRecord]> capabilities: [];
+    in-out property <string> capabilities-text: "";
+    in-out property <string> device-msg: "";
+    callback connect-device(key: string);
+    callback issue-key();
+    callback refresh-capabilities();
+    callback toggle-capability(idx: int, checked: bool);
 
     // --- live status (main view) ---
     in-out property <string> status: "Не подключено";
@@ -244,7 +322,8 @@ export component AppWindow inherits Window {
                 }
             }
 
-            if root.authenticated : VerticalLayout {
+            if root.authenticated : ScrollView {
+                VerticalLayout {
                 spacing: 14px;
 
                 // Status card
@@ -350,6 +429,103 @@ export component AppWindow inherits Window {
                     }
                 }
 
+                // Device settings: connection key + capability picker.
+                HorizontalLayout {
+                    spacing: 8px;
+                    Label {
+                        text: "Настройки устройства";
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    ActionButton {
+                        label: "Обновить каталог";
+                        fill: #111a23;
+                        ink: #e2e8f0;
+                        width: 150px;
+                        height: 30px;
+                        clicked => {
+                            root.refresh-capabilities();
+                        }
+                    }
+                }
+                Rectangle {
+                    border-radius: 12px;
+                    background: #0b1118;
+                    border-width: 1px;
+                    border-color: #2c3138;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+                        Label { text: "Ключ подключения"; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Field {
+                                value <=> root.device-key-input;
+                                placeholder: "sk_agent_...";
+                                horizontal-stretch: 1;
+                            }
+                            ActionButton {
+                                label: "Подключить";
+                                width: 130px;
+                                height: 42px;
+                                clicked => {
+                                    root.connect-device(root.device-key-input);
+                                }
+                            }
+                        }
+                        Text {
+                            text: "Вставьте ключ устройства либо выпустите новый — он сохранится локально и агент применит его при запуске.";
+                            color: #64748b;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            ActionButton {
+                                label: "Выпустить новый ключ";
+                                fill: #111a23;
+                                ink: #e2e8f0;
+                                height: 34px;
+                                clicked => {
+                                    root.issue-key();
+                                }
+                            }
+                            Text {
+                                text: root.device-msg;
+                                color: #34d399;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                        Label { text: "Функции этого ПК"; }
+                        Rectangle {
+                            height: 168px;
+                            border-radius: 10px;
+                            background: #0f1720;
+                            border-width: 1px;
+                            border-color: #2c3138;
+                            ListView {
+                                for c[idx] in root.capabilities : CapabilityRow {
+                                    cap-name: c.name;
+                                    cap-desc: c.description;
+                                    cap-available: c.available;
+                                    checked: c.checked;
+                                    toggled(cb) => {
+                                        root.toggle-capability(idx, cb);
+                                    }
+                                }
+                            }
+                        }
+                        Text {
+                            text: root.capabilities-text;
+                            color: #94a3b8;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
                 HorizontalLayout {
                     spacing: 10px;
                     ActionButton {
@@ -370,6 +546,7 @@ export component AppWindow inherits Window {
                             root.stop-requested();
                         }
                     }
+                }
                 }
             }
         }

@@ -17,6 +17,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod auth;
+mod caps;
 mod http;
 
 use std::path::{Path, PathBuf};
@@ -28,7 +29,7 @@ use slint::ComponentHandle;
 use synchro_ipc::client::IpcClient;
 
 use auth::Session;
-use http::{Api, ApiError, Device};
+use http::{Api, ApiError, Capability, Device};
 
 slint::include_modules!();
 
@@ -45,6 +46,10 @@ fn main() -> Result<(), slint::PlatformError> {
     // Shared, mutably-accessible session state (tokens, server, device).
     let session: Arc<Mutex<Option<Session>>> = Arc::new(Mutex::new(None));
 
+    // The capability catalog from the server, and the user's current selection.
+    let caps_catalog: Arc<Mutex<Vec<Capability>>> = Arc::new(Mutex::new(Vec::new()));
+    let caps_selection: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+
     // The connect/read cycle is blocking and short; guard it against overlap.
     let client: Arc<Mutex<Option<IpcClient>>> = Arc::new(Mutex::new(None));
 
@@ -56,6 +61,9 @@ fn main() -> Result<(), slint::PlatformError> {
         match refresh_devices_blocking(&session) {
             Ok(devices) => set_devices(&ui, &devices),
             Err(LoggedOut::Msg(msg)) => return_to_login(&ui, &session, &msg),
+        }
+        if let Ok(()) = refresh_capabilities_blocking(&session, &caps_catalog, &caps_selection) {
+            apply_capabilities(&ui, &caps_catalog, &caps_selection);
         }
         spawn_agent();
     }
@@ -122,6 +130,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // --- login ---
     let weak = ui.as_weak();
     let session_login = Arc::clone(&session);
+    let caps_catalog_login = Arc::clone(&caps_catalog);
+    let caps_selection_login = Arc::clone(&caps_selection);
     ui.on_login_requested(move |server, email, password| {
         let Some(ui) = weak.upgrade() else {
             return;
@@ -135,6 +145,8 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_login_error("".into());
         let weak = weak.clone();
         let session = Arc::clone(&session_login);
+        let caps_catalog = Arc::clone(&caps_catalog_login);
+        let caps_selection = Arc::clone(&caps_selection_login);
         std::thread::spawn(move || {
             let result = do_login(&server, email.as_str(), password.as_str(), &state_dir());
             let _ = slint::invoke_from_event_loop(move || {
@@ -150,6 +162,11 @@ fn main() -> Result<(), slint::PlatformError> {
                         match refresh_devices_blocking(&session) {
                             Ok(devices) => set_devices(&ui, &devices),
                             Err(LoggedOut::Msg(_msg)) => {}
+                        }
+                        if let Ok(()) =
+                            refresh_capabilities_blocking(&session, &caps_catalog, &caps_selection)
+                        {
+                            apply_capabilities(&ui, &caps_catalog, &caps_selection);
                         }
                         spawn_agent();
                     }
@@ -245,6 +262,145 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             }
         });
+    });
+
+    // --- device settings: paste a connection key ---
+    let weak = ui.as_weak();
+    ui.on_connect_device(move |key| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let key = key.trim().to_string();
+        if key.is_empty() {
+            ui.set_device_msg("Введите или вставьте ключ устройства".into());
+            return;
+        }
+        let weak = weak.clone();
+        std::thread::spawn(move || {
+            let result = auth::save_device_key(&state_dir(), &key);
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                match result {
+                    Ok(()) => ui
+                        .set_device_msg("Ключ сохранён. Запустите или перезапустите агент.".into()),
+                    Err(error) => {
+                        ui.set_device_msg(format!("Не удалось сохранить ключ: {error}").into())
+                    }
+                }
+            });
+        });
+    });
+
+    // --- device settings: issue a fresh device key via the API ---
+    let weak = ui.as_weak();
+    let session_issue = Arc::clone(&session);
+    ui.on_issue_key(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        ui.set_device_msg("Выпускаю новый ключ…".into());
+        let weak = weak.clone();
+        let session = Arc::clone(&session_issue);
+        std::thread::spawn(move || {
+            let result = with_valid_access(&session, |api, token| {
+                let name = auth::hostname();
+                api.enroll_device(token, &name)
+            });
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                match result {
+                    Ok((device, key)) => {
+                        if auth::save_device_identity(&state_dir(), &device.id, &key).is_ok() {
+                            if let Some(sess) = session.lock().unwrap().as_mut() {
+                                sess.device_id = device.id.clone();
+                            }
+                            ui.set_device_msg(
+                                format!("Ключ для «{}» выпущен и сохранён.", device.name).into(),
+                            );
+                            match refresh_devices_blocking(&session) {
+                                Ok(devices) => set_devices(&ui, &devices),
+                                Err(LoggedOut::Msg(msg)) => {
+                                    return_to_login(&ui, &session, &msg);
+                                }
+                            }
+                        } else {
+                            ui.set_device_msg(
+                                "Ключ выпущен, но не удалось сохранить настройки".into(),
+                            );
+                        }
+                    }
+                    Err(LoggedOut::Msg(msg)) => {
+                        ui.set_device_msg(msg.into());
+                    }
+                }
+            });
+        });
+    });
+
+    // --- device settings: reload the capability catalog ---
+    let weak = ui.as_weak();
+    let session_caps = Arc::clone(&session);
+    let caps_catalog_refresh = Arc::clone(&caps_catalog);
+    let caps_selection_refresh = Arc::clone(&caps_selection);
+    ui.on_refresh_capabilities(move || {
+        let weak = weak.clone();
+        let session = Arc::clone(&session_caps);
+        let catalog = Arc::clone(&caps_catalog_refresh);
+        let selection = Arc::clone(&caps_selection_refresh);
+        std::thread::spawn(move || {
+            let result = refresh_capabilities_blocking(&session, &catalog, &selection);
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                match result {
+                    Ok(()) => {
+                        apply_capabilities(&ui, &catalog, &selection);
+                        ui.set_device_msg("Каталог возможностей обновлён".into());
+                    }
+                    Err(LoggedOut::Msg(msg)) => return_to_login(&ui, &session, &msg),
+                }
+            });
+        });
+    });
+
+    // --- device settings: toggle a capability checkbox (UI thread) ---
+    let weak = ui.as_weak();
+    let caps_catalog_toggle = Arc::clone(&caps_catalog);
+    let caps_selection_toggle = Arc::clone(&caps_selection);
+    ui.on_toggle_capability(move |idx, checked| {
+        let idx = usize::try_from(idx).ok();
+        let catalog = caps_catalog_toggle.lock().unwrap();
+        let target = idx.and_then(|i| catalog.get(i)).cloned();
+        drop(catalog);
+        if let Some(cap) = target {
+            if !cap.available {
+                if let Some(ui) = weak.upgrade() {
+                    apply_capabilities(&ui, &caps_catalog_toggle, &caps_selection_toggle);
+                }
+                return;
+            }
+            let mut selection = caps_selection_toggle.lock().unwrap();
+            if checked {
+                if !selection.contains(&cap.id) {
+                    selection.push(cap.id.clone());
+                }
+            } else {
+                selection.retain(|s| s != &cap.id);
+            }
+            let sanitized =
+                caps::sanitize_selection(&caps_catalog_toggle.lock().unwrap(), &selection);
+            *selection = sanitized.clone();
+            drop(selection);
+            let _ = auth::save_capabilities(&state_dir(), &sanitized);
+            if let Some(ui) = weak.upgrade() {
+                apply_capabilities(&ui, &caps_catalog_toggle, &caps_selection_toggle);
+            }
+        }
     });
 
     // --- launch agent ---
@@ -362,6 +518,55 @@ fn refresh_devices_blocking(
     session: &Arc<Mutex<Option<Session>>>,
 ) -> Result<Vec<Device>, LoggedOut> {
     with_valid_access(session, |api, token| api.list_devices(token))
+}
+
+/// Fetch the capability catalog and settle the selection: reuse the value
+/// already stored in the agent config when present, otherwise pick the
+/// sensible defaults; sanitise against availability and persist the result so
+/// the agent advertises exactly these ids on `hello`.
+fn refresh_capabilities_blocking(
+    session: &Arc<Mutex<Option<Session>>>,
+    catalog: &Arc<Mutex<Vec<Capability>>>,
+    selection: &Arc<Mutex<Vec<String>>>,
+) -> Result<(), LoggedOut> {
+    let caps = with_valid_access(session, |api, token| api.list_capabilities(token))?;
+    let stored = auth::read_agent_config(&state_dir()).and_then(|c| {
+        if c.capabilities.is_empty() {
+            None
+        } else {
+            Some(c.capabilities)
+        }
+    });
+    let base = stored.unwrap_or_else(|| caps::default_selection(&caps));
+    let sanitized = caps::sanitize_selection(&caps, &base);
+    // Non-fatal if the file write fails; the in-memory selection still applies.
+    let _ = auth::save_capabilities(&state_dir(), &sanitized);
+    *catalog.lock().unwrap() = caps;
+    *selection.lock().unwrap() = sanitized;
+    Ok(())
+}
+
+/// Reflect the catalog and current selection into the Slint capability model
+/// and its status line.
+fn apply_capabilities(
+    ui: &AppWindow,
+    catalog: &Arc<Mutex<Vec<Capability>>>,
+    selection: &Arc<Mutex<Vec<String>>>,
+) {
+    let catalog = catalog.lock().unwrap();
+    let selection = selection.lock().unwrap();
+    let records: Vec<CapabilityRecord> = catalog
+        .iter()
+        .map(|cap| CapabilityRecord {
+            id: cap.id.clone().into(),
+            name: cap.name.clone().into(),
+            description: cap.description.clone().into(),
+            available: cap.available,
+            checked: cap.available && selection.iter().any(|id| id == &cap.id),
+        })
+        .collect();
+    ui.set_capabilities(std::rc::Rc::new(slint::VecModel::from(records)).into());
+    ui.set_capabilities_text(caps::describe_selection(&selection).into());
 }
 
 /// Populate the Slint device model from server records.

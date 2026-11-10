@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.64.0"
+    version: str = "0.65.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -202,6 +202,12 @@ class Settings(BaseSettings):
     stt_enabled: bool = True
     stt_sample_rate: int = 16000
     stt_max_bytes: int = 1_000_000  # Yandex short-audio limit ~1 MB / 30 s
+    # Async long-recording STT (Step 3.1). Uploads larger than
+    # stt_tasks_max_bytes are rejected as `failed` tasks (memory bound), and
+    # stt_tasks_max_concurrent caps how many long recognitions may run in the
+    # background simultaneously so several of them cannot overwhelm the server.
+    stt_tasks_max_bytes: int = 50_000_000  # 50 MB total upload
+    stt_tasks_max_concurrent: int = 2
     yandex_stt_lang: str = "ru-RU"
     yandex_stt_endpoint: str = "https://stt.api.cloud.yandex.net/speech/v1/stt:recognize"
     # Yandex SpeechKit API v1 price, RUB per 1M characters (incl. VAT). Used only
