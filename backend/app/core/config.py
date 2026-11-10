@@ -60,7 +60,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.67.0"
+    version: str = "0.68.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -142,6 +142,21 @@ class Settings(BaseSettings):
     memory_summarize_after: int = 8
     memory_auto_summary: bool = True
     max_message_chars: int = 100_000
+
+    # Context compaction (Step 2.7.4, OpenCode-style). When a standard chat's
+    # estimated context fills the model window, older messages are folded into a
+    # structured summary (kept in `conversation.summary`) instead of lossy fall-off,
+    # so long chats neither fail with "too long" nor silently lose history.
+    compaction_auto: bool = True
+    # Recent messages kept verbatim next to the summary (token-units).
+    compaction_keep_tokens: int = 15000
+    # Fraction of the model window kept free as a buffer; not below the absolute
+    # floor, to reserve room for the reply and avoid expensive "too long" retries.
+    context_buffer_ratio: float = 0.15
+    context_buffer_min_tokens: int = 16000
+    # Optional cheaper model for the compaction summarizer; the chat's own model
+    # is used when unset or not resolvable.
+    compaction_model: str | None = None
 
     # Total per-request character budget for extracted text of attached project
     # files injected into the system context (Step 2.7.2). Exceeding it truncates

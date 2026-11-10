@@ -28,6 +28,7 @@ from app.services.ai.base import (
     ToolSpec,
 )
 from app.services.branches import build_branch_context
+from app.services.context_compaction import compact_conversation, is_context_length_error
 from app.services.conversations import validate_model
 from app.services.errors import PayloadTooLargeError
 from app.services.memory import build_context
@@ -328,6 +329,7 @@ async def stream_reply(
     user: User | None = None,
     branch: ConversationBranch | None = None,
     settings: Settings | None = None,
+    database: Any = None,
 ) -> AsyncIterator[ChatEvent]:
     meta_data: dict[str, Any] = {
         "conversation_id": prepared.conversation_id,
@@ -353,6 +355,10 @@ async def stream_reply(
     truncated_retries = 0
     last_finish: str | None = None
     reasoning_emitted = False
+    # Context-length "too long" recovery (Step 2.7.4): compacts once and replays
+    # only when the provider rejects the request before any content was emitted.
+    context_retried = False
+    content_started = False
 
     for round_number in range(MAX_TOOL_ROUNDS):
         round_pieces: list[str] = []
@@ -368,17 +374,57 @@ async def stream_reply(
                     round_model = chunk.model
                 if chunk.reasoning:
                     reasoning_emitted = True
+                    content_started = True
                     yield ChatEvent(kind="reasoning", data={"text": chunk.reasoning})
                 if chunk.finish_reason:
                     last_finish = chunk.finish_reason
                 if chunk.text:
                     round_pieces.append(chunk.text)
+                    content_started = True
                     yield ChatEvent(kind="delta", data={"text": chunk.text})
                 round_input = max(round_input, chunk.input_tokens)
                 round_output = max(round_output, chunk.output_tokens)
                 round_cost = max(round_cost, chunk.cost_rub)
                 round_calls.extend(chunk.tool_calls)
         except ProviderError as exc:
+            # Context-length recovery (Step 2.7.4): only before any content started,
+            # only once per stream, and only when the failure means "too long".
+            # Branch turns are skipped: rebuilding via memory.build_context uses the
+            # main thread only and would drop the branch's own context/question.
+            if (
+                branch is None
+                and not context_retried
+                and not content_started
+                and database is not None
+                and settings is not None
+                and settings.compaction_auto
+                and is_context_length_error(str(exc))
+            ):
+                context_retried = True
+                try:
+                    compacted = await compact_conversation(
+                        database, provider, settings, conversation.id, force=True
+                    )
+                except Exception:
+                    compacted = False
+                    logger.exception(
+                        "too-long recovery: compaction failed conversation=%s",
+                        conversation.id,
+                    )
+                if compacted:
+                    await session.refresh(conversation)
+                    try:
+                        messages = await _rebuild_chat_context(session, conversation, settings)
+                        logger.warning(
+                            "context too long; compacted and retrying once conversation=%s",
+                            conversation.id,
+                        )
+                        continue
+                    except Exception:
+                        logger.exception(
+                            "too-long recovery: context rebuild failed conversation=%s",
+                            conversation.id,
+                        )
             logger.warning("provider failed for conversation %s: %s", conversation.id, exc)
             yield ChatEvent(
                 kind="error",
@@ -603,6 +649,27 @@ def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:
         )
         for skill in skills
     )
+
+
+async def _rebuild_chat_context(
+    session: AsyncSession,
+    conversation: Conversation,
+    settings: Settings,
+) -> list[ProviderMessage]:
+    """Rebuild the request context after compaction for the one-shot "too long" retry.
+
+    Main-thread chats only: mirrors the tail of ``prepare_chat`` so the retried
+    request carries the freshly compacted summary instead of the stale context.
+    Branch turns never reach this path (see the recovery guard above).
+    """
+    context = await build_context(session, conversation, settings)
+    attachments_context = await build_attachments_context(session, conversation, settings)
+    if attachments_context:
+        context.append(ProviderMessage(role="system", content=attachments_context))
+    rules_context = await build_project_rules_context(session, conversation, settings)
+    if rules_context:
+        context.append(ProviderMessage(role="system", content=rules_context))
+    return context
 
 
 def _provider_stream(

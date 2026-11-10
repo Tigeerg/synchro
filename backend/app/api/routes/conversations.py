@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from typing import Annotated
 
@@ -11,6 +12,7 @@ from starlette.background import BackgroundTask
 
 from app.api.deps import get_app_settings, get_current_user, get_provider, get_session
 from app.core.config import Settings
+from app.models.chat import CONVERSATION_MODE_FLOW
 from app.models.user import User
 from app.schemas.chat import (
     ChatRequest,
@@ -25,6 +27,7 @@ from app.schemas.chat import (
 )
 from app.services.ai.base import ChatProvider
 from app.services.chat import prepare_chat, stream_reply
+from app.services.context_compaction import compact_conversation, should_compact
 from app.services.context_window import estimate_conversation_context
 from app.services.conversations import (
     _reload_conversation,
@@ -44,6 +47,9 @@ from app.services.memory import force_summarize
 from app.services.messages import list_messages
 from app.services.provider_resolution import resolve_conversation_provider
 from app.services.usage import conversation_usage
+
+logger = logging.getLogger(__name__)
+
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -234,6 +240,25 @@ async def stream_message(
 ) -> StreamingResponse:
     conversation = await get_owned_conversation(session, user, conversation_id)
     resolved = await resolve_conversation_provider(session, settings, conversation, provider)
+    # Step 2.7.4: compact before building the request when the standard chat's
+    # estimated context is close to the model window (best effort). Flow chats and
+    # branches own their own history handling and are skipped here.
+    if settings.compaction_auto and conversation.mode != CONVERSATION_MODE_FLOW:
+        try:
+            estimate = await estimate_conversation_context(session, conversation, settings)
+            if should_compact(estimate.used_tokens, estimate.limit_tokens, settings):
+                compacted = await compact_conversation(
+                    request.app.state.db, resolved.provider, settings, conversation.id
+                )
+                if compacted:
+                    # compact_conversation wrote summary/summary_through_sequence in a
+                    # SEPARATE session and committed; with expire_on_commit=False the
+                    # request session still holds the stale instance. Force a fresh
+                    # read (populate_existing=True) so this same request's
+                    # prepare_chat/build_context use the new summary.
+                    conversation = await _reload_conversation(session, conversation_id)
+        except Exception:
+            logger.exception("auto compaction failed for conversation %s", conversation_id)
     prepared = await prepare_chat(
         session,
         settings,
@@ -245,7 +270,13 @@ async def stream_message(
 
     async def event_stream():
         async for event in stream_reply(
-            session, resolved.provider, conversation, prepared, user, settings=settings
+            session,
+            resolved.provider,
+            conversation,
+            prepared,
+            user,
+            settings=settings,
+            database=request.app.state.db,
         ):
             if await request.is_disconnected():
                 break
