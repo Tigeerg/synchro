@@ -44,6 +44,18 @@ fn main() -> Result<(), slint::PlatformError> {
     let dir = state_dir();
     let _ = std::fs::create_dir_all(&dir);
 
+    // Back the Ctrl+V paste shortcut that every text field handles in its
+    // FocusScope capture phase: read the system clipboard via arboard (the same
+    // mechanism the visible "Вставить" button uses). Returns "" when there is
+    // nothing to paste.
+    ClipboardText::get(&ui).on_read_clipboard(|| -> slint::SharedString {
+        let mut clipboard = match arboard::Clipboard::new() {
+            Ok(c) => c,
+            Err(_) => return "".into(),
+        };
+        clipboard.get_text().unwrap_or_default().into()
+    });
+
     // Voice state: pre-fill "installed" when a saved config already points at
     // existing local binaries (so the button is hidden once set up).
     apply_voice_state(&ui, &dir);

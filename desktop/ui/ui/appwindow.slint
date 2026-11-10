@@ -12,6 +12,13 @@ export struct CapabilityRecord {
     checked: bool,
 }
 
+// Backed from Rust: returns the current system clipboard text, or "" when the
+// clipboard is empty or cannot be read. Used by the Ctrl+V handling that the
+// FocusScope capture-phase installs on every text field.
+export global ClipboardText {
+    callback read-clipboard() -> string;
+}
+
 component ActionButton inherits Rectangle {
     in property <string> label: "";
     in property <bool> is-enabled: true;
@@ -50,15 +57,37 @@ component Field inherits Rectangle {
     border-width: 1px;
     border-color: #2c3138;
 
-    TextInput {
-        x: 12px;
-        width: parent.width - 24px;
+    // The built-in Slint TextInput consumes Ctrl+V internally (via the platform
+    // clipboard) and accepts the event, so a plain key-pressed handler never
+    // sees it. We therefore wrap the input in a FocusScope whose capture phase
+    // runs *before* the focused TextInput: intercept Control+V (and
+    // Control+Shift+V), read the system clipboard through the ClipboardText
+    // global (arboard) and append it. Returning `reject` for every other key
+    // lets normal typing reach the TextInput unchanged.
+    FocusScope {
+        width: parent.width;
         height: parent.height;
-        color: #e2e8f0;
-        font-size: 14px;
-        single-line: true;
-        vertical-alignment: center;
-        text <=> root.value;
+        capture-key-pressed(event) => {
+            if (event.modifiers.control && !event.modifiers.alt
+                && (event.text == "v" || event.text == "V")) {
+                let pasted = ClipboardText.read-clipboard();
+                if (pasted != "") {
+                    root.value = root.value + pasted;
+                }
+                accept;
+            }
+            reject;
+        }
+        TextInput {
+            x: 12px;
+            width: parent.width - 24px;
+            height: parent.height;
+            color: #e2e8f0;
+            font-size: 14px;
+            single-line: true;
+            vertical-alignment: center;
+            text <=> root.value;
+        }
     }
     if root.value == "": Text {
         x: 12px;
@@ -79,16 +108,31 @@ component PasswordField inherits Rectangle {
     border-width: 1px;
     border-color: #2c3138;
 
-    TextInput {
-        x: 12px;
-        width: parent.width - 24px;
+    FocusScope {
+        width: parent.width;
         height: parent.height;
-        color: #e2e8f0;
-        font-size: 14px;
-        single-line: true;
-        vertical-alignment: center;
-        input-type: password;
-        text <=> root.value;
+        capture-key-pressed(event) => {
+            if (event.modifiers.control && !event.modifiers.alt
+                && (event.text == "v" || event.text == "V")) {
+                let pasted = ClipboardText.read-clipboard();
+                if (pasted != "") {
+                    root.value = root.value + pasted;
+                }
+                accept;
+            }
+            reject;
+        }
+        TextInput {
+            x: 12px;
+            width: parent.width - 24px;
+            height: parent.height;
+            color: #e2e8f0;
+            font-size: 14px;
+            single-line: true;
+            vertical-alignment: center;
+            input-type: password;
+            text <=> root.value;
+        }
     }
     if root.value == "": Text {
         x: 12px;

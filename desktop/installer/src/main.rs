@@ -4,12 +4,19 @@
 //!
 //! 1. resolves `%LOCALAPPDATA%\Synchro` (the shared `state_dir`),
 //! 2. writes `synchro-desktop.exe`, `synchro-agent.exe` and `synchro-mcp.exe`
-//!    there (from a bundled payload when built by the packaging script, or
-//!    from sibling files for a plain dev copy),
+//!    there, only when a file is missing or its bytes changed (from a bundled
+//!    payload when built by the packaging script, or from sibling files for a
+//!    plain dev copy) — so a re-run is fast and does not stop a running app
+//!    just to rewrite identical binaries,
 //! 3. seeds a default `agent-config.json` if none exists yet (never clobbers an
 //!    already-logged-in config),
-//! 4. creates a Desktop shortcut to `synchro-desktop.exe`,
+//! 4. (re)creates a Desktop **and** a Start Menu shortcut to
+//!    `synchro-desktop.exe` in `%LOCALAPPDATA%\Synchro`,
 //! 5. launches `synchro-desktop.exe`.
+//!
+//! Every subprocess (`taskkill`, `wscript`) is spawned with `CREATE_NO_WINDOW`
+//! so no console window flashes. Shortcuts always point at the installed
+//! `synchro-desktop.exe`, never at this installer.
 //!
 //! Failures are shown in a friendly message box instead of a crash (no console
 //! window, since the crate is `windows_subsystem`).
@@ -60,27 +67,41 @@ fn run() -> Result<(), String> {
     std::fs::create_dir_all(&state)
         .map_err(|e| format!("не удалось создать папку приложения: {e}"))?;
 
-    // A running Synchro app keeps its own exe locked (ERROR_SHARING_VIOLATION),
-    // so a re-install/upgrade must stop it before overwriting the binaries.
-    #[cfg(windows)]
-    stop_running_processes();
-
     let payload = payload()?;
-    for (bytes, name) in payload {
-        write_with_retry(&state, &name, &bytes)?;
+
+    // Only touch the files that are actually missing or have changed bytes.
+    // Skipping identical binaries keeps an idempotent re-run fast and, more
+    // importantly, means we never stop a running Synchro (killing the app) just
+    // to rewrite byte-for-byte the same executables back.
+    let to_rewrite: Vec<(Vec<u8>, String)> = payload
+        .into_iter()
+        .filter(|(bytes, name)| needs_rewrite(&state, name, bytes))
+        .collect();
+
+    if !to_rewrite.is_empty() {
+        // A running Synchro app keeps its own exe locked (ERROR_SHARING_VIOLATION),
+        // so a re-install/upgrade must stop it before overwriting the binaries.
+        #[cfg(windows)]
+        stop_running_processes();
+
+        for (bytes, name) in &to_rewrite {
+            write_with_retry(&state, name, bytes)?;
+        }
     }
 
     seed_default_config(&state);
 
     #[cfg(windows)]
-    create_desktop_shortcut(&state)?;
+    create_shortcuts(&state)?;
 
     launch_desktop(&state);
 
-    // The success box is silent under `SYNCHRO_INSTALLER_NO_PROMPT` (used by
-    // automated install tests). A real user sees the confirmation.
+    // A real install/upgrade (at least one file was actually written) confirms
+    // to the user with a message box. Idempotent re-runs that had nothing to
+    // write skip the box, so relaunching feels instant. The success box stays
+    // silent under `SYNCHRO_INSTALLER_NO_PROMPT` (automated install tests).
     #[cfg(windows)]
-    if std::env::var_os("SYNCHRO_INSTALLER_NO_PROMPT").is_none() {
+    if !to_rewrite.is_empty() && std::env::var_os("SYNCHRO_INSTALLER_NO_PROMPT").is_none() {
         show_message_box(
             "Готово. Установка завершена, Synchro запускается.",
             "Synchro — установка",
@@ -90,18 +111,34 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
+/// True when the destination either does not exist or its bytes differ from the
+/// payload, i.e. the file genuinely needs (re)writing.
+fn needs_rewrite(state: &Path, name: &str, bytes: &[u8]) -> bool {
+    match std::fs::read(state.join(name)) {
+        Ok(existing) => existing.as_slice() != bytes,
+        Err(_) => true,
+    }
+}
+
 /// Best-effort stop of any running Synchro components so their exe files are
 /// not locked during overwrite. `taskkill /F /IM` never touches this installer
 /// itself (we only target the three app names), and "process not found" is
 /// ignored — a clean install should work whether or not the app is running.
+///
+/// Each `taskkill` is spawned with `CREATE_NO_WINDOW` (0x0800_0000) so that no
+/// console window flashes next to the GUI installer.
 #[cfg(windows)]
 fn stop_running_processes() {
+    use std::os::windows::process::CommandExt;
     for name in [
         "synchro-desktop.exe",
         "synchro-agent.exe",
         "synchro-mcp.exe",
     ] {
-        let _ = Command::new("taskkill").args(["/F", "/IM", name]).output();
+        let _ = Command::new("taskkill")
+            .args(["/F", "/IM", name])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .output();
     }
     // Give the OS a moment to release the file handles before we copy.
     std::thread::sleep(Duration::from_millis(300));
@@ -191,35 +228,46 @@ fn state_dir() -> PathBuf {
     std::env::temp_dir().join("synchro")
 }
 
-/// Create a Desktop shortcut to `synchro-desktop.exe` via a temporary VBScript
-/// run by `wscript` (no admin, no PowerShell quoting pitfalls).
+/// Create a Desktop shortcut **and** a Start Menu shortcut, both pointing at
+/// the installed `synchro-desktop.exe` (never at this installer). Built via a
+/// single temporary VBScript run by `wscript` (no admin, no PowerShell quoting
+/// pitfalls); `%APPDATA%\...\Start Menu\Programs` always exists, so the Start
+/// Menu entry needs no folder creation.
 #[cfg(windows)]
-fn create_desktop_shortcut(state: &Path) -> Result<(), String> {
+fn create_shortcuts(state: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+
     let desktop_exe = state
         .join("synchro-desktop.exe")
         .to_string_lossy()
         .into_owned();
+    let work_dir = vbs_quote(&state.to_string_lossy());
+    let target = vbs_quote(&desktop_exe);
 
     let vbs = format!(
         "Set shell = CreateObject(\"WScript.Shell\")\n\
-         desktop = shell.SpecialFolders(\"Desktop\")\n\
-         Set sc = shell.CreateShortcut(desktop & \"\\Synchro.lnk\")\n\
-         sc.TargetPath = \"{}\"\n\
-         sc.WorkingDirectory = \"{}\"\n\
+         Set sc = shell.CreateShortcut(shell.SpecialFolders(\"Desktop\") & \"\\Synchro.lnk\")\n\
+         sc.TargetPath = \"{target}\"\n\
+         sc.WorkingDirectory = \"{work_dir}\"\n\
          sc.Description = \"Synchro\"\n\
-         sc.Save\n",
-        vbs_quote(&desktop_exe),
-        vbs_quote(&state.to_string_lossy())
+         sc.Save\n\
+         Set sc = Nothing\n\
+         Set sc = shell.CreateShortcut(shell.SpecialFolders(\"StartMenu\") & \"\\Programs\\Synchro.lnk\")\n\
+         sc.TargetPath = \"{target}\"\n\
+         sc.WorkingDirectory = \"{work_dir}\"\n\
+         sc.Description = \"Synchro\"\n\
+         sc.Save\n"
     );
     let script = std::env::temp_dir().join("synchro-installer-shortcut.vbs");
     std::fs::write(&script, vbs).map_err(|e| format!("не удалось создать ярлык: {e}"))?;
     let status = Command::new("wscript.exe")
         .args(["/nologo", "/b"])
         .arg(&script)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .status()
         .map_err(|e| format!("не удалось создать ярлык: {e}"))?;
     if !status.success() {
-        return Err("не удалось создать ярлык на рабочем столе".to_string());
+        return Err("не удалось создать ярлыки".to_string());
     }
     Ok(())
 }
