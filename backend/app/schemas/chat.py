@@ -89,8 +89,6 @@ class ConversationCreate(BaseModel):
 
 
 class ConversationUpdate(BaseModel):
-    # preset_key is intentionally absent: Step 2.6 does not support changing
-    # the preset of an existing chat. Unknown fields are ignored by Pydantic.
     title: str | None = Field(default=None, min_length=1, max_length=200)
     model: str | None = Field(default=None, min_length=1, max_length=120)
     system_prompt: str | None = Field(default=None, max_length=20_000)
@@ -100,6 +98,10 @@ class ConversationUpdate(BaseModel):
     agent_key: str | None = Field(default=None, max_length=64)
     # Only valid outside a project: pick or clear the chat's API provider.
     provider_profile_id: uuid.UUID | None = None
+    # Switch a standalone thematic chat to another preset (built-in key or
+    # user:<uuid>). Project chats derive their preset from the project and
+    # reject this field. A null value clears the preset back to a plain chat.
+    preset_key: str | None = Field(default=None, max_length=64)
     # Answer style, used for Flow chats. NULL / "normal" change nothing.
     style: Literal["brief", "normal", "detailed"] | None = None
     # Free-form behaviour/presentation prompt for Flow chats (tone, manner).

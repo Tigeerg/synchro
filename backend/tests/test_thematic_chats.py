@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+import uuid
 from pathlib import Path
 
 import httpx
@@ -9,6 +10,7 @@ from alembic.config import Config
 from alembic import command
 from app.catalog.loader import get_agent, get_preset
 from app.core.config import get_settings
+from app.models.chat import Conversation
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 USER_ID = "a" * 32
@@ -242,6 +244,94 @@ async def test_conversation_list_returns_preset_key(client: httpx.AsyncClient, o
 
     assert by_id[thematic["id"]]["preset_key"] == "software_development"
     assert by_id[standard["id"]]["preset_key"] is None
+
+
+async def _stored_prompt(client: httpx.AsyncClient, app, conversation_id: str) -> str | None:
+    """Read the conversation's composed system_prompt from the DB (request-time value)."""
+    async with app.state.db.session_factory() as session:
+        row = await session.get(Conversation, uuid.UUID(conversation_id))
+        assert row is not None
+        return row.system_prompt
+
+
+async def test_patch_changes_thematic_preset(client: httpx.AsyncClient, owner: dict, app) -> None:
+    # Start on a non-default role so re-picking the new preset's default role is
+    # observable: personal_assistant/secretary -> software_development/curator.
+    conversation = await create_thematic_chat(client, owner["headers"], agent_key="secretary")
+    assert conversation["agent_key"] == "secretary"
+
+    updated = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"preset_key": "software_development"},
+        headers=owner["headers"],
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["preset_key"] == "software_development"
+    assert body["agent_key"] == "curator"  # default role of the new preset
+    # 0.69.0 hiding rule: the remaining preset leaks no composed prompt.
+    assert body["system_prompt"] is None
+
+    # The stored prompt was recomposed server-side for the new preset.
+    stored = await _stored_prompt(client, app, conversation["id"])
+    dev = get_preset("software_development")
+    personal = get_preset("personal_assistant")
+    assert dev is not None and personal is not None
+    assert stored is not None
+    assert dev.instructions.strip() in stored
+    assert personal.instructions.strip() not in stored
+
+
+async def test_patch_rejects_preset_change_for_project_chat(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    project = await create_project(client, owner["headers"])
+    conversation = await create_thematic_chat(client, owner["headers"], project_id=project["id"])
+    assert conversation["project_id"] == project["id"]
+
+    updated = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"preset_key": "software_development"},
+        headers=owner["headers"],
+    )
+    assert updated.status_code == 422
+
+
+async def test_patch_rejects_unknown_preset(client: httpx.AsyncClient, owner: dict) -> None:
+    conversation = await create_thematic_chat(client, owner["headers"])
+
+    unknown = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"preset_key": "not_a_preset"},
+        headers=owner["headers"],
+    )
+    assert unknown.status_code == 422
+    assert "no preset" in unknown.text.lower() or "preset" in unknown.text.lower()
+
+
+async def test_patch_switches_to_user_preset(client: httpx.AsyncClient, owner: dict, app) -> None:
+    created = await client.post(
+        "/api/v1/user-presets",
+        json={"name": "My preset", "roles": [{"role_key": "secretary"}]},
+        headers=owner["headers"],
+    )
+    assert created.status_code == 201, created.text
+    preset_ref = f"user:{created.json()['id']}"
+
+    conversation = await create_thematic_chat(client, owner["headers"])
+    assert conversation["agent_key"] == "curator"
+
+    switched = await client.patch(
+        f"/api/v1/conversations/{conversation['id']}",
+        json={"preset_key": preset_ref},
+        headers=owner["headers"],
+    )
+    assert switched.status_code == 200, switched.text
+    body = switched.json()
+    assert body["preset_key"] == preset_ref
+    assert body["agent_key"] == "secretary"
+    assert body["system_prompt"] is None
+    assert await _stored_prompt(client, app, conversation["id"]) is not None
 
 
 def _config(database_path: Path) -> Config:

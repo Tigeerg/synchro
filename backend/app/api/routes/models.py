@@ -10,7 +10,7 @@ from app.core.config import Settings
 from app.models.provider_profile import ProviderProfile
 from app.models.user import User
 from app.schemas.chat import ModelList, ModelRead
-from app.services.provider_profiles import get_owned_profile
+from app.services.provider_profiles import find_profile, get_owned_profile
 
 router = APIRouter(prefix="/models", tags=["models"])
 
@@ -59,6 +59,19 @@ async def list_models(
             default_model=profile.default_model,
             models=list(profile.models),
         )
+
+    # A user-chosen default provider feeds the client's default model when there
+    # is no explicit profile; otherwise fall back to the global environment.
+    if user.default_provider_profile_id is not None:
+        default_profile = await find_profile(
+            session, user.id, user.default_provider_profile_id, enabled_only=True
+        )
+        if default_profile is not None:
+            return _model_list(
+                provider=default_profile.kind,
+                default_model=default_profile.default_model,
+                models=list(default_profile.models),
+            )
 
     return _model_list(
         provider=settings.ai_provider,

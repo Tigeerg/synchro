@@ -205,6 +205,12 @@ async def create_conversation(
             raise ValidationError("provider profile is not available")
     elif project is not None:
         profile = await resolve_project_profile(session, user, project)
+    if profile is None and user.default_provider_profile_id is not None:
+        # Snapshot the user's default provider into the chat so the header and
+        # the first request use it even if the default changes later.
+        profile = await find_profile(
+            session, user.id, user.default_provider_profile_id, enabled_only=True
+        )
 
     default_model = profile.default_model if profile is not None else settings.default_model
     model = validate_model(
@@ -356,6 +362,46 @@ async def update_conversation(
             if "model" not in data and conversation.model not in new_profile.models:
                 data["model"] = new_profile.default_model
 
+    # Changing the preset of a standalone thematic chat: validate the key, re-pick
+    # the default role and recompose the system prompt server-side. Project chats
+    # derive their preset from the project and reject this field.
+    preset_changed = False
+    if not project_changed and "preset_key" in data:
+        if conversation.project_id is not None:
+            raise ValidationError(
+                "preset cannot be changed for a project chat; it is derived from the project"
+            )
+        preset_changed = True
+        target_preset = data.pop("preset_key")
+        if target_preset is None:
+            # Clear the preset/role and return the chat to a plain assistant.
+            data["preset_key"] = None
+            data["agent_key"] = None
+            data["system_prompt"] = None
+        elif target_preset.startswith(USER_PRESET_PREFIX):
+            stored_key, resolved_agent, prompt = await resolve_conversation_user_preset(
+                session, user, target_preset, None
+            )
+            data["preset_key"] = stored_key
+            data["agent_key"] = resolved_agent
+            data["system_prompt"] = prompt
+        else:
+            preset = get_preset(target_preset)
+            if preset is None:
+                raise ValidationError(f"unknown preset key: {target_preset}")
+            data["preset_key"] = preset.key
+            if preset.default_agent_keys:
+                agent_key = preset.default_agent_keys[0]
+                agent = get_agent(agent_key)
+                if agent is None:
+                    raise ValidationError(f"unknown agent key: {agent_key}")
+                data["agent_key"] = agent_key
+                data["system_prompt"] = build_system_prompt(preset, agent)
+            else:
+                # A preset without roles behaves as a plain assistant.
+                data["agent_key"] = None
+                data["system_prompt"] = None
+
     if "model" in data and data["model"] is not None:
         if project_changed or provider_changed:
             allowed_models = list(new_profile.models) if new_profile is not None else None
@@ -363,17 +409,23 @@ async def update_conversation(
             profile = await resolve_conversation_profile(session, conversation)
             allowed_models = list(profile.models) if profile is not None else None
         data["model"] = validate_model(settings, data["model"], allowed_models)
-    if not project_changed and "agent_key" in data and data["agent_key"] is None:
+    if (
+        not project_changed
+        and not preset_changed
+        and "agent_key" in data
+        and data["agent_key"] is None
+    ):
         data.pop("agent_key")
     if not project_changed and conversation.project_id is not None:
         # Project chats are bound to the preset + role prompt; ignore attempts
         # to override it through the generic conversation API.
         data.pop("system_prompt", None)
-    elif not project_changed and conversation.preset_key is not None:
-        # Thematic chats are bound to their preset + role prompt too: the preset
-        # can only be changed by creating another chat in Step 2.6.
+    elif not project_changed and not preset_changed and conversation.preset_key is not None:
+        # Thematic chats are bound to their preset + role prompt; a client
+        # system_prompt is ignored. Changing the preset re-composes the prompt
+        # server-side instead.
         data.pop("system_prompt", None)
-    if not project_changed and data.get("agent_key") is not None:
+    if not project_changed and not preset_changed and data.get("agent_key") is not None:
         agent_key = data["agent_key"].strip()
         if conversation.project_id is not None:
             project = _conversation_project(conversation)

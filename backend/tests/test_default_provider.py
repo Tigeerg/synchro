@@ -120,7 +120,7 @@ async def test_chat_without_profile_uses_default_provider(
         json={"default_provider_profile_id": profile["id"]},
         headers=owner["headers"],
     )
-    conversation = await create_conversation(client, owner["headers"])
+    conversation = await create_conversation(client, owner["headers"], model="m-d")
 
     resolved = await _resolve_default(client, app, owner, conversation["id"])
     assert resolved.profile is not None
@@ -185,6 +185,51 @@ async def test_without_default_falls_back_to_global(
     resolved = await _resolve_default(client, app, owner, conversation["id"])
     assert resolved.profile is None
     assert resolved.provider.name == "sentinel"
+
+
+async def test_new_chat_snapshots_user_default_profile(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    profile = await create_mock_profile(client, owner["headers"], name="Default", models=["m-d"])
+    await client.patch(
+        "/api/v1/auth/profile",
+        json={"default_provider_profile_id": profile["id"]},
+        headers=owner["headers"],
+    )
+
+    conversation = await create_conversation(client, owner["headers"], model="m-d")
+    assert conversation["provider_profile_id"] == profile["id"]
+    assert conversation["model"] == "m-d"
+    assert conversation["project_id"] is None
+
+
+async def test_models_without_param_returns_default_profile(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    profile = await create_mock_profile(
+        client, owner["headers"], name="Default", models=["m-a", "m-b"]
+    )
+    await client.patch(
+        "/api/v1/auth/profile",
+        json={"default_provider_profile_id": profile["id"]},
+        headers=owner["headers"],
+    )
+
+    response = await client.get("/api/v1/models", headers=owner["headers"])
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider"] == "mock"
+    assert body["default_model"] == "m-a"  # profile default, not the global one
+    assert [item["id"] for item in body["models"]] == ["m-a", "m-b"]
+
+
+async def test_models_without_default_profile_uses_global(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    response = await client.get("/api/v1/models", headers=owner["headers"])
+    assert response.status_code == 200
+    assert response.json()["default_model"] == app.state.settings.default_model
+    assert [item["id"] for item in response.json()["models"]] == app.state.settings.model_list
 
 
 async def test_me_includes_default_provider_field(client: httpx.AsyncClient, owner: dict) -> None:
