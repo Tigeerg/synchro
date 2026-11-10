@@ -155,6 +155,7 @@ class OpenAICompatibleProvider(ChatProvider):
         input_tokens = 0
         output_tokens = 0
         tool_state: dict[int, dict[str, str]] = {}
+        finish_reason: str | None = None
         try:
             async with self._client() as client:
                 async with client.stream(
@@ -186,13 +187,24 @@ class OpenAICompatibleProvider(ChatProvider):
                         if not choices:
                             continue
                         delta = choices[0].get("delta") or {}
+                        reason = choices[0].get("finish_reason")
+                        if reason:
+                            finish_reason = reason
                         self._accumulate_tool_calls(tool_state, delta.get("tool_calls"))
                         reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
                         if reasoning:
-                            yield ProviderChunk(reasoning=reasoning, model=response_model)
+                            yield ProviderChunk(
+                                reasoning=reasoning,
+                                model=response_model,
+                                finish_reason=finish_reason,
+                            )
                         text = delta.get("content") or ""
                         if text:
-                            yield ProviderChunk(text=text, model=response_model)
+                            yield ProviderChunk(
+                                text=text,
+                                model=response_model,
+                                finish_reason=finish_reason,
+                            )
         except httpx.HTTPError as exc:
             logger.warning("provider network error during streaming", exc_info=True)
             raise ProviderError("AI provider is unreachable") from exc
@@ -217,6 +229,7 @@ class OpenAICompatibleProvider(ChatProvider):
                 fallback_model=model,
             ),
             model=response_model,
+            finish_reason=finish_reason,
         )
 
     @staticmethod

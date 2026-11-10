@@ -83,9 +83,11 @@ function parseStreamError(payload: unknown): StreamErrorPayload {
   const fallback =
     code === 'empty_response'
       ? i18n.t('stream.emptyResponse')
-      : code === 'internal_error'
-        ? i18n.t('stream.internalError')
-        : i18n.t('stream.modelFailed')
+      : code === 'truncated'
+        ? i18n.t('stream.truncated')
+        : code === 'internal_error'
+          ? i18n.t('stream.internalError')
+          : i18n.t('stream.modelFailed')
   return { code, message: localizeServerMessage(rawMessage, fallback) }
 }
 

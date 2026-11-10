@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import AsyncIterator, Sequence
 
 import httpx
@@ -370,3 +371,49 @@ async def test_empty_message_is_rejected(
         headers=owner["headers"],
     )
     assert response.status_code == 422
+
+
+async def test_reasoning_truncation_is_not_reported_as_empty_response(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    """A reasoning model that hits the output limit (finish_reason="length")
+    without emitting a final answer must surface `truncated`, not `empty_response`."""
+    from app.models.chat import Conversation
+    from app.services.chat import PreparedChat, stream_reply
+
+    conversation = await create_conversation(client, owner["headers"])
+
+    class LimitProvider:
+        name = "test-limit"
+
+        async def stream(self, messages, model, tools=()):
+            yield ProviderChunk(reasoning="размышляю над файлом долго ", model=model)
+            yield ProviderChunk(reasoning="и ещё рассуждаю, лимит вот-вот кончится", model=model)
+            yield ProviderChunk(
+                input_tokens=5,
+                output_tokens=9000,
+                model=model,
+                finish_reason="length",
+            )
+
+    settings = app.state.settings
+    async with app.state.db.session_factory() as session:
+        row = await session.get(Conversation, uuid.UUID(str(conversation["id"])))
+        prepared = PreparedChat(
+            conversation_id=str(row.id),
+            user_message_id="00000000-0000-0000-0000-000000000000",
+            model="test-model",
+            title="T",
+            context=[],
+        )
+        events = [
+            event
+            async for event in stream_reply(
+                session, LimitProvider(), row, prepared, settings=settings
+            )
+        ]
+
+    errors = [event for event in events if event.kind == "error"]
+    assert errors, "expected an error event"
+    assert errors[-1].data["code"] == "truncated"
+    assert "лимит вывода" in errors[-1].data["message"]

@@ -1259,6 +1259,8 @@ export const en: TranslationCatalog = {
   stream: {
     unknown: 'Could not get a response. Try again.',
     emptyResponse: 'The model returned an empty response. Try again.',
+    truncated:
+      'The response was cut off: the model ran into the output limit while reasoning. Try again.',
     internalError: 'An internal error occurred while generating the response. Try again.',
     modelFailed: 'The model could not answer. Try again.',
     emptyStream: 'The server did not send a response stream. Try again.',

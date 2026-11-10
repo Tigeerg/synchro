@@ -350,6 +350,9 @@ async def stream_reply(
     response_model = prepared.model
     final_text = ""
     empty_retries = 0
+    truncated_retries = 0
+    last_finish: str | None = None
+    reasoning_emitted = False
 
     for round_number in range(MAX_TOOL_ROUNDS):
         round_pieces: list[str] = []
@@ -364,7 +367,10 @@ async def stream_reply(
                 if chunk.model:
                     round_model = chunk.model
                 if chunk.reasoning:
+                    reasoning_emitted = True
                     yield ChatEvent(kind="reasoning", data={"text": chunk.reasoning})
+                if chunk.finish_reason:
+                    last_finish = chunk.finish_reason
                 if chunk.text:
                     round_pieces.append(chunk.text)
                     yield ChatEvent(kind="delta", data={"text": chunk.text})
@@ -395,9 +401,16 @@ async def stream_reply(
 
         if not calls:
             final_text = "".join(round_pieces).strip()
-            # Providers occasionally return an empty completion; retry once
-            # before surfacing "empty response" to the user.
-            if not final_text and empty_retries < 1 and round_number + 1 < MAX_TOOL_ROUNDS:
+            truncated = last_finish == "length" or (reasoning_emitted and not final_text)
+            # Reasoning models burn the output budget (max_tokens) on the
+            # reasoning stream, then hit finish_reason="length" without emitting
+            # a final answer. That is a truncation, not an empty completion.
+            if (
+                not final_text
+                and not truncated
+                and empty_retries < 1
+                and (round_number + 1 < MAX_TOOL_ROUNDS)
+            ):
                 empty_retries += 1
                 logger.warning(
                     "empty model response; retrying once conversation=%s",
@@ -407,6 +420,28 @@ async def stream_reply(
                     ProviderMessage(
                         role="system",
                         content="Дай финальный ответ по существу, без длинных рассуждений.",
+                    )
+                )
+                continue
+            if (
+                not final_text
+                and truncated
+                and truncated_retries < 1
+                and (round_number + 1 < MAX_TOOL_ROUNDS)
+            ):
+                truncated_retries += 1
+                logger.warning(
+                    "model output truncated by token limit; retrying once conversation=%s",
+                    conversation.id,
+                )
+                messages.append(
+                    ProviderMessage(
+                        role="system",
+                        content=(
+                            "Не рассуждай вслух. Дай только один краткий финальный ответ "
+                            "по существу, без повтора фактов из документа и без лишних "
+                            "объяснений."
+                        ),
                     )
                 )
                 continue
@@ -454,9 +489,18 @@ async def stream_reply(
             )
 
     if not final_text:
+        truncated = last_finish == "length" or (reasoning_emitted and not final_text)
         yield ChatEvent(
             kind="error",
-            data={"code": "empty_response", "message": "Модель вернула пустой ответ"},
+            data={
+                "code": "truncated" if truncated else "empty_response",
+                "message": (
+                    "Ответ прерван: размышление модели упёрлось в лимит вывода, "
+                    "финальный ответ не сформирован. Сократите вопрос или повторите позже."
+                    if truncated
+                    else "Модель вернула пустой ответ"
+                ),
+            },
         )
         return
 

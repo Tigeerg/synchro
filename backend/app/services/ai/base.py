@@ -45,6 +45,10 @@ class ProviderChunk:
     cost_rub: float = 0.0
     model: str | None = None
     tool_calls: tuple[ToolCall, ...] = ()
+    # Streaming finish_reason once the provider closes the response. Lets the
+    # caller distinguish a genuine empty completion from truncation by the
+    # output-token limit ("length"), which is what reasoning models often hit.
+    finish_reason: str | None = None
 
 
 @dataclass(frozen=True)

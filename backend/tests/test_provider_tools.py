@@ -147,6 +147,34 @@ async def test_openai_stream_still_yields_text_and_usage_without_tools() -> None
     assert chunks[-1].output_tokens == 3
 
 
+async def test_openai_stream_propagates_finish_reason() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"choices": [{"delta": {"reasoning": "thinking a lot "}}]},
+                {"choices": [{"delta": {"content": "partial"}}]},
+                {
+                    "choices": [{"delta": {}, "finish_reason": "length"}],
+                    "usage": {"prompt_tokens": 2, "completion_tokens": 9000},
+                },
+            ),
+        )
+
+    chunks = [
+        chunk
+        async for chunk in _provider(handler).stream(
+            [ProviderMessage(role="user", content="hi")], MODEL
+        )
+    ]
+
+    assert "".join(chunk.reasoning for chunk in chunks) == "thinking a lot "
+    assert "".join(chunk.text for chunk in chunks) == "partial"
+    # The final chunk carries the provider's finish reason so the caller can
+    # tell truncation by the output limit from a genuinely empty completion.
+    assert chunks[-1].finish_reason == "length"
+
+
 async def test_openai_complete_parses_tool_calls_and_sends_tools() -> None:
     captured: dict[str, Any] = {}
 
