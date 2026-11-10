@@ -269,6 +269,38 @@ async def test_export_zip_valid_and_contains_no_secrets(client, owner, app) -> N
     assert "refresh_token" not in decompressed_text(content)
 
 
+async def test_export_hides_composed_or_base_prompts(client, owner) -> None:
+    from app.catalog.loader import get_preset
+
+    preset = get_preset("personal_assistant")
+    assert preset is not None
+
+    thematic = await create_conversation(
+        client,
+        owner["headers"],
+        preset_key="personal_assistant",
+        agent_key=preset.default_agent_keys[0],
+    )
+    project = await create_project(client, owner["headers"], preset_key="personal_assistant")
+    await create_project_conversation(client, owner["headers"], project["id"])
+    # A plain assistant chat keeps its own prompt.
+    plain = await create_conversation(client, owner["headers"], system_prompt="MY PLAIN PROMPT")
+
+    content = await export(client, owner["headers"])
+    text = decompressed_text(content)
+    # Base instructions must never appear anywhere in the archive.
+    assert preset.instructions.strip() not in text
+    # The user's own plain-chat prompt is exported.
+    assert "MY PLAIN PROMPT" in text
+
+    archive = read_archive(content)
+    conversations = json.loads(archive.read("conversations.json"))
+    by_id = {c["id"]: c for c in conversations}
+    assert by_id[thematic["id"]].get("system_prompt") in (None, "")
+    seen = [c for c in conversations if c["id"] == plain["id"]]
+    assert seen and seen[0]["system_prompt"] == "MY PLAIN PROMPT"
+
+
 async def test_export_is_scoped_to_the_user(client, owner) -> None:
     await create_project(client, owner["headers"], name="Owner only project")
     second = await register_second_user(client)

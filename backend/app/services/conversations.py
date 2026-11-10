@@ -45,6 +45,20 @@ def _message_count_subquery():
     )
 
 
+def _public_system_prompt(conversation: Conversation) -> str | None:
+    """Hides the composed/base system prompt for preset and project chats.
+
+    A preset or project chat stores the full composed prompt on the row (it is
+    used to build LLM requests) and it embeds hidden base preset `instructions`
+    and base role prompts. Only a plain assistant chat with no preset and no
+    project carries the user's *own* prompt, so only its prompt may reach the
+    client. Everything else is returned as null.
+    """
+    if conversation.preset_key is not None or conversation.project_id is not None:
+        return None
+    return conversation.system_prompt
+
+
 def conversation_to_read(conversation: Conversation, message_count: int) -> ConversationRead:
     project = _conversation_project(conversation)
     return ConversationRead(
@@ -52,7 +66,7 @@ def conversation_to_read(conversation: Conversation, message_count: int) -> Conv
         title=conversation.title,
         mode=conversation.mode,
         model=conversation.model,
-        system_prompt=conversation.system_prompt,
+        system_prompt=_public_system_prompt(conversation),
         summary=conversation.summary,
         pinned=conversation.pinned,
         archived=conversation.archived,

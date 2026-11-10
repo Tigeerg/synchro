@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import httpx
 
-from app.catalog.loader import build_system_prompt, get_agent, get_preset
+from app.catalog.loader import get_agent, get_preset
 from tests.conftest import register_second_user
 from tests.test_projects import create_project, create_project_conversation
 
@@ -38,7 +38,8 @@ async def test_standard_chat_can_be_assigned_to_a_project(
     preset = get_preset(project["preset_key"])
     agent = get_agent(project["default_agent_key"])
     assert preset is not None and agent is not None
-    assert body["system_prompt"] == build_system_prompt(preset, agent)
+    # The composed project prompt stays server-side (Idea #16).
+    assert body["system_prompt"] is None
 
 
 async def test_project_chat_moves_to_another_project_and_detaches(
@@ -66,7 +67,8 @@ async def test_project_chat_moves_to_another_project_and_detaches(
     preset = get_preset(second["preset_key"])
     agent = get_agent(second["default_agent_key"])
     assert preset is not None and agent is not None
-    assert body["system_prompt"] == build_system_prompt(preset, agent)
+    # The composed project prompt stays server-side (Idea #16).
+    assert body["system_prompt"] is None
 
     detached = await client.patch(
         f"/api/v1/conversations/{chat['id']}",

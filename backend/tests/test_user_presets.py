@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import httpx
 from sqlalchemy import select
 
@@ -337,7 +339,7 @@ async def test_resolver_user_preset_replace_instructions(
     assert "раскрывай" in resolved
 
 
-async def test_user_preset_chat_composes_own_role_prompt_and_skills(
+async def test_user_preset_chat_hides_own_role_prompt_and_skills(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
     role = await _create_user_role(client, owner["headers"])
@@ -362,13 +364,16 @@ async def test_user_preset_chat_composes_own_role_prompt_and_skills(
     body = conversation.json()
     assert body["preset_key"] == f"{USER_PRESET_PREFIX}{preset['id']}"
     assert body["agent_key"] == "myrole"
-    # The user's own role prompt + the user's extra skill are composed in.
-    assert "MY OWN ROLE PROMPT" in body["system_prompt"]
-    assert "search_history" in body["system_prompt"]
-    assert "get_current_time" in body["system_prompt"]
+    # The composed prompt (own role text + skills) is server-side only; the
+    # serialized conversation must hide it entirely (Idea #16).
+    assert body["system_prompt"] is None
+    assert all(
+        secret not in json.dumps(body)
+        for secret in ("MY OWN ROLE PROMPT", "search_history", "get_current_time")
+    )
 
 
-async def test_user_preset_chat_base_override_composed(
+async def test_user_preset_chat_never_leaks_base_or_override(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
     base = get_preset("personal_assistant")
@@ -390,9 +395,21 @@ async def test_user_preset_chat_base_override_composed(
     assert conversation.status_code == 201, conversation.text
     body = conversation.json()
     assert body["preset_key"] == f"{USER_PRESET_PREFIX}{preset['id']}"
-    # Server-side composition assembled base + override + the base default role.
-    assert "MY OVERRIDE LINE" in body["system_prompt"]
     assert body["agent_key"] == base.default_agent_keys[0]
+    # Server-side composition did happen, but the client must not see any part
+    # of the composed prompt (base instructions, override, base role prompt).
+    assert body["system_prompt"] is None
+    serialized = json.dumps(body)
+    assert base.instructions not in serialized
+    assert "MY OVERRIDE LINE" not in serialized
+
+    # The same is true through the list endpoint.
+    listed = await client.get("/api/v1/conversations", headers=owner["headers"])
+    assert listed.status_code == 200
+    by_id = {item["id"]: item for item in listed.json()["items"]}
+    listed_body = by_id[body["id"]]
+    assert listed_body["system_prompt"] is None
+    assert base.instructions not in json.dumps(listed_body)
 
 
 async def test_user_preset_chat_rejects_role_outside_composition(

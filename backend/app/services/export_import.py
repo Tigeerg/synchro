@@ -141,12 +141,19 @@ def _project_payload(project: Project) -> dict:
 
 
 def _conversation_payload(conversation: Conversation) -> dict:
+    # The composed system prompt embeds hidden base instructions and base role
+    # prompts; it must never be exported. Only a plain assistant chat with no
+    # preset and no project exports the user's own prompt.
+    if conversation.preset_key is not None or conversation.project_id is not None:
+        exported_prompt: str | None = None
+    else:
+        exported_prompt = conversation.system_prompt
     return {
         "id": str(conversation.id),
         "title": conversation.title,
         "mode": conversation.mode,
         "model": conversation.model,
-        "system_prompt": conversation.system_prompt,
+        "system_prompt": exported_prompt,
         "summary": conversation.summary,
         "project_id": str(conversation.project_id) if conversation.project_id else None,
         "agent_key": conversation.agent_key,
@@ -507,6 +514,12 @@ async def import_archive(
             conversation_map[str(old_id)] = new_id
         old_project_id = conversation.get("project_id")
         project_id = _mapped(project_map, old_project_id)
+        # Production of exports nulls the prompt for preset/project chats; guard
+        # here too so a base/composed prompt can never be resurrected on import.
+        if conversation.get("preset_key") or project_id is not None:
+            imported_prompt: str | None = None
+        else:
+            imported_prompt = conversation.get("system_prompt") or None
         session.add(
             Conversation(
                 id=new_id,
@@ -515,7 +528,7 @@ async def import_archive(
                 mode=str(conversation.get("mode") or CONVERSATION_MODE_FLOW)[:16],
                 title=str(conversation.get("title") or "Imported chat")[:200],
                 model=str(conversation.get("model") or "")[:120],
-                system_prompt=conversation.get("system_prompt") or None,
+                system_prompt=imported_prompt,
                 summary=conversation.get("summary") or None,
                 agent_key=conversation.get("agent_key"),
                 preset_key=str(conversation.get("preset_key") or "")[:64],

@@ -396,8 +396,8 @@ async def test_promote_creates_project_chat_with_summary_and_role(
     assert body["summary"]
     assert body["title"] == body["summary"][:60]
     assert len(body["title"]) <= 60
-    assert "personal_assistant" not in body["system_prompt"]
-    assert len(body["system_prompt"]) > 0
+    # The composed project prompt (base instructions) stays server-side.
+    assert body["system_prompt"] is None
 
     # The source Flow chat must keep its exchange.
     assert len(await message_contents(client, owner["headers"], flow["id"])) == 2

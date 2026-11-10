@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import httpx
 
-from app.catalog.loader import build_system_prompt, get_agent, get_preset
+from app.catalog.loader import get_agent, get_preset
 
 
 async def create_project(client: httpx.AsyncClient, headers: dict, **overrides) -> dict:
@@ -89,7 +89,8 @@ async def test_chat_with_payload_preset_gets_catalog_preset_and_default_agent(
 
     assert chat["preset_key"] == "legal"
     assert chat["agent_key"] == preset.default_agent_keys[0]
-    assert chat["system_prompt"] == build_system_prompt(preset, agent)
+    # The composed prompt (base instructions + role) stays server-side.
+    assert chat["system_prompt"] is None
 
 
 async def test_chat_with_preset_and_explicit_agent_uses_that_role(
@@ -102,7 +103,8 @@ async def test_chat_with_preset_and_explicit_agent_uses_that_role(
 
     assert chat["preset_key"] == "legal"
     assert chat["agent_key"] == "lawyer"
-    assert chat["system_prompt"] == build_system_prompt(preset, agent)
+    # The composed prompt (base instructions + role) stays server-side.
+    assert chat["system_prompt"] is None
 
 
 async def test_existing_project_chat_keeps_its_own_preset(
@@ -117,7 +119,7 @@ async def test_existing_project_chat_keeps_its_own_preset(
     assert legal is not None and lawyer is not None
     assert chat["project_id"] == project["id"]
     assert chat["preset_key"] == "legal"
-    assert chat["system_prompt"] == build_system_prompt(legal, lawyer)
+    assert chat["system_prompt"] is None
 
     # Changing the project's preset leaves the chat's own binding intact.
     switched = await client.patch(
@@ -131,7 +133,7 @@ async def test_existing_project_chat_keeps_its_own_preset(
     body = refetched.json()
     assert body["preset_key"] == "legal"
     assert body["agent_key"] == "lawyer"
-    assert body["system_prompt"] == build_system_prompt(legal, lawyer)
+    assert body["system_prompt"] is None
 
 
 async def test_no_preset_project_has_empty_agent_models(
