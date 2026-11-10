@@ -11,58 +11,58 @@
   работы бэкенда и фронтенда.
 - [docs/ops/operations.md](docs/ops/operations.md) — запуск, доступ, обновление и резервные копии
   на сервере.
-- [docs/design/step-2-design.md](docs/design/step-2-design.md) — контракт Шага 2.1: проекты, пресеты,
+- [docs/design/step-2-design.md](docs/design/step-2-design.md) — контракт Этапа 2.1: проекты, пресеты,
   роли.
-- [docs/design/step-2.2-design.md](docs/design/step-2.2-design.md) — контракт Шага 2.2: скилы и вызов
+- [docs/design/step-2.2-design.md](docs/design/step-2.2-design.md) — контракт Этапа 2.2: скилы и вызов
   инструментов.
-- [docs/design/step-2.4-design.md](docs/design/step-2.4-design.md) — контракт Шага 2.4: профили API и
+- [docs/design/step-2.4-design.md](docs/design/step-2.4-design.md) — контракт Этапа 2.4: профили API и
   шифрование ключей.
-- [docs/design/step-2.5-design.md](docs/design/step-2.5-design.md) — контракт Шага 2.5: режим «Флоу»,
+- [docs/design/step-2.5-design.md](docs/design/step-2.5-design.md) — контракт Этапа 2.5: режим «Флоу»,
   короткая память, голос и перенос в проект.
-- [docs/design/step-2.6-design.md](docs/design/step-2.6-design.md) — контракт Шага 2.6: плоский сайдбар,
+- [docs/design/step-2.6-design.md](docs/design/step-2.6-design.md) — контракт Этапа 2.6: плоский сайдбар,
   пресеты, проекты-фильтры и тематические чаты.
-- [docs/design/step-1.6-design.md](docs/design/step-1.6-design.md) — контракт Шага 1.6: OAuth-вход
+- [docs/design/step-1.6-design.md](docs/design/step-1.6-design.md) — контракт Этапа 1.6: OAuth-вход
   через Яндекс, Mail.ru и Google.
-- [docs/design/step-2.1.1-design.md](docs/design/step-2.1.1-design.md) — контракт Шага 2.1.1: модели
+- [docs/design/step-2.1.1-design.md](docs/design/step-2.1.1-design.md) — контракт Этапа 2.1.1: модели
   по ролям проекта.
-- [docs/design/step-2.6.7-design.md](docs/design/step-2.6.7-design.md) — контракт Шага 2.6.7: очередь
+- [docs/design/step-2.6.7-design.md](docs/design/step-2.6.7-design.md) — контракт Этапа 2.6.7: очередь
   отправки во время стрима.
-- [docs/design/step-2.7.2-design.md](docs/design/step-2.7.2-design.md) — контракт Шага 2.7.2: файлы
+- [docs/design/step-2.7.2-design.md](docs/design/step-2.7.2-design.md) — контракт Этапа 2.7.2: файлы
   в чате, режимы проекта.
-- [docs/design/step-2.5.2-design.md](docs/design/step-2.5.2-design.md) — контракт Шага 2.5.2: модель
+- [docs/design/step-2.5.2-design.md](docs/design/step-2.5.2-design.md) — контракт Этапа 2.5.2: модель
   во «Флоу» и перенос конкретного сообщения.
-- [docs/design/step-2.8-design.md](docs/design/step-2.8-design.md) — контракт Шага 2.8: ветвление
+- [docs/design/step-2.8-design.md](docs/design/step-2.8-design.md) — контракт Этапа 2.8: ветвление
   диалога.
-- [docs/design/step-3-design.md](docs/design/step-3-design.md) — рамки Шага 3: настольный агент и клиент
+- [docs/design/step-3-design.md](docs/design/step-3-design.md) — рамки Этапа 3: настольный агент и клиент
   на Rust (без Python), оболочка Tauri (WebView с нашим веб-UI); разделы 9–15 — черновик
-  Шага 3.1 (роли клиентов, каталог возможностей, просмотрщик документов), разделы 16–17 —
+  Этапа 3.1 (роли клиентов, каталог возможностей, просмотрщик документов), разделы 16–17 —
   продуктовые режимы и задел под биллинг, контракт ещё не заморожен.
 - [docs/analysis/python-to-rust-go.md](docs/analysis/python-to-rust-go.md) — анализ перехода
   сервера с Python на Rust/C/Go (что даёт, когда начинать).
 - [docs/design/step-3.1-device-routing-design.md](docs/design/step-3.1-device-routing-design.md) —
-  контракт Шага 3.1, Задача Д (заморожен): маршрутизация речи на устройство
+  контракт Этапа 3.1, Задача Д (заморожен): маршрутизация речи на устройство
   (`speech.stt`/`speech.tts`), агент `kind=mcp`, облачный фолбэк.
-- [docs/design/step-2.9-design.md](docs/design/step-2.9-design.md) — контракт Шага 2.9: экспорт/импорт
+- [docs/design/step-2.9-design.md](docs/design/step-2.9-design.md) — контракт Этапа 2.9: экспорт/импорт
   всех данных.
-- [docs/design/step-2.11-design.md](docs/design/step-2.11-design.md) — контракт Шага 2.11: диагностика
+- [docs/design/step-2.11-design.md](docs/design/step-2.11-design.md) — контракт Этапа 2.11: диагностика
   сервера и сбор логов.
-- [docs/design/step-2.7.3-design.md](docs/design/step-2.7.3-design.md) — контракт Шага 2.7.3:
+- [docs/design/step-2.7.3-design.md](docs/design/step-2.7.3-design.md) — контракт Этапа 2.7.3:
   безопасные документы, ZIP и входное обезличивание.
-- [docs/design/step-2.14-design.md](docs/design/step-2.14-design.md) — контракт Шага 2.14: аналитика
+- [docs/design/step-2.14-design.md](docs/design/step-2.14-design.md) — контракт Этапа 2.14: аналитика
   бета-тестов.
-- [docs/design/step-2.7-design.md](docs/design/step-2.7-design.md) — контракт Шага 2.7.1: файлы проекта
+- [docs/design/step-2.7-design.md](docs/design/step-2.7-design.md) — контракт Этапа 2.7.1: файлы проекта
   и проводник.
-- [docs/design/step-2.12-design.md](docs/design/step-2.12-design.md) — черновик Шага 2.12: голосовое
+- [docs/design/step-2.12-design.md](docs/design/step-2.12-design.md) — черновик Этапа 2.12: голосовое
   устройство (Яндекс Станция Лайт 2 с часами), контракт ещё не заморожен.
-- [docs/design/step-2.13-design.md](docs/design/step-2.13-design.md) — черновик Шага 2.13: умный дом
+- [docs/design/step-2.13-design.md](docs/design/step-2.13-design.md) — черновик Этапа 2.13: умный дом
   хаб (локальное управление устройствами), контракт ещё не заморожен.
-- [docs/design/step-2.9.1-design.md](docs/design/step-2.9.1-design.md) — черновик Шага 2.9.1: импорт
+- [docs/design/step-2.9.1-design.md](docs/design/step-2.9.1-design.md) — черновик Этапа 2.9.1: импорт
   чатов из внешних ИИ (ссылки «Поделиться» и файлы экспорта), контракт ещё не заморожен.
 - [docs/design/step-2.10.1-invite-design.md](docs/design/step-2.10.1-invite-design.md) — черновик
-  Шага 2.10.1: инвайт-ключи закрытой регистрации и два уровня аккаунтов (`byok`/`managed`).
+  Этапа 2.10.1: инвайт-ключи закрытой регистрации и два уровня аккаунтов (`byok`/`managed`).
 - [docs/packages.md](docs/packages.md) — каталог пакетов готовых решений (первый —
   «Бизнес-документы»), товар слоя 2.
-- [docs/design/step-4.5.1-design.md](docs/design/step-4.5.1-design.md) — черновик Шага 4.5.1: журнал
+- [docs/design/step-4.5.1-design.md](docs/design/step-4.5.1-design.md) — черновик Этапа 4.5.1: журнал
   дел и задач (задачи, события, заметки) — автономное ядро личного секретаря,
   контракт ещё не заморожен.
 - [docs/ops/design-system.md](docs/ops/design-system.md) — темы, светлая палитра и доступность.
@@ -104,7 +104,7 @@
 
 ## Текущее состояние
 
-Stage 1 (фундамент + единый хаб чатов) реализован и развёрнут: `backend/` (FastAPI,
+Этап 1 (фундамент + единый хаб чатов) реализован и развёрнут: `backend/` (FastAPI,
 async SQLAlchemy, Alembic, JWT, ротация refresh, стриминг, память, поиск, теги, учёт),
 `frontend/` (React/Vite/TS/PWA), Docker Compose, тесты и скрипты эксплуатации.
 Проверки зелёные, smoke-тест и UI на сервере пройдены. Сейчас работает демо-провайдер
@@ -112,13 +112,13 @@ async SQLAlchemy, Alembic, JWT, ротация refresh, стриминг, пам
 (AITunnel, OpenRouter, Ollama и др.) либо ключ Gemini/Anthropic для прямых адаптеров.
 В интерфейсе работает выбор языка RU/EN с синхронизацией через профиль. Этапы 1.7
 (прямые API Gemini/Anthropic) и 1.8 (язык) готовы; живая проверка провайдеров ждёт ключ.
-Этап 1.6 (вход через Яндекс ID/VK ID) отложен до выделенного IP и домена. Шаг 2.1
-(проекты, 12 пресетов, 16 ролей) реализован и принят. Шаг 2.2 (скилы и вызов инструментов)
-реализован: безопасные действия, журнал `tool_runs`, события в чате. Шаг 2.4 (несколько
-API-провайдеров с зашифрованными ключами) реализован. Шаг 2.5 «Флоу» (короткая память,
-голос, перенос в проект) реализован. Шаг 2.6 (плоский сайдбар, пресеты, проекты-фильтры,
+Этап 1.6 (вход через Яндекс ID/VK ID) отложен до выделенного IP и домена. Этап 2.1
+(проекты, 12 пресетов, 16 ролей) реализован и принят. Этап 2.2 (скилы и вызов инструментов)
+реализован: безопасные действия, журнал `tool_runs`, события в чате. Этап 2.4 (несколько
+API-провайдеров с зашифрованными ключами) реализован. Этап 2.5 «Флоу» (короткая память,
+голос, перенос в проект) реализован. Этап 2.6 (плоский сайдбар, пресеты, проекты-фильтры,
 тематические чаты) реализован. Вкладки открытых чатов (2.6.2), новый порядок левой панели
-(2.6.3) и расход по открытому чату (2.6.4) реализованы. Шаг 2.7.1 (файлы проекта и
+(2.6.3) и расход по открытому чату (2.6.4) реализованы. Этап 2.7.1 (файлы проекта и
 проводник) реализован: загрузка, список, скачивание, удаление, квоты, миграция `0011`.
 Следующий шаг — 2.7.2 (правила, режимы `files/code/rules`, расходы, сжатие сессии).
 Мобильный чат (2.6.6) реализован: автопрокрутка, модалка настроек, скрытие вкладок на
@@ -143,9 +143,9 @@ API-провайдеров с зашифрованными ключами) ре�
 перенос конкретного сообщения в проект, запрет привязки флоу к проекту. В `0.27.0`: ветвление
 диалога (ветка от сообщения, перенос вывода в основную, удаление), закрытие вкладки при удалении
 чата, скачивание вложений из чата, запрет веток во флоу. В `0.28.0`: загрузка файлов из
-чата и drag&drop, вложения для чатов без проекта (скрытый проект «Вложения»). Рамки Шага 3
+чата и drag&drop, вложения для чатов без проекта (скрытый проект «Вложения»). Рамки Этапа 3
 (настольный агент/клиент на Rust, нативный UI) — `docs/design/step-3-design.md`. В `0.29.0`: экспорт/
-импорт данных (2.9), «Ход выполнения» (2.8), каркас Rust-агента и MCP (Шаг 3), анализ Python→Rust.
+импорт данных (2.9), «Ход выполнения» (2.8), каркас Rust-агента и MCP (Этап 3), анализ Python→Rust.
 В `0.30.0`: скрываемый сайдбар (2.6.2), MCP-инструменты (read-only `sys_info`/`fs_list`/`fs_read`).
 В `0.31.0`: rate limit на вход/регистрацию/refresh. В `0.32.0`: LSP-транспорт и связка
 агент↔окно. В `0.33.0`: правила проекта (`projects.instructions`) и ручное сжатие сессии. В `0.34.0`:
@@ -256,7 +256,7 @@ Piper. В `0.65.4` добавлена также
 ```
 backend/    FastAPI-оркестратор, async SQLAlchemy, Alembic, тесты
 frontend/   React + Vite + TypeScript + Tailwind, PWA
-desktop/    Desktop-агент — Шаг 3 (Rust): `desktop/agent`, `desktop/mcp`
+desktop/    Desktop-агент — Этап 3 (Rust): `desktop/agent`, `desktop/mcp`
 docs/       для человека (charter, architecture, roadmap, обзор, бизнес),
             подпапки: `design/` (контракты шагов), `ops/` (эксплуатация),
             `process/` (правила), `analysis/`, `archive/`
@@ -284,7 +284,7 @@ npm run build
 npm run dev
 ```
 
-Настольное (Rust, Шаг 3):
+Настольное (Rust, Этап 3):
 ```
 cd desktop
 cargo fmt --check
