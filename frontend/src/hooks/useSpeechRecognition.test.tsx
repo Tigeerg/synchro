@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useSpeechRecognition } from './useSpeechRecognition'
+import { isNativeSpeechUsable, useSpeechRecognition } from './useSpeechRecognition'
 
 const mocks = vi.hoisted(() => ({
   sttCapabilities: vi.fn(),
@@ -60,5 +60,23 @@ describe('useSpeechRecognition server fallback', () => {
     )
     await waitFor(() => expect(mocks.sttCapabilities).toHaveBeenCalled())
     expect(result.current.supported).toBe(false)
+  })
+
+  it('treats the Opera stub as not usable even when webkitSpeechRecognition exists', () => {
+    // Opera ships a stub that never fires events; the server path must be used.
+    const stub = (class {}) as unknown
+    expect(
+      isNativeSpeechUsable(stub as never, 'Mozilla/5.0 ... OPR/100.0.0.0'),
+    ).toBe(false)
+    // A real Chrome UA is usable.
+    expect(
+      isNativeSpeechUsable(
+        stub as never,
+        'Mozilla/5.0 ... Chrome/120.0.0.0 Safari/537.36',
+      ),
+    ).toBe(true)
+    expect(
+      isNativeSpeechUsable(null, 'Mozilla/5.0 ... Chrome/120'),
+    ).toBe(false)
   })
 })

@@ -70,6 +70,29 @@ function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null 
   return speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition ?? null
 }
 
+/**
+ * Whether the browser's native Web Speech recognition is *actually* usable.
+ *
+ * Opera (Chromium-based) exposes `webkitSpeechRecognition` as a stub but ships no
+ * recognition service, so it exists yet never produces events or results. Trusting
+ * mere presence would send Opera down a dead native path with no text and no error.
+ * Only browsers with a working service (Chrome, Edge, Safari) count as usable.
+ */
+export function isNativeSpeechUsable(
+  constructor: SpeechRecognitionConstructor | null,
+  ua?: string,
+): boolean {
+  if (!constructor || typeof navigator === 'undefined') {
+    return false
+  }
+  const agent = ua ?? navigator.userAgent ?? ''
+  // Opera / Opera GX expose the prefixed stub without a working service.
+  if (/\b(?:OPR|Opera)\b/i.test(agent)) {
+    return false
+  }
+  return /\b(?:Chrome|Edg|Safari)\b/i.test(agent)
+}
+
 function mapSpeechError(error: string): SpeechRecognitionErrorCode | null {
   switch (error) {
     case 'not-allowed':
@@ -113,6 +136,10 @@ export function useSpeechRecognition({
   const constructorRef = useRef<SpeechRecognitionConstructor | null>(
     getSpeechRecognitionConstructor(),
   )
+  // Whether the native recognizer is actually usable (not an Opera stub).
+  const nativeUsableRef = useRef<boolean>(
+    isNativeSpeechUsable(constructorRef.current),
+  )
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
   const captureRef = useRef<AudioCapture | null>(null)
   const serverModeRef = useRef(false)
@@ -128,10 +155,10 @@ export function useSpeechRecognition({
   langRef.current = lang
   onTranscriptRef.current = onTranscript
 
-  // Ask the server whether it can transcribe audio (fallback when the browser
-  // has no Web Speech API, e.g. Opera).
+  // Ask the server whether it can transcribe audio (fallback when the native
+  // Web Speech API is missing or unusable, e.g. Opera's stub).
   useEffect(() => {
-    if (constructorRef.current !== null || !supportsServerRecording()) {
+    if (nativeUsableRef.current || !supportsServerRecording()) {
       return
     }
     let alive = true
@@ -214,6 +241,10 @@ export function useSpeechRecognition({
   }, [serverEnabled])
 
   const start = useCallback((): void => {
+    if (!nativeUsableRef.current) {
+      void startServer()
+      return
+    }
     const Recognition = constructorRef.current
     if (!Recognition) {
       void startServer()
@@ -302,7 +333,7 @@ export function useSpeechRecognition({
   }, [])
 
   return {
-    supported: constructorRef.current !== null || serverEnabled,
+    supported: nativeUsableRef.current || serverEnabled,
     listening,
     interim,
     errorKey: errorCode ? ERROR_KEYS[errorCode] : null,
