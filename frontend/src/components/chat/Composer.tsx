@@ -20,6 +20,8 @@ interface ComposerProps {
   listening?: boolean
   micError?: string | null
   onToggleMic?: () => void
+  /** While recording, Enter/Send stops recognition and sends afterwards. */
+  onStopAndSend?: () => void
   queue?: QueuedMessage[]
   /** True when this chat belongs to a project — only then can files be attached. */
   canAttach?: boolean
@@ -56,6 +58,7 @@ export function Composer({
   listening = false,
   micError = null,
   onToggleMic,
+  onStopAndSend,
   queue = [],
   canAttach = false,
   attachments = [],
@@ -73,7 +76,13 @@ export function Composer({
   const [uploading, setUploading] = useState(false)
   const [dropError, setDropError] = useState<string | null>(null)
   const dragDepthRef = useRef(0)
-  const canSend = Boolean(value.trim()) && !disabled && !listening
+  // "canSend" is the plain typing path: has content and the composer is usable.
+  // Not gated on `streaming` so a queued message can still be sent mid-stream.
+  const canSend = Boolean(value.trim()) && !disabled
+  // Whether the action button / Enter is usable at all (not disabled). While
+  // recording we keep it active so it can stop-and-send; it needs content only
+  // when not recording.
+  const sendDisabled = listening ? disabled : !canSend
   const micLabel = !micSupported
     ? t('flow.voice.micUnsupported')
     : listening
@@ -94,6 +103,21 @@ export function Composer({
     textarea.style.height = `${Math.min(textarea.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`
   }, [value])
 
+  /**
+   * The single place where a send intent is resolved. While recording, Enter or the
+   * Send button stops the mic and lets the transcript land in the draft before the
+   * message is actually sent (via `onStopAndSend`). Otherwise it sends right away.
+   */
+  function handleSendIntent(): void {
+    if (listening) {
+      onStopAndSend?.()
+      return
+    }
+    if (canSend) {
+      onSend()
+    }
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) {
       return
@@ -103,9 +127,7 @@ export function Composer({
       return
     }
     event.preventDefault()
-    if (canSend) {
-      onSend()
-    }
+    handleSendIntent()
   }
 
   function handleDragOver(event: DragEvent<HTMLDivElement>): void {
@@ -170,9 +192,7 @@ export function Composer({
         className="mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6"
         onSubmit={(event) => {
           event.preventDefault()
-          if (canSend) {
-            onSend()
-          }
+          handleSendIntent()
         }}
       >
         {micError ? (
@@ -307,7 +327,7 @@ export function Composer({
                   type="submit"
                   variant="primary"
                   size="sm"
-                  disabled={!canSend}
+                  disabled={sendDisabled}
                   aria-label={t('composer.sendAria')}
                   className="h-9 w-9 rounded-xl p-0"
                 >

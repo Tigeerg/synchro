@@ -28,6 +28,7 @@ import { useConversationCache } from '../hooks/useConversationCache'
 import { useConversationUsage } from '../hooks/useConversationUsage'
 import { useFlowActions } from '../hooks/useFlowActions'
 import { useFlowVoice } from '../hooks/useFlowVoice'
+import { useStopAndSend } from '../hooks/useStopAndSend'
 import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
 import { useSplitPane } from '../hooks/useSplitPane'
@@ -715,6 +716,15 @@ export function ChatPage(): JSX.Element {
     voice.stopRecognition,
   ])
 
+  // "Stop recording, then send": while the mic is live, Enter/Send stops recognition,
+  // lets the transcript land in the draft, then sends (never an empty message).
+  const { requestStopAndSend } = useStopAndSend({
+    draft,
+    listening: voice.listening,
+    onSend: handleSend,
+    stopRecognition: voice.stopRecognition,
+  })
+
   // While a send is waiting for file processing, poll the attachment status and
   // fire the message as soon as nothing is pending anymore.
   useEffect(() => {
@@ -1023,6 +1033,7 @@ export function ChatPage(): JSX.Element {
               : null
         }
         onToggleMic={voice.toggleRecognition}
+        onStopAndSend={requestStopAndSend}
         canAttach={conversation.mode !== 'flow'}
         attachments={freeAttachments(attachments.attachments).filter(
           (attachment) => !pendingAttachments.some((pending) => pending.id === attachment.id),

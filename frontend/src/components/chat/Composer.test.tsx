@@ -136,6 +136,66 @@ function makeFile(name: string): File {
   return new File(['x'], name, { type: 'text/plain' })
 }
 
+describe('Composer send while recording', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('routes Enter to stop-and-send while the mic is recording', () => {
+    const onSend = vi.fn()
+    const onStopAndSend = vi.fn()
+    const { getByRole } = render(
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={onSend}
+        onStop={() => {}}
+        streaming={false}
+        listening
+        onStopAndSend={onStopAndSend}
+      />,
+    )
+    fireEvent.keyDown(getByRole('textbox'), { key: 'Enter' })
+    expect(onStopAndSend).toHaveBeenCalledTimes(1)
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('keeps the send button active while listening so it can stop-and-send', () => {
+    const { getByRole } = render(
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming={false}
+        listening
+        onStopAndSend={() => {}}
+      />,
+    )
+    const send = getByRole('button', { name: 'Send message' }) as HTMLButtonElement
+    expect(send.disabled).toBe(false)
+  })
+
+  it('still sends immediately when not recording', () => {
+    const onSend = vi.fn()
+    const onStopAndSend = vi.fn()
+    const { getByRole } = render(
+      <Composer
+        value="hello"
+        onChange={() => {}}
+        onSend={onSend}
+        onStop={() => {}}
+        streaming={false}
+        listening={false}
+        onStopAndSend={onStopAndSend}
+      />,
+    )
+    fireEvent.keyDown(getByRole('textbox'), { key: 'Enter' })
+    expect(onSend).toHaveBeenCalledTimes(1)
+    expect(onStopAndSend).not.toHaveBeenCalled()
+  })
+})
+
 describe('Composer mobile enter', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en')
