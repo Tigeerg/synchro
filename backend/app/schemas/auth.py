@@ -25,6 +25,8 @@ class UserRead(ORMModel):
     default_provider_profile_id: uuid.UUID | None = None
     # The account-wide default image-generation model snapshotted onto new chats.
     default_image_model: str | None = None
+    # Per-category model preferences (Step 2.6.11). Empty when unset.
+    model_preferences: dict = Field(default_factory=dict)
 
 
 class LocaleUpdate(BaseModel):
@@ -37,6 +39,9 @@ class ProfileUpdate(BaseModel):
     default_provider_profile_id: uuid.UUID | None = None
     default_image_model: str | None = Field(default=None, max_length=120)
     locale: SupportedLocale | None = None
+    # Per-category model preferences (Step 2.6.11): known categories each carry
+    # {"available": list[str] (<=200), "default": str|null}. Sanitized on write.
+    model_preferences: dict | None = None
 
 
 class TokenPairRead(BaseModel):

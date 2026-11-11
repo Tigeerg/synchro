@@ -29,8 +29,10 @@ interface ChatHeaderProps {
   canSplit?: boolean
   /** Whether the split panel is currently open, for aria-expanded. */
   splitOpen?: boolean
-  /** Opens the "chat files" dialog (all attachments of this chat). */
-  onOpenFiles?: () => void
+  /** Toggles the right-side files panel (project tree or chat attachments). */
+  onToggleFiles?: () => void
+  /** Whether the files panel is currently open, for aria-expanded. */
+  filesOpen?: boolean
 }
 
 export function ChatHeader({
@@ -46,7 +48,8 @@ export function ChatHeader({
   onOpenSplit,
   canSplit = false,
   splitOpen = false,
-  onOpenFiles,
+  onToggleFiles,
+  filesOpen = false,
 }: ChatHeaderProps): JSX.Element {
   const { t } = useTranslation()
   const usageLabel = usage ? usageCompactLabel(usage) : null
@@ -81,16 +84,18 @@ export function ChatHeader({
               {t('chat.splitOpen')}
             </Button>
           ) : null}
-          {onOpenFiles ? (
+          {onToggleFiles ? (
             <Button
               variant="ghost"
-              size="icon"
+              size="sm"
               className="shrink-0"
-              onClick={onOpenFiles}
+              onClick={onToggleFiles}
+              aria-expanded={filesOpen}
               aria-label={t('chat.filesButton')}
               title={t('chat.filesButton')}
+              icon={<FolderIcon className="h-4 w-4" />}
             >
-              <FolderIcon className="h-4 w-4" />
+              {t('chat.filesButton')}
             </Button>
           ) : null}
           {context ? <ContextUsageIndicator context={context} /> : null}

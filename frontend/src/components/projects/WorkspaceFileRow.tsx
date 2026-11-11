@@ -11,7 +11,8 @@ interface WorkspaceFileRowProps {
   busyFor: 'download' | 'delete' | 'extract' | null
   anyBusy: boolean
   onDownload: () => void
-  onDelete: () => void
+  /** Pass undefined to hide the delete action (e.g. read-only file panels). */
+  onDelete?: () => void
   onView: () => void
   onRetry: () => void
   onRefresh: () => void
@@ -99,16 +100,18 @@ export function WorkspaceFileRow({
           title={t('project.files.download')}
           icon={<ArrowDownIcon className="h-4 w-4" />}
         />
-        <Button
-          variant="ghost"
-          size="sm"
-          loading={busyFor === 'delete'}
-          disabled={busyFor !== null || anyBusy}
-          onClick={onDelete}
-          aria-label={t('project.files.deleteAria', { name: file.name })}
-          title={t('project.files.delete')}
-          icon={<TrashIcon className="h-4 w-4" />}
-        />
+        {onDelete ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={busyFor === 'delete'}
+            disabled={busyFor !== null || anyBusy}
+            onClick={onDelete}
+            aria-label={t('project.files.deleteAria', { name: file.name })}
+            title={t('project.files.delete')}
+            icon={<TrashIcon className="h-4 w-4" />}
+          />
+        ) : null}
       </div>
     </li>
   )

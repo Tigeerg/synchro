@@ -11,7 +11,8 @@ interface WorkspaceFileTreeProps {
   folders: FileFolderGroup[]
   busy: FileBusy
   onDownload: (file: WorkspaceFile) => void
-  onDelete: (file: WorkspaceFile) => void
+  /** Pass undefined to hide delete actions (e.g. read-only file panels). */
+  onDelete?: (file: WorkspaceFile) => void
   onView: (file: WorkspaceFile) => void
   onRetry: (file: WorkspaceFile) => void
   onRefresh: (file: WorkspaceFile) => void
@@ -48,7 +49,7 @@ export function WorkspaceFileTree({
               busyFor={rowBusy(file)}
               anyBusy={anyBusy}
               onDownload={() => onDownload(file)}
-              onDelete={() => onDelete(file)}
+              onDelete={onDelete ? () => onDelete(file) : undefined}
               onView={() => onView(file)}
               onRetry={() => onRetry(file)}
               onRefresh={() => onRefresh(file)}
@@ -72,7 +73,7 @@ export function WorkspaceFileTree({
                 busyFor={rowBusy(file)}
                 anyBusy={anyBusy}
                 onDownload={() => onDownload(file)}
-                onDelete={() => onDelete(file)}
+                onDelete={onDelete ? () => onDelete(file) : undefined}
                 onView={() => onView(file)}
                 onRetry={() => onRetry(file)}
                 onRefresh={() => onRefresh(file)}

@@ -7,6 +7,7 @@ from app.api.routes import (
     auth,
     branches,
     capabilities,
+    catalog_models,
     conversations,
     devices,
     export_import,
@@ -35,6 +36,7 @@ api_router.include_router(image_models.router)
 api_router.include_router(admin.router)
 api_router.include_router(agent.router)
 api_router.include_router(capabilities.router)
+api_router.include_router(catalog_models.router)
 api_router.include_router(auth.router)
 api_router.include_router(models.router)
 api_router.include_router(attachments.router)

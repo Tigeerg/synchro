@@ -1,0 +1,393 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { triggerBlobDownload } from '../../api/endpoints'
+import { isAbortError, toUserMessage } from '../../api/errors'
+import type { AttachmentRead, ExtractedText, WorkspaceFile } from '../../api/types'
+import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
+import { cn } from '../../lib/cn'
+import { filterAttachments, filterWorkspaceFiles } from '../../lib/chatFilesPanel'
+import { formatFileSize, groupWorkspaceFiles } from '../../lib/workspaceFiles'
+import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
+import { AlertIcon, ArrowDownIcon, CloseIcon, EyeIcon, FolderIcon, SearchIcon } from '../ui/Icons'
+import { Spinner } from '../ui/Spinner'
+import { ExtractTextViewer } from '../projects/ExtractTextViewer'
+import { WorkspaceFileTree } from '../projects/WorkspaceFileTree'
+
+interface ChatFilesPanelProps {
+  /** Panel visibility; only mounted while open, so this drives focus/Escape. */
+  open: boolean
+  onClose: () => void
+  /** Chat's project, or null for chats without a project (show attachments). */
+  projectId?: string | null
+  /** Attachments of this chat, used when the chat has no project. */
+  attachments: AttachmentRead[]
+  attachmentsError: string | null
+  onReloadAttachments: () => Promise<void>
+  onViewAttachment: (attachment: AttachmentRead) => void
+  onDownloadAttachment: (attachment: AttachmentRead) => void
+}
+
+/**
+ * Right-side, collapsible file explorer for the chat screen. Content depends on
+ * context: chats bound to a project show the project's workspace tree; chats
+ * without a project show the chat's attachments. On wide screens the panel is a
+ * static column that pushes the message thread left; on narrow screens it
+ * becomes a slide-over drawer that keeps the thread full width.
+ */
+export function ChatFilesPanel({
+  open,
+  onClose,
+  projectId,
+  attachments,
+  attachmentsError,
+  onReloadAttachments,
+  onViewAttachment,
+  onDownloadAttachment,
+}: ChatFilesPanelProps): JSX.Element {
+  const { t } = useTranslation()
+  const [filter, setFilter] = useState('')
+  const filterInputRef = useRef<HTMLInputElement>(null)
+
+  // Close with Escape, and focus the filter when the panel opens so keyboard
+  // users can start typing right away.
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    filterInputRef.current?.focus()
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [open, onClose])
+
+  return (
+    <>
+      {/* Mobile: a backdrop turns the panel into a slide-over drawer. */}
+      <div
+        className="fixed inset-0 z-40 bg-ink-950/40 lg:hidden"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside
+        role="complementary"
+        aria-label={t('chat.filesPanelAria')}
+        className={cn(
+          'flex min-h-0 flex-col border-l border-line bg-surface/70',
+          // Narrow screens: fixed drawer overlaying the layout.
+          'fixed inset-y-0 right-0 z-50 w-[min(20rem,92vw)] shadow-panel',
+          // Wide screens: static column that pushes the thread left.
+          'lg:static lg:z-auto lg:w-80 lg:shrink-0 lg:shadow-none',
+        )}
+      >
+        <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
+          <FolderIcon className="h-4 w-4 shrink-0 text-accent-soft" />
+          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-content">
+            {projectId ? t('chat.filesProjectTitle') : t('chat.filesTitle')}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('chat.filesPanelClose')}
+            title={t('chat.filesPanelClose')}
+            className="flex shrink-0 items-center rounded-lg p-1.5 text-content-muted transition-colors hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
+          >
+            <CloseIcon className="h-4 w-4" />
+          </button>
+        </header>
+
+        <div className="shrink-0 border-b border-line px-3 py-2">
+          <label
+            htmlFor="chat-files-filter"
+            className="sr-only"
+          >
+            {t('chat.filesFilterLabel')}
+          </label>
+          <div className="relative">
+            <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-content-muted" />
+            <input
+              ref={filterInputRef}
+              id="chat-files-filter"
+              type="search"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder={t('chat.filesFilterPlaceholder')}
+              aria-label={t('chat.filesFilterAria')}
+              className="w-full rounded-lg border border-line bg-elevated/[0.06] py-1.5 pl-8 pr-8 text-sm text-content placeholder:text-content-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
+            />
+            {filter ? (
+              <button
+                type="button"
+                onClick={() => setFilter('')}
+                aria-label={t('chat.filesFilterClear')}
+                title={t('chat.filesFilterClear')}
+                className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-content-muted transition-colors hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
+              >
+                <CloseIcon className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
+          {projectId ? (
+            <WorkspaceFilesBody projectId={projectId} filter={filter} />
+          ) : (
+            <AttachmentsBody
+              attachments={attachments}
+              error={attachmentsError}
+              filter={filter}
+              onReload={onReloadAttachments}
+              onView={onViewAttachment}
+              onDownload={onDownloadAttachment}
+            />
+          )}
+        </div>
+      </aside>
+    </>
+  )
+}
+
+function AttachmentRow({
+  attachment,
+  onView,
+  onDownload,
+}: {
+  attachment: AttachmentRead
+  onView: () => void
+  onDownload: () => void
+}): JSX.Element {
+  const { t } = useTranslation()
+  const noText = attachment.extract_status === 'none'
+  return (
+    <li
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-elevated/[0.05] px-3 py-2"
+      aria-label={t('attach.downloadAria', { name: attachment.name })}
+    >
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm text-content" title={attachment.path}>
+          {attachment.name}
+        </p>
+        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-content-muted">
+          <span className="truncate">{attachment.path}</span>
+          <span>{formatFileSize(attachment.size_bytes)}</span>
+          {noText ? (
+            <span className="inline-flex items-center rounded-full border border-line bg-elevated/[0.06] px-2 py-0.5 text-[11px] font-medium text-content-muted">
+              {t('attach.status.unsupported')}
+            </span>
+          ) : null}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onView}
+          aria-label={t('chat.filesViewAria', { name: attachment.name })}
+          title={t('chat.filesView')}
+          icon={<EyeIcon className="h-4 w-4" />}
+        >
+          {t('chat.filesView')}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onDownload}
+          aria-label={t('attach.downloadAria', { name: attachment.name })}
+          title={t('attach.downloadAria', { name: attachment.name })}
+          icon={<ArrowDownIcon className="h-4 w-4" />}
+        />
+      </div>
+    </li>
+  )
+}
+
+function AttachmentsBody({
+  attachments,
+  error,
+  filter,
+  onReload,
+  onView,
+  onDownload,
+}: {
+  attachments: AttachmentRead[]
+  error: string | null
+  filter: string
+  onReload: () => Promise<void>
+  onView: (attachment: AttachmentRead) => void
+  onDownload: (attachment: AttachmentRead) => void
+}): JSX.Element {
+  const { t } = useTranslation()
+  const filtered = useMemo(() => filterAttachments(attachments, filter), [attachments, filter])
+
+  if (error && attachments.length === 0) {
+    return (
+      <EmptyState
+        compact
+        icon={<AlertIcon />}
+        title={t('chat.filesPanelError')}
+        description={error}
+        action={
+          <Button variant="secondary" size="sm" onClick={() => void onReload()}>
+            {t('common.retry')}
+          </Button>
+        }
+      />
+    )
+  }
+  if (attachments.length === 0) {
+    return <EmptyState compact title={t('chat.filesEmpty')} />
+  }
+  if (filtered.length === 0) {
+    return (
+      <EmptyState
+        compact
+        title={t('chat.filesPanelNoResults')}
+        description={t('chat.filesPanelNoResultsHint')}
+      />
+    )
+  }
+  return (
+    <ul className="space-y-1.5" aria-label={t('chat.filesTitle')}>
+      {filtered.map((attachment) => (
+        <AttachmentRow
+          key={attachment.id}
+          attachment={attachment}
+          onView={() => onView(attachment)}
+          onDownload={() => onDownload(attachment)}
+        />
+      ))}
+    </ul>
+  )
+}
+
+function WorkspaceFilesBody({
+  projectId,
+  filter,
+}: {
+  projectId: string
+  filter: string
+}): JSX.Element {
+  const { t } = useTranslation()
+  const state = useWorkspaceFiles(projectId)
+  const [viewTarget, setViewTarget] = useState<WorkspaceFile | null>(null)
+  const [viewResult, setViewResult] = useState<ExtractedText | null>(null)
+  const [viewLoading, setViewLoading] = useState(false)
+  const [viewError, setViewError] = useState<string | null>(null)
+  const viewRequestRef = useRef(0)
+
+  const tree = useMemo(
+    () => groupWorkspaceFiles(filterWorkspaceFiles(state.files, filter)),
+    [state.files, filter],
+  )
+  const filteredCount = tree.root.length + tree.folders.reduce((sum, f) => sum + f.files.length, 0)
+
+  async function handleDownload(file: WorkspaceFile): Promise<void> {
+    try {
+      const blob = await state.download(file)
+      triggerBlobDownload(blob, file.name)
+    } catch {
+      // actionError is set by the hook; the tree's disabled states surface it.
+    }
+  }
+
+  function handleView(file: WorkspaceFile): void {
+    const requestId = ++viewRequestRef.current
+    setViewTarget(file)
+    setViewLoading(true)
+    setViewError(null)
+    setViewResult(null)
+    void state
+      .fetchText(file)
+      .then((result) => {
+        if (viewRequestRef.current === requestId) {
+          setViewResult(result)
+          setViewLoading(false)
+        }
+      })
+      .catch((caught) => {
+        if (isAbortError(caught)) {
+          return
+        }
+        if (viewRequestRef.current === requestId) {
+          setViewError(toUserMessage(caught))
+          setViewLoading(false)
+        }
+      })
+  }
+
+  function handleViewClose(): void {
+    viewRequestRef.current += 1
+    setViewTarget(null)
+    setViewResult(null)
+    setViewLoading(false)
+    setViewError(null)
+  }
+
+  if (state.loading && state.files.length === 0) {
+    return (
+      <div className="flex justify-center py-8">
+        <Spinner size="sm" label={t('project.files.loading')} />
+      </div>
+    )
+  }
+  if (state.error && state.files.length === 0) {
+    return (
+      <EmptyState
+        compact
+        icon={<AlertIcon />}
+        title={t('project.files.loadErrorTitle')}
+        description={state.error}
+        action={
+          <Button variant="secondary" size="sm" onClick={() => void state.reload()}>
+            {t('common.retry')}
+          </Button>
+        }
+      />
+    )
+  }
+  if (state.files.length === 0) {
+    return (
+      <EmptyState
+        compact
+        title={t('project.files.emptyTitle')}
+        description={t('project.files.emptyText')}
+      />
+    )
+  }
+  if (filteredCount === 0) {
+    return (
+      <EmptyState
+        compact
+        title={t('chat.filesPanelNoResults')}
+        description={t('chat.filesPanelNoResultsHint')}
+      />
+    )
+  }
+
+  return (
+    <>
+      <WorkspaceFileTree
+        root={tree.root}
+        folders={tree.folders}
+        busy={state.busy}
+        onDownload={(file) => void handleDownload(file)}
+        onView={handleView}
+        onRetry={(file) => void state.extract(file)}
+        onRefresh={() => void state.reload()}
+      />
+      <ExtractTextViewer
+        open={viewTarget !== null}
+        file={viewTarget}
+        loading={viewLoading}
+        result={viewResult}
+        error={viewError}
+        onClose={handleViewClose}
+      />
+    </>
+  )
+}

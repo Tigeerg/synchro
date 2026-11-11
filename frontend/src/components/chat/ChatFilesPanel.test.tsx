@@ -1,0 +1,302 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AttachmentRead, WorkspaceFile, WorkspaceFileList } from '../../api/types'
+import i18n from '../../i18n'
+import { ChatFilesPanel } from './ChatFilesPanel'
+
+const triggerDownloadMock = vi.fn()
+const listWorkspaceMock = vi.fn()
+const downloadWorkspaceMock = vi.fn()
+const extractWorkspaceMock = vi.fn()
+const extractedTextMock = vi.fn()
+const uploadWorkspaceMock = vi.fn()
+const removeWorkspaceMock = vi.fn()
+
+vi.mock('../../api/endpoints', () => ({
+  triggerBlobDownload: (...args: unknown[]) => triggerDownloadMock(...args),
+  workspaceApi: {
+    list: (...args: unknown[]) => listWorkspaceMock(...args),
+    download: (...args: unknown[]) => downloadWorkspaceMock(...args),
+    upload: (...args: unknown[]) => uploadWorkspaceMock(...args),
+    remove: (...args: unknown[]) => removeWorkspaceMock(...args),
+    extract: (...args: unknown[]) => extractWorkspaceMock(...args),
+    extractedText: (...args: unknown[]) => extractedTextMock(...args),
+  },
+}))
+
+function attachment(id: string, name: string, path: string, extractStatus: AttachmentRead['extract_status'] = 'ready'): AttachmentRead {
+  return {
+    id,
+    file_id: `file-${id}`,
+    name,
+    path,
+    size_bytes: 1234,
+    extract_status: extractStatus,
+    created_at: '2026-01-01T00:00:00Z',
+  }
+}
+
+function workspaceFile(id: string, name: string, path: string, extractStatus: WorkspaceFile['extract_status'] = 'ready'): WorkspaceFile {
+  return {
+    id,
+    name,
+    path,
+    mime: 'text/plain',
+    size_bytes: 9800,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    extract_status: extractStatus,
+    extract_error: null,
+    extracted_at: '2026-01-01T00:00:01Z',
+  }
+}
+
+function workspaceList(items: WorkspaceFile[]): WorkspaceFileList {
+  return {
+    items,
+    total: items.length,
+    used_bytes: items.reduce((sum, f) => sum + f.size_bytes, 0),
+    limits: { max_file_bytes: 10_000_000, max_project_bytes: 100_000_000, max_files: 100 },
+  }
+}
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+  triggerDownloadMock.mockReset()
+  listWorkspaceMock.mockReset()
+  downloadWorkspaceMock.mockReset()
+  extractWorkspaceMock.mockReset()
+  extractedTextMock.mockReset()
+  uploadWorkspaceMock.mockReset()
+  removeWorkspaceMock.mockReset()
+})
+
+function renderPanel(props: Parameters<typeof ChatFilesPanel>[0]): void {
+  render(<ChatFilesPanel {...props} />)
+}
+
+describe('ChatFilesPanel attachments (chat without a project)', () => {
+  const attachments = [
+    attachment('a1', 'plan.md', 'docs/plan.md'),
+    attachment('a2', 'notes.txt', 'notes.txt', 'none'),
+  ]
+
+  it('renders attachment rows with name, path, size and view/download actions', () => {
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: null,
+      attachments,
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+
+    expect(screen.getByText('plan.md')).toBeTruthy()
+    expect(screen.getAllByText('notes.txt').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('1.2 KB').length).toBeGreaterThan(0)
+    expect(screen.getByText('docs/plan.md')).toBeTruthy()
+    // Both rows have an Open action.
+    expect(screen.getAllByText('Open')).toHaveLength(2)
+  })
+
+  it('shows the "No text" badge for attachments without extracted text', () => {
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: null,
+      attachments,
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    expect(screen.getByText(i18n.t('attach.status.unsupported'))).toBeTruthy()
+  })
+
+  it('filters attachments by name and path, case-insensitively', () => {
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: null,
+      attachments,
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    const input = screen.getByLabelText('Filter by name or path')
+    fireEvent.change(input, { target: { value: 'NOTES' } })
+    expect(screen.getAllByText('notes.txt').length).toBeGreaterThan(0)
+    expect(screen.queryByText('plan.md')).toBeNull()
+  })
+
+  it('shows the empty state when there are no attachments', () => {
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: null,
+      attachments: [],
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    expect(screen.getByText(i18n.t('chat.filesEmpty'))).toBeTruthy()
+  })
+
+  it('shows the no-results state when the filter matches nothing', () => {
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: null,
+      attachments,
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    fireEvent.change(screen.getByLabelText('Filter by name or path'), {
+      target: { value: 'zzz-nothing' },
+    })
+    expect(screen.getByText(i18n.t('chat.filesPanelNoResults'))).toBeTruthy()
+  })
+
+  it('calls onViewAttachment when Open is clicked', () => {
+    const onView = vi.fn()
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: null,
+      attachments,
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: onView,
+      onDownloadAttachment: vi.fn(),
+    })
+    fireEvent.click(
+      screen.getByRole('button', { name: i18n.t('chat.filesViewAria', { name: 'plan.md' }) }),
+    )
+    expect(onView).toHaveBeenCalledWith(attachments[0])
+  })
+})
+
+describe('ChatFilesPanel workspace (chat in a project)', () => {
+  it('renders the workspace tree and hides delete actions', async () => {
+    listWorkspaceMock.mockResolvedValue(workspaceList([workspaceFile('f1', 'plan.md', 'docs/plan.md')]))
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: 'p1',
+      attachments: [],
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+
+    await waitFor(() => expect(screen.getByText('plan.md')).toBeTruthy())
+    expect(listWorkspaceMock).toHaveBeenCalledWith('p1', expect.anything())
+    // The read-only panel exposes Open but not Delete.
+    expect(
+      screen.getByRole('button', { name: i18n.t('extract.viewAria', { name: 'plan.md' }) }),
+    ).toBeTruthy()
+    expect(screen.queryByLabelText('Delete “plan.md”')).toBeNull()
+  })
+
+  it('groups folders and filters the tree by name/path', async () => {
+    listWorkspaceMock.mockResolvedValue(
+      workspaceList([
+        workspaceFile('f1', 'plan.md', 'docs/plan.md'),
+        workspaceFile('f2', 'readme.txt', 'root.txt'),
+      ]),
+    )
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: 'p1',
+      attachments: [],
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+
+    await waitFor(() => expect(screen.getByText('plan.md')).toBeTruthy())
+    expect(screen.getByText('readme.txt')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Filter by name or path'), {
+      target: { value: 'README' },
+    })
+    expect(screen.getByText('readme.txt')).toBeTruthy()
+    expect(screen.queryByText('plan.md')).toBeNull()
+  })
+
+  it('shows the project empty state when the workspace has no files', async () => {
+    listWorkspaceMock.mockResolvedValue(workspaceList([]))
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: 'p1',
+      attachments: [],
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    await waitFor(() =>
+      expect(screen.getByText(i18n.t('project.files.emptyTitle'))).toBeTruthy(),
+    )
+  })
+})
+
+describe('ChatFilesPanel chrome', () => {
+  it('closes via the header close button', () => {
+    const onClose = vi.fn()
+    renderPanel({
+      open: true,
+      onClose,
+      projectId: null,
+      attachments: [attachment('a1', 'x.txt', 'x.txt')],
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('chat.filesPanelClose') }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes on Escape', () => {
+    const onClose = vi.fn()
+    renderPanel({
+      open: true,
+      onClose,
+      projectId: null,
+      attachments: [attachment('a1', 'x.txt', 'x.txt')],
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses the project title for the panel heading in a project chat', async () => {
+    listWorkspaceMock.mockResolvedValue(workspaceList([workspaceFile('f1', 'a.txt', 'a.txt')]))
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: 'p1',
+      attachments: [],
+      attachmentsError: null,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    expect(await screen.findByText(i18n.t('chat.filesProjectTitle'))).toBeTruthy()
+  })
+})

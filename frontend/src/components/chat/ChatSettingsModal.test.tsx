@@ -10,6 +10,29 @@ vi.mock('../../workspace/WorkspaceContext', () => ({
   useWorkspace: () => ({ projects: [] }),
 }))
 
+const useAuthMock = vi.fn()
+
+vi.mock('../../auth/AuthContext', () => ({
+  useAuth: (...args: unknown[]) => useAuthMock(...args),
+}))
+
+function defaultAuthUser() {
+  return {
+    id: 'u1',
+    email: 'o@synchro.local',
+    display_name: 'Owner',
+    locale: 'en',
+    is_owner: true,
+    default_provider_profile_id: null,
+    default_image_model: null,
+    model_preferences: {},
+  }
+}
+
+beforeEach(() => {
+  useAuthMock.mockReturnValue({ user: defaultAuthUser() })
+})
+
 function conversation(overrides: Partial<Conversation> = {}): Conversation {
   return {
     id: 'c-1',
@@ -577,5 +600,156 @@ describe('ChatSettingsModal researcher mode', () => {
       name: i18n.t('chat.researchModeToggle'),
     }) as HTMLButtonElement
     expect(toggle.getAttribute('aria-checked')).toBe('true')
+  })
+})
+
+describe('ChatSettingsModal model preference filtering', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  const textModels: Model[] = [
+    { id: 'model-a', name: 'Model A', provider: 'mock' },
+    { id: 'model-b', name: 'Model B', provider: 'mock' },
+    { id: 'model-c', name: 'Model C', provider: 'mock' },
+  ]
+  const imageModels: ImageModel[] = [
+    { id: 'img-a', name: 'Img A', price_rub: null },
+    { id: 'img-b', name: 'Img B', price_rub: null },
+  ]
+
+  it('limits text options to model_preferences.text.available when set', () => {
+    useAuthMock.mockReturnValue({
+      user: {
+        ...defaultAuthUser(),
+        model_preferences: { text: { available: ['model-a', 'model-b'], default: 'model-a' } },
+      },
+    })
+    const view = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', model: 'model-a' })}
+        models={textModels}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={async () => true}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    const select = view.getByLabelText(i18n.t('chat.modelAria')) as HTMLSelectElement
+    const options = Array.from(select.options).map((option) => option.value)
+    expect(options).toEqual(['model-a', 'model-b'])
+    expect(options).not.toContain('model-c')
+  })
+
+  it('keeps the current text model selectable even when not in the preference list', () => {
+    useAuthMock.mockReturnValue({
+      user: {
+        ...defaultAuthUser(),
+        model_preferences: { text: { available: ['model-a'], default: 'model-a' } },
+      },
+    })
+    const view = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', model: 'model-c' })}
+        models={textModels}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={async () => true}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    const select = view.getByLabelText(i18n.t('chat.modelAria')) as HTMLSelectElement
+    expect(select.value).toBe('model-c')
+    const options = Array.from(select.options).map((option) => option.value)
+    expect(options).toContain('model-c')
+  })
+
+  it('limits image options to model_preferences.images.available when set', () => {
+    useAuthMock.mockReturnValue({
+      user: {
+        ...defaultAuthUser(),
+        model_preferences: { images: { available: ['img-b'], default: null } },
+      },
+    })
+    const view = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', image_model: 'img-b' })}
+        models={[textModels[0]]}
+        modelsLoading={false}
+        imageModels={imageModels}
+        imageModelsLoading={false}
+        imageModelsError={null}
+        onReloadImageModels={() => {}}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={async () => true}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    const select = view.getByLabelText(i18n.t('chat.imageModelAria')) as HTMLSelectElement
+    const options = Array.from(select.options).map((option) => option.value)
+    expect(options).toEqual(['', 'img-b'])
+    expect(options).not.toContain('img-a')
+  })
+
+  it('keeps all models when no text preference is set', () => {
+    useAuthMock.mockReturnValue({
+      user: {
+        ...defaultAuthUser(),
+        model_preferences: {},
+      },
+    })
+    const view = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', model: 'model-a' })}
+        models={textModels}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={async () => true}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    const select = view.getByLabelText(i18n.t('chat.modelAria')) as HTMLSelectElement
+    const options = Array.from(select.options).map((option) => option.value)
+    expect(options).toEqual(['model-a', 'model-b', 'model-c'])
   })
 })

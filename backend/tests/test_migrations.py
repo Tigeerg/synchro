@@ -798,3 +798,56 @@ def test_0038_user_default_image_model_upgrade_and_downgrade(tmp_path, monkeypat
         assert remaining == (USER_ID, "img@example.com")
     finally:
         get_settings.cache_clear()
+
+
+def test_0039_model_preferences_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "model_preferences.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0038_user_default_image_model")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (USER_ID, "prefs@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.commit()
+
+        # Revision id must stay within Postgres' identifier limit (63 chars).
+        from alembic.script import ScriptDirectory
+
+        heads = ScriptDirectory(str(BACKEND_DIR / "alembic")).get_heads()
+        assert len(heads) == 1
+        assert len(heads[0]) <= 63
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
+            value = connection.execute(
+                "SELECT model_preferences FROM users WHERE id = ?", (USER_ID,)
+            ).fetchone()[0]
+
+        assert "model_preferences" in columns
+        # Pre-migration rows are backfilled to an empty map by the server default.
+        assert value == "{}"
+
+        command.downgrade(config, "0038_user_default_image_model")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
+            remaining = connection.execute(
+                "SELECT id, email FROM users WHERE id = ?", (USER_ID,)
+            ).fetchone()
+
+        assert "model_preferences" not in columns
+        assert remaining == (USER_ID, "prefs@example.com")
+    finally:
+        get_settings.cache_clear()

@@ -10,7 +10,7 @@ import { ChatTabs } from '../components/chat/ChatTabs'
 import { Composer } from '../components/chat/Composer'
 import { MessageList } from '../components/chat/MessageList'
 import { AttachmentViewer } from '../components/chat/AttachmentViewer'
-import { ChatFilesDialog } from '../components/chat/ChatFilesDialog'
+import { ChatFilesPanel } from '../components/chat/ChatFilesPanel'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
 import { SplitPane } from '../components/chat/SplitPane'
 import { FlowHeader } from '../components/flow/FlowHeader'
@@ -22,6 +22,7 @@ import { useBranches } from '../hooks/useBranches'
 import { useChatStreams } from '../hooks/useChatStream'
 import { attachmentsApi, branchesApi } from '../api/endpoints'
 import { useChatTabs } from '../hooks/useChatTabs'
+import { useChatFilesPanel } from '../hooks/useChatFilesPanel'
 import { useConversation } from '../hooks/useConversation'
 import { useConversationActions } from '../hooks/useConversationActions'
 import { useConversationAttachments } from '../hooks/useConversationAttachments'
@@ -168,7 +169,7 @@ export function ChatPage(): JSX.Element {
   const [draft, setDraft] = useState('')
   const [viewingAttachment, setViewingAttachment] = useState<AttachmentRead | null>(null)
   const [pendingAttachments, setPendingAttachments] = useState<AttachmentRead[]>([])
-  const [filesOpen, setFilesOpen] = useState(false)
+  const filesPanel = useChatFilesPanel()
   const [waitingSend, setWaitingSend] = useState<{
     content: string
     conversationId: string
@@ -921,7 +922,8 @@ export function ChatPage(): JSX.Element {
           onOpenSplit={splitPane.openSplit}
           canSplit={splitPane.available.length > 0}
           splitOpen={splitPane.open}
-          onOpenFiles={() => setFilesOpen(true)}
+          filesOpen={filesPanel.open}
+          onToggleFiles={filesPanel.toggle}
         />
       )}
 
@@ -935,17 +937,6 @@ export function ChatPage(): JSX.Element {
           }}
         />
       ) : null}
-
-      <ChatFilesDialog
-        open={filesOpen}
-        attachments={attachments.attachments}
-        onClose={() => setFilesOpen(false)}
-        onView={(attachment) => {
-          setFilesOpen(false)
-          setViewingAttachment(attachment)
-        }}
-        onDownload={handleDownloadAttachment}
-      />
 
       <AttachmentViewer
         conversationId={conversation.id}
@@ -1122,6 +1113,18 @@ export function ChatPage(): JSX.Element {
         onClose={() => setManagePresetsOpen(false)}
       />
       </div>
+      {filesPanel.open ? (
+        <ChatFilesPanel
+          open={filesPanel.open}
+          onClose={filesPanel.close}
+          projectId={conversation.project_id ?? null}
+          attachments={attachments.attachments}
+          attachmentsError={attachments.error}
+          onReloadAttachments={() => attachments.reload()}
+          onViewAttachment={setViewingAttachment}
+          onDownloadAttachment={handleDownloadAttachment}
+        />
+      ) : null}
       {splitPane.open ? (
         <SplitPane
           activeId={conversationId}

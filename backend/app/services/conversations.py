@@ -216,11 +216,18 @@ async def create_conversation(
         )
 
     default_model = profile.default_model if profile is not None else settings.default_model
-    model = validate_model(
-        settings,
-        payload.model or default_model,
-        list(profile.models) if profile is not None else None,
-    )
+    allowed_models = list(profile.models) if profile is not None else None
+    if payload.model:
+        model = validate_model(settings, payload.model, allowed_models)
+    else:
+        # Step 2.6.11: an account-wide text-model default wins over the provider
+        # default when it is set and present in the resolved profile (or there is
+        # no profile). An explicit payload.model above always wins.
+        pref_default = ((user.model_preferences or {}).get("text") or {}).get("default")
+        if pref_default and (profile is None or pref_default in profile.models):
+            model = validate_model(settings, pref_default, allowed_models)
+        else:
+            model = validate_model(settings, default_model, allowed_models)
 
     conversation = Conversation(
         user_id=user.id,
@@ -233,7 +240,11 @@ async def create_conversation(
         provider_profile_id=profile.id if profile is not None else None,
         # Snapshot the account's default image model so the chat carries it even
         # if the user changes their default later. NULL keeps the platform default.
-        image_model=user.default_image_model,
+        # A per-category images default (Step 2.6.11) wins over default_image_model.
+        image_model=(
+            ((user.model_preferences or {}).get("images") or {}).get("default")
+            or user.default_image_model
+        ),
     )
     session.add(conversation)
     await session.commit()

@@ -38,6 +38,55 @@ from app.services.provider_profiles import find_profile
 # Revoked refresh sessions older than this are purged on each successful login.
 REVOKED_SESSION_RETENTION_DAYS = 30
 
+# Account-level model preferences (Step 2.6.11). Categories the account may pin
+# a chat model for; everything else is dropped on write.
+MODEL_PREFERENCE_CATEGORIES = ("text", "images", "videos", "transcriptions", "speech")
+# Maximum distinct model ids stored per category (contract §Сохранение).
+MODEL_PREFERENCE_AVAILABLE_CAP = 200
+
+
+def _sanitize_model_preferences(raw: object) -> dict:
+    """Keep only the known categories in the documented shape, dropping garbage.
+
+    Each known category must be a dict with ``available`` (deduped, stripped,
+    capped list of model ids) and ``default`` (a model id that must be in
+    ``available`` unless ``available`` is empty, in which case the default is
+    kept; anything else becomes null). Unknown categories and malformed values
+    are ignored so a client can never store arbitrary data here.
+    """
+    if not isinstance(raw, dict):
+        return {}
+
+    cleaned: dict[str, dict] = {}
+    for category in MODEL_PREFERENCE_CATEGORIES:
+        value = raw.get(category)
+        if not isinstance(value, dict):
+            continue
+
+        available: list[str] = []
+        raw_available = value.get("available")
+        if isinstance(raw_available, list):
+            seen: set[str] = set()
+            for item in raw_available:
+                if not isinstance(item, str):
+                    continue
+                model_id = item.strip()
+                if not model_id or model_id in seen:
+                    continue
+                seen.add(model_id)
+                available.append(model_id)
+                if len(available) >= MODEL_PREFERENCE_AVAILABLE_CAP:
+                    break
+
+        default: str | None = None
+        raw_default = value.get("default")
+        if isinstance(raw_default, str):
+            default = raw_default.strip() or None
+        if default is not None and available and default not in available:
+            default = None
+        cleaned[category] = {"available": available, "default": default}
+    return cleaned
+
 
 def token_pair_to_read(pair: TokenPair) -> TokenPairRead:
     return TokenPairRead(
@@ -311,6 +360,8 @@ async def update_user_profile(session: AsyncSession, user: User, profile: Profil
     if "default_image_model" in data:
         value = (data["default_image_model"] or "").strip()
         user.default_image_model = value or None
+    if "model_preferences" in data:
+        user.model_preferences = _sanitize_model_preferences(data["model_preferences"])
     await session.commit()
     await session.refresh(user)
     return user

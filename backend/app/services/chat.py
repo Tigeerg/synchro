@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -168,6 +169,10 @@ class ToolOutcome:
     status: str
     content: str
     summary: str
+    # Attachment rows a skill created during this tool round. They are bound to
+    # the assistant message after the reply finishes so the frontend never shows
+    # them as free composer chips (0.35.0 binding semantics).
+    attachment_ids: tuple[uuid.UUID, ...] = ()
 
 
 async def build_attachments_context(
@@ -403,6 +408,9 @@ async def stream_reply(
     context_retried = False
     content_started = False
     max_rounds = effective_tool_rounds(settings, conversation.research_mode)
+    # Attachment rows created by skills during this reply; bound to the assistant
+    # message once it is committed so they never stay free composer chips.
+    generated_attachment_ids: set[uuid.UUID] = set()
 
     for round_number in range(max_rounds):
         round_pieces: list[str] = []
@@ -560,6 +568,7 @@ async def stream_reply(
                 call,
                 settings,
             )
+            generated_attachment_ids.update(outcome.attachment_ids)
             yield ChatEvent(
                 kind="tool",
                 data={
@@ -626,6 +635,10 @@ async def stream_reply(
     resolved_user.total_cost_rub += Decimal(str(cost_rub))
     await session.commit()
     await session.refresh(assistant)
+    # Step 0.35.0 binding: files a skill generated during the reply belong to
+    # the assistant message, not to the composer. Runs after the message commit
+    # so the target id exists; idempotent and conversation-scoped.
+    await _bind_generated_attachments(session, conversation, generated_attachment_ids, assistant.id)
 
     done_data: dict[str, Any] = {
         "message_id": str(assistant.id),
@@ -744,6 +757,52 @@ def _merge_tool_calls(calls: Sequence[ToolCall]) -> list[ToolCall]:
     return list(merged.values())
 
 
+def _attachment_ids_from_payload(
+    payload: dict[str, Any] | None,
+) -> tuple[uuid.UUID, ...]:
+    """Extract the ``attachment_id`` a skill reports in its result payload.
+
+    Skills such as doc_generate / create_drawio / generate_image store a real
+    file during the reply and return the new attachment row's id so it can be
+    bound to the assistant message. Malformed or missing ids are ignored.
+    """
+    if not payload:
+        return ()
+    raw = payload.get("attachment_id")
+    if raw is None:
+        return ()
+    try:
+        return (uuid.UUID(str(raw)),)
+    except (AttributeError, TypeError, ValueError):
+        return ()
+
+
+async def _bind_generated_attachments(
+    session: AsyncSession,
+    conversation: Conversation,
+    attachment_ids: set[uuid.UUID],
+    message_id: uuid.UUID,
+) -> None:
+    """Bind attachments a skill created during the reply to the assistant message.
+
+    Idempotent: duplicate ids are collapsed into one update and already-bound
+    rows (``message_id`` not NULL) are left untouched. The update is scoped to
+    the conversation so another chat's attachments are never stolen.
+    """
+    if not attachment_ids:
+        return
+    await session.execute(
+        update(ConversationAttachment)
+        .where(
+            ConversationAttachment.id.in_(attachment_ids),
+            ConversationAttachment.conversation_id == conversation.id,
+            ConversationAttachment.message_id.is_(None),
+        )
+        .values(message_id=message_id)
+    )
+    await session.commit()
+
+
 async def _execute_tool_call(
     session: AsyncSession,
     user: User | None,
@@ -814,7 +873,12 @@ async def _execute_tool_call(
         status="ok",
         result=content,
     )
-    return ToolOutcome(status="ok", content=content, summary=result.summary)
+    return ToolOutcome(
+        status="ok",
+        content=content,
+        summary=result.summary,
+        attachment_ids=_attachment_ids_from_payload(result.payload),
+    )
 
 
 async def _record_error(

@@ -362,6 +362,52 @@ async def fetch_aitunnel_image_prices(
         return prices
 
 
+# Small in-process cache for the grouped AITunnel catalog (group -> model -> entry).
+# Populated only on a successful fetch so a transient failure retries next time.
+_aitunnel_catalog_index_cache: dict[str, object] = {}
+_aitunnel_catalog_index_lock = asyncio.Lock()
+AITUNNEL_CATALOG_INDEX_TTL = 600.0
+AITUNNEL_CATALOG_INDEX_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
+
+
+async def fetch_aitunnel_catalog_index(
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, dict[str, dict]]:
+    """Best-effort grouped AITunnel public catalog: group -> model_id -> entry.
+
+    Fetches the keyless AITunnel public catalog with a short dedicated timeout,
+    reorganises the flat ``_catalog_index`` into ``{group: {model_id: entry}}``
+    and caches it in-process for ``AITUNNEL_CATALOG_INDEX_TTL`` seconds so a slow
+    catalog never stalls the per-category pickers. Never raises: on any error it
+    logs a warning and returns ``{}`` so callers degrade to empty item lists. No
+    secrets are involved (the public catalog is keyless); nothing sensitive is
+    logged.
+    """
+    now = time.monotonic()
+    async with _aitunnel_catalog_index_lock:
+        global _aitunnel_catalog_index_cache
+        cached = _aitunnel_catalog_index_cache
+        fetched_at = cached.get("fetched_at")
+        if fetched_at is not None and now - fetched_at < AITUNNEL_CATALOG_INDEX_TTL:
+            index = cached.get("index")
+            if isinstance(index, dict):
+                return index
+            return {}
+
+        payload = await _fetch_aitunnel_catalog(
+            transport,
+            request_timeout=AITUNNEL_CATALOG_INDEX_TIMEOUT,
+        )
+        if payload is None:
+            # Transient failure: do not cache, retry on the next request.
+            return {}
+        index: dict[str, dict[str, dict]] = {}
+        for model_id, (group, entry) in _catalog_index(payload).items():
+            index.setdefault(group, {})[model_id] = entry
+        _aitunnel_catalog_index_cache = {"fetched_at": now, "index": index}
+        return index
+
+
 async def discover_models(
     session: AsyncSession,
     settings: Settings,

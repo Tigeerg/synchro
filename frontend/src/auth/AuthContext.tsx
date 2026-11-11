@@ -12,6 +12,7 @@ import { AUTH_EXPIRED_EVENT, refreshSession } from '../api/client'
 import { authApi } from '../api/endpoints'
 import { normalizeError } from '../api/errors'
 import type { RegisterRequest, User } from '../api/types'
+import type { ModelPreferences } from '../api/types'
 import { useLanguage } from '../i18n/LanguageProvider'
 import type { SupportedLanguage } from '../i18n/language'
 import { clearTokens, hasStoredTokens, readAccessToken, readRefreshToken, writeTokens } from './tokens'
@@ -28,6 +29,7 @@ interface AuthContextValue {
   updateProfile: (patch: {
     default_provider_profile_id?: string | null
     default_image_model?: string | null
+    model_preferences?: ModelPreferences
   }) => Promise<void>
   logout: () => Promise<void>
 }
@@ -136,6 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     async (patch: {
       default_provider_profile_id?: string | null
       default_image_model?: string | null
+      model_preferences?: ModelPreferences
     }): Promise<void> => {
       const updated = await authApi.updateProfile(patch)
       setUser(updated)

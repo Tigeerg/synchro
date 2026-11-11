@@ -51,6 +51,11 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # The account-wide default image-generation model, snapshotted onto new chats.
     # NULL keeps the global platform default (settings.default_image_model).
     default_image_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Account-level per-category model preferences (Step 2.6.11). Shape:
+    # {category: {"available": [id, ...], "default": id|null}} for the text,
+    # images, videos, transcriptions and speech categories. Applied to NEW
+    # chats (text/image defaults) and to the chat-settings picker filtering.
+    model_preferences: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
     conversations: Mapped[list[Conversation]] = relationship(
         back_populates="user",

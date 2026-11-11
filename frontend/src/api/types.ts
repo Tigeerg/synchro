@@ -12,6 +12,45 @@ export interface User {
   default_provider_profile_id: string | null
   /** Image model used by default for new chats. Null means the server default. */
   default_image_model: string | null
+  /** Account-level model preferences per task category (Step 2.6.11). */
+  model_preferences: ModelPreferences
+}
+
+/** Categories a user can pick default models for (Step 2.6.11). */
+export type ModelPreferenceCategory =
+  | 'text'
+  | 'images'
+  | 'videos'
+  | 'transcriptions'
+  | 'speech'
+
+/** Per-category preference: the models made available and the one chosen by default. */
+export interface ModelPreference {
+  /** Model ids made available (e.g. shown in the chat settings pickers). */
+  available: string[]
+  /** The default model id, or null for the server/global default. */
+  default: string | null
+}
+
+/** Account model preferences, keyed by category. */
+export type ModelPreferences = Partial<Record<ModelPreferenceCategory, ModelPreference>>
+
+/** One model from the per-category catalog (Step 2.6.11). */
+export interface CatalogModel {
+  id: string
+  name: string
+  category: string
+  price_unit: string | null
+  price_from: number | null
+  price_to: number | null
+  /** For text models: whether the model accepts image input (vision). */
+  vision: boolean
+}
+
+/** Response of `GET /catalog-models?category=...`. */
+export interface CatalogModelList {
+  category: string
+  items: CatalogModel[]
 }
 
 export interface Tokens {
