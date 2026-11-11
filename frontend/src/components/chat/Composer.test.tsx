@@ -119,6 +119,7 @@ describe('Composer send queue', () => {
             file_id: 'file-1',
             name: 'draft.pdf',
             path: 'docs/draft.pdf',
+            mime: 'application/pdf',
             size_bytes: 2048,
             extract_status: 'ready',
             message_id: null,

@@ -197,6 +197,7 @@ export function MessageList({
                 onPromote={onPromoteMessage}
                 onBranch={onCreateBranch}
                 attachments={byMessage[message.id]}
+                conversationId={conversationId ?? message.conversation_id}
                 onViewAttachment={onViewAttachment}
               />
               {branchCards}
@@ -208,6 +209,7 @@ export function MessageList({
             message={optimisticUser}
             pending
             attachments={pendingAttachments}
+            conversationId={conversationId ?? optimisticUser.conversation_id}
             onViewAttachment={onViewAttachment}
           />
         ) : null}

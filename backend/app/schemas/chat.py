@@ -171,6 +171,10 @@ class UsageRead(BaseModel):
     output_tokens: int
     cost_rub: float
     messages: int
+    # Image generation (Part 2 metering): cumulative ledger sums. Both default to
+    # 0 when no images were generated or the table predates the metering.
+    image_cost_rub: float = 0.0
+    image_count: int = 0
 
 
 class ContextUsageRead(BaseModel):

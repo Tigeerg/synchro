@@ -11,6 +11,7 @@ function attachment(overrides: Partial<AttachmentRead> = {}): AttachmentRead {
     file_id: 'file-1',
     name: 'report.pdf',
     path: 'docs/report.pdf',
+    mime: 'application/pdf',
     size_bytes: 2048,
     extract_status: 'ready',
     created_at: '',

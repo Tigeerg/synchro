@@ -84,6 +84,8 @@ async def test_attach_list_detach(client: httpx.AsyncClient, owner: dict, ws: st
     # Auto-extraction runs right after upload of a text file, so the file may
     # already be "ready"; the response must still carry a valid extract_status.
     assert body["extract_status"] in {"none", "pending", "ready", "failed"}
+    # The attachment exposes the underlying workspace file's content type.
+    assert body["mime"] == "text/plain"
 
     listed = await client.get(
         f"/api/v1/conversations/{conversation['id']}/attachments", headers=owner["headers"]
@@ -125,6 +127,31 @@ async def test_foreign_chat_is_404(client: httpx.AsyncClient, owner: dict, ws: s
             headers=other["headers"],
         )
     ).status_code == 404
+
+
+async def test_attachment_exposes_uploaded_mime(
+    client: httpx.AsyncClient, owner: dict, ws: str
+) -> None:
+    # A png upload surfaces its content type as `mime` on the AttachmentRead.
+    project = await create_project(client, owner["headers"])
+    conversation = await create_project_conversation(client, owner["headers"], project["id"])
+    png = b"\x89PNG\r\n\x1a\nfake-png-bytes"
+    files = {"file": ("pic.png", png, "image/png")}
+    uploaded = await client.post(
+        f"/api/v1/projects/{project['id']}/files", files=files, headers=owner["headers"]
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    file_row = uploaded.json()
+
+    created = await attach(client, owner["headers"], conversation["id"], file_row["id"])
+    assert created.status_code == 201, created.text
+    assert created.json()["mime"] == "image/png"
+
+    listed = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/attachments", headers=owner["headers"]
+    )
+    assert listed.status_code == 200
+    assert listed.json()["items"][0]["mime"] == "image/png"
 
 
 async def test_file_from_other_project_is_404(

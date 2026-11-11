@@ -31,6 +31,7 @@ function attachment(id: string, name: string, path: string, extractStatus: Attac
     file_id: `file-${id}`,
     name,
     path,
+    mime: 'text/plain',
     size_bytes: 1234,
     extract_status: extractStatus,
     created_at: '2026-01-01T00:00:00Z',

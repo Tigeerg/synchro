@@ -12,6 +12,7 @@ interface UsageCards {
   output: string
   cost: string
   messages: string
+  imageGeneration: string
 }
 
 export function UsagePanel(): JSX.Element {
@@ -46,6 +47,9 @@ export function UsagePanel(): JSX.Element {
     output: usage ? formatNumber(usage.output_tokens) : '—',
     cost: usage ? formatRub(usage.cost_rub) : '—',
     messages: usage ? formatNumber(usage.messages) : '—',
+    imageGeneration: usage
+      ? `${formatNumber(usage.image_count)} · ${formatRub(usage.image_cost_rub)}`
+      : '—',
   }
 
   return (
@@ -84,6 +88,7 @@ export function UsagePanel(): JSX.Element {
           { label: t('usage.outputTokens'), value: cards.output },
           { label: t('usage.cost'), value: cards.cost },
           { label: t('usage.messages'), value: cards.messages },
+          { label: t('usage.imageGeneration'), value: cards.imageGeneration },
         ].map((card) => (
           <div key={card.label} className="rounded-xl border border-line bg-app/40 p-3">
             <p className="text-[11px] leading-4 text-content-muted">{card.label}</p>

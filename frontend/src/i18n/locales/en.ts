@@ -961,6 +961,7 @@ export const en: TranslationCatalog = {
     outputTokens: 'Output tokens',
     cost: 'Cost',
     messages: 'Messages',
+    imageGeneration: 'Image generation',
     allTime: 'All time',
   },
   analytics: {

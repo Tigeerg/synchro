@@ -4,6 +4,7 @@ import uuid
 from decimal import Decimal
 
 import httpx
+import pytest
 
 from app.models.chat import Message, MessageRole
 from tests.conftest import register_second_user
@@ -57,6 +58,43 @@ async def test_usage_summary_survives_chat_deletion(
     assert usage["cost_rub"] == 1.25
 
 
+async def test_usage_summary_aggregates_image_usage(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    from decimal import Decimal
+
+    from app.models.image_usage import ImageUsage
+    from app.models.user import User
+
+    user_id = uuid.UUID(owner["user"]["id"])
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        session.add_all(
+            [
+                ImageUsage(
+                    user_id=user_id,
+                    provider="openai_compatible",
+                    model="img-a",
+                    images=1,
+                    cost_rub=Decimal("0.25"),
+                ),
+                ImageUsage(
+                    user_id=user_id,
+                    provider="openai_compatible",
+                    model="img-b",
+                    images=1,
+                    cost_rub=Decimal("0.10"),
+                ),
+            ]
+        )
+        await session.commit()
+
+    usage = (await client.get("/api/v1/usage/summary", headers=owner["headers"])).json()
+    assert usage["image_cost_rub"] == pytest.approx(0.35)
+    assert usage["image_count"] == 2
+
+
 async def test_conversation_usage_sums_messages_and_summary(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
@@ -93,6 +131,8 @@ async def test_conversation_usage_sums_messages_and_summary(
         "output_tokens": 65,  # 20 + 40 + 5
         "cost_rub": 1.8,  # 0.5 + 1.25 + 0.05
         "messages": 2,
+        "image_cost_rub": 0.0,
+        "image_count": 0,
     }
 
 
@@ -111,6 +151,8 @@ async def test_conversation_usage_empty_chat_returns_zeroes(
         "output_tokens": 0,
         "cost_rub": 0.0,
         "messages": 0,
+        "image_cost_rub": 0.0,
+        "image_count": 0,
     }
 
 

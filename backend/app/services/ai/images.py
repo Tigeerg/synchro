@@ -4,14 +4,17 @@ import base64
 import binascii
 import logging
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 import httpx
 
 from app.core.config import Settings
 from app.models.chat import Conversation
+from app.models.image_usage import ImageUsage
 from app.models.user import User
 from app.services.ai.http_errors import provider_http_error
+from app.services.provider_models import _is_aitunnel, fetch_aitunnel_image_prices
 from app.services.provider_resolution import _decrypted_api_key, resolve_conversation_profile
 
 logger = logging.getLogger(__name__)
@@ -255,6 +258,99 @@ def image_profile_base(settings: Settings, profile: object | None) -> tuple[str,
     return base_url, api_key
 
 
+def _discovered_image_price(profile: object | None, model_id: str) -> float | None:
+    """Per-image RUB price from the profile's discovered models (category 'images').
+
+    Mirrors the ``price_from`` priority used by ``/image-models``: the discovered
+    snapshot of an image model carries its provider-returned per-image price, which
+    is the most accurate source for metering. Returns None when unknown.
+    """
+    for entry in getattr(profile, "discovered_models", None) or []:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("id") != model_id or entry.get("category") != "images":
+            continue
+        value = entry.get("price_from")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            continue
+        return float(value)
+    return None
+
+
+def _settings_image_price(settings: Settings, model_id: str) -> float | None:
+    """Per-image RUB price from ``settings.ai_prices[model][0]``.
+
+    By convention (config.py) the FIRST element is the RUB price for ONE image;
+    the second element is ignored.
+    """
+    price = settings.ai_prices.get(model_id)
+    if not price:
+        return None
+    try:
+        value = float(price[0])
+    except (TypeError, ValueError, IndexError):
+        return None
+    return value if value > 0 else None
+
+
+async def _aitunnel_image_price(
+    settings: Settings, profile: object | None, model_id: str
+) -> float | None:
+    """Best-effort AITunnel public-catalog per-image price, only for AITunnel hosts."""
+    base_url = (getattr(profile, "base_url", None) or "").strip() if profile is not None else ""
+    if not base_url:
+        base_url = settings.resolved_ai_base_url or ""
+    if not _is_aitunnel(base_url):
+        return None
+    prices = await fetch_aitunnel_image_prices()
+    value = prices.get(model_id)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return float(value)
+
+
+async def _record_image_usage(
+    session,
+    settings: Settings,
+    profile: object | None,
+    conversation: Conversation,
+    used_model: str,
+) -> None:
+    """Best-effort cost metering for one generated image (never raises).
+
+    Metering must never break generation: the price lookup degrades to 0 on any
+    missing source and the row is inserted under its own savepoint, so a bad
+    ledger write rolls back without disturbing the outer transaction. Committing
+    here is safe because callers either own a fresh session or keep their own
+    subsequent commits (the same pattern as the TTS/STT ``_meter`` helpers).
+
+    Price priority: discovered ``price_from`` -> ``settings.ai_prices[model][0]``
+    -> AITunnel public catalog ``min_price_per_image`` -> 0.
+    """
+    user_id = getattr(conversation, "user_id", None)
+    if session is None or user_id is None:
+        return
+    try:
+        price = _discovered_image_price(profile, used_model)
+        if price is None:
+            price = _settings_image_price(settings, used_model)
+        if price is None:
+            price = await _aitunnel_image_price(settings, profile, used_model)
+        async with session.begin_nested():
+            session.add(
+                ImageUsage(
+                    user_id=user_id,
+                    provider=getattr(profile, "kind", None),
+                    model=used_model,
+                    images=1,
+                    cost_rub=Decimal(str(price if price is not None else 0.0)),
+                )
+            )
+        await session.commit()
+    except Exception:  # noqa: BLE001 - metering failure must not break generation
+        logger.warning("image usage metering failed", exc_info=True)
+
+
 async def generate_image_for_conversation(
     session,
     settings: Settings,
@@ -300,4 +396,9 @@ async def generate_image_for_conversation(
         timeout_seconds=settings.ai_request_timeout_seconds,
         max_bytes=max_bytes,
     )
-    return await client.generate(target_model, prompt, size)
+    image = await client.generate(target_model, prompt, size)
+    # The provider may echo a model id different from the one requested; record
+    # that echo (falling back to the requested model) in the usage ledger.
+    used_model = image.model or target_model
+    await _record_image_usage(session, settings, profile, conversation, used_model)
+    return image

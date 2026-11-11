@@ -548,6 +548,10 @@ export interface UsageSummary {
   output_tokens: number
   cost_rub: number
   messages: number
+  /** Number of generated images (Step 2.2.2 image usage). */
+  image_count: number
+  /** Cost of generated images in rubles. */
+  image_cost_rub: number
 }
 
 export interface ConversationUsage {
@@ -742,6 +746,8 @@ export interface AttachmentRead {
   file_id: string
   name: string
   path: string
+  /** MIME type of the attached file, e.g. `image/png` (used to render image thumbnails). */
+  mime: string
   size_bytes: number
   extract_status: AttachmentExtractStatus
   /** Message this attachment was sent with; null/undefined while still free. */

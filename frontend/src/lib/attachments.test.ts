@@ -70,6 +70,7 @@ function attachment(id: string, messageId: string | null): AttachmentRead {
     file_id: `file-${id}`,
     name: `${id}.txt`,
     path: `${id}.txt`,
+    mime: 'text/plain',
     size_bytes: 123,
     extract_status: 'ready',
     message_id: messageId,

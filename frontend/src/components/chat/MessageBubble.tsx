@@ -20,6 +20,8 @@ interface MessageBubbleProps {
   onBranch?: (message: Message) => void
   /** Read-only chips for the files that were sent with this message. */
   attachments?: AttachmentRead[]
+  /** Conversation the attachments belong to (used for image thumbnails). */
+  conversationId?: string
   /** Opens the file viewer for an attachment chip. */
   onViewAttachment?: (attachment: AttachmentRead) => void
 }
@@ -30,6 +32,7 @@ export const MessageBubble = memo(function MessageBubble({
   onPromote,
   onBranch,
   attachments = [],
+  conversationId,
   onViewAttachment,
 }: MessageBubbleProps): JSX.Element {
   const { t } = useTranslation()
@@ -105,6 +108,7 @@ export const MessageBubble = memo(function MessageBubble({
             <MessageAttachments
               attachments={attachments}
               className="pl-1"
+              conversationId={conversationId ?? message.conversation_id}
               onView={onViewAttachment}
             />
           ) : null}

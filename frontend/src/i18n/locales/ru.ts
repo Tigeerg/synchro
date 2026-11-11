@@ -960,6 +960,7 @@ export const ru = {
     outputTokens: 'Исходящие токены',
     cost: 'Стоимость',
     messages: 'Сообщений',
+    imageGeneration: 'Генерация изображений',
     allTime: 'Всё время',
   },
   analytics: {

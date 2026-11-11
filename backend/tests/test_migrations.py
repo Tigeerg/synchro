@@ -920,6 +920,74 @@ def test_0040_profile_category_models_upgrade_and_downgrade(tmp_path, monkeypatc
         get_settings.cache_clear()
 
 
+def test_0042_image_usage_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "image_usage.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0041_profile_category_defaults")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (USER_ID, "imgusage@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.commit()
+
+        # Revision id must stay within Postgres' identifier limit; the project
+        # convention caps revisions at 32 chars.
+        from alembic.script import ScriptDirectory
+
+        script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
+        heads = script.get_heads()
+        assert len(heads) == 1
+        assert len(heads[0]) <= 32
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            tables = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(image_usage)")}
+            indexes = {row[1] for row in connection.execute("PRAGMA index_list(image_usage)")}
+            connection.execute(
+                "INSERT INTO image_usage "
+                "(id, user_id, provider, model, images, cost_rub, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                ("0" * 32, USER_ID, "openai_compatible", "img-a", 2, 0.5),
+            )
+            connection.commit()
+            row = connection.execute(
+                "SELECT provider, model, images, cost_rub FROM image_usage"
+            ).fetchone()
+
+        assert "image_usage" in tables
+        assert {"id", "user_id", "provider", "model", "images", "cost_rub"} <= columns
+        assert "ix_image_usage_user_id" in indexes
+        assert "ix_image_usage_user_created" in indexes
+        assert row == ("openai_compatible", "img-a", 2, 0.5)
+
+        command.downgrade(config, "0041_profile_category_defaults")
+
+        with sqlite3.connect(database_path) as connection:
+            tables = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+
+        assert "image_usage" not in tables
+    finally:
+        get_settings.cache_clear()
+
+
 def test_0041_profile_category_defaults_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
     database_path = tmp_path / "profile_category_defaults.db"
     monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")

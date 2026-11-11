@@ -25,6 +25,7 @@ class AttachmentRead(BaseModel):
     file_id: uuid.UUID
     name: str
     path: str
+    mime: str
     size_bytes: int
     extract_status: ExtractStatus
     created_at: datetime

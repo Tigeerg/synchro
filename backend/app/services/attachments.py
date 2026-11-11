@@ -29,6 +29,7 @@ def _to_read(attachment: ConversationAttachment, file_row: WorkspaceFile) -> Att
         file_id=file_row.id,
         name=file_row.name,
         path=file_row.path,
+        mime=file_row.mime,
         size_bytes=file_row.size_bytes,
         extract_status=normalize_extract_status(file_row.extract_status),
         created_at=attachment.created_at,

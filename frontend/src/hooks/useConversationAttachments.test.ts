@@ -26,6 +26,7 @@ function attachment(overrides: Partial<AttachmentRead> = {}): AttachmentRead {
     file_id: 'file-1',
     name: 'a.txt',
     path: 'a.txt',
+    mime: 'text/plain',
     size_bytes: 10,
     extract_status: 'ready',
     created_at: '',

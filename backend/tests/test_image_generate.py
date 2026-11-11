@@ -448,6 +448,202 @@ async def test_generate_image_for_conversation_chat_model_beats_profile_default(
     assert called["model"] == "img-chat"
 
 
+# --- image metering (Part 2) -------------------------------------------------
+
+
+async def test_generate_image_records_usage_with_discovered_price(
+    app, owner: dict, monkeypatch
+) -> None:
+    from sqlalchemy import select
+
+    from app.models.image_usage import ImageUsage
+
+    called: dict = {}
+
+    async def fake_generate(self, model, prompt, size=None, **kwargs):
+        called["model"] = model
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=model)
+
+    monkeypatch.setattr(ImageClient, "generate", fake_generate)
+    app.state.settings.default_image_model = None
+    user_id = uuid.UUID(owner["user"]["id"])
+
+    async with app.state.db.session_factory() as session:
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="metered-images",
+            kind="mock",
+            base_url="https://profile.example/v1",
+            default_model="chat-1",
+            models=["chat-1"],
+            default_image_model="img-metered",
+            model_providers={},
+            prices={},
+            discovered_models=[
+                {
+                    "id": "img-metered",
+                    "category": "images",
+                    "selectable": False,
+                    "price_unit": "image",
+                    "price_from": 0.25,
+                    "price_to": 0.25,
+                    "context_length": None,
+                }
+            ],
+        )
+        session.add(profile)
+        await session.commit()  # noqa: S608
+        conv = Conversation(
+            user_id=user_id,
+            title="Chat",
+            model="test-model",
+            image_model=None,
+            provider_profile_id=profile.id,
+        )
+        session.add(conv)
+        await session.commit()  # noqa: S608
+        await session.refresh(conv)
+        result = await generate_image_for_conversation(
+            session, app.state.settings, conv, prompt="cat"
+        )
+    assert called["model"] == "img-metered"
+    assert result.data == _PNG
+
+    async with app.state.db.session_factory() as session:
+        rows = (
+            (
+                await session.execute(
+                    select(ImageUsage).where(
+                        ImageUsage.user_id == user_id,
+                        ImageUsage.model == "img-metered",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.user_id == user_id
+    assert row.provider == "mock"
+    assert row.images == 1
+    assert float(row.cost_rub) == pytest.approx(0.25)
+
+
+async def test_generate_image_metering_failure_never_breaks_generation(
+    app, owner: dict, monkeypatch
+) -> None:
+    """A failed ledger write (price source raising) must not break generation."""
+    import app.services.ai.images as images_mod
+
+    async def fake_generate(self, model, prompt, size=None, **kwargs):
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=model)
+
+    async def boom_fetch(**kwargs):
+        raise RuntimeError("catalog unavailable")
+
+    monkeypatch.setattr(ImageClient, "generate", fake_generate)
+    # AITunnel profile -> the metering falls through to the public-catalog fetch,
+    # which raises here; the failure must be swallowed by the best-effort meter.
+    monkeypatch.setattr(images_mod, "fetch_aitunnel_image_prices", boom_fetch)
+    app.state.settings.default_image_model = None
+    user_id = uuid.UUID(owner["user"]["id"])
+
+    async with app.state.db.session_factory() as session:
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="meter-fails",
+            kind="openai_compatible",
+            base_url="https://api.aitunnel.ru/v1",
+            default_model="chat-1",
+            models=["chat-1"],
+            default_image_model="img-x",
+            model_providers={},
+            prices={},
+            discovered_models=[],
+        )
+        session.add(profile)
+        await session.commit()  # noqa: S608
+        conv = Conversation(
+            user_id=user_id,
+            title="Chat",
+            model="test-model",
+            image_model=None,
+            provider_profile_id=profile.id,
+        )
+        session.add(conv)
+        await session.commit()  # noqa: S608
+        await session.refresh(conv)
+        result = await generate_image_for_conversation(
+            session, app.state.settings, conv, prompt="cat"
+        )
+    assert result.data == _PNG
+
+
+async def test_generate_image_metering_uses_aitunnel_catalog_price(
+    app, owner: dict, monkeypatch
+) -> None:
+    """Cost source falls back to the AITunnel public catalog for AITunnel hosts."""
+    from sqlalchemy import select
+
+    import app.services.ai.images as images_mod
+    from app.models.image_usage import ImageUsage
+
+    async def fake_generate(self, model, prompt, size=None, **kwargs):
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=model)
+
+    async def fake_fetch(**kwargs) -> dict[str, float]:
+        return {"img-cat": 0.42}
+
+    monkeypatch.setattr(ImageClient, "generate", fake_generate)
+    monkeypatch.setattr(images_mod, "fetch_aitunnel_image_prices", fake_fetch)
+    app.state.settings.default_image_model = None
+    user_id = uuid.UUID(owner["user"]["id"])
+
+    async with app.state.db.session_factory() as session:
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="aitunnel-meter",
+            kind="openai_compatible",
+            base_url="https://api.aitunnel.ru/v1",
+            default_model="chat-1",
+            models=["chat-1"],
+            default_image_model="img-cat",
+            model_providers={},
+            prices={},
+            discovered_models=[],
+        )
+        session.add(profile)
+        await session.commit()  # noqa: S608
+        conv = Conversation(
+            user_id=user_id,
+            title="Chat",
+            model="test-model",
+            image_model=None,
+            provider_profile_id=profile.id,
+        )
+        session.add(conv)
+        await session.commit()  # noqa: S608
+        await session.refresh(conv)
+        await generate_image_for_conversation(session, app.state.settings, conv, prompt="cat")
+
+    async with app.state.db.session_factory() as session:
+        row = (
+            (
+                await session.execute(
+                    select(ImageUsage).where(
+                        ImageUsage.user_id == user_id, ImageUsage.model == "img-cat"
+                    )
+                )
+            )
+            .scalars()
+            .first()
+        )
+    assert row is not None
+    assert row.provider == "openai_compatible"
+    assert float(row.cost_rub) == pytest.approx(0.42)
+
+
 def _scratch_dir(app, tmp_path) -> str:
     scratch = tmp_path / "workspace"
     app.state.settings.workspace_dir = str(scratch)
