@@ -80,25 +80,25 @@
   <text x="1020" y="476" text-anchor="middle" font-size="9.5" fill="#94a3b8">текстовой</text>
 
   <!-- arrows -->
-  <path d="M210,136 L248,136" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M470,136 L508,136" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <text x="489" y="128" text-anchor="middle" font-size="9" fill="#64748b">запрос</text>
-  <path d="M680,136 L928,136" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M210,136 L238,136" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M470,136 L498,136" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="484" y="128" text-anchor="middle" font-size="9" fill="#64748b">запрос</text>
+  <path d="M680,136 L918,136" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
   <text x="804" y="128" text-anchor="middle" font-size="9" fill="#64748b">финальный текст</text>
 
   <!-- LLM -> skill (down) -->
-  <path d="M560,176 L560,314" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M560,182 L560,304" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="548" y="250" text-anchor="end" font-size="9.5" fill="#475569">tool_call:</text>
   <text x="548" y="264" text-anchor="end" font-size="9.5" fill="#475569">имя + аргументы</text>
 
   <!-- skill -> LLM (up, loop) -->
-  <path d="M770,314 C 770,250 700,210 682,178" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M770,310 C 770,250 700,210 684,188" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="790" y="250" font-size="9.5" fill="#475569">результат снова</text>
   <text x="790" y="264" font-size="9.5" fill="#475569">в контекст</text>
   <text x="790" y="280" font-size="9" fill="#94a3b8">до 5 раундов</text>
 
   <!-- skill -> tool_runs -->
-  <path d="M770,380 L928,390" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M770,382 L918,388" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
 
   <!-- note -->
   <text x="570" y="530" text-anchor="middle" font-size="11.5" fill="#475569">Если модель не просит инструмент — сразу отвечает текстом (цикла нет). Ошибка скила не рвёт ответ:</text>

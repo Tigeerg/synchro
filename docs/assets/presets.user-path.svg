@@ -81,10 +81,10 @@
   <text x="946" y="244" font-size="10" fill="#8a6c00">сработали</text>
 
   <!-- arrows -->
-  <path d="M230,197 L252,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M456,197 L478,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M682,197 L704,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M908,197 L930,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M230,197 L240,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M456,197 L466,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M682,197 L692,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M908,197 L918,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
 
   <!-- switch role note -->
   <g filter="url(#shadow)">

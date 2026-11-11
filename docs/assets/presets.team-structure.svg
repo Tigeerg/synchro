@@ -57,9 +57,9 @@
   <text x="346" y="326" font-size="10" fill="#0e5927">скилы: поиск по истории</text>
 
   <!-- arrows preset -> roles -->
-  <path d="M282,196 C 300,196 312,150 328,145" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M282,214 L328,224" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M282,232 C 300,232 312,296 328,300" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M284,196 C 298,196 306,150 316,145" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M284,215 L316,224" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M284,232 C 298,232 306,300 316,306" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
 
   <!-- skills anatomy -->
   <g filter="url(#shadow)">
@@ -77,8 +77,8 @@
   <text x="720" y="312" font-size="10" fill="#94a3b8">ошибка, чат не падает</text>
 
   <!-- arrows roles -> skills -->
-  <path d="M650,205 C 675,205 685,180 698,175" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M650,330 C 675,330 690,290 698,270" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M652,205 C 668,205 678,182 686,176" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M652,330 C 668,330 678,294 686,274" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
 
   <!-- always-on strip -->
   <g filter="url(#shadow)">
