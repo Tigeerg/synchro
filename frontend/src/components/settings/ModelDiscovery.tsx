@@ -90,7 +90,12 @@ export function ModelDiscovery({
 
   const filtered = useMemo(() => {
     const needle = filter.trim().toLowerCase()
-    return visibleItems.filter((item) => {
+    // When a concrete capability is chosen (e.g. "Генерация изображений"), search
+    // ALL discovered models — image models are not chat-selectable, so applying
+    // the "chat only" toggle first would hide them and show "nothing found".
+    // The chat-only toggle only governs the default "all capabilities" view.
+    const base = capability === 'all' ? filterDiscoveredModels(items, showAll) : items
+    return base.filter((item) => {
       if (capability !== 'all' && modelCapability(item) !== capability) {
         return false
       }
@@ -99,7 +104,7 @@ export function ModelDiscovery({
       }
       return item.id.toLowerCase().includes(needle)
     })
-  }, [filter, visibleItems, capability])
+  }, [filter, items, showAll, capability])
 
   const sorted = useMemo(() => sortDiscoveredModels(filtered, sortMode), [filtered, sortMode])
 
@@ -266,8 +271,10 @@ export function ModelDiscovery({
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-content-muted">
             <span>
-              {t('providers.form.discoverCount', { count: visibleItems.length })} ·{' '}
-              {t('providers.form.discoverSelected', { count: selectedModels.length })}
+              {t('providers.form.discoverCount', {
+                count: capability === 'all' ? visibleItems.length : filtered.length,
+              })}{' '}
+              · {t('providers.form.discoverSelected', { count: selectedModels.length })}
             </span>
             <div className="flex items-center gap-1 rounded-lg border border-line p-0.5">
               <button
@@ -330,7 +337,14 @@ export function ModelDiscovery({
                   key={cap}
                   type="button"
                   aria-pressed={capability === cap}
-                  onClick={() => setCapability(cap)}
+                  onClick={() => {
+                    setCapability(cap)
+                    // Image/multimodal models are not chat-selectable: switching
+                    // to "all models" keeps the toggle consistent with the list.
+                    if (cap === 'image' || cap === 'multimodal') {
+                      setShowAll(true)
+                    }
+                  }}
                   className={cn(
                     'rounded-md px-2 py-1 transition-colors',
                     capability === cap

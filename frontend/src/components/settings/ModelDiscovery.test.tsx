@@ -117,4 +117,50 @@ describe('ModelDiscovery capability filter', () => {
     expect(screen.getAllByText(i18n.t('providers.capability.multimodal')).length).toBeGreaterThan(1)
     expect(screen.getAllByText(i18n.t('providers.capability.image')).length).toBeGreaterThan(1)
   })
+
+  it('reveals non-selectable image models when the image capability is chosen', async () => {
+    // Real discovery marks image models selectable=false, so the default
+    // "chat only" view hides them; picking "Генерация изображений" must show
+    // them (regression: "Ничего не найдено по фильтру").
+    discoverModelsMock.mockResolvedValue({
+      models: [],
+      items: [
+        {
+          id: 'text-model',
+          provider: null,
+          category: 'chat',
+          selectable: true,
+          price_unit: null,
+          input_price: null,
+          output_price: null,
+          inputs: ['text'],
+          outputs: ['text'],
+        },
+        {
+          id: 'art-model',
+          provider: null,
+          category: 'images',
+          selectable: false,
+          price_unit: 'image',
+          input_price: null,
+          output_price: null,
+          price_from: 0.4,
+          price_to: 0.4,
+          inputs: ['text'],
+          outputs: ['image'],
+        },
+      ],
+    })
+    renderDiscovery()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.discoverButton') }))
+    await waitFor(() => expect(screen.getByText('text-model')).toBeDefined())
+
+    // Chat-only default hides the non-selectable image model.
+    expect(screen.queryByText('art-model')).toBeNull()
+
+    // Selecting the image capability reveals it (bypasses the chat-only filter).
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.capability.image') }))
+    expect(screen.getByText('art-model')).toBeDefined()
+    expect(screen.queryByText('text-model')).toBeNull()
+  })
 })
