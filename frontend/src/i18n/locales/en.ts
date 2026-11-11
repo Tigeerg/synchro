@@ -739,6 +739,15 @@ export const en: TranslationCatalog = {
   settings: {
     backToChats: 'Back to chats',
     title: 'Settings',
+    tabs: {
+      label: 'Settings sections',
+      account: 'Account',
+      providers: 'Providers',
+      voice: 'Voice',
+      devices: 'Devices',
+      data: 'Data',
+      other: 'More',
+    },
     accountTitle: 'Account and app',
     aboutTitle: 'About the app',
     version: 'Version',
@@ -975,6 +984,15 @@ export const en: TranslationCatalog = {
   analytics: {
     backToChats: 'Back to chats',
     title: 'Analytics',
+    tabs: {
+      label: 'Analytics sections',
+      overview: 'Overview',
+      users: 'Users',
+      projects: 'Projects',
+      presets: 'Presets',
+      models: 'Models',
+      diagnostics: 'Diagnostics',
+    },
     description: 'Platform usage for the selected period.',
     periodLabel: 'Period',
     allTime: 'All time',

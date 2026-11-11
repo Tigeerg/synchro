@@ -737,6 +737,15 @@ export const ru = {
   settings: {
     backToChats: 'К чатам',
     title: 'Настройки',
+    tabs: {
+      label: 'Разделы настроек',
+      account: 'Аккаунт',
+      providers: 'Провайдеры',
+      voice: 'Голос',
+      devices: 'Устройства',
+      data: 'Данные',
+      other: 'Прочее',
+    },
     accountTitle: 'Аккаунт и приложение',
     aboutTitle: 'О приложении',
     version: 'Версия',
@@ -974,6 +983,15 @@ export const ru = {
   analytics: {
     backToChats: 'К чатам',
     title: 'Аналитика',
+    tabs: {
+      label: 'Разделы аналитики',
+      overview: 'Обзор',
+      users: 'Пользователи',
+      projects: 'Проекты',
+      presets: 'Пресеты',
+      models: 'Модели',
+      diagnostics: 'Диагностика',
+    },
     description: 'Использование платформы за выбранный период.',
     periodLabel: 'Период',
     allTime: 'Всё время',
