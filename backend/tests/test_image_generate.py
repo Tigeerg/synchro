@@ -157,6 +157,38 @@ def test_build_generation_payload_omits_size_when_none() -> None:
     }
 
 
+def test_build_generation_payload_drops_unsupported_size() -> None:
+    # 256x256 / 512x512 are rejected by gpt-image models (HTTP 400); they must be
+    # dropped so the provider default size is used instead.
+    assert "size" not in build_generation_payload("m", "p", "256x256")
+    assert "size" not in build_generation_payload("m", "p", "512x512")
+    assert build_generation_payload("m", "p", "1024x1024")["size"] == "1024x1024"
+
+
+async def test_image_client_retries_without_size_on_400() -> None:
+    from app.services.ai.images import ImageClient
+
+    calls: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        calls.append(body)
+        if "size" in body:
+            return httpx.Response(400, text="invalid size")
+        return httpx.Response(200, json={"data": [{"b64_json": _b64(_PNG)}]})
+
+    client = ImageClient(
+        api_key="k",
+        base_url="https://api.example.com/v1",
+        timeout_seconds=5,
+        transport=_transport(handler),
+    )
+    result = await client.generate("m", "a cat", "1024x1024")
+    assert result.data == _PNG
+    assert len(calls) == 2
+    assert "size" not in calls[1]
+
+
 def test_image_model_price_uses_first_element() -> None:
     from app.api.routes.image_models import image_model_price
 

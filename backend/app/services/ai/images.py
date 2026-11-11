@@ -20,6 +20,21 @@ logger = logging.getLogger(__name__)
 # tool call can never corner a project quota with an oversized image.
 DEFAULT_IMAGE_MAX_BYTES = 20 * 1024 * 1024  # 20 MB
 
+# Supported generation sizes across common image models (gpt-image, dall-e).
+# Anything else is dropped and the provider default is used, so an unsupported
+# size can never turn a good request into a provider HTTP 400.
+ALLOWED_IMAGE_SIZES = frozenset(
+    {"1024x1024", "1536x1024", "1024x1536", "1792x1024", "1024x1792", "auto"}
+)
+
+
+def normalize_image_size(size: str | None) -> str | None:
+    """Return a supported size, or None to let the provider pick its default."""
+    if not size:
+        return None
+    value = size.strip().lower()
+    return value if value in ALLOWED_IMAGE_SIZES else None
+
 
 class ImageGenerationError(Exception):
     """An image request could not be produced; the message is safe to show."""
@@ -46,8 +61,9 @@ def build_generation_payload(model: str, prompt: str, size: str | None) -> dict[
         "n": 1,
         "response_format": "b64_json",
     }
-    if size:
-        payload["size"] = size
+    safe_size = normalize_image_size(size)
+    if safe_size:
+        payload["size"] = safe_size
     return payload
 
 
@@ -177,13 +193,10 @@ class ImageClient:
             headers["Authorization"] = f"Bearer {self._api_key}"
         return headers
 
-    async def generate(self, model: str, prompt: str, size: str | None = None) -> GeneratedImage:
-        if not self._base_url:
-            raise ImageGenerationError("провайдер изображений не настроен (нет base URL)")
-        payload = build_generation_payload(model, prompt, size)
+    async def _post(self, payload: dict[str, Any]) -> httpx.Response:
         try:
             async with self._client() as client:
-                response = await client.post(
+                return await client.post(
                     generation_endpoint(self._base_url),
                     headers=self._headers(),
                     json=payload,
@@ -191,6 +204,17 @@ class ImageClient:
         except httpx.HTTPError as exc:
             logger.warning("image provider network error", exc_info=True)
             raise ImageGenerationError("провайдер изображений недоступен") from exc
+
+    async def generate(self, model: str, prompt: str, size: str | None = None) -> GeneratedImage:
+        if not self._base_url:
+            raise ImageGenerationError("провайдер изображений не настроен (нет base URL)")
+        size = normalize_image_size(size)
+        response = await self._post(build_generation_payload(model, prompt, size))
+        if response.status_code >= 400 and size is not None:
+            # Some models reject specific size params; retry once with the
+            # provider's default size instead of failing the whole request.
+            logger.warning("image provider rejected size=%s; retrying without size", size)
+            response = await self._post(build_generation_payload(model, prompt, None))
 
         if response.status_code >= 400:
             raise ImageGenerationError(
