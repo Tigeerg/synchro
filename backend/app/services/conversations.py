@@ -24,6 +24,7 @@ from app.schemas.user_presets import USER_PRESET_PREFIX
 from app.services.errors import ConflictError, NotFoundError, ValidationError
 from app.services.like import contains_pattern
 from app.services.projects import get_owned_project
+from app.services.provider_models import _is_aitunnel, fetch_aitunnel_image_prices
 from app.services.provider_profiles import find_profile
 from app.services.provider_resolution import resolve_conversation_profile, resolve_project_profile
 from app.services.user_presets import resolve_conversation_user_preset
@@ -296,6 +297,37 @@ async def list_conversations(
     return items, total
 
 
+async def _available_image_model_ids(
+    settings: Settings,
+    profile,
+) -> set[str]:
+    """Ids of image models selectable for a chat with the given provider profile.
+
+    Mirrors the catalog built by ``GET /image-models``: the global
+    ``settings.image_models`` config, the profile's discovered ``images``-category
+    models, and (for AITunnel providers) every image model of the AITunnel public
+    catalog. Used to validate a per-chat ``image_model`` on PATCH so a model that
+    the selector offers is actually accepted (BUG-005 regression guard).
+    """
+    ids: set[str] = {m for m in (settings.image_models or []) if isinstance(m, str) and m.strip()}
+    if profile is not None:
+        for entry in profile.discovered_models or []:
+            if isinstance(entry, dict) and entry.get("category") == "images":
+                model_id = entry.get("id")
+                if isinstance(model_id, str) and model_id.strip():
+                    ids.add(model_id)
+        is_aitunnel = _is_aitunnel((profile.base_url or "").strip())
+    else:
+        is_aitunnel = _is_aitunnel(settings.resolved_ai_base_url)
+    if is_aitunnel:
+        # Best-effort and TTL-cached; a failure here must not block the update.
+        try:
+            ids.update((await fetch_aitunnel_image_prices()).keys())
+        except Exception:  # pragma: no cover - defensive
+            pass
+    return ids
+
+
 async def update_conversation(
     session: AsyncSession,
     settings: Settings,
@@ -412,8 +444,15 @@ async def update_conversation(
             allowed_models = list(profile.models) if profile is not None else None
         data["model"] = validate_model(settings, data["model"], allowed_models)
     if "image_model" in data and data["image_model"] is not None:
-        # The per-chat image model must come from the configured image catalog.
-        if data["image_model"] not in settings.image_models:
+        # The per-chat image model must come from the catalog the selector offers
+        # for this chat: the global config, the profile's discovered image models,
+        # and (for AITunnel) the public catalog. Not just settings.image_models.
+        if provider_changed or project_changed:
+            image_profile = new_profile
+        else:
+            image_profile = await resolve_conversation_profile(session, conversation)
+        allowed_image_models = await _available_image_model_ids(settings, image_profile)
+        if data["image_model"] not in allowed_image_models:
             raise ConflictError(f"image model is not available: {data['image_model']}")
     if (
         not project_changed

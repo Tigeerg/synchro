@@ -736,3 +736,74 @@ async def test_patch_conversation_persists_image_model(app, client, owner: dict)
         headers=owner["headers"],
     )
     assert bad.status_code == 409
+
+
+async def test_patch_image_model_accepts_profile_catalog_model(
+    app, client, owner, monkeypatch
+) -> None:
+    # A chat on an AITunnel provider must accept an image model that is in the
+    # provider catalog (offered by /image-models) even if it is not in
+    # settings.image_models (regression: "model is not available" on select).
+    app.state.settings.image_models = ["gpt-image-1"]
+    app.state.settings.ai_prices = {}
+
+    async def fake_fetch(**kwargs) -> dict[str, float]:
+        return {"catalog-img": 0.5}
+
+    monkeypatch.setattr("app.services.conversations.fetch_aitunnel_image_prices", fake_fetch)
+    user_id = uuid.UUID(owner["user"]["id"])
+    profile_id = await _add_profile(
+        app,
+        user_id,
+        name="ait-provider",
+        base_url="https://api.aitunnel.ru/v1",
+        discovered_models=[],
+    )
+    conv = await _create_conversation_via_api(client, owner["headers"])
+    conv_id = conv["id"]
+
+    set_provider = await client.patch(
+        f"/api/v1/conversations/{conv_id}",
+        json={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert set_provider.status_code == 200, set_provider.text
+
+    response = await client.patch(
+        f"/api/v1/conversations/{conv_id}",
+        json={"image_model": "catalog-img"},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["image_model"] == "catalog-img"
+
+
+async def test_patch_image_model_accepts_discovered_image_model(app, client, owner) -> None:
+    # A profile's discovered images-category model is selectable per chat.
+    app.state.settings.image_models = ["gpt-image-1"]
+    app.state.settings.ai_prices = {}
+    user_id = uuid.UUID(owner["user"]["id"])
+    profile_id = await _add_profile(
+        app,
+        user_id,
+        name="discovered-provider",
+        base_url="https://api.other.example/v1",
+        discovered_models=[
+            {"id": "disc-img", "category": "images", "price_from": 0.2, "price_to": 0.2}
+        ],
+    )
+    conv = await _create_conversation_via_api(client, owner["headers"])
+    conv_id = conv["id"]
+    set_provider = await client.patch(
+        f"/api/v1/conversations/{conv_id}",
+        json={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert set_provider.status_code == 200, set_provider.text
+    response = await client.patch(
+        f"/api/v1/conversations/{conv_id}",
+        json={"image_model": "disc-img"},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["image_model"] == "disc-img"
