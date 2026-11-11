@@ -311,7 +311,7 @@ export interface Project {
 }
 
 export interface ProjectDetail extends Project {
-  preset: Preset
+  preset: Preset | null
   agents: Agent[]
   provider: ProviderProfile | null
 }

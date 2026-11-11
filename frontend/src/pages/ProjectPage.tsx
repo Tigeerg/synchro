@@ -9,6 +9,7 @@ import { ProjectFilesSection } from '../components/projects/ProjectFilesSection'
 import { AddChatsToProjectDialog } from '../components/projects/AddChatsToProjectDialog'
 import { ProjectFormDialog } from '../components/projects/ProjectFormDialog'
 import { ProjectOverview } from '../components/projects/ProjectOverview'
+import { ProjectMapSection } from '../components/projects/ProjectMapSection'
 import { Button } from '../components/ui/Button'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { EmptyState } from '../components/ui/EmptyState'
@@ -135,6 +136,8 @@ export function ProjectPage(): JSX.Element {
           ) : null}
 
           <ProjectOverview project={project} onEdit={() => setEditOpen(true)} />
+
+          <ProjectMapSection project={project} />
 
           <ProjectConversationsSection
             conversations={conversations}

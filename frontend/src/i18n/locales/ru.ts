@@ -352,6 +352,22 @@ export const ru = {
     usageMore_other: 'Ещё {{count}} чата',
     usageLess: 'Свернуть',
   },
+  projectMap: {
+    title: 'Карта проекта',
+    presetLabel: 'Пресет',
+    presetRoles_one: '{{count}} роль назначена',
+    presetRoles_few: '{{count}} роли назначены',
+    presetRoles_many: '{{count}} ролей назначено',
+    presetRoles_other: '{{count}} роли назначены',
+    rolesLabel: 'Роли',
+    modelLabel: 'Модель',
+    roleDefaultModel: 'как у проекта',
+    noSkills: 'Нет скилов',
+    noPresetHint:
+      'У проекта нет пресета, поэтому роли не сгруппированы. Состав ролей и скилы показаны ниже.',
+    empty:
+      'У проекта пока нет пресета или ролей. Создайте чат в проекте, чтобы начать его наполнять.',
+  },
   extract: {
     view: 'Просмотр',
     viewAria: 'Просмотреть обезличенный текст «{{name}}»',
