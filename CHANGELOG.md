@@ -3,6 +3,22 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.82.0] - 2026-11-12
+
+### Добавлено
+
+- **Скилы разработки платформы усилены готовыми приёмами** (.opencode/skills/*):
+  - `synchro-backend` — FastAPI-идиомы (async без блокировок, `Annotated`-зависимости,
+    `dependency_overrides`, верификация воспроизведением) по microsoft/skills,
+    fastapi и code-review-skill;
+  - `synchro-frontend` — React Best Practices (Vercel) и UI/адаптивность + дизайн-система;
+  - `synchro-review` — чек-лист ревью FastAPI;
+  - `synchro-lead` — паттерн «grill-me» (интервью по плану до заморозки контракта);
+  - **новый `synchro-rust`** — идиоматичный Rust для `desktop/` по BeautifulRust + clippy.
+- **Задокументированы форматы Markdown/HTML скила `doc_generate`** (правка уже была в
+  `backend/app/skills/handlers.py` и `catalog.yaml`): новые значения `markdown`/`html`
+  создают документы, которые открываются с оформлением прямо в браузере.
+
 ## [0.81.0] - 2026-11-12
 
 ### Добавлено
