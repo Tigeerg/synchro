@@ -44,6 +44,9 @@
 - [docs/analysis/agent-skills.md](docs/analysis/agent-skills.md) — обзор готовых агентных
   скиллов из сети (Anthropic/Vercel/docs), рейтинг под проект и план слияния с нашими
   пресетами/ролями и `.opencode/skills/*` (2026-11-11).
+- [docs/analysis/dev-gateway.md](docs/analysis/dev-gateway.md) — смежный продукт для
+  dev-команд: OpenAI-совместимый шлюз под инструментом разработчика, ключница/failover,
+  прозрачный учёт расхода; профи-разработчики — не ЦА (2026-11-11).
 - [docs/design/step-3.1-voice-design.md](docs/design/step-3.1-voice-design.md) —
   контракт Этапа 3.1, Задача Д (заморожен): маршрутизация речи на устройство
   (`speech.stt`/`speech.tts`), агент `kind=mcp`, облачный фолбэк.
