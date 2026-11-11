@@ -831,6 +831,211 @@ async def doc_generate(context: SkillContext, arguments: dict[str, Any]) -> Skil
     )
 
 
+# --- draw.io diagrams (create_drawio, Step 6.1) -------------------------------
+#
+# The assistant builds a REAL .drawio file (mxGraph XML) from a title, nodes and
+# edges. It is stored as a downloadable project file (when the chat belongs to a
+# project) or as a chat attachment (like doc_generate), and can be opened/edited
+# in draw.io. The bytes are built from validated input only.
+
+_DIO_MIME = "application/vnd.jgraph.mxfile"
+_DIO_EXT = ".drawio"
+_DIO_MAX_TITLE_CHARS = 120
+_DIO_MAX_NODE_CHARS = 120
+_DIO_MAX_LABEL_CHARS = 200
+_DIO_MAX_NODES = 200
+_DIO_MAX_EDGES = 400
+_DIO_MAX_EDGE_LABEL_CHARS = 120
+# Each generation creates a small, well-formed document; drawing is bounded so a
+# single tool call can never fill the user's project quota with a huge file.
+_DIO_MAX_BYTES = 1 * 1024 * 1024
+# Lay out nodes on a grid whose width is derived from the node count, so the
+# drawing stays compact for small diagrams (one row) and balanced for large ones.
+_DIO_MAX_COLS = 8
+_DIO_BLOCK_W = 180
+_DIO_BLOCK_H = 60
+_DIO_GAP_X = 40
+_DIO_GAP_Y = 40
+_DIO_MARGIN = 40
+_DIO_FALLBACK_NAME = "схема"
+
+_DIO_NODE_STYLE = (
+    "rounded=1;whiteSpace=wrap;html=1;fillColor=#cbf1d8;strokeColor=#9ed4b2;"
+    "fontColor=#0e5927;fontSize=14;align=center;verticalAlign=middle;arcSize=8;"
+)
+_DIO_EDGE_STYLE = (
+    "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;"
+    "html=1;strokeColor=#64748b;"
+)
+
+
+def _drawio_column_count(node_count: int) -> int:
+    """Pick a balanced grid width: 1 column for a single row up to 8 columns."""
+    import math
+
+    if node_count <= 1:
+        return 1
+    return min(_DIO_MAX_COLS, max(1, math.ceil(node_count**0.5)))
+
+
+def _render_drawio_xml(
+    title: str,
+    nodes: list[dict[str, object]],
+    edges: list[dict[str, object]],
+) -> str:
+    """Build a well-formed mxGraph XML document for the diagram."""
+    cols = _drawio_column_count(len(nodes))
+    node_to_cell: dict[str, str] = {}
+
+    def node_geometry(entry: tuple[str, int]) -> tuple[int, int]:
+        _, order = entry
+        col = order % cols
+        row = order // cols
+        return (
+            _DIO_MARGIN + col * (_DIO_BLOCK_W + _DIO_GAP_X),
+            _DIO_MARGIN + row * (_DIO_BLOCK_H + _DIO_GAP_Y),
+        )
+
+    cell_lines: list[str] = []
+    # Root cells: id="0" (default parent chain) and id="1" as the model root.
+    cell_lines.append('<mxCell id="0"/>')
+    cell_lines.append('<mxCell id="1" parent="0"/>')
+
+    for order, node in enumerate(nodes):
+        node_id = str(node["id"])
+        cell_id = f"n{order}"
+        node_to_cell[node_id] = cell_id
+        x, y = node_geometry((node_id, order))
+        label = _escape_xml(str(node["label"]))
+        cell_lines.append(
+            f'<mxCell id="{cell_id}" value="{label}" style="{_DIO_NODE_STYLE}" '
+            f'vertex="1" parent="1">'
+            f'<mxGeometry x="{x}" y="{y}" width="{_DIO_BLOCK_W}" '
+            f'height="{_DIO_BLOCK_H}" as="geometry"/>'
+            f"</mxCell>"
+        )
+
+    for index, edge in enumerate(edges):
+        edge_label = str(edge.get("label") or "")
+        value_attr = f' value="{_escape_xml(edge_label)}"' if edge_label else ""
+        cell_lines.append(
+            f'<mxCell id="e{index}"{value_attr} style="{_DIO_EDGE_STYLE}" '
+            f'edge="1" parent="1" source="{node_to_cell[str(edge["from"])]}" '
+            f'target="{node_to_cell[str(edge["to"])]}">'
+            f'<mxGeometry relative="1" as="geometry"/>'
+            f"</mxCell>"
+        )
+
+    root = "\n".join(cell_lines)
+    return (
+        '<mxfile host="app.diagrams.net" type="device">'
+        f'<diagram id="diagram-1" name="{_escape_xml(title)}">'
+        '<mxGraphModel dx="850" dy="800" grid="1" gridSize="10" guides="1" '
+        'tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" '
+        'pageWidth="850" pageHeight="1100" math="0" shadow="0">'
+        f"<root>{root}</root>"
+        "</mxGraphModel>"
+        "</diagram>"
+        "</mxfile>"
+    )
+
+
+def _drawio_filename(title: str, filename: str | None) -> str:
+    """Collapse a name to one safe path segment with the .drawio extension."""
+    base = (filename if filename else title) or _DIO_FALLBACK_NAME
+    base = base.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    base = base.replace("/", "").replace("\\", "")
+    base = "".join(ch for ch in base if ord(ch) >= 32)
+    if not base or base in (".", ".."):
+        base = _DIO_FALLBACK_NAME
+    stem = base.rsplit(".", 1)[0] if "." in base else base
+    if not stem:
+        stem = _DIO_FALLBACK_NAME
+    return stem[: (_DIO_MAX_TITLE_CHARS - len(_DIO_EXT))].rstrip(" .") + _DIO_EXT
+
+
+async def create_drawio(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Build a real .drawio (mxGraph XML) diagram and store it as a file."""
+    data = _as_object(arguments)
+    title = _string_arg(data, "title", required=True)
+    if title is None:  # pragma: no cover - _string_arg raises for empty
+        title = _DIO_FALLBACK_NAME
+    if len(title) > _DIO_MAX_TITLE_CHARS:
+        raise SkillError(f"title не длиннее {_DIO_MAX_TITLE_CHARS} символов")
+
+    raw_nodes = data.get("nodes")
+    if not isinstance(raw_nodes, list) or not raw_nodes:
+        raise SkillError("argument 'nodes' is required and must be a non-empty array")
+    if len(raw_nodes) > _DIO_MAX_NODES:
+        raise SkillError(f"nodes must contain at most {_DIO_MAX_NODES} items")
+
+    nodes: list[dict[str, object]] = []
+    node_ids: set[str] = set()
+    for index, raw in enumerate(raw_nodes):
+        if not isinstance(raw, dict):
+            raise SkillError(f"nodes[{index}] must be an object")
+        node_id = _string_arg(raw, "id", required=True)
+        if node_id is None:  # pragma: no cover - _string_arg raises for empty
+            continue
+        if len(node_id) > _DIO_MAX_NODE_CHARS:
+            raise SkillError(
+                f"node id '{node_id}' must be at most {_DIO_MAX_NODE_CHARS} characters"
+            )
+        if node_id in node_ids:
+            raise SkillError(f"duplicate node id: '{node_id}'")
+        node_ids.add(node_id)
+        label = _string_arg(raw, "label", required=True)
+        if label is None:  # pragma: no cover - _string_arg raises for empty
+            continue
+        if len(label) > _DIO_MAX_LABEL_CHARS:
+            raise SkillError(
+                f"node '{node_id}' label must be at most {_DIO_MAX_LABEL_CHARS} characters"
+            )
+        nodes.append({"id": node_id, "label": label})
+
+    raw_edges = data.get("edges") or []
+    if not isinstance(raw_edges, list):
+        raise SkillError("argument 'edges' must be an array")
+    if len(raw_edges) > _DIO_MAX_EDGES:
+        raise SkillError(f"edges must contain at most {_DIO_MAX_EDGES} items")
+
+    edges: list[dict[str, object]] = []
+    for index, raw in enumerate(raw_edges):
+        if not isinstance(raw, dict):
+            raise SkillError(f"edges[{index}] must be an object")
+        from_id = _string_arg(raw, "from", required=True)
+        to_id = _string_arg(raw, "to", required=True)
+        if from_id is None or to_id is None:  # pragma: no cover - _string_arg raises
+            continue
+        if from_id not in node_ids:
+            raise SkillError(f"edge {index} references unknown node 'from': '{from_id}'")
+        if to_id not in node_ids:
+            raise SkillError(f"edge {index} references unknown node 'to': '{to_id}'")
+        label = _string_arg(raw, "label")
+        if label is not None and len(label) > _DIO_MAX_EDGE_LABEL_CHARS:
+            raise SkillError(
+                f"edge {index} label must be at most {_DIO_MAX_EDGE_LABEL_CHARS} characters"
+            )
+        edges.append({"from": from_id, "to": to_id, "label": label})
+
+    payload_bytes = _render_drawio_xml(title, nodes, edges).encode("utf-8")
+    if len(payload_bytes) > _DIO_MAX_BYTES:
+        raise SkillError("сгенерированная диаграмма превышает лимит размера")
+
+    filename = _string_arg(data, "filename")
+    name = _drawio_filename(title, filename)
+    attachment = await _store_generated_attachment(context, payload_bytes, name, _DIO_MIME)
+    return SkillResult(
+        summary=f"Создана схема {name}",
+        payload={
+            "attachment_id": str(attachment.id),
+            "filename": name,
+            "nodes": [{"id": n["id"], "label": n["label"]} for n in nodes],
+            "edges": [{"from": e["from"], "to": e["to"], "label": e.get("label")} for e in edges],
+        },
+    )
+
+
 # --- image generation (generate_image, Idea 1.3) ------------------------------
 #
 # The assistant asks the chat's provider profile for an image via the OpenAI-
@@ -909,6 +1114,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "create_diagram": create_diagram,
     "doc_generate": doc_generate,
     "generate_image": generate_image,
+    "create_drawio": create_drawio,
 }
 
 

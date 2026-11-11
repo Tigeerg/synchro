@@ -222,6 +222,69 @@
     required: [title, nodes]
     additionalProperties: false
 
+- key: create_drawio
+  name: "Создать диаграмму (draw.io)"
+  description: "По описанию создаёт настоящий .drawio-файл диаграммы (mxGraph XML), который открывается и правится в draw.io: заголовок, узлы и связи. Файл сохраняется файлом проекта (если чат в проекте) или вложением чата (иначе) и скачивается."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      title:
+        type: string
+        minLength: 1
+        maxLength: 120
+        description: "Заголовок схемы"
+      nodes:
+        type: array
+        minItems: 1
+        maxItems: 200
+        description: "Узлы схемы. id — уникальный ключ узла, на него ссылаются связи."
+        items:
+          type: object
+          properties:
+            id:
+              type: string
+              minLength: 1
+              maxLength: 120
+              description: "Уникальный ключ узла"
+            label:
+              type: string
+              minLength: 1
+              maxLength: 200
+              description: "Подпись узла"
+          additionalProperties: false
+      edges:
+        type: array
+        maxItems: 400
+        description: "Связи между узлами. from/to ссылаются на id узлов из nodes."
+        items:
+          type: object
+          properties:
+            from:
+              type: string
+              minLength: 1
+              maxLength: 120
+              description: "id узла-источника"
+            to:
+              type: string
+              minLength: 1
+              maxLength: 120
+              description: "id узла-приёмника"
+            label:
+              type: string
+              minLength: 0
+              maxLength: 120
+              description: "Подпись связи (необязательно)"
+          additionalProperties: false
+      filename:
+        type: string
+        minLength: 1
+        maxLength: 255
+        description: "Имя файла (по умолчанию из title; расширение .drawio)"
+    required: [title, nodes]
+    additionalProperties: false
+
 - key: doc_generate
   name: "Создать файл"
   description: "Создать настоящий скачиваемый файл (DOCX/XLSX/PDF) по содержимому: документ, таблица или отчёт. Файл появляется вложением в чате. Для DOCX/PDF content — текст (строки с '- ' или '* ' — маркированные списки), для XLSX — строки таблицы (значения через табуляцию или запятую, первая строка — шапка)."
