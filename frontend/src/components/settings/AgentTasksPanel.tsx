@@ -10,6 +10,7 @@ import { Input } from '../ui/Input'
 import { Spinner } from '../ui/Spinner'
 import { formatDateTime } from '../../lib/format'
 import { cn } from '../../lib/cn'
+import { isDocumentHidden } from '../../lib/visibility'
 
 interface AgentTasksPanelProps {
   device: DeviceKey
@@ -89,9 +90,25 @@ export function AgentTasksPanel({ device }: AgentTasksPanelProps): JSX.Element {
     if (!isActive) {
       return
     }
-    const id = window.setInterval(() => void load(), 5000)
-    return () => window.clearInterval(id)
-  }, [isActive, load])
+    const id = window.setInterval(() => {
+      if (isDocumentHidden()) {
+        // Background tab/PWA: skip network polling while hidden (BUG-007).
+        return
+      }
+      void load()
+    }, 5000)
+    // On return to a visible tab, catch up on a task that settled meanwhile.
+    const onVisible = (): void => {
+      if (!isDocumentHidden() && hasActiveTask(tasks)) {
+        void load()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [isActive, load, tasks])
 
   function parseTimeout(): number | null {
     const value = Number(timeoutStr)

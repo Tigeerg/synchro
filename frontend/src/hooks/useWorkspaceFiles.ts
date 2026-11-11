@@ -7,6 +7,7 @@ import {
   nextPollPlan,
   shouldPollExtract,
 } from '../lib/extract'
+import { isDocumentHidden } from '../lib/visibility'
 
 export type FileBusy =
   | { kind: 'upload' }
@@ -129,12 +130,29 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
         window.clearInterval(intervalId)
         return
       }
+      if (isDocumentHidden()) {
+        // Background tab/PWA: do not poll the network while hidden (BUG-007).
+        return
+      }
       void pollList()
     }, EXTRACT_POLL_INTERVAL_MS)
+
+    // On returning to a visible tab, catch up on any extraction that finished
+    // while we were paused so the user sees fresh statuses immediately.
+    const onVisible = (): void => {
+      if (isDocumentHidden()) {
+        return
+      }
+      if (filesRef.current.some((file) => shouldPollExtract(file.extract_status))) {
+        void pollList()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
 
     return () => {
       stopped = true
       window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [files, projectId])
 

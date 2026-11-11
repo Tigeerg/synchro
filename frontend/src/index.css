@@ -176,6 +176,18 @@
     animation: none;
   }
 
+  /* Global visibility pause (BUG-007): while the tab/PWA is hidden (even
+     minimized) the browser would keep running CSS animations, driving constant
+     compositor/GPU work that lags the whole phone. `setupVisibilityPause()`
+     toggles the `app-hidden` class on <html> via `visibilitychange`, and this
+     rule freezes every animation on all descendants until the page is seen
+     again. `!important` keeps it ahead of Tailwind's `animation` shorthands. */
+  html.app-hidden *,
+  html.app-hidden *::before,
+  html.app-hidden *::after {
+    animation-play-state: paused !important;
+  }
+
   .text-balance {
     text-wrap: balance;
   }
