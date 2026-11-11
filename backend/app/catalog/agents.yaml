@@ -138,7 +138,7 @@
     HTML и презентациях. Следи за читаемостью и единообразием, проверяй результат
     на разных размерах страницы и помечай незавершённые места.
   model_tier: fast
-  skills: []
+  skills: [create_diagram, webapp_generate]
 
 - key: engineer_cad
   name: "Инженер (САПР/CAD)"

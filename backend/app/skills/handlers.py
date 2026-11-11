@@ -1165,6 +1165,210 @@ def _safe_attachment_name(filename: str) -> str:
     return base[:255]
 
 
+# --- web app interface generation (webapp_generate, W1) ----------------------
+#
+# The assistant builds a self-contained HTML interface (inline CSS, pastel
+# Synchro house style, responsive card-based sections) from a short description.
+# The result is a downloadable chat attachment. No external executors, no build
+# step, no network calls — pure deterministic rendering from validated input.
+
+_WG_MIME = "text/html; charset=utf-8"
+_WG_EXT = ".html"
+_WG_MAX_TITLE_CHARS = 120
+_WG_MAX_DESCRIPTION_CHARS = 4000
+_WG_MAX_SECTIONS = 20
+_WG_MAX_HEADING_CHARS = 200
+_WG_MAX_BODY_CHARS = 50_000
+_WG_MAX_BYTES = 2 * 1024 * 1024
+_WG_FALLBACK_NAME = "интерфейс"
+
+_WG_PALETTE = {
+    "bg": "#f6f7f8",
+    "card": "#ffffff",
+    "card_border": "#e2e8f0",
+    "accent": "#0891b2",
+    "accent_soft": "#22d3ee",
+    "mint": "#059669",
+    "text": "#1f2933",
+    "text_muted": "#5b6570",
+    "heading_accent": "#0e5927",
+}
+
+
+def _wg_escape(text: str) -> str:
+    """HTML-escape text (keeps it safe both as text and inside attributes)."""
+    return (
+        text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    )
+
+
+def _build_webapp_html(title: str, description: str, sections: list[dict[str, str]]) -> bytes:
+    """Render a responsive, self-contained HTML page with card-based sections."""
+    p = _WG_PALETTE
+    cards: list[str] = []
+    for section in sections:
+        heading = _wg_escape(section["heading"])
+        body_lines: list[str] = []
+        list_open = False
+        for raw_line in section["content"].splitlines():
+            line = raw_line.strip()
+            if not line:
+                if list_open:
+                    body_lines.append("</ul>")
+                    list_open = False
+                continue
+            if line.startswith(("- ", "* ", "• ")):
+                if not list_open:
+                    body_lines.append("<ul>")
+                    list_open = True
+                body_lines.append(f"<li>{_wg_escape(line[2:].strip())}</li>")
+            else:
+                if list_open:
+                    body_lines.append("</ul>")
+                    list_open = False
+                body_lines.append(f"<p>{_wg_escape(line)}</p>")
+        if list_open:
+            body_lines.append("</ul>")
+        body = "\n".join(body_lines)
+        cards.append(
+            f'<section class="card"><h2>{heading}</h2><div class="card-body">{body}</div></section>'
+        )
+
+    title_esc = _wg_escape(title)
+    desc_esc = _wg_escape(description)
+    html = (
+        "<!DOCTYPE html>\n"
+        '<html lang="ru">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>{title_esc}</title>\n<style>\n"
+        f"*{{box-sizing:border-box}}body{{margin:0;background:{p['bg']};"
+        f"color:{p['text']};font-family:'Inter','Segoe UI',system-ui,sans-serif;"
+        "line-height:1.55}}\n"
+        "main{max-width:960px;margin:0 auto;padding:40px 20px 60px}\n"
+        "header{margin-bottom:28px}\n"
+        f"h1{{font-size:28px;color:{p['text']};margin:0 0 8px}}\n"
+        f".lede{{font-size:16px;color:{p['text_muted']};margin:0}}\n"
+        f".grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));"
+        "gap:20px}}\n"
+        f".card{{background:{p['card']};border:1px solid {p['card_border']};"
+        "border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(160,176,192,.12)}}\n"
+        f".card h2{{font-size:17px;color:{p['heading_accent']};margin:0 0 12px;"
+        f"padding-left:10px;border-left:3px solid {p['accent_soft']}}}\n"
+        f".card-body{{font-size:15px;color:{p['text']}}}\n"
+        f".card-body p{{margin:0 0 8px}}\n"
+        ".card-body ul{margin:0 0 8px;padding-left:20px}\n"
+        ".card-body li{margin:0 0 4px}\n"
+        f"a{{color:{p['accent']}}}\n"
+        f".chip{{display:inline-block;background:{p['mint']};color:#fff;"
+        "font-size:12px;border-radius:999px;padding:3px 10px}}\n"
+        "</style>\n</head>\n<body>\n<main>\n"
+    )
+    lede = f'<p class="lede">{desc_esc}</p>\n' if description else ""
+    parts: list[str] = [
+        "<!DOCTYPE html>\n",
+        '<html lang="ru">\n<head>\n<meta charset="utf-8">\n',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n',
+        f"<title>{title_esc}</title>\n<style>\n",
+        f"*{{box-sizing:border-box}}body{{margin:0;background:{p['bg']};",
+        f"color:{p['text']};font-family:'Inter','Segoe UI',system-ui,sans-serif;",
+        "line-height:1.55}\n",
+        "main{max-width:960px;margin:0 auto;padding:40px 20px 60px}\n",
+        "header{margin-bottom:28px}\n",
+        f"h1{{font-size:28px;color:{p['text']};margin:0 0 8px}}\n",
+        f".lede{{font-size:16px;color:{p['text_muted']};margin:0}}\n",
+        ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));",
+        "gap:20px}\n",
+        f".card{{background:{p['card']};border:1px solid {p['card_border']};",
+        "border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(160,176,192,.12)}\n",
+        f".card h2{{font-size:17px;color:{p['heading_accent']};margin:0 0 12px;",
+        f"padding-left:10px;border-left:3px solid {p['accent_soft']}}}\n",
+        f".card-body{{font-size:15px;color:{p['text']}}}\n",
+        ".card-body p{margin:0 0 8px}\n",
+        ".card-body ul{margin:0 0 8px;padding-left:20px}\n",
+        ".card-body li{margin:0 0 4px}\n",
+        f"a{{color:{p['accent']}}}\n",
+        f".chip{{display:inline-block;background:{p['mint']};color:#fff;",
+        "font-size:12px;border-radius:999px;padding:3px 10px}\n",
+        "</style>\n</head>\n<body>\n<main>\n",
+        "<header>",
+        '<span class="chip">Synchro</span>',
+        f"<h1>{title_esc}</h1>",
+        lede,
+        "</header>\n",
+        '<div class="grid">\n' + "\n".join(cards) + "\n</div>\n",
+        "</main>\n</body>\n</html>\n",
+    ]
+    html = "".join(parts)
+    return html.encode("utf-8")
+
+
+def _webapp_filename(title: str, filename: str | None) -> str:
+    """Collapse a name to one safe path segment with the .html extension."""
+    base = (filename if filename else title) or _WG_FALLBACK_NAME
+    base = base.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    base = base.replace("/", "").replace("\\", "")
+    base = "".join(ch for ch in base if ord(ch) >= 32)
+    if not base or base in (".", ".."):
+        base = _WG_FALLBACK_NAME
+    stem = base.rsplit(".", 1)[0] if "." in base else base
+    if not stem:
+        stem = _WG_FALLBACK_NAME
+    return stem[: (_WG_MAX_TITLE_CHARS - len(_WG_EXT))].rstrip(" .") + _WG_EXT
+
+
+async def webapp_generate(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Build a self-contained HTML interface page and expose it as an attachment."""
+    data = _as_object(arguments)
+    title = _string_arg(data, "title", required=True)
+    if title is None:  # pragma: no cover - _string_arg raises for empty
+        title = _WG_FALLBACK_NAME
+    if len(title) > _WG_MAX_TITLE_CHARS:
+        raise SkillError(f"title не длиннее {_WG_MAX_TITLE_CHARS} символов")
+
+    description = _string_arg(data, "description") or ""
+    if len(description) > _WG_MAX_DESCRIPTION_CHARS:
+        raise SkillError(f"description не длиннее {_WG_MAX_DESCRIPTION_CHARS} символов")
+
+    raw_sections = data.get("sections")
+    if not isinstance(raw_sections, list) or not raw_sections:
+        raise SkillError("argument 'sections' is required and must be a non-empty array")
+    if len(raw_sections) > _WG_MAX_SECTIONS:
+        raise SkillError(f"sections must contain at most {_WG_MAX_SECTIONS} items")
+
+    sections: list[dict[str, str]] = []
+    for index, raw in enumerate(raw_sections):
+        if not isinstance(raw, dict):
+            raise SkillError(f"sections[{index}] must be an object")
+        heading = _string_arg(raw, "heading", required=True)
+        if heading is None:  # pragma: no cover - _string_arg raises for empty
+            continue
+        if len(heading) > _WG_MAX_HEADING_CHARS:
+            raise SkillError(
+                f"sections[{index}] heading не длиннее {_WG_MAX_HEADING_CHARS} символов"
+            )
+        body = _string_arg(raw, "content", required=True) or ""
+        if len(body) > _WG_MAX_BODY_CHARS:
+            raise SkillError(f"sections[{index}] content не длиннее {_WG_MAX_BODY_CHARS} символов")
+        sections.append({"heading": heading, "content": body})
+
+    payload_bytes = _build_webapp_html(title, description, sections)
+    if len(payload_bytes) > _WG_MAX_BYTES:
+        raise SkillError("сгенерированная страница превышает лимит размера")
+
+    filename = _string_arg(data, "filename")
+    name = _webapp_filename(title, filename)
+    attachment = await _store_generated_attachment(context, payload_bytes, name, _WG_MIME)
+    return SkillResult(
+        summary=f"Создана страница {name}",
+        payload={
+            "attachment_id": str(attachment.id),
+            "filename": name,
+            "title": title,
+            "sections": len(sections),
+        },
+    )
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
@@ -1182,6 +1386,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "doc_generate": doc_generate,
     "generate_image": generate_image,
     "create_drawio": create_drawio,
+    "webapp_generate": webapp_generate,
 }
 
 

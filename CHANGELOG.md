@@ -3,6 +3,21 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.85.0] - 2026-11-12
+
+### Добавлено
+
+- **Новый продуктовый скилл `webapp_generate`** — этап W1 (из плана интеграции
+  готовых скиллов в продукт). Ассистент строит самодостаточную HTML-страницу
+  интерфейса (inline CSS, пастельный стиль Synchro, адаптивные карточки-секции) и
+  отдаёт её как скачиваемое вложение в чате. Работает на сервере, без внешних
+  исполнителей. Реализация — `backend/app/skills/handlers.py` (`_build_webapp_html`),
+  каталог — `backend/app/skills/catalog.yaml`, скил доступен во всех чатах (в списке
+  всегда-доступных в `backend/app/services/chat.py`) и назначен роли `layout_designer`
+  (`backend/app/catalog/agents.yaml`). Тесты — `tests/test_webapp_generate.py`; полный
+  набор зелёный, `ruff` чист. Это первый шаг; далее по плану — React-код с превью
+  (W2) и полный v0-флоу (W3), см. `docs/analysis/agent-skills.md`.
+
 ## [0.84.0] - 2026-11-12
 
 ### Изменено

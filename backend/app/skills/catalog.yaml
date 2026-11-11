@@ -338,3 +338,48 @@
         description: "Модель изображений (необязательно; по умолчанию модель изображений чата или глобальная)"
     required: [prompt]
     additionalProperties: false
+
+- key: webapp_generate
+  name: "Создать интерфейс (HTML)"
+  description: "Создать самодостаточную HTML-страницу интерфейса (inline CSS, пастельный стиль Synchro, адаптивные карточки-секции) по описанию. Страница появляется вложением в чате и открывается в браузере. Подходит для быстрых прототипов и макетов, когда не нужен полноценный стек с превью."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      title:
+        type: string
+        minLength: 1
+        maxLength: 120
+        description: "Заголовок страницы"
+      description:
+        type: string
+        minLength: 0
+        maxLength: 4000
+        description: "Краткое описание/подзаголовок страницы (необязательно)"
+      sections:
+        type: array
+        minItems: 1
+        maxItems: 20
+        description: "Секции-карточки интерфейса. heading — заголовок секции, content — текст; строки с '- ' или '* ' внутри content — маркированные списки."
+        items:
+          type: object
+          properties:
+            heading:
+              type: string
+              minLength: 1
+              maxLength: 200
+              description: "Заголовок секции"
+            content:
+              type: string
+              minLength: 1
+              maxLength: 50000
+              description: "Содержимое секции (текст или строки маркированных списков)"
+          additionalProperties: false
+      filename:
+        type: string
+        minLength: 1
+        maxLength: 255
+        description: "Имя файла (по умолчанию из title)"
+    required: [title, sections]
+    additionalProperties: false
