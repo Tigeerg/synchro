@@ -1,0 +1,106 @@
+<svg viewBox="0 0 1140 540" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    text { font-family: 'Inter','Segoe UI','Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif; }
+  </style>
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#a0b0c0" flood-opacity="0.16"/>
+    </filter>
+    <marker id="arrow" markerWidth="11" markerHeight="11" refX="2" refY="5.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 L11,5.5 L0,11 L2,5.5 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <text x="570" y="32" text-anchor="middle" font-size="19" font-weight="600" fill="#0f172a">Как пресет работает в команде: путь пользователя</text>
+  <text x="570" y="54" text-anchor="middle" font-size="11.5" fill="#475569">Пример: проект «Документы». Пресет даёт команду ролей; в чате выбирается роль, её скилы и модель включаются автоматически.</text>
+
+  <!-- step 1 -->
+  <g filter="url(#shadow)">
+    <rect x="26" y="112" width="204" height="170" rx="12" fill="#d1e9ff" stroke="#9fc6e8" stroke-width="1.5"/>
+  </g>
+  <circle cx="52" cy="138" r="13" fill="#9fc6e8"/>
+  <text x="52" y="143" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+  <text x="74" y="143" font-size="12.5" font-weight="600" fill="#00477a">Создали проект</text>
+  <text x="42" y="172" font-size="10.5" fill="#37718f">выбрали пресет</text>
+  <text x="42" y="188" font-size="11.5" font-weight="600" fill="#00477a">«Документы»</text>
+  <text x="42" y="212" font-size="10" fill="#37718f">команда по умолчанию:</text>
+  <text x="42" y="230" font-size="10" fill="#37718f">Куратор · Документалист</text>
+  <text x="42" y="246" font-size="10" fill="#37718f">Ревьюер</text>
+  <text x="42" y="268" font-size="9.5" fill="#5b8aa8">правила — из пресета</text>
+
+  <!-- step 2 -->
+  <g filter="url(#shadow)">
+    <rect x="252" y="112" width="204" height="170" rx="12" fill="#eaf5ff" stroke="#9fc6e8" stroke-width="1.5"/>
+  </g>
+  <circle cx="278" cy="138" r="13" fill="#9fc6e8"/>
+  <text x="278" y="143" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+  <text x="300" y="143" font-size="12.5" font-weight="600" fill="#00477a">Загрузили файлы</text>
+  <text x="268" y="172" font-size="10.5" fill="#37718f">счета, договоры, акты</text>
+  <text x="268" y="194" font-size="10" fill="#37718f">текст извлекается,</text>
+  <text x="268" y="210" font-size="10" fill="#37718f">личное маскируется</text>
+  <text x="268" y="234" font-size="10" fill="#37718f">крупные файлы →</text>
+  <text x="268" y="250" font-size="10" fill="#37718f">конспект в контекст</text>
+
+  <!-- step 3 -->
+  <g filter="url(#shadow)">
+    <rect x="478" y="112" width="204" height="170" rx="12" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <circle cx="504" cy="138" r="13" fill="#9ed4b2"/>
+  <text x="504" y="143" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+  <text x="526" y="143" font-size="12.5" font-weight="600" fill="#0e5927">Открыли чат</text>
+  <text x="494" y="172" font-size="10.5" fill="#166534">выбрали роль</text>
+  <text x="494" y="194" font-size="11.5" font-weight="600" fill="#0e5927">«Документалист»</text>
+  <text x="494" y="218" font-size="10" fill="#166534">модель под роль:</text>
+  <text x="494" y="234" font-size="10" fill="#166534">fast (дешёвая)</text>
+  <text x="494" y="258" font-size="10" fill="#166534">скилы: поиск, схема</text>
+
+  <!-- step 4 -->
+  <g filter="url(#shadow)">
+    <rect x="704" y="112" width="204" height="170" rx="12" fill="#cbf1d8" stroke="#9ed4b2" stroke-width="1.5"/>
+  </g>
+  <circle cx="730" cy="138" r="13" fill="#9ed4b2"/>
+  <text x="730" y="143" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+  <text x="752" y="143" font-size="12.5" font-weight="600" fill="#0e5927">Вопрос</text>
+  <text x="720" y="172" font-size="10" fill="#166534">«Собери ведомость</text>
+  <text x="720" y="188" font-size="10" fill="#166534">по счетам и найди</text>
+  <text x="720" y="204" font-size="10" fill="#166534">расхождения»</text>
+  <text x="720" y="228" font-size="10" fill="#166534">ассистент вызывает</text>
+  <text x="720" y="244" font-size="10" fill="#166534">нужные скилы</text>
+
+  <!-- step 5 -->
+  <g filter="url(#shadow)">
+    <rect x="930" y="112" width="180" height="170" rx="12" fill="#fbeea3" stroke="#e3d27a" stroke-width="1.5"/>
+  </g>
+  <circle cx="956" cy="138" r="13" fill="#e3d27a"/>
+  <text x="956" y="143" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
+  <text x="978" y="143" font-size="12.5" font-weight="600" fill="#7a5900">Ответ</text>
+  <text x="946" y="172" font-size="10" fill="#8a6c00">ведомость, риски,</text>
+  <text x="946" y="188" font-size="10" fill="#8a6c00">черновик акта</text>
+  <text x="946" y="212" font-size="10" fill="#8a6c00">в журнале — какие</text>
+  <text x="946" y="228" font-size="10" fill="#8a6c00">инструменты</text>
+  <text x="946" y="244" font-size="10" fill="#8a6c00">сработали</text>
+
+  <!-- arrows -->
+  <path d="M230,197 L252,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M456,197 L478,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M682,197 L704,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M908,197 L930,197" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- switch role note -->
+  <g filter="url(#shadow)">
+    <rect x="26" y="320" width="1084" height="84" rx="12" fill="#f9fafb" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <text x="46" y="348" font-size="12.5" font-weight="600" fill="#0f172a">Роли работают в одном проекте — переключаются, а не одновременно</text>
+  <text x="46" y="372" font-size="11" fill="#475569">Хотите строгую проверку — переключите роль на «Ревьюер» (модель analysis) в том же проекте: он видит ту же историю и файлы.</text>
+  <text x="46" y="392" font-size="11" fill="#475569">Смена роли пересобирает системный промпт и набор скилов; при желании роль можно посадить на другую модель (2.1.1).</text>
+
+  <!-- legend -->
+  <g transform="translate(26, 440)">
+    <rect x="0" y="0" width="16" height="16" rx="4" fill="#d1e9ff" stroke="#9fc6e8"/>
+    <text x="22" y="13" font-size="11" fill="#334155">вы</text>
+    <rect x="90" y="0" width="16" height="16" rx="4" fill="#cbf1d8" stroke="#9ed4b2"/>
+    <text x="112" y="13" font-size="11" fill="#334155">наша функциональность</text>
+    <rect x="290" y="0" width="16" height="16" rx="4" fill="#fbeea3" stroke="#e3d27a"/>
+    <text x="312" y="13" font-size="11" fill="#334155">результат</text>
+  </g>
+</svg>

@@ -49,6 +49,8 @@
 - `assets/design-system.palette.svg` — схема к [`ops/design-system.md`](ops/design-system.md):
   палитра светлой темы и доступность.
 - `assets/packages.structure.svg` — схема к [`packages.md`](packages.md): анатомия пакета.
+- `assets/presets.*.svg` — схемы к [`design/presets-and-team.md`](design/presets-and-team.md):
+  команда пресета, цикл вызова инструмента, путь пользователя, карта каталога.
 
 ## PDF (`pdf/`)
 
@@ -64,6 +66,7 @@
 - `pdf/operations.pdf` — эксплуатация и топология [`ops/operations.md`](ops/operations.md).
 - `pdf/design-system.pdf` — дизайн-система [`ops/design-system.md`](ops/design-system.md).
 - `pdf/packages.pdf` — каталог пакетов [`packages.md`](packages.md).
+- `pdf/presets-and-team.pdf` — пресеты и их команда [`design/presets-and-team.md`](design/presets-and-team.md).
 
 ## Контракты шагов (`design/`)
 
@@ -71,6 +74,8 @@
 (схемы, эндпоинты, миграции). Полный список — в [`../AGENTS.md`](../AGENTS.md), раздел
 «Проект». Статусы (заморожен/черновик) — в шапке каждого файла.
 
+- [`design/presets-and-team.md`](design/presets-and-team.md) — **как работают пресеты,
+  роли, скилы и вызов инструментов** простыми словами, с 4 схемами.
 - [`design/step-3-design.md`](design/step-3-design.md) — рамки Шага 3: настольный агент
   и клиент на Rust, Tauri, MCP (разделы 9–17 — черновик 3.1).
 

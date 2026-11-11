@@ -15,6 +15,8 @@
   роли.
 - [docs/design/step-2.2-design.md](docs/design/step-2.2-design.md) — контракт Этапа 2.2: скилы и вызов
   инструментов.
+- [docs/design/presets-and-team.md](docs/design/presets-and-team.md) — объяснительная записка:
+  как работают пресеты, роли, скилы и вызов инструментов (с 4 схемами).
 - [docs/design/step-2.4-design.md](docs/design/step-2.4-design.md) — контракт Этапа 2.4: профили API и
   шифрование ключей.
 - [docs/design/step-2.5-design.md](docs/design/step-2.5-design.md) — контракт Этапа 2.5: режим «Флоу»,
