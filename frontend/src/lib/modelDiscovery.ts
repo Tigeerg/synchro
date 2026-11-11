@@ -21,18 +21,29 @@ export function isSelectableModel(item: DiscoveredModel): boolean {
 }
 
 /**
- * The profile-editor category a discovered model routes its checkbox to.
- * Chat/text models go to the chat list, `images`/`videos` to their category
- * lists, and both `transcriptions` and `speech` to the speech list. Everything
- * else (embeddings, rerank, …) is not togglable in the profile editor.
+ * One consistent 5-category model for discovered models. Every row shows
+ * exactly one of these; the picker filter and the checkbox routing use the
+ * same mapping.
+ * - `text`       — chat without image input;
+ * - `multimodal` — chat that accepts image input (vision);
+ * - `images`     — image generation;
+ * - `videos`     — video generation;
+ * - `audio`      — transcription / speech synthesis (STT/TTS);
+ * - `other`      — anything else (embeddings, rerank, …).
  */
-export type DiscoveryCategory = 'chat' | 'images' | 'videos' | 'speech'
+export type DiscoveryCategory5 = 'text' | 'images' | 'videos' | 'multimodal' | 'audio' | 'other'
 
-export function discoveryCategory(item: DiscoveredModel): DiscoveryCategory | null {
+/** Picker/filter order of the 5 togglable categories. */
+export const DISCOVERY_CATEGORY5_ORDER: DiscoveryCategory5[] = [
+  'text',
+  'images',
+  'videos',
+  'multimodal',
+  'audio',
+]
+
+export function discoveryCategory5(item: DiscoveredModel): DiscoveryCategory5 {
   const category = item.category?.trim().toLowerCase() ?? ''
-  if (!category || category === 'chat' || category === 'text') {
-    return 'chat'
-  }
   if (category === 'images' || category === 'image') {
     return 'images'
   }
@@ -46,21 +57,55 @@ export function discoveryCategory(item: DiscoveredModel): DiscoveryCategory | nu
     category === 'tts' ||
     category === 'audio'
   ) {
-    return 'speech'
+    return 'audio'
   }
-  return null
+  if (category && category !== 'chat' && category !== 'text') {
+    return 'other'
+  }
+  // Chat / text / unknown category: multimodal when it accepts image input.
+  const inputs = defaultList(item.inputs, ['text'])
+  return inputs.includes('image') ? 'multimodal' : 'text'
+}
+
+/** Translation key of a 5-category label. */
+export function discoveryCategory5Key(cat: DiscoveryCategory5): string {
+  switch (cat) {
+    case 'text':
+      return 'providers.form.categoryText'
+    case 'images':
+      return 'providers.form.categoryImages'
+    case 'videos':
+      return 'providers.form.categoryVideos'
+    case 'multimodal':
+      return 'providers.form.categoryMultimodal'
+    case 'audio':
+      return 'providers.form.categorySpeech'
+    default:
+      return 'providers.form.categoryOther'
+  }
 }
 
 /**
- * Translation key of the category badge. Chat models carry no badge; unknown
- * categories fall back to the raw value in the component.
+ * Where a discovered model's checkbox is routed. Text and multimodal models go
+ * to the chat (text) pool, `images`/`videos`/`audio` to their category pools.
+ * `null` means the row is not togglable in the profile editor.
  */
-export function modelCategoryKey(item: DiscoveredModel): string | null {
-  const category = item.category?.trim()
-  if (!category || category === 'chat') {
-    return null
+export type DiscoveryPool = 'text' | 'images' | 'videos' | 'audio'
+
+export function discoveryPool(cat: DiscoveryCategory5): DiscoveryPool | null {
+  switch (cat) {
+    case 'text':
+    case 'multimodal':
+      return 'text'
+    case 'images':
+      return 'images'
+    case 'videos':
+      return 'videos'
+    case 'audio':
+      return 'audio'
+    default:
+      return null
   }
-  return `providers.form.categories.${category}`
 }
 
 /**
@@ -118,50 +163,8 @@ export function filterDiscoveredModels(
   return showAll ? items : items.filter(isSelectableModel)
 }
 
-/**
- * How a model is capable of handling inputs and outputs, derived from its
- * `inputs`/`outputs` arrays (defaulting to `['text']`/`['text']`).
- * - `image` — outputs images (generation), even when it also accepts text;
- * - `multimodal` — accepts image input alongside text (vision);
- * - `text` — plain text in / text out;
- * - `other` — anything else (e.g. embeddings, videos, speech).
- */
-export type ModelCapability = 'text' | 'multimodal' | 'image' | 'other'
-
-/** Capability label keys, including a catch-all for older payloads. */
-const CAPABILITY_LABEL_KEYS: Record<ModelCapability, string> = {
-  text: 'providers.capability.text',
-  multimodal: 'providers.capability.multimodal',
-  image: 'providers.capability.image',
-  other: 'providers.capability.other',
-}
-
-/** Translation key of a capability group. */
-export function modelCapabilityKey(cap: ModelCapability): string {
-  return CAPABILITY_LABEL_KEYS[cap]
-}
-
 function defaultList(value: string[] | undefined, fallback: string[]): string[] {
   return value && value.length > 0 ? value : fallback
-}
-
-/**
- * Derive the capability group of a discovered model. Models missing
- * inputs/outputs (older payloads) fall back to `text`/`text`.
- */
-export function modelCapability(item: DiscoveredModel): ModelCapability {
-  const inputs = defaultList(item.inputs, ['text'])
-  const outputs = defaultList(item.outputs, ['text'])
-  if (outputs.includes('image') && inputs.includes('text')) {
-    return 'image'
-  }
-  if (inputs.includes('image')) {
-    return 'multimodal'
-  }
-  if (inputs.includes('text')) {
-    return 'text'
-  }
-  return 'other'
 }
 
 /**

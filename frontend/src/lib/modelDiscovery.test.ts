@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { DiscoveredModel } from '../api/types'
 import {
+  DISCOVERY_CATEGORY5_ORDER,
+  discoveryCategory5,
+  discoveryCategory5Key,
+  discoveryPool,
   filterDiscoveredModels,
   formatModelPrice,
   isSelectableModel,
-  modelCapability,
-  modelCapabilityKey,
-  modelCategoryKey,
   modelPriceValue,
   sortDiscoveredModels,
 } from './modelDiscovery'
@@ -53,56 +54,73 @@ describe('isSelectableModel', () => {
   })
 })
 
-describe('modelCapability', () => {
-  it('defaults missing inputs/outputs to text capabilities', () => {
-    expect(modelCapability(model({ id: 'a' }))).toBe('text')
-    expect(modelCapability({ ...model({ id: 'a' }), inputs: [], outputs: [] })).toBe('text')
+describe('discoveryCategory5', () => {
+  it('routes chat models without image input to text', () => {
+    expect(discoveryCategory5(model({ id: 'a', category: 'chat' }))).toBe('text')
+    expect(discoveryCategory5(model({ id: 'a', category: 'text' }))).toBe('text')
   })
 
-  it('derives image generation from image outputs even with text input', () => {
+  it('routes chat models that accept image input to multimodal', () => {
     expect(
-      modelCapability({ ...model({ id: 'a' }), inputs: ['text'], outputs: ['image'] }),
-    ).toBe('image')
-  })
-
-  it('derives multimodal from image inputs', () => {
-    expect(
-      modelCapability({ ...model({ id: 'a' }), inputs: ['text', 'image'], outputs: ['text'] }),
+      discoveryCategory5({ ...model({ id: 'a', category: 'chat' }), inputs: ['text', 'image'] }),
     ).toBe('multimodal')
   })
 
-  it('derives text from text inputs without image outputs', () => {
-    expect(
-      modelCapability({ ...model({ id: 'a' }), inputs: ['text'], outputs: ['text'] }),
-    ).toBe('text')
+  it('routes image / video / audio categories', () => {
+    expect(discoveryCategory5(model({ id: 'a', category: 'images' }))).toBe('images')
+    expect(discoveryCategory5(model({ id: 'a', category: 'image' }))).toBe('images')
+    expect(discoveryCategory5(model({ id: 'a', category: 'videos' }))).toBe('videos')
+    expect(discoveryCategory5(model({ id: 'a', category: 'transcriptions' }))).toBe('audio')
+    expect(discoveryCategory5(model({ id: 'a', category: 'speech' }))).toBe('audio')
+    expect(discoveryCategory5(model({ id: 'a', category: 'tts' }))).toBe('audio')
   })
 
-  it('derives other when neither text nor image input is present', () => {
-    expect(
-      modelCapability({ ...model({ id: 'a' }), inputs: ['video'], outputs: ['video'] }),
-    ).toBe('other')
+  it('routes unknown categories to other', () => {
+    expect(discoveryCategory5(model({ id: 'a', category: 'embeddings' }))).toBe('other')
+    expect(discoveryCategory5(model({ id: 'a', category: 'rerank' }))).toBe('other')
   })
-})
 
-describe('modelCapabilityKey', () => {
-  it('returns the providers.capability label key', () => {
-    expect(modelCapabilityKey('text')).toBe('providers.capability.text')
-    expect(modelCapabilityKey('multimodal')).toBe('providers.capability.multimodal')
-    expect(modelCapabilityKey('image')).toBe('providers.capability.image')
-    expect(modelCapabilityKey('other')).toBe('providers.capability.other')
+  it('defaults a missing category to text', () => {
+    expect(discoveryCategory5(model({ id: 'a', category: '' }))).toBe('text')
+    expect(discoveryCategory5(model({ id: 'a' }))).toBe('text')
   })
 })
 
-describe('modelCategoryKey', () => {
-  it('has no badge for chat models', () => {
-    expect(modelCategoryKey(model({ id: 'a', category: 'chat' }))).toBeNull()
-    expect(modelCategoryKey({ ...model({ id: 'a' }), category: null })).toBeNull()
+describe('discoveryCategory5Key', () => {
+  it('maps every 5-category to the shared providers.form label keys', () => {
+    expect(discoveryCategory5Key('text')).toBe('providers.form.categoryText')
+    expect(discoveryCategory5Key('images')).toBe('providers.form.categoryImages')
+    expect(discoveryCategory5Key('videos')).toBe('providers.form.categoryVideos')
+    expect(discoveryCategory5Key('multimodal')).toBe('providers.form.categoryMultimodal')
+    expect(discoveryCategory5Key('audio')).toBe('providers.form.categorySpeech')
+    expect(discoveryCategory5Key('other')).toBe('providers.form.categoryOther')
+  })
+})
+
+describe('discoveryPool', () => {
+  it('routes text and multimodal to the chat pool', () => {
+    expect(discoveryPool('text')).toBe('text')
+    expect(discoveryPool('multimodal')).toBe('text')
   })
 
-  it('points non-chat models at their category key', () => {
-    expect(modelCategoryKey(model({ id: 'a', category: 'images' }))).toBe(
-      'providers.form.categories.images',
-    )
+  it('routes images / videos / audio to their category pools', () => {
+    expect(discoveryPool('images')).toBe('images')
+    expect(discoveryPool('videos')).toBe('videos')
+    expect(discoveryPool('audio')).toBe('audio')
+  })
+
+  it('returns null for other (not togglable)', () => {
+    expect(discoveryPool('other')).toBeNull()
+  })
+
+  it('lists the five togglable categories in picker order', () => {
+    expect(DISCOVERY_CATEGORY5_ORDER).toEqual([
+      'text',
+      'images',
+      'videos',
+      'multimodal',
+      'audio',
+    ])
   })
 })
 

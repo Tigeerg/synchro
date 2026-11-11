@@ -52,9 +52,6 @@ vi.mock('../components/settings/ProviderProfilesSection', () => ({
 vi.mock('../components/settings/DefaultProviderSection', () => ({
   DefaultProviderSection: () => <div>DEFAULT-PROVIDER</div>,
 }))
-vi.mock('../components/settings/DefaultImageModelSection', () => ({
-  DefaultImageModelSection: () => <div>DEFAULT-IMAGE</div>,
-}))
 vi.mock('../components/settings/VoiceSettingsSection', () => ({
   VoiceSettingsSection: () => <div>VOICE-CONTENT</div>,
 }))
@@ -97,7 +94,6 @@ describe('SettingsPage tabs', () => {
     ).toBe('true')
     expect(screen.getByText('PROVIDER-PROFILES')).toBeTruthy()
     expect(screen.getByText('DEFAULT-PROVIDER')).toBeTruthy()
-    expect(screen.getByText('DEFAULT-IMAGE')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Voice' }))
     expect(screen.getByText('VOICE-CONTENT')).toBeTruthy()

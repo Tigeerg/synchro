@@ -73,7 +73,7 @@ beforeEach(async () => {
   discoverModelsMock.mockResolvedValue(result())
 })
 
-describe('ModelDiscovery capability filter', () => {
+describe('ModelDiscovery category filter', () => {
   it('loads models and shows all by default', async () => {
     renderDiscovery()
     fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.discoverButton') }))
@@ -84,66 +84,57 @@ describe('ModelDiscovery capability filter', () => {
     expect(screen.getByText('art-model')).toBeDefined()
   })
 
-  it('narrows the visible models by selected capability', async () => {
+  it('narrows the visible models by the selected category', async () => {
     renderDiscovery()
     fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.discoverButton') }))
     await waitFor(() => expect(screen.getByText('text-model')).toBeDefined())
 
-    fireEvent.click(
-      screen.getByRole('button', { name: i18n.t('providers.capability.image') }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.categoryImages') }))
     expect(screen.getByText('art-model')).toBeDefined()
     expect(screen.queryByText('text-model')).toBeNull()
     expect(screen.queryByText('vision-model')).toBeNull()
 
     fireEvent.click(
-      screen.getByRole('button', { name: i18n.t('providers.capability.multimodal') }),
+      screen.getByRole('button', { name: i18n.t('providers.form.categoryMultimodal') }),
     )
     expect(screen.getByText('vision-model')).toBeDefined()
     expect(screen.queryByText('text-model')).toBeNull()
     expect(screen.queryByText('art-model')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.capabilityAll') }))
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.categoryAll') }))
     expect(screen.getByText('text-model')).toBeDefined()
     expect(screen.getByText('vision-model')).toBeDefined()
     expect(screen.getByText('art-model')).toBeDefined()
   })
 
-  it('shows a capability badge for multimodal and image models', async () => {
-    renderDiscovery()
-    fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.discoverButton') }))
-    await waitFor(() => expect(screen.getByText('vision-model')).toBeDefined())
-    // The label appears both in the filter control and as the row badge.
-    expect(screen.getAllByText(i18n.t('providers.capability.multimodal')).length).toBeGreaterThan(1)
-    expect(screen.getAllByText(i18n.t('providers.capability.image')).length).toBeGreaterThan(1)
-  })
-
-  it('groups chat models under Текст and shows a vision icon on multimodal ones', async () => {
+  it('shows exactly one category badge per row and no vision icon', async () => {
     renderDiscovery()
     fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.discoverButton') }))
     await waitFor(() => expect(screen.getByText('vision-model')).toBeDefined())
 
-    // "Текст" / "Text" group holds the chat models; image models are its own group.
-    // The label also shows up as a per-row category badge, so expect at least one.
-    expect(screen.getAllByText(i18n.t('providers.form.categoryText')).length).toBeGreaterThan(0)
-    expect(screen.getAllByText(i18n.t('providers.form.categoryImages')).length).toBeGreaterThan(0)
+    // The multimodal chat model must not carry the old "sees images" eye icon.
+    expect(screen.queryByLabelText(i18n.t('providers.form.seesImages'))).toBeNull()
 
-    // The multimodal chat model carries the "sees images" eye icon.
-    expect(screen.getByLabelText(i18n.t('providers.form.seesImages'))).toBeDefined()
+    // Each row shows a single category badge: multimodal for the vision model,
+    // text for the plain chat model, images for the generation model.
+    const badgeIn = (id: string, label: string): boolean => {
+      const rowEl = screen.getByText(id).closest('label')
+      const badgesInRow = rowEl?.querySelectorAll('span[class*="rounded-md"]') ?? []
+      return (
+        badgesInRow.length === 1 &&
+        badgesInRow[0]?.textContent === label &&
+        rowEl?.querySelector('[aria-label]') === null
+      )
+    }
+    expect(badgeIn('vision-model', i18n.t('providers.form.categoryMultimodal'))).toBe(true)
+    expect(badgeIn('text-model', i18n.t('providers.form.categoryText'))).toBe(true)
+    expect(badgeIn('art-model', i18n.t('providers.form.categoryImages'))).toBe(true)
   })
 
-  it('does not add a vision icon to plain text models', async () => {
-    renderDiscovery()
-    fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.discoverButton') }))
-    await waitFor(() => expect(screen.getByText('text-model')).toBeDefined())
-    const bucket = screen.getByText('text-model').closest('label')
-    expect(bucket?.querySelector('[aria-label]')).toBeNull()
-  })
-
-  it('reveals non-selectable image models when the image capability is chosen', async () => {
+  it('reveals non-selectable image models when the image category is chosen', async () => {
     // Real discovery marks image models selectable=false, so the default
-    // "chat only" view hides them; picking "Генерация изображений" must show
-    // them (regression: "Ничего не найдено по фильтру").
+    // "chat only" view hides them; picking "Изображения" must show them
+    // (regression: "Ничего не найдено по фильтру").
     discoverModelsMock.mockResolvedValue({
       models: [],
       items: [
@@ -180,8 +171,8 @@ describe('ModelDiscovery capability filter', () => {
     // Chat-only default hides the non-selectable image model.
     expect(screen.queryByText('art-model')).toBeNull()
 
-    // Selecting the image capability reveals it (bypasses the chat-only filter).
-    fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.capability.image') }))
+    // Selecting the image category reveals it (bypasses the chat-only filter).
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.categoryImages') }))
     expect(screen.getByText('art-model')).toBeDefined()
     expect(screen.queryByText('text-model')).toBeNull()
   })

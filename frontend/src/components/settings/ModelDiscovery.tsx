@@ -10,22 +10,20 @@ import type {
 import { cn } from '../../lib/cn'
 import { formatNumber } from '../../lib/format'
 import {
+  DISCOVERY_CATEGORY5_ORDER,
   MODEL_SORT_MODES,
-  discoveryCategory,
+  discoveryCategory5,
+  discoveryCategory5Key,
+  discoveryPool,
   filterDiscoveredModels,
-  modelCapability,
-  modelCapabilityKey,
-  modelCategoryKey,
   modelSortLabelKey,
   sortDiscoveredModels,
-  type DiscoveryCategory,
-  type ModelCapability,
+  type DiscoveryCategory5,
   type ModelSortMode,
 } from '../../lib/modelDiscovery'
 import { formatModelProvider } from '../../lib/providers'
 import { Button } from '../ui/Button'
 import { AlertIcon } from '../ui/Icons'
-import { controlClassName } from '../ui/Input'
 
 export interface ModelSelectionMeta {
   providers: Record<string, string>
@@ -48,7 +46,20 @@ interface ModelDiscoveryProps {
   onSpeechModelsChange?: (ids: string[]) => void
 }
 
-const CAPABILITY_OPTIONS: ModelCapability[] = ['text', 'multimodal', 'image']
+/** Shared segmented-control looks so every control in the picker stays in sync. */
+const SEGMENT_CONTAINER =
+  'inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-line bg-surface-muted p-0.5'
+const SEGMENT_BUTTON =
+  'inline-flex h-8 items-center justify-center gap-1 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
+
+function segmentClass(active: boolean): string {
+  return cn(
+    SEGMENT_BUTTON,
+    active
+      ? 'bg-elevated/[0.14] text-content'
+      : 'text-content-muted hover:bg-elevated/[0.08] hover:text-content',
+  )
+}
 
 function rangeText(from: number | null | undefined, to: number | null | undefined): string | null {
   if (from === null || from === undefined) {
@@ -82,7 +93,7 @@ export function ModelDiscovery({
   const [filter, setFilter] = useState('')
   const [showAll, setShowAll] = useState(false)
   const [sortMode, setSortMode] = useState<ModelSortMode>('name')
-  const [capability, setCapability] = useState<ModelCapability | 'all'>('all')
+  const [category, setCategory] = useState<DiscoveryCategory5 | 'all'>('all')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -97,7 +108,7 @@ export function ModelDiscovery({
     setItems([])
     setFilter('')
     setShowAll(false)
-    setCapability('all')
+    setCategory('all')
     setError(null)
     setLoaded(false)
   }, [baseUrl, apiKey, kind, profile?.id])
@@ -106,13 +117,13 @@ export function ModelDiscovery({
 
   const filtered = useMemo(() => {
     const needle = filter.trim().toLowerCase()
-    // When a concrete capability is chosen (e.g. "Генерация изображений"), search
-    // ALL discovered models — image models are not chat-selectable, so applying
-    // the "chat only" toggle first would hide them and show "nothing found".
-    // The chat-only toggle only governs the default "all capabilities" view.
-    const base = capability === 'all' ? filterDiscoveredModels(items, showAll) : items
+    // When a concrete category is chosen (e.g. "Изображения") search ALL
+    // discovered models — non-selectable category models would be hidden by the
+    // "chat only" toggle and show "nothing found". The chat-only toggle only
+    // governs the default "all categories" view.
+    const base = category === 'all' ? filterDiscoveredModels(items, showAll) : items
     return base.filter((item) => {
-      if (capability !== 'all' && modelCapability(item) !== capability) {
+      if (category !== 'all' && discoveryCategory5(item) !== category) {
         return false
       }
       if (!needle) {
@@ -120,7 +131,7 @@ export function ModelDiscovery({
       }
       return item.id.toLowerCase().includes(needle)
     })
-  }, [filter, items, showAll, capability])
+  }, [filter, items, showAll, category])
 
   const sorted = useMemo(() => sortDiscoveredModels(filtered, sortMode), [filtered, sortMode])
 
@@ -183,14 +194,14 @@ export function ModelDiscovery({
   }
 
   function toggle(item: DiscoveredModel): void {
-    const cat = discoveryCategory(item)
-    if (cat === 'chat') {
+    const pool = discoveryPool(discoveryCategory5(item))
+    if (pool === 'text') {
       toggleChat(item.id)
-    } else if (cat === 'images') {
+    } else if (pool === 'images') {
       toggleList(item.id, selectedImageModels, onImageModelsChange)
-    } else if (cat === 'videos') {
+    } else if (pool === 'videos') {
       toggleList(item.id, selectedVideoModels, onVideoModelsChange)
-    } else if (cat === 'speech') {
+    } else if (pool === 'audio') {
       toggleList(item.id, selectedSpeechModels, onSpeechModelsChange)
     }
   }
@@ -202,14 +213,14 @@ export function ModelDiscovery({
     const videoSet = new Set(selectedVideoModels)
     const speechSet = new Set(selectedSpeechModels)
     for (const item of sorted) {
-      const cat = discoveryCategory(item)
-      if (cat === 'chat') {
+      const pool = discoveryPool(discoveryCategory5(item))
+      if (pool === 'text') {
         chatSet.add(item.id)
-      } else if (cat === 'images') {
+      } else if (pool === 'images') {
         imageSet.add(item.id)
-      } else if (cat === 'videos') {
+      } else if (pool === 'videos') {
         videoSet.add(item.id)
-      } else if (cat === 'speech') {
+      } else if (pool === 'audio') {
         speechSet.add(item.id)
       }
     }
@@ -222,7 +233,7 @@ export function ModelDiscovery({
 
   function clearAll(): void {
     const remove = new Set(
-      sorted.filter((item) => discoveryCategory(item) !== null).map((item) => item.id),
+      sorted.filter((item) => discoveryPool(discoveryCategory5(item)) !== null).map((item) => item.id),
     )
     const nextChat = selectedModels.filter((id) => !remove.has(id))
     changeSelection(nextChat)
@@ -268,13 +279,8 @@ export function ModelDiscovery({
     return range
   }
 
-  function categoryLabel(item: DiscoveredModel): string | null {
-    const key = modelCategoryKey(item)
-    if (!key) {
-      return null
-    }
-    const translated = t(key)
-    return translated === key ? (item.category ?? null) : translated
+  function categoryLabel(item: DiscoveredModel): string {
+    return t(discoveryCategory5Key(discoveryCategory5(item)))
   }
 
   async function loadModels(): Promise<void> {
@@ -314,36 +320,43 @@ export function ModelDiscovery({
   }
 
   type RowGroup = {
-    key: DiscoveryCategory | 'other'
+    key: DiscoveryCategory5 | 'other'
     label: string
     togglable: boolean
     items: DiscoveredModel[]
   }
 
   const groupDefs: RowGroup[] = [
-    { key: 'chat', label: t('providers.form.categoryText'), togglable: true, items: [] },
-    { key: 'images', label: t('providers.form.categoryImages'), togglable: true, items: [] },
-    { key: 'videos', label: t('providers.form.categoryVideos'), togglable: true, items: [] },
-    { key: 'speech', label: t('providers.form.categorySpeech'), togglable: true, items: [] },
-    { key: 'other', label: t('providers.form.categoryOther'), togglable: false, items: [] },
+    ...DISCOVERY_CATEGORY5_ORDER.map((cat) => ({
+      key: cat,
+      label: t(discoveryCategory5Key(cat)),
+      togglable: discoveryPool(cat) !== null,
+      items: [] as DiscoveredModel[],
+    })),
+    {
+      key: 'other' as const,
+      label: t('providers.form.categoryOther'),
+      togglable: false,
+      items: [] as DiscoveredModel[],
+    },
   ]
 
   for (const item of sorted) {
-    const cat = discoveryCategory(item)
-    const group = cat ? groupDefs.find((entry) => entry.key === cat) : groupDefs[groupDefs.length - 1]
+    const cat = discoveryCategory5(item)
+    const group = groupDefs.find((entry) => entry.key === cat) ?? groupDefs[groupDefs.length - 1]
     group?.items.push(item)
   }
   const nonEmptyGroups = groupDefs.filter((group) => group.items.length > 0)
 
   function isChecked(item: DiscoveredModel): boolean {
-    const cat = discoveryCategory(item)
-    if (cat === 'images') {
+    const pool = discoveryPool(discoveryCategory5(item))
+    if (pool === 'images') {
       return imageSelected.has(item.id)
     }
-    if (cat === 'videos') {
+    if (pool === 'videos') {
       return videoSelected.has(item.id)
     }
-    if (cat === 'speech') {
+    if (pool === 'audio') {
       return speechSelected.has(item.id)
     }
     return selected.has(item.id)
@@ -385,23 +398,20 @@ export function ModelDiscovery({
       ) : null}
 
       {loaded ? (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-content-muted">
             <span>
               {t('providers.form.discoverCount', {
-                count: capability === 'all' ? visibleItems.length : filtered.length,
+                count: category === 'all' ? visibleItems.length : filtered.length,
               })}{' '}
               · {t('providers.form.discoverSelected', { count: totalSelected })}
             </span>
-            <div className="flex items-center gap-1 rounded-lg border border-line p-0.5">
+            <div className={SEGMENT_CONTAINER}>
               <button
                 type="button"
                 aria-pressed={!showAll}
                 onClick={() => setShowAll(false)}
-                className={cn(
-                  'rounded-md px-2 py-1 transition-colors',
-                  !showAll ? 'bg-elevated/[0.12] text-content' : 'text-content-muted hover:text-content',
-                )}
+                className={segmentClass(!showAll)}
               >
                 {t('providers.form.discoverOnlyChat')}
               </button>
@@ -409,10 +419,7 @@ export function ModelDiscovery({
                 type="button"
                 aria-pressed={showAll}
                 onClick={() => setShowAll(true)}
-                className={cn(
-                  'rounded-md px-2 py-1 transition-colors',
-                  showAll ? 'bg-elevated/[0.12] text-content' : 'text-content-muted hover:text-content',
-                )}
+                className={segmentClass(showAll)}
               >
                 {t('providers.form.discoverAllModels')}
               </button>
@@ -427,64 +434,51 @@ export function ModelDiscovery({
 
           <fieldset className="flex flex-wrap items-center gap-1.5">
             <legend className="shrink-0 text-[11px] uppercase tracking-wide text-content-muted">
-              {t('providers.form.capabilityFilter')}
+              {t('providers.form.categoryFilter')}
             </legend>
-            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-line p-0.5">
+            <div className={SEGMENT_CONTAINER}>
               <button
                 type="button"
-                aria-pressed={capability === 'all'}
-                onClick={() => setCapability('all')}
-                className={cn(
-                  'rounded-md px-2 py-1 transition-colors',
-                  capability === 'all'
-                    ? 'bg-elevated/[0.12] text-content'
-                    : 'text-content-muted hover:text-content',
-                )}
+                aria-pressed={category === 'all'}
+                onClick={() => setCategory('all')}
+                className={segmentClass(category === 'all')}
               >
-                {t('providers.form.capabilityAll')}
+                {t('providers.form.categoryAll')}
               </button>
-              {CAPABILITY_OPTIONS.map((cap) => (
+              {DISCOVERY_CATEGORY5_ORDER.map((cat) => (
                 <button
-                  key={cap}
+                  key={cat}
                   type="button"
-                  aria-pressed={capability === cap}
-                  onClick={() => {
-                    setCapability(cap)
-                    // Image/multimodal models are not chat-selectable: switching
-                    // to "all models" keeps the toggle consistent with the list.
-                    if (cap === 'image' || cap === 'multimodal') {
-                      setShowAll(true)
-                    }
-                  }}
-                  className={cn(
-                    'rounded-md px-2 py-1 transition-colors',
-                    capability === cap
-                      ? 'bg-elevated/[0.12] text-content'
-                      : 'text-content-muted hover:text-content',
-                  )}
+                  aria-pressed={category === cat}
+                  onClick={() => setCategory(cat)}
+                  className={segmentClass(category === cat)}
                 >
-                  {t(modelCapabilityKey(cap))}
+                  {t(discoveryCategory5Key(cat))}
                 </button>
               ))}
             </div>
           </fieldset>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-1">
-              <button
+            <div className="flex items-center gap-1.5">
+              <Button
                 type="button"
+                size="sm"
+                variant="secondary"
                 onClick={selectAll}
-                className="rounded-lg px-2 py-1 text-accent-soft transition-colors hover:bg-elevated/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="h-8 rounded-lg px-3 text-xs"
               >
                 {t('providers.form.discoverSelectAll')}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                size="sm"
+                variant="secondary"
                 onClick={clearAll}
-                className="rounded-lg px-2 py-1 text-content-muted transition-colors hover:bg-elevated/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="h-8 rounded-lg px-3 text-xs"
               >
                 {t('providers.form.discoverClear')}
-              </button>
+              </Button>
             </div>
             <div className="flex items-center gap-1.5">
               <label
@@ -515,7 +509,7 @@ export function ModelDiscovery({
             onChange={(event) => setFilter(event.target.value)}
             placeholder={t('providers.form.discoverFilter')}
             aria-label={t('providers.form.discoverFilter')}
-            className={cn(controlClassName, 'h-9')}
+            className="h-8 w-full rounded-lg border border-line bg-surface/80 px-3 text-xs text-content placeholder:text-content-muted transition-colors hover:border-line focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
           />
 
           <div className="max-h-96 overflow-y-auto rounded-xl border border-line bg-surface/50">
@@ -531,8 +525,7 @@ export function ModelDiscovery({
                   </p>
                   {group.items.map((item) => {
                     const price = priceLabel(item)
-                    const category = categoryLabel(item)
-                    const cap = modelCapability(item)
+                    const categoryBadge = categoryLabel(item)
                     return (
                       <label
                         key={item.id}
@@ -554,33 +547,9 @@ export function ModelDiscovery({
                         >
                           {item.id}
                         </span>
-                        {cap === 'multimodal' ? (
-                          <span
-                            role="img"
-                            aria-label={t('providers.form.seesImages')}
-                            title={t('providers.form.seesImages')}
-                            className="shrink-0 text-xs"
-                          >
-                            👁
-                          </span>
-                        ) : null}
-                        {category ? (
-                          <span className="shrink-0 rounded-md border border-line bg-elevated/[0.06] px-1.5 py-0.5 text-[10px] text-content-muted">
-                            {category}
-                          </span>
-                        ) : null}
-                        {cap === 'multimodal' || cap === 'image' ? (
-                          <span
-                            className={cn(
-                              'shrink-0 rounded-md border px-1.5 py-0.5 text-[10px]',
-                              cap === 'image'
-                                ? 'border-accent/30 bg-accent/10 text-accent-soft'
-                                : 'border-violet-500/30 bg-violet-500/10 text-violet-200',
-                            )}
-                          >
-                            {t(modelCapabilityKey(cap))}
-                          </span>
-                        ) : null}
+                        <span className="shrink-0 rounded-md border border-line bg-elevated/[0.06] px-1.5 py-0.5 text-[10px] text-content-muted">
+                          {categoryBadge}
+                        </span>
                         {item.provider ? (
                           <span className="shrink-0 text-[10px] text-content-muted">
                             {formatModelProvider(item.provider)}

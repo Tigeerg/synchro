@@ -16,7 +16,7 @@ import {
 } from '../../lib/providers'
 import { Button } from '../ui/Button'
 import { AlertIcon, KeyIcon } from '../ui/Icons'
-import { controlClassName, Input, Textarea } from '../ui/Input'
+import { controlClassName, Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { ModelDiscovery } from './ModelDiscovery'
 
@@ -32,7 +32,6 @@ interface FormErrors {
   baseUrl: string | null
   models: boolean
   apiKey: boolean
-  prices: boolean
 }
 
 const EMPTY_ERRORS: FormErrors = {
@@ -40,7 +39,6 @@ const EMPTY_ERRORS: FormErrors = {
   baseUrl: null,
   models: false,
   apiKey: false,
-  prices: false,
 }
 
 export function ProviderProfileDialog({
@@ -139,7 +137,6 @@ export function ProviderProfileDialog({
       baseUrl: baseUrlError,
       models: models.length === 0,
       apiKey: kind !== 'mock' && apiKey.trim().length === 0 && !profile?.has_key,
-      prices: parsedPrices.invalid,
     }
   }
 
@@ -151,13 +148,7 @@ export function ProviderProfileDialog({
     const nextErrors = validate()
     setErrors(nextErrors)
     setSubmitError(null)
-    if (
-      nextErrors.name ||
-      nextErrors.baseUrl ||
-      nextErrors.models ||
-      nextErrors.apiKey ||
-      nextErrors.prices
-    ) {
+    if (nextErrors.name || nextErrors.baseUrl || nextErrors.models || nextErrors.apiKey) {
       return
     }
     setSubmitting(true)
@@ -430,20 +421,6 @@ export function ProviderProfileDialog({
             <p className="text-xs text-content-muted">{t('providers.form.defaultModelCategoryEmpty')}</p>
           ) : null}
         </div>
-
-        <Textarea
-          label={t('providers.form.pricesLabel')}
-          value={pricesText}
-          onChange={(event) => {
-            setPricesText(event.target.value)
-            setErrors((current) => ({ ...current, prices: false }))
-          }}
-          placeholder={t('providers.form.pricesPlaceholder')}
-          hint={t('providers.form.pricesHint')}
-          error={errors.prices ? t('providers.form.pricesInvalid') : null}
-          rows={3}
-          spellCheck={false}
-        />
 
         <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-app/40 px-3 py-2.5">
           <input
