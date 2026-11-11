@@ -382,3 +382,19 @@
         description: "Имя файла (по умолчанию из title)"
     required: [title, sections]
     additionalProperties: false
+
+- key: send_file
+  name: "Отправить файл в чат"
+  description: "Прикрепить существующий файл (например ранее сгенерированную картинку) из файлов проекта/чата к текущему чату, чтобы он появился вложением в ответе. Укажите имя файла."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      name:
+        type: string
+        minLength: 1
+        maxLength: 300
+        description: "Имя файла или часть пути"
+    required: [name]
+    additionalProperties: false

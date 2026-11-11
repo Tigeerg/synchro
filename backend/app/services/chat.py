@@ -674,6 +674,7 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "generate_image",
     "create_drawio",
     "webapp_generate",
+    "send_file",
 )
 
 

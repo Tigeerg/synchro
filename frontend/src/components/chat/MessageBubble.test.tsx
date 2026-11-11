@@ -139,6 +139,19 @@ describe('MessageBubble message attachments', () => {
     )
     expect(queryByLabelText('Files sent with the message')).not.toBeNull()
   })
+
+  it('renders attachments on an assistant message (e.g. a generated image)', () => {
+    const { getByLabelText, getByText } = render(
+      <MessageBubble
+        message={message({ role: 'assistant', id: 'm-1' })}
+        attachments={files}
+        conversationId="c-1"
+      />,
+    )
+    expect(getByLabelText('Files sent with the message')).toBeDefined()
+    expect(getByText('report.pdf')).toBeDefined()
+    expect(getByText('notes.txt')).toBeDefined()
+  })
 })
 
 describe('MessageBubble speak action', () => {

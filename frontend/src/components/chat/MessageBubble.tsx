@@ -139,6 +139,14 @@ export const MessageBubble = memo(function MessageBubble({
         <div className="rounded-2xl rounded-tl-md border border-line bg-elevated/[0.06] px-4 py-3">
           <Markdown content={message.content} />
         </div>
+        {attachments.length > 0 ? (
+          <MessageAttachments
+            attachments={attachments}
+            className="pl-1"
+            conversationId={conversationId ?? message.conversation_id}
+            onView={onViewAttachment}
+          />
+        ) : null}
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[10px] text-content-muted">
           {message.model ? <span>{message.model}</span> : null}
           {hasUsage ? (

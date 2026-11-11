@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.loader import get_preset
 from app.core.config import Settings, get_settings
+from app.models.attachment import ConversationAttachment
 from app.models.chat import Conversation
 from app.models.user import User
 
@@ -1369,6 +1370,95 @@ async def webapp_generate(context: SkillContext, arguments: dict[str, Any]) -> S
     )
 
 
+# --- send an existing project file into the chat (send_file) -----------------
+#
+# The assistant attaches a file that already exists in the chat's project files
+# (or the hidden "Вложения" project for chats without a project) to the current
+# chat, so it appears as a message attachment alongside the assistant's reply.
+
+
+async def send_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    # Lazy imports mirror the other file handlers (app.services.* imports chat,
+    # which imports this module).
+    from app.services.attachments import attach_file, get_or_create_attachments_project
+    from app.services.errors import ConflictError
+    from app.services.projects import get_owned_project
+    from app.services.workspace import list_files
+
+    session = context.session
+    user = context.user
+    conversation = context.conversation
+    settings = context.settings or get_settings()
+
+    data = _as_object(arguments)
+    name = _string_arg(data, "name", required=True)
+    if name is None:  # pragma: no cover - _string_arg raises for empty
+        return SkillResult(summary="", payload=None)
+    if len(name) > 300:
+        raise SkillError("name не длиннее 300 символов")
+
+    if conversation.project_id is None:
+        # A chat without a project hosts attachments under the hidden system
+        # project (the same path the upload endpoint serves for projectless chats).
+        project = await get_or_create_attachments_project(session, settings, user)
+    else:
+        project = await get_owned_project(session, user, conversation.project_id)
+
+    listing = await list_files(session, user, settings, project.id)
+    files = listing.items  # list[WorkspaceFileRead]
+    low = name.lower()
+    exact = [file_row for file_row in files if file_row.name == name or file_row.path == name]
+    if exact:
+        matches = exact
+    else:
+        matches = [
+            file_row
+            for file_row in files
+            if low in file_row.name.lower() or low in file_row.path.lower()
+        ]
+    if not matches:
+        raise SkillError(f"файл не найден: {name}")
+    if len(matches) > 1:
+        candidates = ", ".join(f"«{file_row.path}»" for file_row in matches[:5])
+        raise SkillError(f"уточните имя — подходят несколько файлов: {candidates}")
+
+    file_row = matches[0]
+
+    # Reuse an existing attachment for this file in this chat instead of creating
+    # a duplicate (attach_file only reuses unbound chips; an attachment already
+    # bound to a message would otherwise conflict).
+    existing = await session.scalar(
+        select(ConversationAttachment).where(
+            ConversationAttachment.conversation_id == conversation.id,
+            ConversationAttachment.file_id == file_row.id,
+            ConversationAttachment.user_id == user.id,
+        )
+    )
+    if existing is not None:
+        attachment_id = existing.id
+    else:
+        try:
+            attachment = await attach_file(session, user, conversation, file_row.id, settings)
+            attachment_id = attachment.id
+        except ConflictError:
+            # A concurrent request attached it first; reuse that row.
+            concurrent = await session.scalar(
+                select(ConversationAttachment).where(
+                    ConversationAttachment.conversation_id == conversation.id,
+                    ConversationAttachment.file_id == file_row.id,
+                    ConversationAttachment.user_id == user.id,
+                )
+            )
+            if concurrent is None:
+                raise
+            attachment_id = concurrent.id
+
+    return SkillResult(
+        summary=f"Файл «{file_row.name}» прикреплён к чату",
+        payload={"attachment_id": str(attachment_id), "filename": file_row.name},
+    )
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
@@ -1387,6 +1477,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "generate_image": generate_image,
     "create_drawio": create_drawio,
     "webapp_generate": webapp_generate,
+    "send_file": send_file,
 }
 
 
