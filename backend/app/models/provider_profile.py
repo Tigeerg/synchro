@@ -35,6 +35,14 @@ class ProviderProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     speech_models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     model_providers: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)
     default_model: Mapped[str] = mapped_column(String(120), nullable=False)
+    # Per-category DEFAULT models (Step 2.6.12). Each is a single model id
+    # chosen from the profile's pool of that category (``image_models``,
+    # ``video_models``, ``speech_models``), or null when the category has no
+    # usable default. These carry the same meaning as ``default_model`` does
+    # for the text category, but are optional.
+    default_image_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    default_video_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    default_audio_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     prices: Mapped[dict[str, list[float]]] = mapped_column(JSON, nullable=False, default=dict)
     # Per-model context-window sizes (tokens) overriding the global defaults
     # (Step 2.6.8, §6.3). Keys are exact model ids that may appear in

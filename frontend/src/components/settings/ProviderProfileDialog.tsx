@@ -62,6 +62,9 @@ export function ProviderProfileDialog({
   const [speechModels, setSpeechModels] = useState<string[]>([])
   const [modelProviders, setModelProviders] = useState<Record<string, string>>({})
   const [defaultModel, setDefaultModel] = useState('')
+  const [defaultImageModel, setDefaultImageModel] = useState('')
+  const [defaultVideoModel, setDefaultVideoModel] = useState('')
+  const [defaultAudioModel, setDefaultAudioModel] = useState('')
   const [pricesText, setPricesText] = useState('')
   const [enabled, setEnabled] = useState(true)
   const [errors, setErrors] = useState<FormErrors>(EMPTY_ERRORS)
@@ -82,6 +85,9 @@ export function ProviderProfileDialog({
     setSpeechModels(profile?.speech_models ?? [])
     setModelProviders(profile?.model_providers ?? {})
     setDefaultModel(profile?.default_model ?? '')
+    setDefaultImageModel(profile?.default_image_model ?? '')
+    setDefaultVideoModel(profile?.default_video_model ?? '')
+    setDefaultAudioModel(profile?.default_audio_model ?? '')
     setPricesText(profile ? serializePrices(profile.prices) : '')
     setEnabled(profile?.enabled ?? true)
     setErrors(EMPTY_ERRORS)
@@ -97,6 +103,28 @@ export function ProviderProfileDialog({
       setDefaultModel(models[0] ?? '')
     }
   }, [models, defaultModel])
+
+  /**
+   * Category defaults must always be one of the selected models of that
+   * category; otherwise they'd select a hidden/removed model, so they reset.
+   */
+  useEffect(() => {
+    if (imageModels.length === 0 || !imageModels.includes(defaultImageModel)) {
+      setDefaultImageModel('')
+    }
+  }, [imageModels, defaultImageModel])
+
+  useEffect(() => {
+    if (videoModels.length === 0 || !videoModels.includes(defaultVideoModel)) {
+      setDefaultVideoModel('')
+    }
+  }, [videoModels, defaultVideoModel])
+
+  useEffect(() => {
+    if (speechModels.length === 0 || !speechModels.includes(defaultAudioModel)) {
+      setDefaultAudioModel('')
+    }
+  }, [speechModels, defaultAudioModel])
 
   function validate(): FormErrors {
     const trimmedBase = baseUrl.trim()
@@ -144,6 +172,9 @@ export function ProviderProfileDialog({
         speech_models: speechModels,
         model_providers: modelProviders,
         default_model: effectiveDefault,
+        default_image_model: defaultImageModel || null,
+        default_video_model: defaultVideoModel || null,
+        default_audio_model: defaultAudioModel || null,
         prices: parsedPrices.prices,
         enabled,
       }
@@ -255,7 +286,9 @@ export function ProviderProfileDialog({
           }}
           placeholder={
             isEdit
-              ? t('providers.form.apiKeyEditPlaceholder')
+              ? profile?.api_key_hint
+                ? `••••${profile.api_key_hint}`
+                : t('providers.form.apiKeyEditPlaceholder')
               : t('providers.form.apiKeyCreatePlaceholder')
           }
           hint={t('providers.form.apiKeyHint')}
@@ -318,6 +351,84 @@ export function ProviderProfileDialog({
             ))}
           </select>
           <p className="text-xs text-content-muted">{t('providers.form.defaultModelHint')}</p>
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor={`${formId}-default-image-model`}
+            className="block text-sm font-medium text-content"
+          >
+            {t('providers.form.defaultImageModel')}
+          </label>
+          <select
+            id={`${formId}-default-image-model`}
+            value={defaultImageModel}
+            onChange={(event) => setDefaultImageModel(event.target.value)}
+            className={cn(controlClassName, 'h-11 py-0')}
+            disabled={imageModels.length === 0}
+          >
+            <option value="">—</option>
+            {imageModels.map((model) => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </select>
+          {imageModels.length === 0 ? (
+            <p className="text-xs text-content-muted">{t('providers.form.defaultModelCategoryEmpty')}</p>
+          ) : null}
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor={`${formId}-default-video-model`}
+            className="block text-sm font-medium text-content"
+          >
+            {t('providers.form.defaultVideoModel')}
+          </label>
+          <select
+            id={`${formId}-default-video-model`}
+            value={defaultVideoModel}
+            onChange={(event) => setDefaultVideoModel(event.target.value)}
+            className={cn(controlClassName, 'h-11 py-0')}
+            disabled={videoModels.length === 0}
+          >
+            <option value="">—</option>
+            {videoModels.map((model) => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </select>
+          {videoModels.length === 0 ? (
+            <p className="text-xs text-content-muted">{t('providers.form.defaultModelCategoryEmpty')}</p>
+          ) : null}
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor={`${formId}-default-audio-model`}
+            className="block text-sm font-medium text-content"
+          >
+            {t('providers.form.defaultAudioModel')}
+          </label>
+          <select
+            id={`${formId}-default-audio-model`}
+            value={defaultAudioModel}
+            onChange={(event) => setDefaultAudioModel(event.target.value)}
+            className={cn(controlClassName, 'h-11 py-0')}
+            disabled={speechModels.length === 0}
+          >
+            <option value="">—</option>
+            {speechModels.map((model) => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </select>
+          {speechModels.length === 0 ? (
+            <p className="text-xs text-content-muted">{t('providers.form.defaultModelCategoryEmpty')}</p>
+          ) : null}
         </div>
 
         <Textarea

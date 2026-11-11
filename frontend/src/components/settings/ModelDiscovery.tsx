@@ -554,6 +554,16 @@ export function ModelDiscovery({
                         >
                           {item.id}
                         </span>
+                        {cap === 'multimodal' ? (
+                          <span
+                            role="img"
+                            aria-label={t('providers.form.seesImages')}
+                            title={t('providers.form.seesImages')}
+                            className="shrink-0 text-xs"
+                          >
+                            👁
+                          </span>
+                        ) : null}
                         {category ? (
                           <span className="shrink-0 rounded-md border border-line bg-elevated/[0.06] px-1.5 py-0.5 text-[10px] text-content-muted">
                             {category}

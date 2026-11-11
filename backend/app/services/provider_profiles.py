@@ -40,6 +40,9 @@ def profile_to_read(profile: ProviderProfile) -> ProviderProfileRead:
         speech_models=list(profile.speech_models or []),
         model_providers=dict(profile.model_providers or {}),
         default_model=profile.default_model,
+        default_image_model=profile.default_image_model,
+        default_video_model=profile.default_video_model,
+        default_audio_model=profile.default_audio_model,
         prices={
             model: (float(pair[0]), float(pair[1]))
             for model, pair in (profile.prices or {}).items()
@@ -151,6 +154,25 @@ def _validate_default_model(default_model: str, models: list[str]) -> str:
     return value
 
 
+def _clean_category_default(value: str | None, pool: list[str], category: str) -> str | None:
+    """Trim and validate an optional per-category default model id.
+
+    Mirrors ``_validate_default_model`` but the category defaults are optional:
+    ``None`` clears the default, and any non-null value must belong to the
+    profile's pool for that category (image/video/speech).
+    """
+    if value is None:
+        return None
+    item = str(value).strip()
+    if not item:
+        raise ValidationError(f"default_{category}_model cannot be empty")
+    if item not in pool:
+        raise ValidationError(
+            f"default_{category}_model must be one of the configured {category} models: {item}"
+        )
+    return item
+
+
 def _encrypt_api_key(settings: Settings, value: str) -> str:
     try:
         return encrypt_secret(value, settings.secrets_key)
@@ -224,8 +246,20 @@ async def create_profile(
     kind = payload.kind
     base_url = normalize_base_url(kind, payload.base_url)
     models = _clean_models(payload.models)
+    image_models = _clean_category_models(payload.image_models)
+    video_models = _clean_category_models(payload.video_models)
+    speech_models = _clean_category_models(payload.speech_models)
     model_providers = _clean_model_providers(payload.model_providers, models)
     default_model = _validate_default_model(payload.default_model, models)
+    default_image_model = _clean_category_default(
+        payload.default_image_model, image_models, "image"
+    )
+    default_video_model = _clean_category_default(
+        payload.default_video_model, video_models, "video"
+    )
+    default_audio_model = _clean_category_default(
+        payload.default_audio_model, speech_models, "audio"
+    )
     prices = _clean_prices(payload.prices)
     context_windows = _clean_context_windows(payload.model_context_windows, models)
 
@@ -253,11 +287,14 @@ async def create_profile(
         api_key_encrypted=encrypted,
         api_key_hint=hint,
         models=models,
-        image_models=_clean_category_models(payload.image_models),
-        video_models=_clean_category_models(payload.video_models),
-        speech_models=_clean_category_models(payload.speech_models),
+        image_models=image_models,
+        video_models=video_models,
+        speech_models=speech_models,
         model_providers=model_providers,
         default_model=default_model,
+        default_image_model=default_image_model,
+        default_video_model=default_video_model,
+        default_audio_model=default_audio_model,
         prices=prices,
         model_context_windows=context_windows,
         enabled=payload.enabled,
@@ -330,6 +367,33 @@ async def update_profile(
     else:
         default_model = _validate_default_model(profile.default_model, models)
 
+    if "default_image_model" in data:
+        default_image_model = _clean_category_default(
+            data["default_image_model"], image_models, "image"
+        )
+    else:
+        default_image_model = _clean_category_default(
+            profile.default_image_model, image_models, "image"
+        )
+
+    if "default_video_model" in data:
+        default_video_model = _clean_category_default(
+            data["default_video_model"], video_models, "video"
+        )
+    else:
+        default_video_model = _clean_category_default(
+            profile.default_video_model, video_models, "video"
+        )
+
+    if "default_audio_model" in data:
+        default_audio_model = _clean_category_default(
+            data["default_audio_model"], speech_models, "audio"
+        )
+    else:
+        default_audio_model = _clean_category_default(
+            profile.default_audio_model, speech_models, "audio"
+        )
+
     if "model_providers" in data:
         model_providers = _clean_model_providers(data["model_providers"], models)
     else:
@@ -377,6 +441,9 @@ async def update_profile(
     profile.speech_models = speech_models
     profile.model_providers = model_providers
     profile.default_model = default_model
+    profile.default_image_model = default_image_model
+    profile.default_video_model = default_video_model
+    profile.default_audio_model = default_audio_model
     profile.prices = prices
     profile.model_context_windows = context_windows
     if data.get("enabled") is not None:

@@ -150,6 +150,10 @@ export interface ProviderProfile {
   speech_models: string[]
   model_providers: Record<string, string>
   default_model: string
+  /** Default model of each category, picked from that category's chosen pool (Step 2.6.12). */
+  default_image_model: string | null
+  default_video_model: string | null
+  default_audio_model: string | null
   prices: Record<string, [number, number]>
   enabled: boolean
   created_at: string
@@ -171,6 +175,9 @@ export interface ProviderProfileCreate {
   speech_models?: string[]
   model_providers?: Record<string, string>
   default_model: string
+  default_image_model?: string | null
+  default_video_model?: string | null
+  default_audio_model?: string | null
   prices?: Record<string, [number, number]>
   enabled?: boolean
 }

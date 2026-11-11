@@ -26,6 +26,9 @@ class ProviderProfileRead(BaseModel):
     speech_models: list[str] = []
     model_providers: dict[str, str]
     default_model: str
+    default_image_model: str | None = None
+    default_video_model: str | None = None
+    default_audio_model: str | None = None
     prices: PriceTable
     model_context_windows: dict[str, int] = Field(default_factory=dict)
     enabled: bool
@@ -44,6 +47,9 @@ class ProviderProfileCreate(BaseModel):
     speech_models: list[str] = []
     model_providers: dict[str, str] = Field(default_factory=dict)
     default_model: str = Field(min_length=1, max_length=120)
+    default_image_model: str | None = Field(default=None, max_length=120)
+    default_video_model: str | None = Field(default=None, max_length=120)
+    default_audio_model: str | None = Field(default=None, max_length=120)
     prices: PriceTable = Field(default_factory=dict)
     model_context_windows: dict[str, int] = Field(default_factory=dict)
     enabled: bool = True
@@ -68,6 +74,9 @@ class ProviderProfileUpdate(BaseModel):
     speech_models: list[str] | None = None
     model_providers: dict[str, str] | None = None
     default_model: str | None = Field(default=None, min_length=1, max_length=120)
+    default_image_model: str | None = Field(default=None, max_length=120)
+    default_video_model: str | None = Field(default=None, max_length=120)
+    default_audio_model: str | None = Field(default=None, max_length=120)
     prices: PriceTable | None = None
     model_context_windows: dict[str, int] | None = None
     enabled: bool | None = None

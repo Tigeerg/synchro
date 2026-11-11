@@ -400,3 +400,73 @@ async def test_category_models_round_trip_and_update(
     assert updated_body["image_models"] == ["img-c"]
     assert updated_body["video_models"] == ["vid-1"]
     assert updated_body["speech_models"] == []
+
+
+async def test_category_defaults_round_trip_and_persist(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    # Step 2.6.12: per-category DEFAULT model ids are persisted on create,
+    # returned by ProviderProfileRead (GET/PATCH), and applied on update
+    # (including clearing back to null).
+    enable_secrets(app)
+    created = await create_profile(
+        client,
+        owner["headers"],
+        image_models=["img-a", "img-b"],
+        video_models=["vid-1"],
+        speech_models=["speech-a"],
+        default_image_model="img-b",
+        default_video_model="vid-1",
+        default_audio_model="speech-a",
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["default_image_model"] == "img-b"
+    assert body["default_video_model"] == "vid-1"
+    assert body["default_audio_model"] == "speech-a"
+    assert body["default_model"] == "model-a"
+    profile_id = body["id"]
+
+    fetched = await client.get(f"/api/v1/provider-profiles/{profile_id}", headers=owner["headers"])
+    assert fetched.status_code == 200
+    fetched_body = fetched.json()
+    assert fetched_body["default_image_model"] == "img-b"
+    assert fetched_body["default_video_model"] == "vid-1"
+    assert fetched_body["default_audio_model"] == "speech-a"
+
+    # Changing the pool alongside the default is applied.
+    updated = await client.patch(
+        f"/api/v1/provider-profiles/{profile_id}",
+        json={
+            "image_models": ["img-c", "img-b"],
+            "default_image_model": "img-c",
+            "default_audio_model": None,  # explicitly cleared
+        },
+        headers=owner["headers"],
+    )
+    assert updated.status_code == 200, updated.text
+    updated_body = updated.json()
+    assert updated_body["default_image_model"] == "img-c"
+    assert updated_body["default_video_model"] == "vid-1"  # untouched
+    assert updated_body["default_audio_model"] is None
+
+
+async def test_category_default_must_be_in_its_pool(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    enable_secrets(app)
+    created = await create_profile(
+        client,
+        owner["headers"],
+        image_models=["img-a"],
+        default_image_model="img-outside",
+    )
+    assert created.status_code == 422, created.text
+
+    created_video = await create_profile(
+        client,
+        owner["headers"],
+        video_models=["vid-1"],
+        default_video_model="vid-outside",
+    )
+    assert created_video.status_code == 422, created_video.text

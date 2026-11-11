@@ -118,6 +118,28 @@ describe('ModelDiscovery capability filter', () => {
     expect(screen.getAllByText(i18n.t('providers.capability.image')).length).toBeGreaterThan(1)
   })
 
+  it('groups chat models under Текст and shows a vision icon on multimodal ones', async () => {
+    renderDiscovery()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.discoverButton') }))
+    await waitFor(() => expect(screen.getByText('vision-model')).toBeDefined())
+
+    // "Текст" / "Text" group holds the chat models; image models are its own group.
+    // The label also shows up as a per-row category badge, so expect at least one.
+    expect(screen.getAllByText(i18n.t('providers.form.categoryText')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(i18n.t('providers.form.categoryImages')).length).toBeGreaterThan(0)
+
+    // The multimodal chat model carries the "sees images" eye icon.
+    expect(screen.getByLabelText(i18n.t('providers.form.seesImages'))).toBeDefined()
+  })
+
+  it('does not add a vision icon to plain text models', async () => {
+    renderDiscovery()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.discoverButton') }))
+    await waitFor(() => expect(screen.getByText('text-model')).toBeDefined())
+    const bucket = screen.getByText('text-model').closest('label')
+    expect(bucket?.querySelector('[aria-label]')).toBeNull()
+  })
+
   it('reveals non-selectable image models when the image capability is chosen', async () => {
     // Real discovery marks image models selectable=false, so the default
     // "chat only" view hides them; picking "Генерация изображений" must show
