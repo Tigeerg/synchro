@@ -471,6 +471,10 @@ export const ru = {
     compressError: 'Не удалось сжать сессию. Попробуйте ещё раз позже.',
     autoScrollEnabled: 'Следить за новыми сообщениями',
     autoScrollHint: 'Автоматически прокручивать к каждому новому ответу',
+    researchModeEnabled: 'Режим «Исследователь»',
+    researchModeHint:
+      'Многошаговый веб-поиск: несколько запросов, сравнение источников, отчёт со ссылками',
+    researchModeToggle: 'Включить режим «Исследователь»',
     flowStyleTitle: 'Стиль ответов',
     flowStylePromptTitle: 'Свой стиль и поведение',
     flowStylePromptHint:

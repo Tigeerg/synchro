@@ -65,7 +65,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.74.0"
+    version: str = "0.75.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -166,6 +166,13 @@ class Settings(BaseSettings):
     memory_summarize_after: int = 8
     memory_auto_summary: bool = True
     max_message_chars: int = 100_000
+
+    # Tool-call loop bounds (Step 2.2.3, "Исследователь" research mode). The
+    # default max_tool_rounds caps how many tool rounds a normal chat may use;
+    # research chats (conversations.research_mode) get the higher
+    # research_max_tool_rounds so the assistant can run several web searches.
+    max_tool_rounds: int = 5
+    research_max_tool_rounds: int = 10
 
     # Periodic safe cleanup of Flow chat memory (BUG-005, variant A). A background
     # task started in the FastAPI lifespan walks every FLOW chat and calls the

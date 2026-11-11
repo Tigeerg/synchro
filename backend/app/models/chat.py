@@ -97,6 +97,12 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
     archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    # "Исследователь" research mode (Step 2.2.3): raises the tool-round limit and
+    # injects a research instruction so the assistant runs several web searches
+    # and writes a structured report with source links.
+    research_mode: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
     user: Mapped[User] = relationship(back_populates="conversations", lazy="raise")
     project: Mapped[Project | None] = relationship(back_populates="conversations", lazy="raise")

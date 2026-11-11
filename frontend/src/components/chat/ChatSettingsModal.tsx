@@ -28,6 +28,7 @@ import { ArchiveIcon, BookIcon, PencilIcon, PinIcon, SpeakerIcon } from '../ui/I
 import { Modal } from '../ui/Modal'
 import { AutoscrollToggle } from './AutoscrollToggle'
 import { ChatProviderSelect } from './ChatProviderSelect'
+import { ResearchModeToggle } from './ResearchModeToggle'
 import { ImageModelSelect } from './ImageModelSelect'
 import { ModelSelect } from './ModelSelect'
 import { SettingsRoleSection } from './SettingsRoleSection'
@@ -390,6 +391,17 @@ export function ChatSettingsModal({
             </div>
           </SettingsSection>
         ) : null}
+
+        <SettingsSection
+          title={t('chat.researchModeEnabled')}
+          className="rounded-xl border border-line bg-app/40 p-3"
+        >
+          <ResearchModeToggle
+            enabled={!!conversation.research_mode}
+            disabled={streaming}
+            onChange={(value) => void onPatch({ research_mode: value })}
+          />
+        </SettingsSection>
 
         <SettingsSection
           title={t('chat.autoScrollEnabled')}

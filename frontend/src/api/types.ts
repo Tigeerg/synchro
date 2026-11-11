@@ -371,6 +371,8 @@ export interface Conversation {
   style: ConversationStyle | null
   style_prompt?: string | null
   image_model: string | null
+  /** Multi-step web research (Step 2.2.3 «Исследователь»): several searches and a cited report. */
+  research_mode: boolean
   created_at: string
   updated_at: string
 }
@@ -423,6 +425,8 @@ export interface UpdateConversationRequest {
   style_prompt?: string | null
   /** Model used to generate images; null means the server default. */
   image_model?: string | null
+  /** Multi-step web research (Step 2.2.3 «Исследователь»). */
+  research_mode?: boolean
 }
 
 export interface Message {

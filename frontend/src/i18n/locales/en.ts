@@ -477,6 +477,10 @@ export const en: TranslationCatalog = {
     compressError: 'Could not compress the session. Please try again later.',
     autoScrollEnabled: 'Follow new messages',
     autoScrollHint: 'Automatically scroll to each new answer',
+    researchModeEnabled: 'Researcher mode',
+    researchModeHint:
+      'Multi-step web search: several queries, source comparison, a report with links',
+    researchModeToggle: 'Enable researcher mode',
     flowStyleTitle: 'Response style',
     flowStylePromptTitle: 'Custom style and behaviour',
     flowStylePromptHint:

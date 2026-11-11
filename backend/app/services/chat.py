@@ -49,7 +49,11 @@ logger = logging.getLogger(__name__)
 
 EventKind = Literal["meta", "delta", "done", "error", "tool"]
 
-MAX_TOOL_ROUNDS = 5
+# Fallback tool-round bounds when no Settings is supplied (Step 2.2.3). The
+# effective per-chat limit comes from Settings.max_tool_rounds /
+# research_max_tool_rounds; these defaults mirror the config defaults.
+DEFAULT_MAX_TOOL_ROUNDS = 5
+DEFAULT_RESEARCH_MAX_TOOL_ROUNDS = 10
 MAX_TOOL_SUMMARY_CHARS = 200
 MAX_TOOL_MESSAGE_CHARS = 4_000
 MAX_RAW_ARGUMENTS_CHARS = 1_000
@@ -62,6 +66,38 @@ ATTACHMENT_CONTEXT_TRUNC_MARKER = "…обрезано"
 # Step 2.7.2: free-form project rules (projects.instructions) injected into a
 # project chat's system context, capped by Setting.project_rules_chars.
 PROJECT_RULES_CONTEXT_HEADER = "Правила проекта:"
+
+# Step 2.2.3: "Исследователь" research-mode instruction appended to the system
+# context of a chat with conversations.research_mode = true. It is our own
+# server-side instruction (not a user prompt) so it never leaks base prompts.
+RESEARCH_CONTEXT_HEADER = "Режим «Исследователь»:"
+RESEARCH_INSTRUCTION = (
+    "Ты работаешь в режиме «Исследователь». Чтобы ответить на вопрос «найди и сравни», "
+    "проведи многошаговое исследование:\n"
+    "1. Разбей вопрос на подвопросы и сформулируй несколько разных поисковых запросов.\n"
+    "2. Выполни несколько отдельных web_search с разными формулировками, чтобы собрать "
+    "несколько независимых источников.\n"
+    "3. Сравни источники между собой и явно отметь расхождения и противоречия, если они есть.\n"
+    "4. В конце напиши структурированный отчёт с разделами и ссылками на использованные "
+    "источники.\n"
+    "Не выдумывай факты, которых нет в результатах поиска: опирайся только на то, что вернул "
+    "web_search."
+)
+
+
+def effective_tool_rounds(settings: Settings | None, research_mode: bool) -> int:
+    """Pick the tool-round cap for a chat (Step 2.2.3).
+
+    Research chats get the higher ``research_max_tool_rounds`` so the assistant
+    can run several web searches; otherwise the general ``max_tool_rounds``
+    applies. Falls back to the module defaults when ``settings`` is absent.
+    """
+    if settings is None:
+        return DEFAULT_RESEARCH_MAX_TOOL_ROUNDS if research_mode else DEFAULT_MAX_TOOL_ROUNDS
+    if research_mode:
+        return settings.research_max_tool_rounds
+    return settings.max_tool_rounds
+
 
 CHAT_TITLE_PROMPT = (
     "Составь короткий заголовок (2–6 слов, до 60 символов) для чата по первому "
@@ -312,6 +348,13 @@ async def prepare_chat(
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
         context.append(ProviderMessage(role="system", content=rules_context))
+    if conversation.research_mode:
+        context.append(
+            ProviderMessage(
+                role="system",
+                content=RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION,
+            )
+        )
     return PreparedChat(
         conversation_id=str(conversation.id),
         user_message_id=str(user_message.id),
@@ -359,8 +402,9 @@ async def stream_reply(
     # only when the provider rejects the request before any content was emitted.
     context_retried = False
     content_started = False
+    max_rounds = effective_tool_rounds(settings, conversation.research_mode)
 
-    for round_number in range(MAX_TOOL_ROUNDS):
+    for round_number in range(max_rounds):
         round_pieces: list[str] = []
         round_calls: list[ToolCall] = []
         round_input = 0
@@ -455,7 +499,7 @@ async def stream_reply(
                 not final_text
                 and not truncated
                 and empty_retries < 1
-                and (round_number + 1 < MAX_TOOL_ROUNDS)
+                and (round_number + 1 < max_rounds)
             ):
                 empty_retries += 1
                 logger.warning(
@@ -473,7 +517,7 @@ async def stream_reply(
                 not final_text
                 and truncated
                 and truncated_retries < 1
-                and (round_number + 1 < MAX_TOOL_ROUNDS)
+                and (round_number + 1 < max_rounds)
             ):
                 truncated_retries += 1
                 logger.warning(
@@ -492,7 +536,7 @@ async def stream_reply(
                 )
                 continue
             break
-        if round_number + 1 >= MAX_TOOL_ROUNDS:
+        if round_number + 1 >= max_rounds:
             final_text = "".join(round_pieces).strip()
             break
 
@@ -671,6 +715,13 @@ async def _rebuild_chat_context(
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
         context.append(ProviderMessage(role="system", content=rules_context))
+    if conversation.research_mode:
+        context.append(
+            ProviderMessage(
+                role="system",
+                content=RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION,
+            )
+        )
     return context
 
 

@@ -34,6 +34,7 @@ function createdConversation(): Conversation {
     provider_profile_id: null,
     style: null,
     image_model: null,
+    research_mode: false,
     created_at: '',
     updated_at: '',
   }

@@ -29,6 +29,7 @@ function conversation(overrides: Partial<Conversation> = {}): Conversation {
     provider_profile_id: null,
     style: null,
     image_model: null,
+    research_mode: false,
     created_at: '',
     updated_at: '',
     ...overrides,
@@ -397,5 +398,88 @@ describe('ChatSettingsModal preset selection', () => {
       target: { value: '' },
     })
     await waitFor(() => expect(onPatch).toHaveBeenCalledWith({ preset_key: null }))
+  })
+})
+
+describe('ChatSettingsModal researcher mode', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('shows the researcher switch in the settings', () => {
+    const { getByRole } = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard' })}
+        models={[model]}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={async () => true}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    expect(getByRole('switch', { name: i18n.t('chat.researchModeToggle') })).toBeDefined()
+  })
+
+  it('patches research_mode when toggled', async () => {
+    const onPatch = vi.fn(async () => true)
+    const view = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', research_mode: false })}
+        models={[model]}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={onPatch}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    fireEvent.click(view.getByRole('switch', { name: i18n.t('chat.researchModeToggle') }))
+    await waitFor(() => expect(onPatch).toHaveBeenCalledWith({ research_mode: true }))
+  })
+
+  it('reflects an enabled research_mode state', () => {
+    const view = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', research_mode: true })}
+        models={[model]}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={async () => true}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    const toggle = view.getByRole('switch', {
+      name: i18n.t('chat.researchModeToggle'),
+    }) as HTMLButtonElement
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
   })
 })
