@@ -147,6 +147,7 @@ def _apply_catalog_entry(item: DiscoveredModel, group: str, entry: dict) -> None
         item.price_from, item.price_to = _range(
             entry.get("min_price_per_image"), entry.get("max_price_per_image")
         )
+        item.outputs = ["image"]
     elif group == "videos":
         item.price_unit = "second"
         item.price_from, item.price_to = _range(
@@ -205,6 +206,48 @@ def _mark_plain_chat_models(items: list[DiscoveredModel]) -> None:
         item.category = "chat"
         item.selectable = True
         item.price_unit = "tokens"
+
+
+# Conservative substring hints for likely multimodal model ids. Kept minimal and
+# documented so a false positive is unlikely; the authoritative source is the
+# `vision_models` config list. "gemini" is intentionally NOT here (Gemini ids
+# are mostly text-only and not all of them are vision).
+_VISION_ID_HINTS = (
+    "vision",
+    "-vl",
+    "/vl",
+    "omni",
+    "multimodal",
+    "qwen2-vl",
+    "minicpm-v",
+)
+
+
+def _apply_vision_markup(items: list[DiscoveredModel], vision_models: list[str]) -> None:
+    """Mark multimodal (text+image) chat models without over-marking.
+
+    A chat/selectable model gains ``image`` in its ``inputs`` when its id is
+    listed in ``settings.vision_models`` (case-insensitive) or matches a
+    conservative substring hint. Image-generation models (``outputs == ["image"]``)
+    are never treated as image inputs.
+    """
+    configured = {model_id.strip().lower() for model_id in vision_models if model_id.strip()}
+
+    def _is_vision(item: DiscoveredModel) -> bool:
+        if item.outputs and "image" in item.outputs:
+            return False
+        lowered = item.id.lower()
+        if lowered in configured:
+            return True
+        return any(hint in lowered for hint in _VISION_ID_HINTS)
+
+    for item in items:
+        if item.category not in {"chat", "selectable"}:
+            continue
+        if not _is_vision(item):
+            continue
+        if "image" not in item.inputs:
+            item.inputs = [*item.inputs, "image"]
 
 
 def _discovery_error(status_code: int) -> ValidationError:
@@ -322,6 +365,10 @@ async def discover_models(
     else:
         _mark_plain_chat_models(items)
 
+    # Mark multimodal (text+image) chat models after the catalog/plain marking
+    # so both AITunnel and plain paths carry capability markup (BUG-010).
+    _apply_vision_markup(items, settings.vision_models)
+
     # Persist provider-advertised context lengths (Step 2.6.8 §6.3) into the
     # owning profile so the estimator/compaction can use them later. Best-effort
     # and safe: only positive ints for selectable chat models are written, and a
@@ -329,6 +376,7 @@ async def discover_models(
     if profile is not None:
         try:
             _merge_discovered_windows(profile, items)
+            profile.discovered_models = [model.model_dump() for model in items]
             await session.commit()
         except Exception:  # pragma: no cover - defensive, discovery must not break
             logger.warning(

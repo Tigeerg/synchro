@@ -902,6 +902,8 @@ export const ru = {
       discoverSortName: 'По названию',
       discoverSortCheap: 'Сначала дешёвые',
       discoverSortExpensive: 'Сначала дорогие',
+      capabilityFilter: 'Возможности',
+      capabilityAll: 'Все',
       categories: {
         chat: 'Чат',
         images: 'Изображения',
@@ -931,6 +933,12 @@ export const ru = {
       submitCreate: 'Создать профиль',
       submitEdit: 'Сохранить',
     },
+    capability: {
+      text: 'Текст',
+      multimodal: 'Текст + картинка',
+      image: 'Генерация изображений',
+      other: 'Другое',
+    },
   },
   usage: {
     title: 'Расход',
@@ -941,12 +949,14 @@ export const ru = {
     outputTokens: 'Исходящие токены',
     cost: 'Стоимость',
     messages: 'Сообщений',
+    allTime: 'Всё время',
   },
   analytics: {
     backToChats: 'К чатам',
     title: 'Аналитика',
     description: 'Использование платформы за выбранный период.',
     periodLabel: 'Период',
+    allTime: 'Всё время',
     days7: '7 дней',
     days30: '30 дней',
     days90: '90 дней',

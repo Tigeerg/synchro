@@ -171,9 +171,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
     setCreatingChat(true)
     setCreateError(null)
     try {
-      const created = await conversationsApi.create(
-        modelsState.defaultModel ? { model: modelsState.defaultModel } : {},
-      )
+      // No explicit model here: the server resolves the user's default provider
+      // profile and its default_model (BUG-003). Sending a possibly stale global
+      // model here would override that resolution.
+      const created = await conversationsApi.create({})
       await conversationsState.refresh()
       navigate(`/c/${created.id}`)
     } catch (caught) {
@@ -182,7 +183,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       creatingRef.current = false
       setCreatingChat(false)
     }
-  }, [conversationsState, modelsState.defaultModel, navigate])
+  }, [conversationsState, navigate])
 
   const startPresetChat = useCallback(
     async (presetKey: string): Promise<void> => {
@@ -202,9 +203,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         if (agentKey) {
           payload.agent_key = agentKey
         }
-        if (modelsState.defaultModel) {
-          payload.model = modelsState.defaultModel
-        }
         const created = await conversationsApi.create(payload)
         await conversationsState.refresh()
         navigate(`/c/${created.id}`)
@@ -215,7 +213,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         setCreatingPresetKey(null)
       }
     },
-    [catalogState.presets, conversationsState, modelsState.defaultModel, navigate],
+    [catalogState.presets, conversationsState, navigate],
   )
 
   const startUserPresetChat = useCallback(
@@ -238,9 +236,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         if (firstRole?.role_key) {
           payload.agent_key = firstRole.role_key
         }
-        if (modelsState.defaultModel) {
-          payload.model = modelsState.defaultModel
-        }
         const created = await conversationsApi.create(payload)
         await conversationsState.refresh()
         navigate(`/c/${created.id}`)
@@ -251,7 +246,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         setCreatingUserPresetKey(null)
       }
     },
-    [conversationsState, modelsState.defaultModel, navigate, userPresetsState.userPresets],
+    [conversationsState, navigate, userPresetsState.userPresets],
   )
 
   const rememberFlow = useCallback((id: string): void => {

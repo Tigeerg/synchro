@@ -17,6 +17,9 @@ from app.schemas.project_usage import (
 )
 from app.services.projects import get_owned_project
 
+# Sentinel for the "all time" mode: `days == 0` means no lower time bound.
+_ALL_TIME_START = datetime(2000, 1, 1, tzinfo=UTC)
+
 
 def _num(value) -> int:
     return int(value or 0)
@@ -41,7 +44,11 @@ async def get_project_usage(
     """
     project: Project = await get_owned_project(session, user, project_id)
     now = datetime.now(UTC)
-    from_date = now - timedelta(days=days)
+    if days == 0:
+        # "all time": no lower bound sentinel
+        from_date = _ALL_TIME_START
+    else:
+        from_date = now - timedelta(days=days)
 
     rows = (
         await session.execute(

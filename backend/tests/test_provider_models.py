@@ -630,3 +630,125 @@ async def test_profile_model_providers_round_trip_and_filtering(app, client, own
     )
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["model_providers"] == {}
+
+
+async def test_discovery_default_capabilities_are_text_to_text(app, owner) -> None:
+    """Without vision_models every discovered model is text/text, except images."""
+    app.state.settings.vision_models = []
+    catalog = {
+        "chat": {"chat-a": {"provider": "openai", "prompt_cost": 1, "completion_cost": 2}},
+        "images": {
+            "image-a": {
+                "provider": "openai",
+                "min_price_per_image": 1,
+                "max_price_per_image": 2,
+            }
+        },
+    }
+    models = {"data": [{"id": "chat-a"}, {"id": "image-a"}]}
+
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.aitunnel.ru/v1", api_key=API_KEY),
+        aitunnel_transport(models=models, catalog=catalog),
+    )
+    by_id = {item.id: item for item in result.items}
+
+    assert by_id["chat-a"].inputs == ["text"]
+    assert by_id["chat-a"].outputs == ["text"]
+
+    assert by_id["image-a"].inputs == ["text"]
+    assert by_id["image-a"].outputs == ["image"]
+
+
+async def test_discovery_marks_configured_vision_models(app, owner) -> None:
+    """A chat model in vision_models becomes text+image after discovery."""
+    app.state.settings.vision_models = ["MY-CHAT-MODEL"]  # case-insensitive match
+    transport = json_transport(
+        {"data": [{"id": "my-chat-model"}, {"id": "plain-model"}]},
+    )
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.example.test/v1", api_key=API_KEY),
+        transport,
+    )
+    by_id = {item.id: item for item in result.items}
+
+    assert by_id["my-chat-model"].category == "chat"
+    assert by_id["my-chat-model"].inputs == ["text", "image"]
+    assert by_id["my-chat-model"].outputs == ["text"]
+
+    # Not configured -> stays text/text.
+    assert by_id["plain-model"].inputs == ["text"]
+    assert by_id["plain-model"].outputs == ["text"]
+
+
+async def test_discovery_vision_heuristic_marks_known_ids_but_not_gemini(app, owner) -> None:
+    """Conservative id-substring heuristic marks likely multimodal ids."""
+    app.state.settings.vision_models = []
+    transport = json_transport(
+        {
+            "data": [
+                {"id": "qwen2-vl-72b"},
+                {"id": "openai/gpt-4o-vision"},
+                {"id": "gemini-3.8-flash"},
+                {"id": "text-model"},
+            ]
+        },
+    )
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.example.test/v1", api_key=API_KEY),
+        transport,
+    )
+    by_id = {item.id: item for item in result.items}
+
+    assert by_id["qwen2-vl-72b"].inputs == ["text", "image"]
+    assert by_id["openai/gpt-4o-vision"].inputs == ["text", "image"]
+    # gemini is intentionally NOT treated as vision-only.
+    assert by_id["gemini-3.8-flash"].inputs == ["text"]
+    assert by_id["text-model"].inputs == ["text"]
+
+
+async def test_discovery_persists_capabilities_in_profile_snapshot(app, client, owner) -> None:
+    """BUG-008 snapshot column carries inputs/outputs after discovery."""
+    enable_secrets(app)
+    app.state.settings.vision_models = ["vision-model-a"]
+    created = await client.post(
+        "/api/v1/provider-profiles",
+        json={
+            "name": "AITunnel",
+            "kind": "openai_compatible",
+            "base_url": "https://api.aitunnel.test/v1",
+            "api_key": API_KEY,
+            "models": ["vision-model-a"],
+            "default_model": "vision-model-a",
+        },
+        headers=owner["headers"],
+    )
+    assert created.status_code == 201, created.text
+    profile_id = uuid.UUID(created.json()["id"])
+
+    transport = json_transport(
+        {"data": [{"id": "vision-model-a"}, {"id": "image-only"}]},
+    )
+    await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(profile_id=profile_id),
+        transport,
+    )
+
+    async with app.state.db.session_factory() as session:
+        from app.models.provider_profile import ProviderProfile
+
+        profile = await session.get(ProviderProfile, profile_id)
+        assert profile is not None
+        snapshot = {item["id"]: item for item in profile.discovered_models or []}
+        assert snapshot["vision-model-a"]["inputs"] == ["text", "image"]
+        assert snapshot["vision-model-a"]["outputs"] == ["text"]
+        assert snapshot["image-only"]["inputs"] == ["text"]
+        assert snapshot["image-only"]["outputs"] == ["text"]

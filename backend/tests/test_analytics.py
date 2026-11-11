@@ -134,13 +134,13 @@ async def test_empty_period_returns_zeroes(client: httpx.AsyncClient, owner: dic
 
 
 async def test_days_bounds_validation(client: httpx.AsyncClient, owner: dict) -> None:
-    for days in (0, -1, 366, 1000):
+    for days in (-1, 366, 1000):
         response = await client.get(
             f"/api/v1/admin/analytics?days={days}", headers=owner["headers"]
         )
         assert response.status_code == 422, response.text
 
-    for days in (1, 30, 365):
+    for days in (0, 1, 30, 365):
         response = await client.get(
             f"/api/v1/admin/analytics?days={days}", headers=owner["headers"]
         )
@@ -320,6 +320,96 @@ async def test_hours_period_sets_from_and_days(app, owner: dict) -> None:
     assert res.period.from_ == now - timedelta(hours=168)
     assert res.period.hours == 168
     assert res.period.days == 7  # ceil(168/24)
+
+
+async def test_days_zero_includes_old_messages(app, client: httpx.AsyncClient, owner: dict) -> None:
+    """days=0 (the "all time" sentinel) spans everything recorded, including
+    messages older than the default 30-day window."""
+    from datetime import timedelta
+
+    from app.services.analytics import get_analytics
+
+    chat = await create_chat(client, owner["headers"])
+    chat_uuid = uuid.UUID(chat["id"])
+    now = datetime.now(UTC)
+
+    async with app.state.db.session_factory() as session:
+        session.add(
+            Message(
+                conversation_id=chat_uuid,
+                sequence=1,
+                role=MessageRole.user,
+                content="old",
+                model="test-model",
+                input_tokens=100,
+                output_tokens=20,
+                cost_rub=Decimal("0.5"),
+                created_at=now - timedelta(days=60),
+            )
+        )
+        session.add(
+            Message(
+                conversation_id=chat_uuid,
+                sequence=2,
+                role=MessageRole.user,
+                content="new",
+                model="test-model",
+                input_tokens=10,
+                output_tokens=5,
+                cost_rub=Decimal("0.1"),
+                created_at=now - timedelta(days=1),
+            )
+        )
+        await session.commit()
+
+    # 30-day window excludes the old message
+    async with app.state.db.session_factory() as session:
+        res_30 = await get_analytics(session, days=30, now=now)
+    assert res_30.totals.messages == 1
+    assert res_30.totals.cost_rub == 0.1
+
+    # "all time" (days=0) includes both
+    async with app.state.db.session_factory() as session:
+        res_0 = await get_analytics(session, days=0, now=now)
+    assert res_0.totals.messages == 2
+    assert res_0.totals.input_tokens == 110
+    assert res_0.totals.output_tokens == 25
+    assert res_0.totals.cost_rub == 0.6
+    assert res_0.period.days == 9999
+
+
+async def test_days_zero_route_returns_all_time_totals(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    from datetime import timedelta
+    from decimal import Decimal
+
+    chat = await create_chat(client, owner["headers"])
+    chat_uuid = uuid.UUID(chat["id"])
+    now = datetime.now(UTC)
+
+    async with app.state.db.session_factory() as session:
+        session.add(
+            Message(
+                conversation_id=chat_uuid,
+                sequence=1,
+                role=MessageRole.user,
+                content="old",
+                model="test-model",
+                input_tokens=50,
+                output_tokens=10,
+                cost_rub=Decimal("0.4"),
+                created_at=now - timedelta(days=200),
+            )
+        )
+        await session.commit()
+
+    response = await client.get("/api/v1/admin/analytics?days=0", headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["period"]["days"] == 9999
+    assert body["totals"]["messages"] == 1
+    assert body["totals"]["cost_rub"] == 0.4
 
 
 def test_group_by_compiles_under_postgresql_and_uses_plain_columns() -> None:

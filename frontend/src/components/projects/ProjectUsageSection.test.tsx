@@ -124,6 +124,15 @@ describe('ProjectUsageSection', () => {
     expect(usageMock).toHaveBeenLastCalledWith('p1', 7)
   })
 
+  it('sends days=0 for the all-time period', async () => {
+    usageMock.mockResolvedValue(usageData())
+    renderSection()
+    await waitFor(() => expect(usageMock).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'All time' }))
+    await waitFor(() => expect(usageMock).toHaveBeenCalledTimes(2))
+    expect(usageMock).toHaveBeenLastCalledWith('p1', 0)
+  })
+
   it('retries via the retry button after an error', async () => {
     usageMock.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(usageData())
     renderSection()

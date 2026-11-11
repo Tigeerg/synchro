@@ -7,6 +7,8 @@ export const PROJECT_USAGE_PERIODS: readonly { days: number; labelKey: string }[
   { days: 7, labelKey: 'project.period7' },
   { days: 30, labelKey: 'project.period30' },
   { days: 90, labelKey: 'project.period90' },
+  // `days: 0` means "all time" (no lower time bound) on the backend.
+  { days: 0, labelKey: 'usage.allTime' },
 ]
 
 export const DEFAULT_USAGE_PERIOD_DAYS = 30

@@ -13,9 +13,12 @@ import {
   MODEL_SORT_MODES,
   filterDiscoveredModels,
   isSelectableModel,
+  modelCapability,
+  modelCapabilityKey,
   modelCategoryKey,
   modelSortLabelKey,
   sortDiscoveredModels,
+  type ModelCapability,
   type ModelSortMode,
 } from '../../lib/modelDiscovery'
 import { formatModelProvider } from '../../lib/providers'
@@ -63,6 +66,7 @@ export function ModelDiscovery({
   const [filter, setFilter] = useState('')
   const [showAll, setShowAll] = useState(false)
   const [sortMode, setSortMode] = useState<ModelSortMode>('name')
+  const [capability, setCapability] = useState<ModelCapability | 'all'>('all')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -77,6 +81,7 @@ export function ModelDiscovery({
     setItems([])
     setFilter('')
     setShowAll(false)
+    setCapability('all')
     setError(null)
     setLoaded(false)
   }, [baseUrl, apiKey, kind, profile?.id])
@@ -85,11 +90,16 @@ export function ModelDiscovery({
 
   const filtered = useMemo(() => {
     const needle = filter.trim().toLowerCase()
-    if (!needle) {
-      return visibleItems
-    }
-    return visibleItems.filter((item) => item.id.toLowerCase().includes(needle))
-  }, [filter, visibleItems])
+    return visibleItems.filter((item) => {
+      if (capability !== 'all' && modelCapability(item) !== capability) {
+        return false
+      }
+      if (!needle) {
+        return true
+      }
+      return item.id.toLowerCase().includes(needle)
+    })
+  }, [filter, visibleItems, capability])
 
   const sorted = useMemo(() => sortDiscoveredModels(filtered, sortMode), [filtered, sortMode])
 
@@ -197,6 +207,8 @@ export function ModelDiscovery({
             output_price: null,
             price_from: null,
             price_to: null,
+            inputs: ['text'],
+            outputs: ['text'],
           }))
       setItems(discovered)
       setLoaded(true)
@@ -289,6 +301,49 @@ export function ModelDiscovery({
             </p>
           ) : null}
 
+          <fieldset className="flex flex-wrap items-center gap-1.5">
+            <legend className="shrink-0 text-[11px] uppercase tracking-wide text-content-muted">
+              {t('providers.form.capabilityFilter')}
+            </legend>
+            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-line p-0.5">
+              <button
+                type="button"
+                aria-pressed={capability === 'all'}
+                onClick={() => setCapability('all')}
+                className={cn(
+                  'rounded-md px-2 py-1 transition-colors',
+                  capability === 'all'
+                    ? 'bg-elevated/[0.12] text-content'
+                    : 'text-content-muted hover:text-content',
+                )}
+              >
+                {t('providers.form.capabilityAll')}
+              </button>
+              {(
+                [
+                  'text',
+                  'multimodal',
+                  'image',
+                ] as ModelCapability[]
+              ).map((cap) => (
+                <button
+                  key={cap}
+                  type="button"
+                  aria-pressed={capability === cap}
+                  onClick={() => setCapability(cap)}
+                  className={cn(
+                    'rounded-md px-2 py-1 transition-colors',
+                    capability === cap
+                      ? 'bg-elevated/[0.12] text-content'
+                      : 'text-content-muted hover:text-content',
+                  )}
+                >
+                  {t(modelCapabilityKey(cap))}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1">
               <button
@@ -348,6 +403,7 @@ export function ModelDiscovery({
                 const selectable = isSelectableModel(item)
                 const price = priceLabel(item)
                 const category = categoryLabel(item)
+                const cap = modelCapability(item)
                 return (
                   <label
                     key={item.id}
@@ -372,6 +428,18 @@ export function ModelDiscovery({
                     {category ? (
                       <span className="shrink-0 rounded-md border border-line bg-elevated/[0.06] px-1.5 py-0.5 text-[10px] text-content-muted">
                         {category}
+                      </span>
+                    ) : null}
+                    {cap === 'multimodal' || cap === 'image' ? (
+                      <span
+                        className={cn(
+                          'shrink-0 rounded-md border px-1.5 py-0.5 text-[10px]',
+                          cap === 'image'
+                            ? 'border-accent/30 bg-accent/10 text-accent-soft'
+                            : 'border-violet-500/30 bg-violet-500/10 text-violet-200',
+                        )}
+                      >
+                        {t(modelCapabilityKey(cap))}
                       </span>
                     ) : null}
                     {item.provider ? (

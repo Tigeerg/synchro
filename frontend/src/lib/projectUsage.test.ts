@@ -28,14 +28,20 @@ describe('projectUsage periods', () => {
     expect(DEFAULT_USAGE_PERIOD_DAYS).toBe(30)
   })
 
-  it('offers 1, 7, 30 and 90 day options with catalog label keys', () => {
-    expect(PROJECT_USAGE_PERIODS.map((option) => option.days)).toEqual([1, 7, 30, 90])
+  it('offers 1, 7, 30, 90 day and all-time (0) options with catalog label keys', () => {
+    expect(PROJECT_USAGE_PERIODS.map((option) => option.days)).toEqual([1, 7, 30, 90, 0])
     expect(PROJECT_USAGE_PERIODS.map((option) => option.labelKey)).toEqual([
       'project.days1',
       'project.period7',
       'project.period30',
       'project.period90',
+      'usage.allTime',
     ])
+  })
+
+  it('maps the all-time option to days=0', () => {
+    const allTime = PROJECT_USAGE_PERIODS.find((option) => option.labelKey === 'usage.allTime')
+    expect(allTime?.days).toBe(0)
   })
 
   it('keeps the default period as one of the options', () => {

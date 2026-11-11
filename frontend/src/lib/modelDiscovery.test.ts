@@ -4,6 +4,8 @@ import {
   filterDiscoveredModels,
   formatModelPrice,
   isSelectableModel,
+  modelCapability,
+  modelCapabilityKey,
   modelCategoryKey,
   modelPriceValue,
   sortDiscoveredModels,
@@ -48,6 +50,46 @@ describe('isSelectableModel', () => {
   it('treats a missing flag as selectable for older payloads', () => {
     expect(isSelectableModel(model({ id: 'a' }))).toBe(true)
     expect(isSelectableModel(model({ id: 'b', selectable: false }))).toBe(false)
+  })
+})
+
+describe('modelCapability', () => {
+  it('defaults missing inputs/outputs to text capabilities', () => {
+    expect(modelCapability(model({ id: 'a' }))).toBe('text')
+    expect(modelCapability({ ...model({ id: 'a' }), inputs: [], outputs: [] })).toBe('text')
+  })
+
+  it('derives image generation from image outputs even with text input', () => {
+    expect(
+      modelCapability({ ...model({ id: 'a' }), inputs: ['text'], outputs: ['image'] }),
+    ).toBe('image')
+  })
+
+  it('derives multimodal from image inputs', () => {
+    expect(
+      modelCapability({ ...model({ id: 'a' }), inputs: ['text', 'image'], outputs: ['text'] }),
+    ).toBe('multimodal')
+  })
+
+  it('derives text from text inputs without image outputs', () => {
+    expect(
+      modelCapability({ ...model({ id: 'a' }), inputs: ['text'], outputs: ['text'] }),
+    ).toBe('text')
+  })
+
+  it('derives other when neither text nor image input is present', () => {
+    expect(
+      modelCapability({ ...model({ id: 'a' }), inputs: ['video'], outputs: ['video'] }),
+    ).toBe('other')
+  })
+})
+
+describe('modelCapabilityKey', () => {
+  it('returns the providers.capability label key', () => {
+    expect(modelCapabilityKey('text')).toBe('providers.capability.text')
+    expect(modelCapabilityKey('multimodal')).toBe('providers.capability.multimodal')
+    expect(modelCapabilityKey('image')).toBe('providers.capability.image')
+    expect(modelCapabilityKey('other')).toBe('providers.capability.other')
   })
 })
 

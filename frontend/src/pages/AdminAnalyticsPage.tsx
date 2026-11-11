@@ -20,8 +20,14 @@ import {
 import { cn } from '../lib/cn'
 import { formatDateTime, formatNumber, formatRub } from '../lib/format'
 
-const PERIOD_OPTIONS = [7, 30, 90] as const
-type Period = (typeof PERIOD_OPTIONS)[number]
+const PERIOD_OPTIONS: readonly { days: number; labelKey: string }[] = [
+  { days: 7, labelKey: 'analytics.days7' },
+  { days: 30, labelKey: 'analytics.days30' },
+  { days: 90, labelKey: 'analytics.days90' },
+  // `days: 0` means "all time" (no lower time bound) on the backend.
+  { days: 0, labelKey: 'analytics.allTime' },
+]
+type Period = (typeof PERIOD_OPTIONS)[number]['days']
 
 interface CardProps {
   label: string
@@ -168,14 +174,14 @@ export function AdminAnalyticsPage(): JSX.Element {
               <p className="mt-1 text-sm text-content-muted">{t('analytics.description')}</p>
             </div>
             <div role="group" aria-label={t('analytics.periodLabel')} className="flex rounded-xl border border-line p-0.5">
-              {PERIOD_OPTIONS.map((value) => {
-                const active = value === days
+              {PERIOD_OPTIONS.map((option) => {
+                const active = option.days === days
                 return (
                   <button
-                    key={value}
+                    key={option.days}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => setDays(value)}
+                    onClick={() => setDays(option.days)}
                     className={cn(
                       'rounded-[10px] px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                       active
@@ -183,7 +189,7 @@ export function AdminAnalyticsPage(): JSX.Element {
                         : 'text-content-muted hover:text-content',
                     )}
                   >
-                    {t(`analytics.days${value}`)}
+                    {t(option.labelKey)}
                   </button>
                 )
               })}

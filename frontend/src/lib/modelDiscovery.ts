@@ -87,7 +87,54 @@ export function filterDiscoveredModels(
   return showAll ? items : items.filter(isSelectableModel)
 }
 
-/** Round to at most two decimals and strip trailing zeros. */
+/**
+ * How a model is capable of handling inputs and outputs, derived from its
+ * `inputs`/`outputs` arrays (defaulting to `['text']`/`['text']`).
+ * - `image` — outputs images (generation), even when it also accepts text;
+ * - `multimodal` — accepts image input alongside text (vision);
+ * - `text` — plain text in / text out;
+ * - `other` — anything else (e.g. embeddings, videos, speech).
+ */
+export type ModelCapability = 'text' | 'multimodal' | 'image' | 'other'
+
+/** Capability label keys, including a catch-all for older payloads. */
+const CAPABILITY_LABEL_KEYS: Record<ModelCapability, string> = {
+  text: 'providers.capability.text',
+  multimodal: 'providers.capability.multimodal',
+  image: 'providers.capability.image',
+  other: 'providers.capability.other',
+}
+
+/** Translation key of a capability group. */
+export function modelCapabilityKey(cap: ModelCapability): string {
+  return CAPABILITY_LABEL_KEYS[cap]
+}
+
+function defaultList(value: string[] | undefined, fallback: string[]): string[] {
+  return value && value.length > 0 ? value : fallback
+}
+
+/**
+ * Derive the capability group of a discovered model. Models missing
+ * inputs/outputs (older payloads) fall back to `text`/`text`.
+ */
+export function modelCapability(item: DiscoveredModel): ModelCapability {
+  const inputs = defaultList(item.inputs, ['text'])
+  const outputs = defaultList(item.outputs, ['text'])
+  if (outputs.includes('image') && inputs.includes('text')) {
+    return 'image'
+  }
+  if (inputs.includes('image')) {
+    return 'multimodal'
+  }
+  if (inputs.includes('text')) {
+    return 'text'
+  }
+  return 'other'
+}
+
+/**
+ * Round to at most two decimals and strip trailing zeros. */
 function formatPriceValue(value: number): string {
   const rounded = Math.round(value * 100) / 100
   return rounded.toFixed(2).replace(/\.?0+$/, '')

@@ -61,7 +61,7 @@ async def patch_user_quotas(
 
 @router.get("/analytics", response_model=AnalyticsResponse)
 async def get_admin_analytics(
-    days: int = Query(30, ge=1, le=365),
+    days: int = Query(30, ge=0, le=365),
     hours: int | None = Query(default=None, ge=1, le=168),
     user: User = Depends(get_owner_user),
     session: AsyncSession = Depends(get_session),

@@ -5,6 +5,7 @@ import i18n from '../../i18n'
 import { DefaultProviderSection } from './DefaultProviderSection'
 
 const updateProfileMock = vi.fn()
+const refreshModelsMock = vi.fn()
 
 vi.mock('../../auth/AuthContext', () => ({
   useAuth: () => ({
@@ -27,6 +28,7 @@ vi.mock('../../workspace/WorkspaceContext', () => ({
       { id: 'p-2', name: 'OpenRouter', enabled: true } as never,
       { id: 'p-3', name: 'Disabled', enabled: false } as never,
     ],
+    refreshModels: (...args: unknown[]) => refreshModelsMock(...args),
   }),
 }))
 
@@ -34,6 +36,8 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   updateProfileMock.mockReset()
   updateProfileMock.mockResolvedValue(undefined)
+  refreshModelsMock.mockReset()
+  refreshModelsMock.mockResolvedValue(undefined)
 })
 
 describe('DefaultProviderSection', () => {
@@ -70,6 +74,27 @@ describe('DefaultProviderSection', () => {
     await waitFor(() =>
       expect(updateProfileMock).toHaveBeenCalledWith({ default_provider_profile_id: null }),
     )
+  })
+
+  it('refreshes the model catalog after changing the default provider', async () => {
+    render(<DefaultProviderSection />)
+    fireEvent.change(
+      screen.getByRole('combobox', { name: i18n.t('settings.defaultProviderTitle') }),
+      { target: { value: 'p-1' } },
+    )
+    await waitFor(() => expect(updateProfileMock).toHaveBeenCalled())
+    await waitFor(() => expect(refreshModelsMock).toHaveBeenCalled())
+  })
+
+  it('does not refresh models when saving the default provider fails', async () => {
+    updateProfileMock.mockRejectedValue(new Error('boom'))
+    render(<DefaultProviderSection />)
+    fireEvent.change(
+      screen.getByRole('combobox', { name: i18n.t('settings.defaultProviderTitle') }),
+      { target: { value: 'p-1' } },
+    )
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(i18n.t('settings.defaultProviderError')))
+    expect(refreshModelsMock).not.toHaveBeenCalled()
   })
 
   it('shows an error message when saving fails', async () => {

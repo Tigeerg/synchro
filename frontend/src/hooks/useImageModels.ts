@@ -18,11 +18,17 @@ export interface UseImageModels {
 }
 
 /**
- * Loads the shared image-model catalog. Fetches when `active` first becomes
- * true (typically when the chat settings modal opens); on success the result is
- * cached and not reloaded until the user retries.
+ * Loads the image-model catalog for the chat's currently selected provider.
+ * Fetches when `active` first becomes true (typically when the chat settings
+ * modal opens). The catalog is per-provider: whenever `providerProfileId`
+ * changes the cache is reset and the list is reloaded for the new provider
+ * (`null` → the global catalog). On success the result is cached per provider
+ * and not reloaded until the provider changes or the user retries.
  */
-export function useImageModels(active: boolean): UseImageModels {
+export function useImageModels(
+  active: boolean,
+  providerProfileId: string | null = null,
+): UseImageModels {
   const [state, setState] = useState<ImageModelsState>({
     items: [],
     loading: false,
@@ -33,7 +39,7 @@ export function useImageModels(active: boolean): UseImageModels {
   const load = useCallback((): void => {
     setState((prev) => ({ ...prev, loading: true, error: null }))
     imageModelsApi
-      .list()
+      .list(providerProfileId)
       .then((result) => {
         loadedRef.current = true
         setState({ items: result.items, loading: false, error: null })
@@ -41,7 +47,13 @@ export function useImageModels(active: boolean): UseImageModels {
       .catch((error: unknown) => {
         setState((prev) => ({ ...prev, loading: false, error: toUserMessage(error) }))
       })
-  }, [])
+  }, [providerProfileId])
+
+  // The catalog is per-provider: when the provider changes, drop the cache and
+  // reload (if active) or allow a fresh load the next time the modal opens.
+  useEffect(() => {
+    loadedRef.current = false
+  }, [providerProfileId])
 
   useEffect(() => {
     if (active && !loadedRef.current) {

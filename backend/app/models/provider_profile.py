@@ -34,6 +34,13 @@ class ProviderProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # profile.models; resolve_context_window prefers them. Nullable so pre-
     # migration rows read back cleanly; code treats None as {}.
     model_context_windows: Mapped[dict[str, int]] = mapped_column(JSON, nullable=True, default=dict)
+    # Full snapshot of models discovered from the provider (BUG-008/009): each
+    # entry is a DiscoveredModel dict (id, category, selectable, price_unit,
+    # input/output price, price_from/price_to, context_length). Image models can
+    # carry a real per-image RUB price (price_from) that /image-models prefers
+    # over the global env price table. Nullable so pre-migration rows read back
+    # cleanly; code treats None as [].
+    discovered_models: Mapped[list[dict]] = mapped_column(JSON, nullable=True, default=list)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     __table_args__ = (UniqueConstraint("user_id", "name", name="uq_provider_profiles_user_name"),)

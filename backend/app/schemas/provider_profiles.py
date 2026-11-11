@@ -97,6 +97,15 @@ class DiscoveredModel(BaseModel):
     price_from: float | None = None
     price_to: float | None = None
     context_length: int | None = None
+    # Capability markup (BUG-010). ``inputs`` lists the modalities the model
+    # accepts (``text``/``image``) and ``outputs`` the ones it produces. The
+    # default ``text`` -> ``text`` matches the current behavior and keeps every
+    # selectable chat model text-capable. Image-generation models are marked
+    # ``outputs=["image"]``; vision/multimodal chat models gain ``"image"`` in
+    # inputs. ``model_dump()`` persists these into
+    # ``ProviderProfile.discovered_models``.
+    inputs: list[str] = Field(default_factory=lambda: ["text"])
+    outputs: list[str] = Field(default_factory=lambda: ["text"])
 
 
 class ModelDiscoveryResult(BaseModel):

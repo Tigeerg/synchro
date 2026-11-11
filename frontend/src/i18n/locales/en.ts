@@ -903,6 +903,8 @@ export const en: TranslationCatalog = {
       discoverSortName: 'By name',
       discoverSortCheap: 'Cheapest first',
       discoverSortExpensive: 'Most expensive first',
+      capabilityFilter: 'Capabilities',
+      capabilityAll: 'All',
       categories: {
         chat: 'Chat',
         images: 'Images',
@@ -932,6 +934,12 @@ export const en: TranslationCatalog = {
       submitCreate: 'Create profile',
       submitEdit: 'Save',
     },
+    capability: {
+      text: 'Text',
+      multimodal: 'Text + image',
+      image: 'Image generation',
+      other: 'Other',
+    },
   },
   usage: {
     title: 'Usage',
@@ -942,12 +950,14 @@ export const en: TranslationCatalog = {
     outputTokens: 'Output tokens',
     cost: 'Cost',
     messages: 'Messages',
+    allTime: 'All time',
   },
   analytics: {
     backToChats: 'Back to chats',
     title: 'Analytics',
     description: 'Platform usage for the selected period.',
     periodLabel: 'Period',
+    allTime: 'All time',
     days7: '7 days',
     days30: '30 days',
     days90: '90 days',

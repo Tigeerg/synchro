@@ -158,7 +158,7 @@ async def test_project_usage_missing_project_returns_404(
 async def test_project_usage_bad_days_returns_422(client: httpx.AsyncClient, owner: dict) -> None:
     project = await create_project(client, owner["headers"])
 
-    for bad in ("0", "366", "-1"):
+    for bad in ("366", "-1"):
         response = await client.get(
             f"/api/v1/projects/{project['id']}/usage?days={bad}", headers=owner["headers"]
         )
@@ -202,6 +202,56 @@ async def test_project_usage_ignores_branch_messages(
 
     assert response.status_code == 200, response.text
     body = response.json()
+    assert body["totals"] == {
+        "messages": 1,
+        "input_tokens": 100,
+        "output_tokens": 20,
+        "cost_rub": 0.5,
+    }
+
+
+async def test_project_usage_days_zero_includes_old_messages(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    """days=0 (the "all time" sentinel) spans everything recorded for the
+    project, including messages older than the default 30-day window."""
+    from datetime import UTC, datetime, timedelta
+    from decimal import Decimal
+
+    project = await create_project(client, owner["headers"])
+    chat = await create_project_conversation(client, owner["headers"], project["id"])
+    chat_uuid = uuid.UUID(chat["id"])
+    now = datetime.now(UTC)
+
+    async with app.state.db.session_factory() as session:
+        session.add(
+            Message(
+                conversation_id=chat_uuid,
+                sequence=1,
+                role=MessageRole.user,
+                content="x",
+                input_tokens=100,
+                output_tokens=20,
+                cost_rub=Decimal("0.5"),
+                created_at=now - timedelta(days=90),
+            )
+        )
+        await session.commit()
+
+    # 30-day window excludes the old message
+    response = await client.get(
+        f"/api/v1/projects/{project['id']}/usage?days=30", headers=owner["headers"]
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["totals"]["messages"] == 0
+
+    # "all time" (days=0) includes it
+    response = await client.get(
+        f"/api/v1/projects/{project['id']}/usage?days=0", headers=owner["headers"]
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["period"]["days"] == 0
     assert body["totals"] == {
         "messages": 1,
         "input_tokens": 100,

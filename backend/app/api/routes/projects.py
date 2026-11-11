@@ -72,7 +72,7 @@ async def get_project(
 @router.get("/projects/{project_id}/usage", response_model=ProjectUsage)
 async def get_project_usage_route(
     project_id: uuid.UUID,
-    days: int = Query(30, ge=1, le=365),
+    days: int = Query(30, ge=0, le=365),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> ProjectUsage:

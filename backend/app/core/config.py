@@ -65,7 +65,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.77.0"
+    version: str = "0.78.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -150,6 +150,14 @@ class Settings(BaseSettings):
     # value as `price_rub`; a model with no entry reports null.
     image_models: list[str] = Field(default_factory=lambda: ["gpt-image-1", "dall-e-3"])
     default_image_model: str | None = None
+    # Vision/multimodal models (BUG-010). Model ids that accept an image input
+    # alongside text. When a model id below appears in a discovered catalog and
+    # is a chat (selectable) model, it is marked text+image
+    # (``inputs == ["text", "image"]``). This is a global convenience list; the
+    # per-profile snapshot comes from the discovered catalog. A case-insensitive
+    # substring heuristic (vision/-vl/omni/multimodal/qwen2-vl/minicpm-v) further
+    # marks likely multimodal ids that are not configured here.
+    vision_models: list[str] = Field(default_factory=lambda: [])
     # Cheap but strong model used only to auto-name chats. It is preferred when
     # the conversation's provider supports it; otherwise the platform falls back
     # to a chain of cheap titling models and finally to the chat's own model.
@@ -361,9 +369,9 @@ class Settings(BaseSettings):
                 ) from exc
         return value
 
-    @field_validator("image_models", mode="before")
+    @field_validator("image_models", "vision_models", mode="before")
     @classmethod
-    def parse_image_models(cls, value: object) -> object:
+    def parse_model_id_lists(cls, value: object) -> object:
         """Accept a comma-separated env string or a JSON list of model ids."""
         if value in (None, ""):
             return []

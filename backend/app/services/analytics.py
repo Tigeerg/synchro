@@ -23,6 +23,12 @@ from app.schemas.analytics import (
 _NONE_PRESET = "none"
 _UNKNOWN_MODEL = "unknown"
 
+# Sentinel for the "all time" mode: `days == 0` means no lower time bound, so
+# the existing `>= from_date` filters effectively fetch everything recorded
+# since this far-past instant.
+_ALL_TIME_START = datetime(2000, 1, 1, tzinfo=UTC)
+_ALL_TIME_DAYS = 9999
+
 
 def _num(value) -> int:
     return int(value or 0)
@@ -151,6 +157,10 @@ async def get_analytics(
     if hours is not None:
         from_date = now - timedelta(hours=hours)
         period_days = math.ceil(hours / 24)
+    elif days == 0:
+        # "all time": no lower bound sentinel
+        from_date = _ALL_TIME_START
+        period_days = _ALL_TIME_DAYS
     else:
         from_date = now - timedelta(days=days)
         period_days = days

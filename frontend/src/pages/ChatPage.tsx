@@ -221,7 +221,7 @@ export function ChatPage(): JSX.Element {
   const [projectOpen, setProjectOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [managePresetsOpen, setManagePresetsOpen] = useState(false)
-  const imageModels = useImageModels(settingsOpen)
+  const imageModels = useImageModels(settingsOpen, conversation?.provider_profile_id ?? null)
   const autoScrollUserId = user?.id ?? null
   const [autoScroll, setAutoScroll] = useState<boolean>(() => readAutoScroll(autoScrollUserId))
   const isFlow = conversation?.mode === 'flow'

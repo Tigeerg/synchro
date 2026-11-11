@@ -177,10 +177,19 @@ export const modelsApi = {
   },
 }
 
-/** Shared catalog of image-capable models with per-image RUB prices (Step 2.2.2). */
+/**
+ * Catalog of image-capable models with per-image RUB prices (Step 2.2.2).
+ * When `providerProfileId` is given, returns that provider profile's discovered
+ * image models; absent → the global catalog.
+ */
 export const imageModelsApi = {
-  list(signal?: AbortSignal): Promise<ImageModelList> {
-    return request<ImageModelList>('/image-models', signalInit(signal))
+  list(providerProfileId?: string | null, signal?: AbortSignal): Promise<ImageModelList> {
+    const params = new URLSearchParams()
+    if (providerProfileId) {
+      params.set('provider_profile_id', providerProfileId)
+    }
+    const suffix = params.toString()
+    return request<ImageModelList>(`/image-models${suffix ? `?${suffix}` : ''}`, signalInit(signal))
   },
 }
 

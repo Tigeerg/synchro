@@ -12,7 +12,7 @@ import { SparklesIcon } from '../ui/Icons'
 export function DefaultProviderSection(): JSX.Element {
   const { t } = useTranslation()
   const { user, updateProfile } = useAuth()
-  const { providerProfiles } = useWorkspace()
+  const { providerProfiles, refreshModels } = useWorkspace()
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -29,6 +29,10 @@ export function DefaultProviderSection(): JSX.Element {
     setError(null)
     try {
       await updateProfile({ default_provider_profile_id: profileId || null })
+      // Refresh the model catalog so the workspace default model/provider reflect
+      // the newly chosen default provider (BUG-003). Best-effort: model resolution
+      // itself happens on the server; a refresh failure must not block saving.
+      void refreshModels().catch(() => undefined)
       setSaved(true)
     } catch {
       setError(t('settings.defaultProviderError'))

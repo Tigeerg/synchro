@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from app.models.chat import Conversation
+from app.models.provider_profile import ProviderProfile
 from app.models.user import User
 from app.services.ai.images import (
     GeneratedImage,
@@ -381,13 +382,13 @@ async def _create_conversation_via_api(client, headers) -> dict:
     return response.json()
 
 
-async def test_image_models_endpoint_sorted_by_price(app, client) -> None:
+async def test_image_models_endpoint_sorted_by_price(app, client, owner) -> None:
     app.state.settings.image_models = ["dall-e-3", "gpt-image-1", "unknown-model"]
     app.state.settings.ai_prices = {
         "gpt-image-1": (0.10, 0.0),
         "dall-e-3": (0.04, 0.0),
     }
-    response = await client.get("/api/v1/image-models")
+    response = await client.get("/api/v1/image-models", headers=owner["headers"])
     assert response.status_code == 200
     items = response.json()["items"]
     assert [item["id"] for item in items] == ["dall-e-3", "gpt-image-1", "unknown-model"]
@@ -397,14 +398,121 @@ async def test_image_models_endpoint_sorted_by_price(app, client) -> None:
     assert items[0]["name"]  # prettified, non-empty
 
 
-async def test_image_models_endpoint_with_no_prices(app, client) -> None:
+async def test_image_models_endpoint_with_no_prices(app, client, owner) -> None:
     app.state.settings.image_models = ["a-model", "b-model"]
     app.state.settings.ai_prices = {}
-    response = await client.get("/api/v1/image-models")
+    response = await client.get("/api/v1/image-models", headers=owner["headers"])
     assert response.status_code == 200
     items = response.json()["items"]
     assert [item["id"] for item in items] == ["a-model", "b-model"]
     assert all(item["price_rub"] is None for item in items)
+
+
+async def test_image_models_requires_auth(app, client) -> None:
+    response = await client.get("/api/v1/image-models")
+    assert response.status_code == 401
+
+
+async def test_image_models_profile_catalog_with_price(app, client, owner) -> None:
+    # A profile whose discovered snapshot has an images-category model with a
+    # real per-image price (no settings.ai_prices entry required).
+    app.state.settings.image_models = ["gpt-image-1"]
+    app.state.settings.ai_prices = {}
+    user_id = uuid.UUID(owner["user"]["id"])
+    async with app.state.db.session_factory() as session:
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="images-provider",
+            kind="mock",
+            default_model="img-prof-1",
+            models=["img-prof-1"],
+            model_providers={},
+            prices={},
+            discovered_models=[
+                {
+                    "id": "img-prof-1",
+                    "category": "images",
+                    "selectable": False,
+                    "price_unit": "image",
+                    "price_from": 0.05,
+                    "price_to": 0.05,
+                    "context_length": None,
+                }
+            ],
+        )
+        session.add(profile)
+        await session.commit()
+        profile_id = str(profile.id)
+
+    response = await client.get(
+        "/api/v1/image-models",
+        params={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert [item["id"] for item in items] == ["img-prof-1"]
+    assert items[0]["price_rub"] == 0.05
+    assert items[0]["name"]
+
+
+async def test_image_models_profile_falls_back_to_global(app, client, owner) -> None:
+    # A profile with no discovered image models falls back to the global catalog.
+    app.state.settings.image_models = ["global-img"]
+    app.state.settings.ai_prices = {"global-img": (0.07, 0.0)}
+    user_id = uuid.UUID(owner["user"]["id"])
+    async with app.state.db.session_factory() as session:
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="no-images",
+            kind="mock",
+            default_model="chat-1",
+            models=["chat-1", "chat-2"],
+            model_providers={},
+            prices={},
+            discovered_models=[{"id": "chat-1", "category": "chat", "selectable": True}],
+        )
+        session.add(profile)
+        await session.commit()
+        profile_id = str(profile.id)
+
+    response = await client.get(
+        "/api/v1/image-models",
+        params={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert [item["id"] for item in items] == ["global-img"]
+    assert items[0]["price_rub"] == 0.07
+
+
+async def test_image_models_profile_of_another_user_returns_404(app, client, owner) -> None:
+    from tests.conftest import register_second_user
+
+    second = await register_second_user(client)
+    user_id = uuid.UUID(owner["user"]["id"])
+    async with app.state.db.session_factory() as session:
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="private-provider",
+            kind="mock",
+            default_model="img-1",
+            models=["img-1"],
+            model_providers={},
+            prices={},
+            discovered_models=[],
+        )
+        session.add(profile)
+        await session.commit()
+        profile_id = str(profile.id)
+
+    response = await client.get(
+        "/api/v1/image-models",
+        params={"provider_profile_id": profile_id},
+        headers=second["headers"],
+    )
+    assert response.status_code == 404
 
 
 # --- PATCH conversation image_model -------------------------------------------

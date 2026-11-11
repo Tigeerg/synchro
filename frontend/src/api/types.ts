@@ -144,6 +144,10 @@ export interface DiscoveredModel {
   output_price: number | null
   price_from?: number | null
   price_to?: number | null
+  /** Accepted inputs, e.g. `['text']` or `['text','image']` for multimodal models. Default `['text']`. */
+  inputs?: string[]
+  /** Produced outputs, e.g. `['text']` or `['image']` for image-generation models. Default `['text']`. */
+  outputs?: string[]
 }
 
 export interface ModelDiscoveryResult {
