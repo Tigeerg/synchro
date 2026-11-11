@@ -51,6 +51,9 @@
 - `assets/packages.structure.svg` — схема к [`packages.md`](packages.md): анатомия пакета.
 - `assets/presets.*.svg` — схемы к [`design/presets-and-team.md`](design/presets-and-team.md):
   команда пресета, цикл вызова инструмента, путь пользователя, карта каталога.
+- `assets/business.*.svg` — схемы к [`business-model.md`](business-model.md): экономика,
+  лестница, матрица продуктов и hosted-модель (`business.hosted.*`: тарифы, структура цены,
+  точка безубыточности).
 
 ## PDF (`pdf/`)
 
