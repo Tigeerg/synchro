@@ -34,9 +34,10 @@ _YANDEX_FORMAT_CONTENT_TYPE = {
     "lpcm": "audio/wav",
 }
 
-# (piper_path, model_path, text, output_path, timeout_seconds) -> None
-# Injected so unit tests can stub out the piper subprocess.
-Runner = Callable[[str, str, str, str, float], None]
+# (piper_path, model_path, text, output_path, timeout_seconds, length_scale) -> None
+# Injected so unit tests can stub out the piper subprocess. ``length_scale`` is
+# None when the default speech rate is requested.
+Runner = Callable[[str, str, str, str, float, float | None], None]
 
 _cache: OrderedDict[str, bytes] = OrderedDict()
 
@@ -133,9 +134,17 @@ def _resolve_provider(settings: Settings, voice: str | None) -> tuple[str, str]:
     return "piper", settings.tts_default_voice
 
 
-def _cache_key(provider: str, voice_id: str, text: str) -> str:
+def _cache_key(provider: str, voice_id: str, text: str, speed: float | None = None) -> str:
+    """Hash for the audio cache, including a normalized speed component.
+
+    ``None`` and ``1.0`` collapse to the same component so the default rate and
+    an explicit 1.0x both hit the same cache entry (matching the pre-speed
+    behaviour). Any other speed yields a distinct key so changing the rate never
+    returns stale audio.
+    """
+    speed_comp = "1" if speed is None else f"{speed:g}"
     return hashlib.sha256(
-        f"{provider}{_CACHE_SEP}{voice_id}{_CACHE_SEP}{text}".encode()
+        f"{provider}{_CACHE_SEP}{voice_id}{_CACHE_SEP}{text}{_CACHE_SEP}{speed_comp}".encode()
     ).hexdigest()
 
 
@@ -145,10 +154,14 @@ def _run_piper(
     text: str,
     output_path: str,
     timeout_seconds: float,
+    length_scale: float | None = None,
 ) -> None:
+    argv = [piper_path, "--model", model_path, "--output_file", output_path]
+    if length_scale is not None:
+        argv += ["--length_scale", f"{length_scale:g}"]
     try:
         completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            [piper_path, "--model", model_path, "--output_file", output_path],
+            argv,
             input=text.encode("utf-8"),
             capture_output=True,
             timeout=timeout_seconds,
@@ -176,6 +189,7 @@ def _piper_bytes(
     voice_id: str,
     stripped: str,
     runner: Runner | None,
+    speed: float | None = None,
 ) -> bytes:
     if not settings.tts_enabled:
         raise TTSUnavailableError("speech synthesis is disabled")
@@ -186,7 +200,13 @@ def _piper_bytes(
     if voice_id not in available:
         raise NotFoundError(f"voice {voice_id} is not available")
 
-    key = _cache_key("piper", voice_id, stripped)
+    # Piper's --length_scale stretches the timeline; 1/speed speeds it up and
+    # >1.0 (for slower) slows it. The default rate leaves it unset (None).
+    length_scale: float | None = None
+    if speed is not None and speed != 1.0:
+        length_scale = 1.0 / speed
+
+    key = _cache_key("piper", voice_id, stripped, speed)
     cached = _cache.get(key)
     if cached is not None:
         _cache.move_to_end(key)
@@ -205,6 +225,7 @@ def _piper_bytes(
             stripped,
             output_path,
             settings.tts_timeout_seconds,
+            length_scale,
         )
         data = Path(output_path).read_bytes()
     finally:
@@ -244,6 +265,7 @@ async def _yandex_bytes(
     stripped: str,
     http_client: httpx.AsyncClient | None = None,
     on_synthesized: UsageSink | None = None,
+    speed: float | None = None,
 ) -> bytes:
     if not settings.tts_enabled:
         raise TTSUnavailableError("speech synthesis is disabled")
@@ -252,7 +274,7 @@ async def _yandex_bytes(
     if voice_id not in _YANDEX_VOICES:
         raise NotFoundError(f"voice {_YANDEX_PREFIX}{voice_id} is not available")
 
-    key = _cache_key("yandex", voice_id, stripped)
+    key = _cache_key("yandex", voice_id, stripped, speed)
     cached = _cache.get(key)
     if cached is not None:
         _cache.move_to_end(key)
@@ -265,6 +287,8 @@ async def _yandex_bytes(
         "format": settings.yandex_tts_format,
         "folderId": settings.yandex_tts_folder_id,
     }
+    if speed is not None and speed != 1.0:
+        data["speed"] = f"{speed:g}"
     headers = {"Authorization": f"Api-Key {settings.yandex_tts_api_key.get_secret_value()}"}
     url = settings.yandex_tts_endpoint
 
@@ -290,18 +314,20 @@ def synthesize(
     text: str,
     voice: str | None = None,
     runner: Runner | None = None,
+    speed: float | None = None,
 ) -> bytes:
     """Synthesize ``text`` with Piper and return WAV bytes (Piper-only).
 
     Kept as a synchronous Piper convenience so callers that never use Yandex
     stay simple. ``voice`` must be a plain Piper id; a ``yandex:`` voice is
-    rejected here and must go through :func:`synthesize_with_type`.
+    rejected here and must go through :func:`synthesize_with_type`. ``speed``
+    is an optional speech rate (0.1–3.0) forwarded to Piper via ``length_scale``.
     """
     stripped = _validate_text(settings, text)
     provider, voice_id = _resolve_provider(settings, voice)
     if provider != "piper":
         raise TTSUnavailableError("yandex voices must be synthesized via synthesize_with_type")
-    return _piper_bytes(settings, voice_id, stripped, runner)
+    return _piper_bytes(settings, voice_id, stripped, runner, speed)
 
 
 async def synthesize_with_type(
@@ -312,6 +338,7 @@ async def synthesize_with_type(
     http_client: httpx.AsyncClient | None = None,
     on_synthesized: UsageSink | None = None,
     allow_yandex: bool = True,
+    speed: float | None = None,
 ) -> tuple[bytes, str]:
     """Synthesize ``text`` and return ``(audio_bytes, content_type)``.
 
@@ -321,13 +348,17 @@ async def synthesize_with_type(
     once per real Yandex synthesis (cache miss) with ``(provider, voice, chars,
     cost_rub)`` so callers can meter external spending. ``allow_yandex`` gates
     Yandex voices (e.g. to the owner account); Piper is locally disabled by
-    ``tts_piper_enabled``.
+    ``tts_piper_enabled``. ``speed`` (0.1–3.0) sets the speech rate — Yandex
+    ``speed`` for Yandex, Piper ``--length_scale`` (1/speed) for Piper; Yandex
+    does not support pitch, so none is exposed here.
     """
     stripped = _validate_text(settings, text)
     provider, voice_id = _resolve_provider(settings, voice)
     if provider == "yandex":
         if not allow_yandex:
             raise TTSUnavailableError("yandex voices are not enabled for this account")
-        audio = await _yandex_bytes(settings, voice_id, stripped, http_client, on_synthesized)
+        audio = await _yandex_bytes(
+            settings, voice_id, stripped, http_client, on_synthesized, speed
+        )
         return audio, _YANDEX_FORMAT_CONTENT_TYPE[settings.yandex_tts_format]
-    return _piper_bytes(settings, voice_id, stripped, runner), "audio/wav"
+    return _piper_bytes(settings, voice_id, stripped, runner, speed), "audio/wav"

@@ -595,12 +595,20 @@ async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> Sk
 # from validated input; the bytes land only in the sandboxed workspace storage,
 # never at a path derived from user input.
 
-_DG_FORMATS = ("docx", "xlsx", "pdf")
-_DG_EXT: dict[str, str] = {"docx": ".docx", "xlsx": ".xlsx", "pdf": ".pdf"}
+_DG_FORMATS = ("docx", "xlsx", "pdf", "markdown", "html")
+_DG_EXT: dict[str, str] = {
+    "docx": ".docx",
+    "xlsx": ".xlsx",
+    "pdf": ".pdf",
+    "markdown": ".md",
+    "html": ".html",
+}
 _DG_MIME: dict[str, str] = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pdf": "application/pdf",
+    "markdown": "text/markdown; charset=utf-8",
+    "html": "text/html; charset=utf-8",
 }
 _DG_MAX_TITLE_CHARS = 200
 _DG_MAX_CONTENT_CHARS = 200_000
@@ -698,6 +706,61 @@ def _build_pdf(title: str, content: str) -> bytes:
             story.append(Paragraph(escape(line), body))
     document.build(story)
     return buffer.getvalue()
+
+
+def _build_markdown(title: str, content: str) -> bytes:
+    """Render content as a clean Markdown document (UTF-8)."""
+    out = [f"# {title}", ""]
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line:
+            out.append("")
+            continue
+        if line.startswith(("- ", "* ", "• ")):
+            out.append("- " + line[2:].strip())
+        elif line.startswith("## "):
+            out.append(line)  # keep an explicit second-level heading
+        else:
+            # Plain paragraph, or a single "# " heading demoted so it does not
+            # collide with the document title (which is an H1).
+            out.append(line[2:].strip() if line.startswith("# ") else line)
+    while out and out[-1] == "":
+        out.pop()
+    out.append("")
+    return "\n".join(out).encode("utf-8")
+
+
+def _build_html(title: str, content: str) -> bytes:
+    """Wrap content in a self-contained, readable HTML document (UTF-8)."""
+    from xml.sax.saxutils import escape
+
+    body: list[str] = []
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("- "):
+            if not body or body[-1] != "<ul>":
+                body.append("<ul>")
+            body.append(f"<li>{escape(line[2:].strip())}</li>")
+        elif line.startswith("# "):
+            body.append(f"<h1>{escape(line[2:].strip())}</h1>")
+        elif line.startswith("## "):
+            body.append(f"<h2>{escape(line[2:].strip())}</h2>")
+        else:
+            if body and body[-1] == "</ul>":
+                pass  # already closed
+            elif body and body[-1].startswith("<li>"):
+                body.append("</ul>")
+            body.append(f"<p>{escape(line)}</p>")
+    if body and body[-1].startswith("<li>"):
+        body.append("</ul>")
+    html = (
+        '<!DOCTYPE html>\n<html lang="ru">\n<head>\n<meta charset="utf-8">\n'
+        f"<title>{escape(title)}</title>\n</head>\n<body>\n"
+        f"<h1>{escape(title)}</h1>\n" + "\n".join(body) + "\n</body>\n</html>\n"
+    )
+    return html.encode("utf-8")
 
 
 def _check_xlsx_shape(content: str) -> None:
@@ -814,8 +877,12 @@ async def doc_generate(context: SkillContext, arguments: dict[str, Any]) -> Skil
         payload_bytes = _build_xlsx(content)
     elif fmt == "docx":
         payload_bytes = _build_docx(title, content)
-    else:  # pdf
+    elif fmt == "pdf":
         payload_bytes = _build_pdf(title, content)
+    elif fmt == "markdown":
+        payload_bytes = _build_markdown(title, content)
+    else:  # html
+        payload_bytes = _build_html(title, content)
 
     if len(payload_bytes) > _DG_MAX_BYTES:
         raise SkillError("сгенерированный файл превышает лимит размера")

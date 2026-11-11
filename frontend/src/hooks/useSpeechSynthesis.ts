@@ -59,8 +59,9 @@ function readVoices(): SpeechSynthesisVoice[] {
 let serverVoicesCache: SpeechVoice[] = []
 let serverVoicesLoad: Promise<SpeechVoice[]> | null = null
 
-// Shared client-side Blob cache keyed `voice|chunk` so repeated speech for the
-// same chunk does not hit the network again. FIFO eviction, capped at 50.
+// Shared client-side Blob cache keyed `voice|speed|chunk` so repeated speech for
+// the same chunk does not hit the network again (changing speed must not reuse
+// audio synthesized for another speed). FIFO eviction, capped at 50.
 const BLOB_CACHE_LIMIT = 50
 const blobCache = new Map<string, Blob>()
 
@@ -356,7 +357,12 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
   // (`ctx`), which is created/resumed inside the user-gesture `speak()` call so
   // the autoplay policy does not block it.
   const startServerSpeech = useCallback(
-    async (cleanText: string, serverVoice: string, ctx: AudioContext | null): Promise<void> => {
+    async (
+      cleanText: string,
+      serverVoice: string,
+      ctx: AudioContext | null,
+      speed: number,
+    ): Promise<void> => {
       clearNotice()
       const chunks = splitForSpeechChunks(cleanText)
       if (chunks.length === 0) {
@@ -369,7 +375,7 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
       setSpeaking(true)
 
       const getBlob = async (chunk: string): Promise<Blob> => {
-        const key = `${serverVoice}|${chunk}`
+        const key = `${serverVoice}|${speed}|${chunk}`
         const cached = cacheGet(key)
         if (cached) {
           return cached
@@ -385,6 +391,7 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
             chunk,
             serverVoice || undefined,
             timeoutController.signal,
+            speed,
           )
           cacheSet(key, blob)
           return blob
@@ -571,7 +578,7 @@ export function useSpeechSynthesis(lang: string): SpeechSynthesisState {
         // Unlock Web Audio synchronously inside the user gesture, before any
         // `await`, so the autoplay policy does not block server-voice playback.
         const ctx = ensureAudioContext()
-        void startServerSpeech(cleanText, settings.serverVoice, ctx)
+        void startServerSpeech(cleanText, settings.serverVoice, ctx, settings.rate)
       } else {
         speakBrowser(cleanText)
       }

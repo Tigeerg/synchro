@@ -26,6 +26,13 @@ class ProviderProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     api_key_hint: Mapped[str | None] = mapped_column(String(8), nullable=True)
     models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    # Per-category selected model ids (Step 2.6.12). ``models`` holds the text
+    # models; ``image_models``/``video_models``/``speech_models`` hold the ids
+    # selected per task category. They persist chosen checkboxes from the
+    # provider discovery dialog and are used to filter catalogs per category.
+    image_models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    video_models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    speech_models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     model_providers: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)
     default_model: Mapped[str] = mapped_column(String(120), nullable=False)
     prices: Mapped[dict[str, list[float]]] = mapped_column(JSON, nullable=False, default=dict)

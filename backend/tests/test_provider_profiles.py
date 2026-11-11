@@ -361,3 +361,42 @@ async def test_model_context_windows_validation(
         client, owner["headers"], model_context_windows={"model-a": "many"}
     )
     assert bad_type.status_code == 422, bad_type.text
+
+
+async def test_category_models_round_trip_and_update(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    # Step 2.6.12: per-category model lists are persisted on create, returned
+    # by ProviderProfileRead (GET/PATCH), and applied on update.
+    enable_secrets(app)
+    created = await create_profile(
+        client,
+        owner["headers"],
+        image_models=["img-a", "img-b", " img-b "],  # duplicates trimmed
+        video_models=["vid-1"],
+        speech_models=["speech-a"],
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["image_models"] == ["img-a", "img-b"]
+    assert body["video_models"] == ["vid-1"]
+    assert body["speech_models"] == ["speech-a"]
+    profile_id = body["id"]
+
+    fetched = await client.get(f"/api/v1/provider-profiles/{profile_id}", headers=owner["headers"])
+    assert fetched.status_code == 200
+    assert fetched.json()["image_models"] == ["img-a", "img-b"]
+    assert fetched.json()["video_models"] == ["vid-1"]
+    assert fetched.json()["speech_models"] == ["speech-a"]
+
+    updated = await client.patch(
+        f"/api/v1/provider-profiles/{profile_id}",
+        json={"image_models": ["img-c"], "speech_models": []},
+        headers=owner["headers"],
+    )
+    assert updated.status_code == 200, updated.text
+    updated_body = updated.json()
+    # video_models untouched by the patch -> stays.
+    assert updated_body["image_models"] == ["img-c"]
+    assert updated_body["video_models"] == ["vid-1"]
+    assert updated_body["speech_models"] == []

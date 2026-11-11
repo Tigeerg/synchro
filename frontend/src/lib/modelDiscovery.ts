@@ -21,6 +21,37 @@ export function isSelectableModel(item: DiscoveredModel): boolean {
 }
 
 /**
+ * The profile-editor category a discovered model routes its checkbox to.
+ * Chat/text models go to the chat list, `images`/`videos` to their category
+ * lists, and both `transcriptions` and `speech` to the speech list. Everything
+ * else (embeddings, rerank, …) is not togglable in the profile editor.
+ */
+export type DiscoveryCategory = 'chat' | 'images' | 'videos' | 'speech'
+
+export function discoveryCategory(item: DiscoveredModel): DiscoveryCategory | null {
+  const category = item.category?.trim().toLowerCase() ?? ''
+  if (!category || category === 'chat' || category === 'text') {
+    return 'chat'
+  }
+  if (category === 'images' || category === 'image') {
+    return 'images'
+  }
+  if (category === 'videos' || category === 'video') {
+    return 'videos'
+  }
+  if (
+    category === 'transcriptions' ||
+    category === 'speech' ||
+    category === 'stt' ||
+    category === 'tts' ||
+    category === 'audio'
+  ) {
+    return 'speech'
+  }
+  return null
+}
+
+/**
  * Translation key of the category badge. Chat models carry no badge; unknown
  * categories fall back to the raw value in the component.
  */

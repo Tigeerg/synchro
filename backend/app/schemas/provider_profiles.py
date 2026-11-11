@@ -21,6 +21,9 @@ class ProviderProfileRead(BaseModel):
     has_key: bool
     api_key_hint: str | None
     models: list[str]
+    image_models: list[str] = []
+    video_models: list[str] = []
+    speech_models: list[str] = []
     model_providers: dict[str, str]
     default_model: str
     prices: PriceTable
@@ -36,6 +39,9 @@ class ProviderProfileCreate(BaseModel):
     base_url: str | None = Field(default=None, max_length=500)
     api_key: str | None = Field(default=None, max_length=4096)
     models: list[str]
+    image_models: list[str] = []
+    video_models: list[str] = []
+    speech_models: list[str] = []
     model_providers: dict[str, str] = Field(default_factory=dict)
     default_model: str = Field(min_length=1, max_length=120)
     prices: PriceTable = Field(default_factory=dict)
@@ -57,6 +63,9 @@ class ProviderProfileUpdate(BaseModel):
     base_url: str | None = Field(default=None, max_length=500)
     api_key: str | None = Field(default=None, max_length=4096)
     models: list[str] | None = None
+    image_models: list[str] | None = None
+    video_models: list[str] | None = None
+    speech_models: list[str] | None = None
     model_providers: dict[str, str] | None = None
     default_model: str | None = Field(default=None, min_length=1, max_length=120)
     prices: PriceTable | None = None

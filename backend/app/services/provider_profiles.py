@@ -35,6 +35,9 @@ def profile_to_read(profile: ProviderProfile) -> ProviderProfileRead:
         has_key=bool(profile.api_key_encrypted),
         api_key_hint=profile.api_key_hint,
         models=list(profile.models),
+        image_models=list(profile.image_models or []),
+        video_models=list(profile.video_models or []),
+        speech_models=list(profile.speech_models or []),
         model_providers=dict(profile.model_providers or {}),
         default_model=profile.default_model,
         prices={
@@ -56,6 +59,20 @@ def _clean_models(models: list[str]) -> list[str]:
             cleaned.append(value)
     if not cleaned:
         raise ValidationError("models must contain at least one model")
+    return cleaned
+
+
+def _clean_category_models(raw: list[str] | None) -> list[str]:
+    """Dedup and trim a per-category model id list.
+
+    Unlike ``_clean_models`` an empty list is valid: the category selection is
+    optional and falls back to the catalog when unset.
+    """
+    cleaned: list[str] = []
+    for value in raw or []:
+        item = str(value).strip()
+        if item and item not in cleaned:
+            cleaned.append(item)
     return cleaned
 
 
@@ -236,6 +253,9 @@ async def create_profile(
         api_key_encrypted=encrypted,
         api_key_hint=hint,
         models=models,
+        image_models=_clean_category_models(payload.image_models),
+        video_models=_clean_category_models(payload.video_models),
+        speech_models=_clean_category_models(payload.speech_models),
         model_providers=model_providers,
         default_model=default_model,
         prices=prices,
@@ -288,6 +308,21 @@ async def update_profile(
     else:
         models = list(profile.models)
 
+    if "image_models" in data:
+        image_models = _clean_category_models(data["image_models"])
+    else:
+        image_models = list(profile.image_models or [])
+
+    if "video_models" in data:
+        video_models = _clean_category_models(data["video_models"])
+    else:
+        video_models = list(profile.video_models or [])
+
+    if "speech_models" in data:
+        speech_models = _clean_category_models(data["speech_models"])
+    else:
+        speech_models = list(profile.speech_models or [])
+
     if "default_model" in data:
         if data["default_model"] is None:
             raise ValidationError("default_model cannot be null")
@@ -337,6 +372,9 @@ async def update_profile(
     profile.api_key_encrypted = encrypted
     profile.api_key_hint = hint
     profile.models = models
+    profile.image_models = image_models
+    profile.video_models = video_models
+    profile.speech_models = speech_models
     profile.model_providers = model_providers
     profile.default_model = default_model
     profile.prices = prices

@@ -16,7 +16,6 @@ import { cn } from '../../lib/cn'
 import { presetRoleOptions } from '../../lib/presetRoles'
 import { speechLocale } from '../../lib/speech'
 import { userPresetKey } from '../../lib/userPresets'
-import { useAuth } from '../../auth/AuthContext'
 import type { SupportedLanguage } from '../../i18n/language'
 import {
   readVoiceSettings,
@@ -131,7 +130,6 @@ export function ChatSettingsModal({
   noticeKey = null,
 }: ChatSettingsModalProps): JSX.Element {
   const { t } = useTranslation()
-  const { user } = useAuth()
   const [compressing, setCompressing] = useState(false)
   const [compressKey, setCompressKey] = useState<
     'chat.compressDone' | 'chat.compressEmpty' | 'chat.compressError' | null
@@ -140,32 +138,6 @@ export function ChatSettingsModal({
 
   const styleValue = conversation.style ?? 'normal'
   const [stylePrompt, setStylePrompt] = useState(conversation.style_prompt ?? '')
-
-  // Account-level model preferences (Step 2.6.11): when the user has picked a
-  // per-category set in the global settings, restrict the pickers to those
-  // models (intersected with the models the current provider offers). The
-  // currently selected model stays selectable even if it is not in the list.
-  const preferredText = user?.model_preferences?.text
-  const preferredImages = user?.model_preferences?.images
-  const textModels = useMemo(() => {
-    const available = preferredText?.available
-    if (!available || available.length === 0) {
-      return models
-    }
-    const base = models.filter((model) => available.includes(model.id))
-    const keepCurrent =
-      conversation.model && !base.some((model) => model.id === conversation.model)
-    return keepCurrent
-      ? [...base, ...models.filter((model) => model.id === conversation.model)]
-      : base
-  }, [models, preferredText, conversation.model])
-  const imageModelItems = useMemo(() => {
-    const available = preferredImages?.available
-    if (!available || available.length === 0) {
-      return imageModels
-    }
-    return imageModels.filter((item) => available.includes(item.id))
-  }, [imageModels, preferredImages])
 
   const languageVoices = useMemo(() => {
     const locale = speechLocale(voiceLanguage)
@@ -303,7 +275,7 @@ export function ChatSettingsModal({
 
         <SettingsSection title={t('chat.modelLabel')}>
           <ModelSelect
-            models={textModels}
+            models={models}
             value={conversation.model}
             loading={modelsLoading}
             disabled={streaming}
@@ -313,7 +285,7 @@ export function ChatSettingsModal({
 
         <SettingsSection title={t('chat.imageModelLabel')}>
           <ImageModelSelect
-            items={imageModelItems}
+            items={imageModels}
             value={conversation.image_model}
             loading={imageModelsLoading}
             error={imageModelsError}

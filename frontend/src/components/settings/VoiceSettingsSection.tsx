@@ -194,23 +194,29 @@ export function VoiceSettingsSection(): JSX.Element {
             />
           </label>
 
-          <label className="block">
-            <span className="flex items-center justify-between text-xs font-medium text-content-muted">
-              <span>{t('settings.voicePitch')}</span>
-              <span className="font-mono text-[11px] text-content-muted">
-                {settings.pitch.toFixed(2)}
+          {settings.engine === 'server' ? (
+            <p className="text-[11px] text-content-muted">
+              {t('settings.voicePitchServerHint')}
+            </p>
+          ) : (
+            <label className="block">
+              <span className="flex items-center justify-between text-xs font-medium text-content-muted">
+                <span>{t('settings.voicePitch')}</span>
+                <span className="font-mono text-[11px] text-content-muted">
+                  {settings.pitch.toFixed(2)}
+                </span>
               </span>
-            </span>
-            <input
-              type="range"
-              min={MIN_VOICE_PITCH}
-              max={MAX_VOICE_PITCH}
-              step={0.05}
-              value={settings.pitch}
-              onChange={(event) => update({ pitch: Number(event.target.value) })}
-              className="mt-2 w-full accent-accent"
-            />
-          </label>
+              <input
+                type="range"
+                min={MIN_VOICE_PITCH}
+                max={MAX_VOICE_PITCH}
+                step={0.05}
+                value={settings.pitch}
+                onChange={(event) => update({ pitch: Number(event.target.value) })}
+                className="mt-2 w-full accent-accent"
+              />
+            </label>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             <Button

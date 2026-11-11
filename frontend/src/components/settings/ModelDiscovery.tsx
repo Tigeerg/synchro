@@ -11,13 +11,14 @@ import { cn } from '../../lib/cn'
 import { formatNumber } from '../../lib/format'
 import {
   MODEL_SORT_MODES,
+  discoveryCategory,
   filterDiscoveredModels,
-  isSelectableModel,
   modelCapability,
   modelCapabilityKey,
   modelCategoryKey,
   modelSortLabelKey,
   sortDiscoveredModels,
+  type DiscoveryCategory,
   type ModelCapability,
   type ModelSortMode,
 } from '../../lib/modelDiscovery'
@@ -38,7 +39,16 @@ interface ModelDiscoveryProps {
   profile: ProviderProfile | null
   selectedModels: string[]
   onChange: (models: string[], meta: ModelSelectionMeta) => void
+  /** Category-specific selections (Step 2.6.12), routed by discovery category. */
+  selectedImageModels?: string[]
+  onImageModelsChange?: (ids: string[]) => void
+  selectedVideoModels?: string[]
+  onVideoModelsChange?: (ids: string[]) => void
+  selectedSpeechModels?: string[]
+  onSpeechModelsChange?: (ids: string[]) => void
 }
+
+const CAPABILITY_OPTIONS: ModelCapability[] = ['text', 'multimodal', 'image']
 
 function rangeText(from: number | null | undefined, to: number | null | undefined): string | null {
   if (from === null || from === undefined) {
@@ -60,6 +70,12 @@ export function ModelDiscovery({
   profile,
   selectedModels,
   onChange,
+  selectedImageModels = [],
+  onImageModelsChange,
+  selectedVideoModels = [],
+  onVideoModelsChange,
+  selectedSpeechModels = [],
+  onSpeechModelsChange,
 }: ModelDiscoveryProps): JSX.Element | null {
   const { t } = useTranslation()
   const [items, setItems] = useState<DiscoveredModel[]>([])
@@ -109,7 +125,15 @@ export function ModelDiscovery({
   const sorted = useMemo(() => sortDiscoveredModels(filtered, sortMode), [filtered, sortMode])
 
   const selected = useMemo(() => new Set(selectedModels), [selectedModels])
-  const selectableVisible = useMemo(() => visibleItems.filter(isSelectableModel), [visibleItems])
+  const imageSelected = useMemo(() => new Set(selectedImageModels), [selectedImageModels])
+  const videoSelected = useMemo(() => new Set(selectedVideoModels), [selectedVideoModels])
+  const speechSelected = useMemo(() => new Set(selectedSpeechModels), [selectedSpeechModels])
+
+  const totalSelected =
+    selectedModels.length +
+    selectedImageModels.length +
+    selectedVideoModels.length +
+    selectedSpeechModels.length
 
   if (kind !== 'openai_compatible') {
     return null
@@ -140,6 +164,71 @@ export function ModelDiscovery({
 
   function changeSelection(next: string[]): void {
     onChange(next, selectionMeta(next))
+  }
+
+  function toggleChat(id: string): void {
+    if (selected.has(id)) {
+      changeSelection(selectedModels.filter((item) => item !== id))
+      return
+    }
+    changeSelection([...selectedModels, id])
+  }
+
+  function toggleList(id: string, list: string[], handler?: (ids: string[]) => void): void {
+    if (!handler) {
+      return
+    }
+    const current = new Set(list)
+    handler(current.has(id) ? list.filter((item) => item !== id) : [...list, id])
+  }
+
+  function toggle(item: DiscoveredModel): void {
+    const cat = discoveryCategory(item)
+    if (cat === 'chat') {
+      toggleChat(item.id)
+    } else if (cat === 'images') {
+      toggleList(item.id, selectedImageModels, onImageModelsChange)
+    } else if (cat === 'videos') {
+      toggleList(item.id, selectedVideoModels, onVideoModelsChange)
+    } else if (cat === 'speech') {
+      toggleList(item.id, selectedSpeechModels, onSpeechModelsChange)
+    }
+  }
+
+  /** Currently filtered togglable models, routed into each category list. */
+  function selectAll(): void {
+    const chatSet = new Set(selectedModels)
+    const imageSet = new Set(selectedImageModels)
+    const videoSet = new Set(selectedVideoModels)
+    const speechSet = new Set(selectedSpeechModels)
+    for (const item of sorted) {
+      const cat = discoveryCategory(item)
+      if (cat === 'chat') {
+        chatSet.add(item.id)
+      } else if (cat === 'images') {
+        imageSet.add(item.id)
+      } else if (cat === 'videos') {
+        videoSet.add(item.id)
+      } else if (cat === 'speech') {
+        speechSet.add(item.id)
+      }
+    }
+    const nextChat = Array.from(chatSet)
+    changeSelection(nextChat)
+    onImageModelsChange?.(Array.from(imageSet))
+    onVideoModelsChange?.(Array.from(videoSet))
+    onSpeechModelsChange?.(Array.from(speechSet))
+  }
+
+  function clearAll(): void {
+    const remove = new Set(
+      sorted.filter((item) => discoveryCategory(item) !== null).map((item) => item.id),
+    )
+    const nextChat = selectedModels.filter((id) => !remove.has(id))
+    changeSelection(nextChat)
+    onImageModelsChange?.(selectedImageModels.filter((id) => !remove.has(id)))
+    onVideoModelsChange?.(selectedVideoModels.filter((id) => !remove.has(id)))
+    onSpeechModelsChange?.(selectedSpeechModels.filter((id) => !remove.has(id)))
   }
 
   function priceLabel(item: DiscoveredModel): string | null {
@@ -224,12 +313,40 @@ export function ModelDiscovery({
     }
   }
 
-  function toggle(model: string): void {
-    if (selected.has(model)) {
-      changeSelection(selectedModels.filter((item) => item !== model))
-      return
+  type RowGroup = {
+    key: DiscoveryCategory | 'other'
+    label: string
+    togglable: boolean
+    items: DiscoveredModel[]
+  }
+
+  const groupDefs: RowGroup[] = [
+    { key: 'chat', label: t('providers.form.categoryText'), togglable: true, items: [] },
+    { key: 'images', label: t('providers.form.categoryImages'), togglable: true, items: [] },
+    { key: 'videos', label: t('providers.form.categoryVideos'), togglable: true, items: [] },
+    { key: 'speech', label: t('providers.form.categorySpeech'), togglable: true, items: [] },
+    { key: 'other', label: t('providers.form.categoryOther'), togglable: false, items: [] },
+  ]
+
+  for (const item of sorted) {
+    const cat = discoveryCategory(item)
+    const group = cat ? groupDefs.find((entry) => entry.key === cat) : groupDefs[groupDefs.length - 1]
+    group?.items.push(item)
+  }
+  const nonEmptyGroups = groupDefs.filter((group) => group.items.length > 0)
+
+  function isChecked(item: DiscoveredModel): boolean {
+    const cat = discoveryCategory(item)
+    if (cat === 'images') {
+      return imageSelected.has(item.id)
     }
-    changeSelection([...selectedModels, model])
+    if (cat === 'videos') {
+      return videoSelected.has(item.id)
+    }
+    if (cat === 'speech') {
+      return speechSelected.has(item.id)
+    }
+    return selected.has(item.id)
   }
 
   return (
@@ -274,7 +391,7 @@ export function ModelDiscovery({
               {t('providers.form.discoverCount', {
                 count: capability === 'all' ? visibleItems.length : filtered.length,
               })}{' '}
-              · {t('providers.form.discoverSelected', { count: selectedModels.length })}
+              · {t('providers.form.discoverSelected', { count: totalSelected })}
             </span>
             <div className="flex items-center gap-1 rounded-lg border border-line p-0.5">
               <button
@@ -326,13 +443,7 @@ export function ModelDiscovery({
               >
                 {t('providers.form.capabilityAll')}
               </button>
-              {(
-                [
-                  'text',
-                  'multimodal',
-                  'image',
-                ] as ModelCapability[]
-              ).map((cap) => (
+              {CAPABILITY_OPTIONS.map((cap) => (
                 <button
                   key={cap}
                   type="button"
@@ -362,14 +473,14 @@ export function ModelDiscovery({
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => changeSelection(selectableVisible.map((item) => item.id))}
+                onClick={selectAll}
                 className="rounded-lg px-2 py-1 text-accent-soft transition-colors hover:bg-elevated/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {t('providers.form.discoverSelectAll')}
               </button>
               <button
                 type="button"
-                onClick={() => changeSelection([])}
+                onClick={clearAll}
                 className="rounded-lg px-2 py-1 text-content-muted transition-colors hover:bg-elevated/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {t('providers.form.discoverClear')}
@@ -407,66 +518,72 @@ export function ModelDiscovery({
             className={cn(controlClassName, 'h-9')}
           />
 
-          <div className="max-h-64 overflow-y-auto rounded-xl border border-line bg-surface/50">
+          <div className="max-h-96 overflow-y-auto rounded-xl border border-line bg-surface/50">
             {sorted.length === 0 ? (
               <p className="px-3 py-3 text-xs text-content-muted">
                 {t('providers.form.discoverEmpty')}
               </p>
             ) : (
-              sorted.map((item) => {
-                const selectable = isSelectableModel(item)
-                const price = priceLabel(item)
-                const category = categoryLabel(item)
-                const cap = modelCapability(item)
-                return (
-                  <label
-                    key={item.id}
-                    className={cn(
-                      'flex cursor-pointer items-center gap-2.5 border-b border-line px-3 py-2 last:border-b-0 hover:bg-elevated/[0.06]',
-                      !selectable && 'cursor-default opacity-70',
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selected.has(item.id)}
-                      disabled={!selectable}
-                      onChange={() => toggle(item.id)}
-                      className="h-4 w-4 shrink-0 rounded border-line bg-surface accent-cyan-400"
-                    />
-                    <span
-                      className="min-w-0 flex-1 truncate font-mono text-xs text-content"
-                      title={item.id}
-                    >
-                      {item.id}
-                    </span>
-                    {category ? (
-                      <span className="shrink-0 rounded-md border border-line bg-elevated/[0.06] px-1.5 py-0.5 text-[10px] text-content-muted">
-                        {category}
-                      </span>
-                    ) : null}
-                    {cap === 'multimodal' || cap === 'image' ? (
-                      <span
+              nonEmptyGroups.map((group) => (
+                <div key={group.key}>
+                  <p className="sticky top-0 z-10 border-b border-line bg-surface/95 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-content-muted">
+                    {group.label}
+                  </p>
+                  {group.items.map((item) => {
+                    const price = priceLabel(item)
+                    const category = categoryLabel(item)
+                    const cap = modelCapability(item)
+                    return (
+                      <label
+                        key={item.id}
                         className={cn(
-                          'shrink-0 rounded-md border px-1.5 py-0.5 text-[10px]',
-                          cap === 'image'
-                            ? 'border-accent/30 bg-accent/10 text-accent-soft'
-                            : 'border-violet-500/30 bg-violet-500/10 text-violet-200',
+                          'flex cursor-pointer items-center gap-2.5 border-b border-line px-3 py-2 last:border-b-0 hover:bg-elevated/[0.06]',
+                          !group.togglable && 'cursor-default opacity-70',
                         )}
                       >
-                        {t(modelCapabilityKey(cap))}
-                      </span>
-                    ) : null}
-                    {item.provider ? (
-                      <span className="shrink-0 text-[10px] text-content-muted">
-                        {formatModelProvider(item.provider)}
-                      </span>
-                    ) : null}
-                    <span className="shrink-0 text-[10px] text-content-muted">
-                      {price ?? t('providers.form.discoverNoPrice')}
-                    </span>
-                  </label>
-                )
-              })
+                        <input
+                          type="checkbox"
+                          checked={isChecked(item)}
+                          disabled={!group.togglable}
+                          onChange={() => toggle(item)}
+                          className="h-4 w-4 shrink-0 rounded border-line bg-surface accent-cyan-400"
+                        />
+                        <span
+                          className="min-w-0 flex-1 truncate font-mono text-xs text-content"
+                          title={item.id}
+                        >
+                          {item.id}
+                        </span>
+                        {category ? (
+                          <span className="shrink-0 rounded-md border border-line bg-elevated/[0.06] px-1.5 py-0.5 text-[10px] text-content-muted">
+                            {category}
+                          </span>
+                        ) : null}
+                        {cap === 'multimodal' || cap === 'image' ? (
+                          <span
+                            className={cn(
+                              'shrink-0 rounded-md border px-1.5 py-0.5 text-[10px]',
+                              cap === 'image'
+                                ? 'border-accent/30 bg-accent/10 text-accent-soft'
+                                : 'border-violet-500/30 bg-violet-500/10 text-violet-200',
+                            )}
+                          >
+                            {t(modelCapabilityKey(cap))}
+                          </span>
+                        ) : null}
+                        {item.provider ? (
+                          <span className="shrink-0 text-[10px] text-content-muted">
+                            {formatModelProvider(item.provider)}
+                          </span>
+                        ) : null}
+                        <span className="shrink-0 text-[10px] text-content-muted">
+                          {price ?? t('providers.form.discoverNoPrice')}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              ))
             )}
           </div>
         </div>

@@ -287,7 +287,7 @@
 
 - key: doc_generate
   name: "Создать файл"
-  description: "Создать настоящий скачиваемый файл (DOCX/XLSX/PDF) по содержимому: документ, таблица или отчёт. Файл появляется вложением в чате. Для DOCX/PDF content — текст (строки с '- ' или '* ' — маркированные списки), для XLSX — строки таблицы (значения через табуляцию или запятую, первая строка — шапка)."
+  description: "Создать настоящий скачиваемый файл (DOCX/XLSX/PDF/Markdown/HTML) по содержимому: документ, таблица или отчёт. Файл появляется вложением в чате. Для DOCX/PDF/Markdown/HTML content — текст (строки с '- ' или '* ' — маркированные списки), для XLSX — строки таблицы (значения через табуляцию или запятую, первая строка — шапка). Markdown и HTML удобны, когда нужно открыть документ с оформлением в браузере."
   danger: safe
   tier: base
   input_schema:
@@ -295,7 +295,7 @@
     properties:
       format:
         type: string
-        enum: [docx, xlsx, pdf]
+        enum: [docx, xlsx, pdf, markdown, html]
         description: "Формат файла"
       title:
         type: string
@@ -305,7 +305,7 @@
       content:
         type: string
         minLength: 1
-        description: "Содержимое: текст (docx/pdf) или строки таблицы с шапкой (xlsx)"
+        description: "Содержимое: текст (docx/pdf/markdown/html) или строки таблицы с шапкой (xlsx)"
       filename:
         type: string
         minLength: 1

@@ -10,7 +10,6 @@ import type {
 import { cn } from '../../lib/cn'
 import {
   PROVIDER_KINDS,
-  parseModelsText,
   parsePricesText,
   providerKindKey,
   serializePrices,
@@ -57,7 +56,10 @@ export function ProviderProfileDialog({
   const [kind, setKind] = useState<ProviderKind>('mock')
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
-  const [modelsText, setModelsText] = useState('')
+  const [models, setModels] = useState<string[]>([])
+  const [imageModels, setImageModels] = useState<string[]>([])
+  const [videoModels, setVideoModels] = useState<string[]>([])
+  const [speechModels, setSpeechModels] = useState<string[]>([])
   const [modelProviders, setModelProviders] = useState<Record<string, string>>({})
   const [defaultModel, setDefaultModel] = useState('')
   const [pricesText, setPricesText] = useState('')
@@ -74,7 +76,10 @@ export function ProviderProfileDialog({
     setKind(profile?.kind ?? 'mock')
     setBaseUrl(profile?.base_url ?? '')
     setApiKey('')
-    setModelsText(profile ? profile.models.join('\n') : '')
+    setModels(profile?.models ?? [])
+    setImageModels(profile?.image_models ?? [])
+    setVideoModels(profile?.video_models ?? [])
+    setSpeechModels(profile?.speech_models ?? [])
     setModelProviders(profile?.model_providers ?? {})
     setDefaultModel(profile?.default_model ?? '')
     setPricesText(profile ? serializePrices(profile.prices) : '')
@@ -84,7 +89,6 @@ export function ProviderProfileDialog({
     setSubmitting(false)
   }, [open, profile])
 
-  const models = useMemo(() => parseModelsText(modelsText), [modelsText])
   const parsedPrices = useMemo(() => parsePricesText(pricesText), [pricesText])
   const effectiveDefault = models.includes(defaultModel) ? defaultModel : models[0] ?? ''
 
@@ -135,6 +139,9 @@ export function ProviderProfileDialog({
         kind,
         base_url: baseUrl.trim() ? baseUrl.trim() : null,
         models,
+        image_models: imageModels,
+        video_models: videoModels,
+        speech_models: speechModels,
         model_providers: modelProviders,
         default_model: effectiveDefault,
         prices: parsedPrices.prices,
@@ -263,7 +270,7 @@ export function ProviderProfileDialog({
           profile={profile}
           selectedModels={models}
           onChange={(next, meta) => {
-            setModelsText(next.join('\n'))
+            setModels(next)
             setModelProviders(meta.providers)
             if (Object.keys(meta.prices).length > 0) {
               const current = parsePricesText(pricesText)
@@ -273,21 +280,19 @@ export function ProviderProfileDialog({
             }
             setErrors((current) => ({ ...current, models: false }))
           }}
+          selectedImageModels={imageModels}
+          onImageModelsChange={setImageModels}
+          selectedVideoModels={videoModels}
+          onVideoModelsChange={setVideoModels}
+          selectedSpeechModels={speechModels}
+          onSpeechModelsChange={setSpeechModels}
         />
 
-        <Textarea
-          label={t('providers.form.modelsLabel')}
-          value={modelsText}
-          onChange={(event) => {
-            setModelsText(event.target.value)
-            setErrors((current) => ({ ...current, models: false }))
-          }}
-          placeholder={t('providers.form.modelsPlaceholder')}
-          hint={t('providers.form.modelsHint')}
-          error={errors.models ? t('providers.form.modelsRequired') : null}
-          rows={4}
-          spellCheck={false}
-        />
+        {errors.models ? (
+          <p role="alert" className="text-xs text-red-200">
+            {t('providers.form.modelsRequired')}
+          </p>
+        ) : null}
 
         <div className="space-y-1.5">
           <label

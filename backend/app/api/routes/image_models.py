@@ -86,6 +86,7 @@ def _build_catalog(
     discovered: list[dict] | None,
     global_models: list[str],
     aitunnel_prices: dict[str, float] | None = None,
+    selected_ids: list[str] | None = None,
 ) -> list[ImageModelRead] | None:
     """Catalog of image models from the widest available source.
 
@@ -94,6 +95,10 @@ def _build_catalog(
     every ``images``-group entry of the AITunnel public catalog (the keys of
     ``aitunnel_prices``). De-duplicated by id. Returns None only when there are
     no candidate models at all.
+
+    When ``selected_ids`` is a non-empty list it overrides the enumeration
+    entirely: the catalog contains exactly those ids (Step 2.6.12), the
+    profile's ``image_models`` selection.
 
     Per-image RUB price priority for each id (see ``_resolve_image_price``):
     discovered ``price_from``, then ``settings.ai_prices``, then the AITunnel
@@ -112,13 +117,20 @@ def _build_catalog(
         else:
             discovered_prices[model_id] = None
 
-    ids: dict[str, None] = {}
-    for model_id in global_models:
-        if isinstance(model_id, str) and model_id.strip():
-            ids[model_id] = None
-    ids.update(discovered_prices)
-    if aitunnel_prices:
-        ids.update(aitunnel_prices)  # keys enumerate every catalog image model
+    if selected_ids:
+        ids: dict[str, None] = {
+            model_id: None
+            for model_id in selected_ids
+            if isinstance(model_id, str) and model_id.strip()
+        }
+    else:
+        ids = {}
+        for model_id in global_models:
+            if isinstance(model_id, str) and model_id.strip():
+                ids[model_id] = None
+        ids.update(discovered_prices)
+        if aitunnel_prices:
+            ids.update(aitunnel_prices)  # keys enumerate every catalog image model
 
     if not ids:
         return None
@@ -195,6 +207,7 @@ async def list_image_models(
                 discovered=profile.discovered_models,
                 global_models=settings.image_models,
                 aitunnel_prices=aitunnel_prices,
+                selected_ids=profile.image_models,
             )
             return ImageModelList(items=catalog or [])
         # Non-AITunnel profile: discovered image entries only; fall back to the
@@ -203,6 +216,7 @@ async def list_image_models(
             settings,
             discovered=profile.discovered_models,
             global_models=[],
+            selected_ids=profile.image_models,
         )
         if catalog is not None:
             return ImageModelList(items=catalog)

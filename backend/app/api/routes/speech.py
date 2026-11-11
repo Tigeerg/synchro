@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 class TTSRequest(BaseModel):
     text: str = Field(min_length=1)
     voice: str | None = None
+    # Speech rate for server TTS (Yandex and Piper). 1.0 is the default.
+    speed: float | None = Field(default=None, ge=0.1, le=3.0)
 
 
 class TTSUsageSummary(BaseModel):
@@ -130,6 +132,7 @@ async def post_tts(
         payload.voice,
         on_synthesized=record_usage,
         allow_yandex=user.is_owner,
+        speed=payload.speed,
     )
     suffix = "wav" if content_type == "audio/wav" else "mp3"
     return Response(

@@ -46,9 +46,13 @@ class _FakeRunner:
         self.calls = 0
         self.fail = False
         self.timeout = False
+        self.length_scales: list[float | None] = []
 
-    def __call__(self, piper_path, model_path, text, output_path, timeout_seconds) -> None:
+    def __call__(
+        self, piper_path, model_path, text, output_path, timeout_seconds, length_scale=None
+    ) -> None:
         self.calls += 1
+        self.length_scales.append(length_scale)
         if self.fail:
             raise tts_service.TTSUnavailableError("boom")
         if self.timeout:
@@ -144,6 +148,83 @@ def test_synthesize_cache_skips_second_runner_call(tmp_path) -> None:
         assert runner.calls == 1
     finally:
         tts_service.clear_tts_cache()
+
+
+def test_synthesize_speed_passes_length_scale_to_runner(tmp_path) -> None:
+    _make_voice(tmp_path / "voices")
+    settings = _settings(tmp_path)
+    runner = _FakeRunner()
+    tts_service.clear_tts_cache()
+    try:
+        data = tts_service.synthesize(settings, "hello", speed=0.5, runner=runner)
+    finally:
+        tts_service.clear_tts_cache()
+    # Piper length_scale is the inverse of the desired speed.
+    assert runner.length_scales == [2.0]
+    assert data == b"WAV-hello"
+
+
+def test_synthesize_default_speed_leaves_length_scale_none(tmp_path) -> None:
+    _make_voice(tmp_path / "voices")
+    settings = _settings(tmp_path)
+    runner = _FakeRunner()
+    tts_service.clear_tts_cache()
+    try:
+        tts_service.synthesize(settings, "hi", speed=1.0, runner=runner)
+    finally:
+        tts_service.clear_tts_cache()
+    assert runner.length_scales == [None]
+
+
+def test_synthesize_cache_distinguishes_speed(tmp_path) -> None:
+    _make_voice(tmp_path / "voices")
+    settings = _settings(tmp_path)
+    runner = _FakeRunner()
+    tts_service.clear_tts_cache()
+    try:
+        tts_service.synthesize(settings, "phrase", speed=1.0, runner=runner)
+        tts_service.synthesize(settings, "phrase", speed=2.0, runner=runner)
+    finally:
+        tts_service.clear_tts_cache()
+    assert runner.calls == 2
+
+
+def test_run_piper_argv_includes_length_scale(tmp_path, monkeypatch) -> None:
+    captured: dict = {}
+
+    def fake_run(argv, **kwargs) -> object:
+        captured["argv"] = list(argv)
+
+        class Completed:
+            returncode = 0
+            stderr = b""
+
+        return Completed()
+
+    monkeypatch.setattr("app.services.tts.subprocess.run", fake_run)
+    _make_voice(tmp_path / "voices")
+    tts_service._run_piper("/opt/piper/piper", "/voices/m.onnx", "hi", "out.wav", 30.0, 2.0)
+    assert "--length_scale" in captured["argv"]
+    idx = captured["argv"].index("--length_scale")
+    assert captured["argv"][idx + 1] == "2"
+
+
+def test_run_piper_argv_omits_length_scale_when_none(tmp_path, monkeypatch) -> None:
+    captured: dict = {}
+
+    def fake_run(argv, **kwargs) -> object:
+        captured["argv"] = list(argv)
+
+        class Completed:
+            returncode = 0
+            stderr = b""
+
+        return Completed()
+
+    monkeypatch.setattr("app.services.tts.subprocess.run", fake_run)
+    _make_voice(tmp_path / "voices")
+    tts_service._run_piper("/opt/piper/piper", "/voices/m.onnx", "hi", "out.wav", 30.0, None)
+    assert "--length_scale" not in captured["argv"]
 
 
 def test_synthesize_disabled_is_503(tmp_path) -> None:

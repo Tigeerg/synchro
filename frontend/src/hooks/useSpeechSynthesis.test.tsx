@@ -141,8 +141,8 @@ describe('useSpeechSynthesis server engine', () => {
     const ctx = FakeAudioContext.instances[0]
     await waitFor(() => expect(ctx.createBufferSource).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(mocks.tts).toHaveBeenCalledTimes(2))
-    expect(mocks.tts).toHaveBeenNthCalledWith(1, chunk1, 'sv-1', expect.anything())
-    expect(mocks.tts).toHaveBeenNthCalledWith(2, chunk2, 'sv-1', expect.anything())
+    expect(mocks.tts).toHaveBeenNthCalledWith(1, chunk1, 'sv-1', expect.anything(), 1)
+    expect(mocks.tts).toHaveBeenNthCalledWith(2, chunk2, 'sv-1', expect.anything(), 1)
     expect(ctx.decodeAudioData).toHaveBeenCalled()
     expect(ctx.sources[0].start).toHaveBeenCalled()
     expect(result.current.speaking).toBe(true)
@@ -312,5 +312,114 @@ describe('useSpeechSynthesis server engine', () => {
     await waitFor(() => expect(result.current.noticeKey).toBe('settings.voiceServerFallback'))
     // Browser engine is unsupported in jsdom, so nothing plays — but we did not crash.
     expect(result.current.speaking).toBe(false)
+  })
+
+  it('passes the user rate as speed to the server engine', async () => {
+    writeVoiceSettings({
+      ...DEFAULT_VOICE_SETTINGS,
+      engine: 'server',
+      serverVoice: 'sv-1',
+      rate: 1.5,
+    })
+    mocks.voices.mockResolvedValue({ items: SERVER_VOICES })
+    mocks.tts.mockImplementation(async (chunk: string) => new Blob([chunk], { type: 'audio/mpeg' }))
+
+    const { result } = renderHook(() => useSpeechSynthesis('ru-RU'))
+    await waitFor(() => expect(result.current.serverVoices.length).toBe(2))
+
+    await act(async () => {
+      result.current.speak('Привет, мир!')
+    })
+    await waitFor(() => expect(FakeAudioContext.instances.length).toBe(1))
+    await waitFor(() => expect(mocks.tts).toHaveBeenCalled())
+    expect(mocks.tts).toHaveBeenNthCalledWith(1, expect.any(String), 'sv-1', expect.anything(), 1.5)
+  })
+
+  it('keys the Blob cache by speed so changing the rate re-synthesizes', async () => {
+    writeVoiceSettings({
+      ...DEFAULT_VOICE_SETTINGS,
+      engine: 'server',
+      serverVoice: 'sv-1',
+      rate: 1,
+    })
+    mocks.voices.mockResolvedValue({ items: SERVER_VOICES })
+    const chunk = `${'p'.repeat(200)}.`
+    mocks.tts.mockImplementation(async (c: string) => new Blob([c], { type: 'audio/mpeg' }))
+
+    const { result } = renderHook(() => useSpeechSynthesis('ru-RU'))
+    await waitFor(() => expect(result.current.serverVoices.length).toBe(2))
+
+    await act(async () => {
+      result.current.speak(chunk)
+    })
+    await waitFor(() => expect(FakeAudioContext.instances.length).toBe(1))
+    const ctx = FakeAudioContext.instances[0]
+    await waitFor(() => expect(ctx.sources.length).toBe(1))
+    act(() => ctx.sources[0].triggerEnd())
+    await waitFor(() => expect(result.current.speaking).toBe(false))
+    expect(mocks.tts).toHaveBeenCalledTimes(1)
+
+    // Change the speed → the (speed-keyed) cache misses and it re-synthesizes.
+    writeVoiceSettings({
+      ...DEFAULT_VOICE_SETTINGS,
+      engine: 'server',
+      serverVoice: 'sv-1',
+      rate: 1.5,
+    })
+    const sourcesBefore = ctx.sources.length
+    await act(async () => {
+      result.current.speak(chunk)
+    })
+    await waitFor(() => expect(ctx.sources.length).toBe(sourcesBefore + 1))
+    expect(mocks.tts).toHaveBeenCalledTimes(2)
+    expect(mocks.tts).toHaveBeenNthCalledWith(2, chunk, 'sv-1', expect.anything(), 1.5)
+
+    // Repeating the same speed hits the (speed-keyed) cache again.
+    const sourcesBefore2 = ctx.sources.length
+    await act(async () => {
+      result.current.speak(chunk)
+    })
+    await waitFor(() => expect(ctx.sources.length).toBe(sourcesBefore2 + 1))
+    expect(mocks.tts).toHaveBeenCalledTimes(2)
+    act(() => ctx.sources[sourcesBefore2].triggerEnd())
+    await waitFor(() => expect(result.current.speaking).toBe(false))
+  })
+
+  it('applies rate and pitch to the browser utterance and never calls the server', async () => {
+    const spoken: Array<{ text: string; rate: number; pitch: number }> = []
+    class FakeUtterance {
+      text: string
+      rate = 1
+      pitch = 1
+      volume = 1
+      lang = ''
+      voice: unknown = null
+      onend: (() => void) | null = null
+      onerror: (() => void) | null = null
+
+      constructor(text: string) {
+        this.text = text
+      }
+    }
+    const fakeSynth = {
+      getVoices: () => [],
+      cancel: vi.fn(),
+      speak: vi.fn((u: FakeUtterance) => {
+        spoken.push({ text: u.text, rate: u.rate, pitch: u.pitch })
+      }),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }
+    vi.stubGlobal('speechSynthesis', fakeSynth)
+    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance)
+    writeVoiceSettings({ ...DEFAULT_VOICE_SETTINGS, engine: 'browser', rate: 1.3, pitch: 1.7 })
+
+    const { result } = renderHook(() => useSpeechSynthesis('ru-RU'))
+    await act(async () => {
+      result.current.speak('Hello there')
+    })
+    expect(fakeSynth.speak).toHaveBeenCalled()
+    expect(spoken[0]).toMatchObject({ text: 'Hello there', rate: 1.3, pitch: 1.7 })
+    expect(mocks.tts).not.toHaveBeenCalled()
   })
 })

@@ -143,6 +143,11 @@ export interface ProviderProfile {
   has_key: boolean
   api_key_hint: string | null
   models: string[]
+  /** Text/chat models are `models`; the category-specific sets are added per category (Step 2.6.12). */
+  image_models: string[]
+  video_models: string[]
+  /** Covers both `transcriptions` and `speech` catalog groups. */
+  speech_models: string[]
   model_providers: Record<string, string>
   default_model: string
   prices: Record<string, [number, number]>
@@ -161,6 +166,9 @@ export interface ProviderProfileCreate {
   base_url?: string | null
   api_key?: string
   models: string[]
+  image_models?: string[]
+  video_models?: string[]
+  speech_models?: string[]
   model_providers?: Record<string, string>
   default_model: string
   prices?: Record<string, [number, number]>

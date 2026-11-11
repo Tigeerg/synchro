@@ -13,6 +13,8 @@ from app.skills.handlers import (
     SkillContext,
     SkillError,
     _build_docx,
+    _build_html,
+    _build_markdown,
     _build_pdf,
     _build_xlsx,
     _safe_filename,
@@ -91,6 +93,73 @@ async def test_build_pdf_returns_valid_pdf() -> None:
     assert data.startswith(b"%PDF")
     reader = PdfReader(BytesIO(data))
     assert len(reader.pages) == 1
+
+
+async def test_build_markdown_returns_utf8_with_bullets() -> None:
+    data = _build_markdown("Отчёт", "Первый абзац\n- пункт один\n- пункт два")
+    text = data.decode("utf-8")
+    assert text.startswith("# Отчёт")
+    assert "Первый абзац" in text
+    assert "- пункт один" in text
+    assert text.rstrip().endswith("- пункт два")
+
+
+async def test_build_markdown_demotes_double_title() -> None:
+    # A "# " in content must not produce two H1s competing with the title.
+    data = _build_markdown("Заголовок", "# Раздел\n## Подраздел\ntext")
+    text = data.decode("utf-8")
+    assert text.startswith("# Заголовок")
+    # The content "# Раздел" is demoted to a plain line (no H1 prefix).
+    assert "\nРаздел\n" in text
+    assert "## Подраздел" in text  # second-level heading kept as-is
+
+
+async def test_build_html_returns_escaped_utf8_page() -> None:
+    data = _build_html("Док", "Текст с <тег>\n- буллет & амперсанд")
+    text = data.decode("utf-8")
+    assert "<!DOCTYPE html>" in text
+    assert "<title>Док</title>" in text
+    assert "<h1>Док</h1>" in text
+    assert "Текст с &lt;тег&gt;" in text
+    assert "<li>буллет &amp; амперсанд</li>" in text
+
+
+async def test_doc_generate_creates_downloadable_markdown(
+    app, owner: dict, client, tmp_path
+) -> None:
+    _scratch_dir(app, tmp_path)
+    context = await _conversation(app, owner)
+    result = await doc_generate(
+        context,
+        {"format": "markdown", "title": "Заметка", "content": "Строка\n- пункт"},
+    )
+    payload = result.payload
+    assert payload is not None
+    conv_id = str(context.conversation.id)
+    response = await client.get(
+        f"/api/v1/conversations/{conv_id}/attachments/{payload['attachment_id']}/download",
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200
+    assert response.content.decode("utf-8").startswith("# Заметка")
+
+
+async def test_doc_generate_creates_downloadable_html(app, owner: dict, client, tmp_path) -> None:
+    _scratch_dir(app, tmp_path)
+    context = await _conversation(app, owner)
+    result = await doc_generate(
+        context,
+        {"format": "html", "title": "Страница", "content": "Абзац\n- строка"},
+    )
+    payload = result.payload
+    assert payload is not None
+    conv_id = str(context.conversation.id)
+    response = await client.get(
+        f"/api/v1/conversations/{conv_id}/attachments/{payload['attachment_id']}/download",
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200
+    assert b"<!DOCTYPE html>" in response.content
 
 
 # --- filename sanitisation ------------------------------------------------------

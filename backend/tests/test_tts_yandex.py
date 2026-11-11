@@ -107,6 +107,68 @@ async def test_yandex_synthesize_posts_correct_request(tmp_path) -> None:
     assert body.get("folderId") == ["folder-abc"]
 
 
+async def test_yandex_speed_included_in_posted_data(tmp_path) -> None:
+    _make_voice(tmp_path / "voices")
+    settings = _yandex_settings(tmp_path)
+    seen: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen["data"] = request.content.decode()
+        return httpx.Response(200, content=b"YANDEX-AUDIO")
+
+    client = _mock_client(handler)
+    try:
+        await tts_service.synthesize_with_type(
+            settings, "привет", voice="yandex:ermil", http_client=client, speed=0.5
+        )
+    finally:
+        await client.aclose()
+    body = parse_qs(seen["data"])
+    assert body.get("speed") == ["0.5"]
+
+
+@pytest.mark.parametrize("speed", [None, 1.0])
+async def test_yandex_default_speed_omits_field(tmp_path, speed) -> None:
+    _make_voice(tmp_path / "voices")
+    settings = _yandex_settings(tmp_path)
+    seen: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen["data"] = request.content.decode()
+        return httpx.Response(200, content=b"YANDEX-AUDIO")
+
+    client = _mock_client(handler)
+    try:
+        await tts_service.synthesize_with_type(
+            settings, "привет", voice="yandex:ermil", http_client=client, speed=speed
+        )
+    finally:
+        await client.aclose()
+    body = parse_qs(seen["data"])
+    assert "speed" not in body
+
+
+async def test_yandex_cache_distinguishes_speed(tmp_path) -> None:
+    settings = _yandex_settings(tmp_path)
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, content=b"AUD")
+
+    client = _mock_client(handler)
+    try:
+        await tts_service.synthesize_with_type(
+            settings, "привет", voice="yandex:ermil", http_client=client, speed=1.0
+        )
+        await tts_service.synthesize_with_type(
+            settings, "привет", voice="yandex:ermil", http_client=client, speed=2.0
+        )
+    finally:
+        await client.aclose()
+    assert calls["n"] == 2
+
+
 @pytest.mark.parametrize(
     ("fmt", "expected"),
     [("mp3", "audio/mpeg"), ("oggopus", "audio/ogg"), ("lpcm", "audio/wav")],
@@ -250,7 +312,9 @@ async def test_piper_path_unbroken_via_with_type(tmp_path) -> None:
     settings = _yandex_settings(tmp_path)
     calls = {"n": 0}
 
-    def fake_runner(piper_path, model_path, text, output_path, timeout_seconds) -> None:
+    def fake_runner(
+        piper_path, model_path, text, output_path, timeout_seconds, length_scale=None
+    ) -> None:
         calls["n"] += 1
         with open(output_path, "wb") as handle:
             handle.write(f"WAV-{text}".encode())
@@ -379,6 +443,35 @@ async def test_tts_yandex_returns_mp3_via_route(tmp_path, api, monkeypatch) -> N
     assert resp.headers["content-type"] == "audio/mpeg"
     assert b'inline; filename="speech.mp3"' in resp.headers["content-disposition"].encode()
     assert resp.content == b"YANDEX-AUDIO"
+
+
+@pytest.mark.parametrize("speed", [0.1, 1.0, 3.0])
+async def test_tts_route_accepts_speed(tmp_path, api, monkeypatch, speed) -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"YANDEX-AUDIO")
+
+    def build_client(settings) -> httpx.AsyncClient:
+        return _mock_client(handler)
+
+    monkeypatch.setattr(tts_service, "_build_client", build_client)
+    client, headers = api
+    resp = await client.post(
+        "/api/v1/speech/tts",
+        headers=headers,
+        json={"text": f"привет {uuid.uuid4().hex}", "voice": "yandex:ermil", "speed": speed},
+    )
+    assert resp.status_code == 200
+
+
+@pytest.mark.parametrize("speed", [0.05, 3.5])
+async def test_tts_route_rejects_out_of_range_speed(tmp_path, api, speed) -> None:
+    client, headers = api
+    resp = await client.post(
+        "/api/v1/speech/tts",
+        headers=headers,
+        json={"text": "hi", "voice": "yandex:ermil", "speed": speed},
+    )
+    assert resp.status_code == 422
 
 
 async def test_speech_usage_endpoint_aggregates_real_synthesis(tmp_path, api, monkeypatch) -> None:

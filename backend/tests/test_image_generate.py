@@ -487,6 +487,91 @@ async def test_image_models_profile_falls_back_to_global(app, client, owner) -> 
     assert items[0]["price_rub"] == 0.07
 
 
+async def test_image_models_profile_selection_returns_exactly_selected(
+    app, client, owner, monkeypatch
+) -> None:
+    # Step 2.6.12: when a profile has image_models set, /image-models returns
+    # exactly those ids (with prices when available), ignoring discovered and
+    # global catalogs and the AITunnel enumeration.
+    app.state.settings.image_models = ["global-img", "dall-e-3"]
+    app.state.settings.ai_prices = {"discovered-img": (0.05, 0.0), "sel-b": (0.09, 0.0)}
+    user_id = uuid.UUID(owner["user"]["id"])
+    async with app.state.db.session_factory() as session:
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="selected-images",
+            kind="openai_compatible",
+            base_url="https://api.aitunnel.ru/v1",
+            default_model="chat-1",
+            models=["chat-1"],
+            model_providers={},
+            prices={},
+            image_models=["sel-a", "sel-b"],
+            discovered_models=[
+                {"id": "sel-a", "category": "images", "selectable": True},
+                {"id": "discovered-img", "category": "images", "selectable": False},
+            ],
+        )
+        session.add(profile)
+        await session.commit()
+        profile_id = str(profile.id)
+
+    async def fake_fetch(**kwargs) -> dict[str, float]:
+        return {"sel-a": 1.0, "aitunnel-only": 0.99}
+
+    monkeypatch.setattr("app.api.routes.image_models.fetch_aitunnel_image_prices", fake_fetch)
+    response = await client.get(
+        "/api/v1/image-models",
+        params={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    # Exactly the selected ids; prices resolved (sel-b from settings.ai_prices,
+    # sel-a from AITunnel catalog since no discovered price).
+    assert [item["id"] for item in items] == ["sel-b", "sel-a"]
+    by_id = {item["id"]: item for item in items}
+    assert by_id["sel-a"]["price_rub"] == 1.0
+    assert by_id["sel-b"]["price_rub"] == 0.09
+    assert "global-img" not in by_id
+    assert "dall-e-3" not in by_id
+    assert "discovered-img" not in by_id
+    assert "aitunnel-only" not in by_id
+
+
+async def test_image_models_profile_empty_selection_falls_back(app, client, owner) -> None:
+    # Step 2.6.12: an empty image_models list keeps the existing fallback
+    # behavior (discovered images -> global config).
+    app.state.settings.image_models = ["global-img"]
+    app.state.settings.ai_prices = {"global-img": (0.07, 0.0)}
+    user_id = uuid.UUID(owner["user"]["id"])
+    async with app.state.db.session_factory() as session:
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="empty-selection",
+            kind="mock",
+            default_model="chat-1",
+            models=["chat-1"],
+            model_providers={},
+            prices={},
+            image_models=[],
+            discovered_models=[],
+        )
+        session.add(profile)
+        await session.commit()
+        profile_id = str(profile.id)
+
+    response = await client.get(
+        "/api/v1/image-models",
+        params={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert [item["id"] for item in items] == ["global-img"]
+    assert items[0]["price_rub"] == 0.07
+
+
 async def test_image_models_profile_of_another_user_returns_404(app, client, owner) -> None:
     from tests.conftest import register_second_user
 

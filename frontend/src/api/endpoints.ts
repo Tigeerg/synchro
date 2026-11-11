@@ -632,12 +632,23 @@ export const speechApi = {
     return request<SpeechVoiceList>('/speech/voices', signalInit(signal))
   },
 
-  /** Synthesize `text` with the given (optional) server voice; returns a WAV Blob. */
-  async tts(text: string, voice?: string, signal?: AbortSignal): Promise<Blob> {
+  /**
+   * Synthesize `text` with the given (optional) server voice; returns a WAV Blob.
+   * `speed` (0.1–3.0) is passed to the server engine (Yandex SpeechKit); it has no
+   * effect on the per-browser `rate`/`pitch` which are applied locally.
+   */
+  async tts(text: string, voice?: string, signal?: AbortSignal, speed?: number): Promise<Blob> {
+    const body: { text: string; voice?: string; speed?: number } = { text }
+    if (voice) {
+      body.voice = voice
+    }
+    if (speed !== undefined) {
+      body.speed = speed
+    }
     const response = await authFetch('/speech/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice }),
+      body: JSON.stringify(body),
       ...(signal ? { signal } : {}),
     })
     if (!response.ok) {

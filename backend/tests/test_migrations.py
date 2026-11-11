@@ -851,3 +851,70 @@ def test_0039_model_preferences_upgrade_and_downgrade(tmp_path, monkeypatch) -> 
         assert remaining == (USER_ID, "prefs@example.com")
     finally:
         get_settings.cache_clear()
+
+
+def test_0040_profile_category_models_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "profile_category_models.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    profile_id = "e" * 32
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0039_model_preferences")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute(
+                "INSERT INTO provider_profiles "
+                "(user_id, name, kind, models, model_providers, default_model, "
+                " prices, model_context_windows, enabled, id, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                (
+                    USER_ID,
+                    "old-profile",
+                    "mock",
+                    '["m1"]',
+                    "{}",
+                    "m1",
+                    "{}",
+                    "{}",
+                    1,
+                    profile_id,
+                ),
+            )
+            connection.commit()
+
+        # Revision id must stay within Postgres' identifier limit (63 chars).
+        from alembic.script import ScriptDirectory
+
+        heads = ScriptDirectory(str(BACKEND_DIR / "alembic")).get_heads()
+        assert len(heads) == 1
+        assert len(heads[0]) <= 32
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(provider_profiles)")}
+            values = connection.execute(
+                "SELECT image_models, video_models, speech_models "
+                "FROM provider_profiles WHERE id = ?",
+                (profile_id,),
+            ).fetchone()
+
+        assert {"image_models", "video_models", "speech_models"} <= columns
+        # Pre-migration rows are backfilled to empty arrays by the server default.
+        assert values == ("[]", "[]", "[]")
+
+        command.downgrade(config, "0039_model_preferences")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(provider_profiles)")}
+            remaining = connection.execute(
+                "SELECT id, name FROM provider_profiles WHERE id = ?", (profile_id,)
+            ).fetchone()
+
+        assert not ({"image_models", "video_models", "speech_models"} & columns)
+        assert remaining == (profile_id, "old-profile")
+    finally:
+        get_settings.cache_clear()
