@@ -66,7 +66,7 @@
 - [docs/design/step-2.2.1-doc-generate-design.md](docs/design/step-2.2.1-doc-generate-design.md) —
   черновик скилла `doc_generate`: настоящие DOCX/XLSX/PDF из чата, контракт ещё не заморожен.
 - [docs/design/step-2.3-user-presets-design.md](docs/design/step-2.3-user-presets-design.md) —
-  черновик Этапа 2.3: пользовательские пресеты и роли без утечки контента (идея №6),
+  черновик Этапа 2.3: пользовательские пресеты и роли без утечки контента (идея №2.3),
   контракт ещё не заморожен.
 - [docs/design/step-2.10.1-invite-design.md](docs/design/step-2.10.1-invite-design.md) — черновик
   Этапа 2.10.1: инвайт-ключи закрытой регистрации и два уровня аккаунтов (`byok`/`managed`).
