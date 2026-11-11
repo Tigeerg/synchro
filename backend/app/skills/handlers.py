@@ -410,10 +410,17 @@ def _render_diagram_svg(
         f'Roboto, Helvetica, Arial, sans-serif">'
     )
     out.append(f'<rect x="0" y="0" width="{width}" height="{height}" fill="{pal["background"]}"/>')
+    # Notched arrowhead (not a plain triangle) with userSpaceOnUse geometry, and a
+    # soft drop shadow for "lifted" cards (Synchro house style).
     out.append(
-        f'<defs><marker id="{marker_id}" markerWidth="10" markerHeight="10" '
-        f'refX="9" refY="5" orient="auto" markerUnits="strokeWidth">'
-        f'<path d="M0,0 L10,5 L0,10 z" fill="{pal["arrow"]}"/></marker></defs>'
+        f'<defs>'
+        f'<marker id="{marker_id}" markerWidth="8" markerHeight="8" '
+        f'refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">'
+        f'<path d="M0,0 L8,4 L0,8 L2,4 z" fill="{pal["arrow"]}"/></marker>'
+        f'<filter id="cd-shadow" x="-20%" y="-20%" width="140%" height="140%">'
+        f'<feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#a0b0c0" '
+        f'flood-opacity="0.18"/></filter>'
+        f'</defs>'
     )
 
     # Groups: dashed container placed behind edges and blocks, labelled top-left.
@@ -451,24 +458,29 @@ def _render_diagram_svg(
                 d = f"M{centre_of(src)},{bottom_of(src)} L{centre_of(dst)},{boxes[dst]['y']}"
                 mlabel_x = centre_of(src)
                 mlabel_y = (bottom_of(src) + boxes[dst]["y"]) // 2
-            else:  # upward edge, routed around the right side
-                exit_x = rightmost + 40
-                d = f"M{right_of(src)},{mid_y_of(src)} H{exit_x} V{mid_y_of(dst)} H{right_of(dst)}"
-                mlabel_x = exit_x - 14
+            else:  # upward edge, routed around the right side — smooth Bezier
+                exit_x = rightmost + 16
+                d = (
+                    f"M{right_of(src)},{mid_y_of(src)} "
+                    f"C{exit_x},{mid_y_of(src)} {exit_x},{mid_y_of(dst)} "
+                    f"{right_of(dst)},{mid_y_of(dst)}"
+                )
+                mlabel_x = exit_x
                 mlabel_y = (mid_y_of(src) + mid_y_of(dst)) // 2
         else:  # horizontal
             if order[src] < order[dst]:
                 d = f"M{right_of(src)},{mid_y_of(src)} L{boxes[dst]['x']},{mid_y_of(dst)}"
                 mlabel_x = (right_of(src) + boxes[dst]["x"]) // 2
                 mlabel_y = mid_y_of(src)
-            else:  # backward edge, routed along the bottom
-                exit_y = lowest + 40
+            else:  # backward edge, routed along the bottom — smooth Bezier
+                exit_y = lowest + 16
                 d = (
-                    f"M{centre_of(src)},{bottom_of(src)} V{exit_y} "
-                    f"H{centre_of(dst)} V{boxes[dst]['y']}"
+                    f"M{centre_of(src)},{bottom_of(src)} "
+                    f"C{centre_of(src)},{exit_y} {centre_of(dst)},{exit_y} "
+                    f"{centre_of(dst)},{boxes[dst]['y']}"
                 )
                 mlabel_x = (centre_of(src) + centre_of(dst)) // 2
-                mlabel_y = exit_y - 8
+                mlabel_y = exit_y + 6
         out.append(
             f'<path d="{d}" fill="none" stroke="{pal["arrow"]}" stroke-width="2" '
             f'marker-end="url(#{marker_id})"/>'
@@ -487,7 +499,8 @@ def _render_diagram_svg(
         y = boxes[node_id]["y"]
         out.append(
             f'<rect x="{x}" y="{y}" width="{block_w}" height="{_CD_BLOCK_H}" rx="10" '
-            f'fill="{pal["block_fill"]}" stroke="{pal["block_stroke"]}" stroke-width="1.5"/>'
+            f'fill="{pal["block_fill"]}" stroke="{pal["block_stroke"]}" stroke-width="1.5" '
+            f'filter="url(#cd-shadow)"/>'
         )
         out.append(
             f'<text x="{x + block_w // 2}" y="{y + half}" text-anchor="middle" '
