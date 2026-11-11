@@ -178,7 +178,7 @@ async def test_catalog_models_text_merges_catalog_and_discovered_with_vision(
                 "gpt-vision": {
                     "prompt_cost": 0.1,
                     "completion_cost": 0.2,
-                    "input_modalities": ["image", "text"],
+                    "modalities": {"input": ["text", "image"], "output": ["text"]},
                 },
                 "gpt-plain": {"prompt_cost": 0.5, "completion_cost": 1.0},
             }

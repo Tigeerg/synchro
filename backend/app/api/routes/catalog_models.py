@@ -57,8 +57,22 @@ def _prettify(model_id: str) -> str:
 
 
 def _catalog_vision(entry: dict) -> bool:
-    """Whether a catalog entry hints an image input (vision) for a chat model."""
-    for key in ("modalities", "input_modalities"):
+    """Whether a catalog entry hints an image input (vision) for a chat model.
+
+    AITunnel chat entries expose ``modalities`` as a dict
+    ``{"input": ["text", "image", ...], "output": [...]}``; older payloads may
+    use a flat ``input_modalities`` list/string.
+    """
+    modalities = entry.get("modalities")
+    if isinstance(modalities, dict):
+        inputs = modalities.get("input")
+        if isinstance(inputs, list) and any(
+            isinstance(item, str) and item.lower() == "image" for item in inputs
+        ):
+            return True
+        if isinstance(inputs, str) and "image" in inputs.lower():
+            return True
+    for key in ("input_modalities", "modalities"):
         value = entry.get(key)
         if isinstance(value, list) and any(
             isinstance(item, str) and item.lower() == "image" for item in value
