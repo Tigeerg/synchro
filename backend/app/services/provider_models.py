@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import time
 from urllib.parse import urlsplit
 
 import httpx
@@ -32,6 +34,15 @@ MAX_DISCOVERED_MODELS = 500
 MAX_DISCOVERY_BYTES = 1_000_000
 DISCOVERY_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 AITUNNEL_PUBLIC_CATALOG = "https://api.aitunnel.ru/public/aitunnel/models"
+# Dedicated short timeout for the image-price lookup so a slow catalog never
+# stalls the chat-settings picker. Cached in-process for AITUNNEL_PRICES_TTL.
+AITUNNEL_PRICES_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
+AITUNNEL_PRICES_TTL = 600.0
+
+# Small in-process cache: {"fetched_at": monotonic seconds, "prices": dict}.
+# Populated only on a successful fetch so a transient failure retries next time.
+_aitunnel_prices_cache: dict[str, object] = {}
+_aitunnel_prices_lock = asyncio.Lock()
 
 
 def _extract_model_items(payload: object) -> list[DiscoveredModel]:
@@ -268,9 +279,10 @@ async def _fetch_models(
     url: str,
     headers: dict[str, str],
     transport: httpx.AsyncBaseTransport | None = None,
+    request_timeout: httpx.Timeout = DISCOVERY_TIMEOUT,
 ) -> object:
     try:
-        async with httpx.AsyncClient(timeout=DISCOVERY_TIMEOUT, transport=transport) as client:
+        async with httpx.AsyncClient(timeout=request_timeout, transport=transport) as client:
             async with client.stream("GET", url, headers=headers) as response:
                 if response.status_code >= 400:
                     await response.aread()
@@ -297,17 +309,57 @@ async def _fetch_models(
 
 async def _fetch_aitunnel_catalog(
     transport: httpx.AsyncBaseTransport | None,
+    request_timeout: httpx.Timeout = DISCOVERY_TIMEOUT,
 ) -> object | None:
     try:
         return await _fetch_models(
             AITUNNEL_PUBLIC_CATALOG,
             {"Accept": "application/json"},
             transport,
+            request_timeout,
         )
     except ValidationError:
         # Prices are best-effort: the model picker still works without them.
         logger.warning("AITunnel public catalog is unavailable", exc_info=True)
         return None
+
+
+async def fetch_aitunnel_image_prices(
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, float]:
+    """Best-effort map of AITunnel model id -> per-image RUB price (min).
+
+    Fetches the AITunnel public catalog (no key is needed for it) with a short
+    dedicated timeout, keeps only ``images``-group entries, maps
+    ``model_id -> min_price_per_image`` (falling back to ``max_price_per_image``)
+    and caches the result in-process for ``AITUNNEL_PRICES_TTL`` seconds so we
+    never hit the network once per request. Never raises: on any error it logs a
+    warning and returns ``{}`` so callers degrade to null prices. No secrets are
+    involved (the public catalog is keyless), so nothing sensitive is logged.
+    """
+    now = time.monotonic()
+    async with _aitunnel_prices_lock:
+        global _aitunnel_prices_cache
+        cached = _aitunnel_prices_cache
+        fetched_at = cached.get("fetched_at")
+        if fetched_at is not None and now - fetched_at < AITUNNEL_PRICES_TTL:
+            return dict(cached.get("prices", {}))
+
+        payload = await _fetch_aitunnel_catalog(transport, request_timeout=AITUNNEL_PRICES_TIMEOUT)
+        if payload is None:
+            # Transient failure: do not cache, retry on the next request.
+            return {}
+        prices: dict[str, float] = {}
+        for model_id, (group, entry) in _catalog_index(payload).items():
+            if group != "images":
+                continue
+            price = _price(entry.get("min_price_per_image"))
+            if price is None:
+                price = _price(entry.get("max_price_per_image"))
+            if price is not None:
+                prices[model_id] = price
+        _aitunnel_prices_cache = {"fetched_at": now, "prices": prices}
+        return prices
 
 
 async def discover_models(

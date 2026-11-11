@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Agent, Conversation, Model } from '../../api/types'
+import type { Agent, Conversation, ImageModel, Model } from '../../api/types'
 import i18n from '../../i18n'
 import { pickBestVoice, readVoiceSettings } from '../../lib/voiceSettings'
 import { ChatSettingsModal } from './ChatSettingsModal'
@@ -398,6 +398,102 @@ describe('ChatSettingsModal preset selection', () => {
       target: { value: '' },
     })
     await waitFor(() => expect(onPatch).toHaveBeenCalledWith({ preset_key: null }))
+  })
+})
+
+describe('ChatSettingsModal image model price display', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  const pricedImageModel: ImageModel = {
+    id: 'dall-e-3',
+    name: 'DALL·E 3',
+    price_rub: 0.4,
+  }
+  const unpricedImageModel: ImageModel = {
+    id: 'dall-e-2',
+    name: 'DALL·E 2',
+    price_rub: null,
+  }
+
+  function renderWithImageModels(imageModel = 'dall-e-3') {
+    return render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', image_model: imageModel })}
+        models={[model]}
+        modelsLoading={false}
+        imageModels={[pricedImageModel, unpricedImageModel]}
+        imageModelsLoading={false}
+        imageModelsError={null}
+        onReloadImageModels={() => {}}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={async () => true}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+  }
+
+  it('shows the price in the image-model option labels', () => {
+    const view = renderWithImageModels()
+    const select = view.getByLabelText(i18n.t('chat.imageModelAria')) as HTMLSelectElement
+    const labels = Array.from(select.options).map((option) => option.textContent)
+    expect(labels).toContain('DALL·E 3 · 0,40 ₽/img')
+  })
+
+  it('shows the price in the selected closed image-model label', () => {
+    const view = renderWithImageModels('dall-e-3')
+    const select = view.getByLabelText(i18n.t('chat.imageModelAria')) as HTMLSelectElement
+    expect(select.value).toBe('dall-e-3')
+    expect(select.selectedOptions[0].textContent).toBe('DALL·E 3 · 0,40 ₽/img')
+  })
+
+  it('does not show a price when the selected image model is unpriced', () => {
+    const view = renderWithImageModels('dall-e-2')
+    const select = view.getByLabelText(i18n.t('chat.imageModelAria')) as HTMLSelectElement
+    expect(select.selectedOptions[0].textContent).toBe('DALL·E 2')
+  })
+
+  it('patches image_model when a new image model is chosen', async () => {
+    const onPatch = vi.fn(async () => true)
+    const view = render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', image_model: null })}
+        models={[model]}
+        modelsLoading={false}
+        imageModels={[pricedImageModel, unpricedImageModel]}
+        imageModelsLoading={false}
+        imageModelsError={null}
+        onReloadImageModels={() => {}}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={onPatch}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+    fireEvent.change(view.getByLabelText(i18n.t('chat.imageModelAria')), {
+      target: { value: 'dall-e-3' },
+    })
+    await waitFor(() => expect(onPatch).toHaveBeenCalledWith({ image_model: 'dall-e-3' }))
   })
 })
 

@@ -12,6 +12,10 @@ from app.api.deps import get_app_settings, get_current_user, get_session
 from app.core.config import Settings
 from app.models.user import User
 from app.services.errors import NotFoundError
+from app.services.provider_models import (
+    _is_aitunnel,
+    fetch_aitunnel_image_prices,
+)
 from app.services.provider_profiles import find_profile
 
 router = APIRouter(prefix="/image-models", tags=["image-models"])
@@ -52,39 +56,51 @@ def image_model_price(settings: Settings, model_id: str) -> float | None:
     return value or None
 
 
-def _build_global_catalog(settings: Settings) -> list[ImageModelRead]:
-    """Catalog from the global settings.image_models config."""
-    items = [
-        ImageModelRead(
-            id=model_id,
-            name=_prettify(model_id),
-            price_rub=image_model_price(settings, model_id),
-        )
-        for model_id in settings.image_models
-    ]
-    items.sort(
-        key=lambda item: (
-            item.price_rub is None,  # priced first, then unpriced
-            item.price_rub if item.price_rub is not None else float("inf"),
-            item.id,
-        )
-    )
-    return items
+def _resolve_image_price(
+    settings: Settings,
+    model_id: str,
+    *,
+    discovered_price: float | None = None,
+    aitunnel_prices: dict[str, float] | None = None,
+) -> float | None:
+    """Per-image RUB price for an image model from the richest available source.
 
-
-def _build_profile_catalog(
-    settings: Settings, discovered: list[dict] | None
-) -> list[ImageModelRead] | None:
-    """Image models from a discovered provider snapshot, or None to fall back.
-
-    Each discovered entry with ``category == 'images'`` becomes a catalog row
-    whose per-image RUB price is ``price_from`` (with a fallback to the global
-    env price table when the model has no price_from).
+    Priority: (1) the profile's discovered ``price_from``, (2) the global env
+    price table ``settings.ai_prices``, (3) the best-effort AITunnel public
+    catalog (only meaningful when the profile/global base URL is AITunnel).
+    Returns None when no source knows a real price.
     """
-    if not discovered:
-        return None
-    items: list[ImageModelRead] = []
-    for entry in discovered:
+    if discovered_price is not None:
+        return discovered_price
+    price = image_model_price(settings, model_id)
+    if price is not None:
+        return price
+    if aitunnel_prices:
+        return aitunnel_prices.get(model_id)
+    return None
+
+
+def _build_catalog(
+    settings: Settings,
+    *,
+    discovered: list[dict] | None,
+    global_models: list[str],
+    aitunnel_prices: dict[str, float] | None = None,
+) -> list[ImageModelRead] | None:
+    """Catalog of image models from the widest available source.
+
+    Enumerates image model ids from: the profile's discovered image entries,
+    the global ``settings.image_models`` config, and (for AITunnel providers)
+    every ``images``-group entry of the AITunnel public catalog (the keys of
+    ``aitunnel_prices``). De-duplicated by id. Returns None only when there are
+    no candidate models at all.
+
+    Per-image RUB price priority for each id (see ``_resolve_image_price``):
+    discovered ``price_from``, then ``settings.ai_prices``, then the AITunnel
+    catalog price.
+    """
+    discovered_prices: dict[str, float | None] = {}
+    for entry in discovered or []:
         if not isinstance(entry, dict) or entry.get("category") != "images":
             continue
         model_id = entry.get("id")
@@ -92,18 +108,34 @@ def _build_profile_catalog(
             continue
         price_from = entry.get("price_from")
         if isinstance(price_from, (int, float)) and not isinstance(price_from, bool):
-            price_rub = float(price_from)
+            discovered_prices[model_id] = float(price_from)
         else:
-            price_rub = image_model_price(settings, model_id)
-        items.append(
-            ImageModelRead(
-                id=model_id,
-                name=_prettify(model_id),
-                price_rub=price_rub or None,
-            )
-        )
-    if not items:
+            discovered_prices[model_id] = None
+
+    ids: dict[str, None] = {}
+    for model_id in global_models:
+        if isinstance(model_id, str) and model_id.strip():
+            ids[model_id] = None
+    ids.update(discovered_prices)
+    if aitunnel_prices:
+        ids.update(aitunnel_prices)  # keys enumerate every catalog image model
+
+    if not ids:
         return None
+
+    items = [
+        ImageModelRead(
+            id=model_id,
+            name=_prettify(model_id),
+            price_rub=_resolve_image_price(
+                settings,
+                model_id,
+                discovered_price=discovered_prices.get(model_id),
+                aitunnel_prices=aitunnel_prices,
+            ),
+        )
+        for model_id in ids
+    ]
     items.sort(
         key=lambda item: (
             item.price_rub is None,  # priced first, then unpriced
@@ -124,17 +156,56 @@ async def list_image_models(
     """Catalog of image-capable models, sorted by per-image price (cheapest first).
 
     When ``provider_profile_id`` is given (and owned by the caller) the catalog
-    is built from that profile's discovered image models with their real
-    per-image RUB prices (BUG-008/009); otherwise (or when the profile has none)
-    it falls back to the global ``settings.image_models`` catalog. Models
-    without a known price sort to the end.
+    is built from that profile's discovered image models (BUG-008/009); when the
+    profile has none, it falls back to the global ``settings.image_models``.
+
+    For AITunnel providers (profiles whose base_url host is AITunnel, or the
+    global default base URL when no profile is given) a best-effort, cached
+    fetch of the AITunnel public catalog both ENUMERATES every available image
+    model and fills in real per-image prices — even when the profile was never
+    (re)discovered, so its ``discovered_models`` is empty. Models without a
+    known price sort to the end.
     """
+    profile = None
     if provider_profile_id is not None:
         profile = await find_profile(session, user.id, provider_profile_id)
         if profile is None:
             raise NotFoundError("provider profile not found")
-        profile_items = _build_profile_catalog(settings, profile.discovered_models)
-        if profile_items is not None:
-            return ImageModelList(items=profile_items)
+        aitunnel = _is_aitunnel((profile.base_url or "").strip())
+    else:
+        aitunnel = _is_aitunnel(settings.resolved_ai_base_url)
 
-    return ImageModelList(items=_build_global_catalog(settings))
+    aitunnel_prices: dict[str, float] = {}
+    if aitunnel:
+        aitunnel_prices = await fetch_aitunnel_image_prices()
+
+    if profile is not None:
+        if aitunnel:
+            # Enumerate the full catalog merged with the profile's discovered
+            # image models and the global config.
+            catalog = _build_catalog(
+                settings,
+                discovered=profile.discovered_models,
+                global_models=settings.image_models,
+                aitunnel_prices=aitunnel_prices,
+            )
+            return ImageModelList(items=catalog or [])
+        # Non-AITunnel profile: discovered image entries only; fall back to the
+        # global config when the profile has none.
+        catalog = _build_catalog(
+            settings,
+            discovered=profile.discovered_models,
+            global_models=[],
+        )
+        if catalog is not None:
+            return ImageModelList(items=catalog)
+
+    return ImageModelList(
+        items=_build_catalog(
+            settings,
+            discovered=None,
+            global_models=settings.image_models,
+            aitunnel_prices=aitunnel_prices,
+        )
+        or []
+    )

@@ -515,6 +515,199 @@ async def test_image_models_profile_of_another_user_returns_404(app, client, own
     assert response.status_code == 404
 
 
+async def _add_profile(
+    app,
+    user_id,
+    *,
+    name: str,
+    base_url: str | None,
+    discovered_models: list[dict],
+) -> str:
+    async with app.state.db.session_factory() as session:
+        profile = ProviderProfile(
+            user_id=user_id,
+            name=name,
+            kind="openai_compatible",
+            default_model="img-1",
+            models=["img-1"],
+            model_providers={},
+            prices={},
+            base_url=base_url,
+            discovered_models=discovered_models,
+        )
+        session.add(profile)
+        await session.commit()
+        return str(profile.id)
+
+
+async def test_image_models_aitunnel_enumerates_all_catalog_models(
+    app, client, owner, monkeypatch
+) -> None:
+    # The AITunnel catalog lists many image models that are NOT in the global
+    # config; all of them must show up in /image-models, not just the fallback
+    # gpt-image-1/dall-e-3 defaults.
+    app.state.settings.image_models = ["gpt-image-1"]
+    app.state.settings.ai_prices = {}
+
+    async def fake_fetch(**kwargs) -> dict[str, float]:
+        return {"img-a": 0.30, "img-b": 0.10, "img-c": 0.20}
+
+    monkeypatch.setattr("app.api.routes.image_models.fetch_aitunnel_image_prices", fake_fetch)
+    user_id = uuid.UUID(owner["user"]["id"])
+    profile_id = await _add_profile(
+        app,
+        user_id,
+        name="aitunnel-catalog",
+        base_url="https://api.aitunnel.ru/v1",
+        discovered_models=[],
+    )
+    response = await client.get(
+        "/api/v1/image-models",
+        params={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    # Priced sorted asc: img-b(0.10), img-c(0.20), img-a(0.30); gpt-image-1
+    # unpriced sorts last.
+    assert [item["id"] for item in items] == ["img-b", "img-c", "img-a", "gpt-image-1"]
+    assert {item["id"]: item["price_rub"] for item in items} == {
+        "img-b": 0.10,
+        "img-c": 0.20,
+        "img-a": 0.30,
+        "gpt-image-1": None,
+    }
+
+
+async def test_image_models_aitunnel_profile_empty_discovery_uses_catalog(
+    app, client, owner, monkeypatch
+) -> None:
+    # An AITunnel profile created before discovery has no discovered image
+    # models; /image-models must still show real per-image prices from the
+    # AITunnel public catalog instead of null (BUG: no price for image models).
+    app.state.settings.image_models = ["img-1", "img-2"]
+    app.state.settings.ai_prices = {}
+    captured: dict = {}
+
+    async def fake_fetch(**kwargs) -> dict[str, float]:
+        captured["called"] = True
+        return {"img-1": 0.05, "img-2": 0.10}
+
+    monkeypatch.setattr("app.api.routes.image_models.fetch_aitunnel_image_prices", fake_fetch)
+    user_id = uuid.UUID(owner["user"]["id"])
+    profile_id = await _add_profile(
+        app,
+        user_id,
+        name="aitunnel-early",
+        base_url="https://api.aitunnel.ru/v1",
+        discovered_models=[],
+    )
+    response = await client.get(
+        "/api/v1/image-models",
+        params={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    assert captured.get("called") is True
+    items = response.json()["items"]
+    assert [item["id"] for item in items] == ["img-1", "img-2"]
+    assert items[0]["price_rub"] == 0.05
+    assert items[1]["price_rub"] == 0.10
+
+
+async def test_image_models_aitunnel_profile_discovered_price_wins(
+    app, client, owner, monkeypatch
+) -> None:
+    # Even for AITunnel, an explicit discovered price_from beats the catalog.
+    app.state.settings.image_models = ["img-1"]
+    app.state.settings.ai_prices = {}
+
+    async def fake_fetch(**kwargs) -> dict[str, float]:
+        return {"img-1": 0.99}
+
+    monkeypatch.setattr("app.api.routes.image_models.fetch_aitunnel_image_prices", fake_fetch)
+    user_id = uuid.UUID(owner["user"]["id"])
+    profile_id = await _add_profile(
+        app,
+        user_id,
+        name="aitunnel-discovered",
+        base_url="https://api.aitunnel.ru/v1",
+        discovered_models=[
+            {"id": "img-1", "category": "images", "price_from": 0.03, "price_to": 0.03}
+        ],
+    )
+    response = await client.get(
+        "/api/v1/image-models",
+        params={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert items[0]["price_rub"] == 0.03
+
+
+async def test_image_models_non_aitunnel_profile_skips_catalog(
+    app, client, owner, monkeypatch
+) -> None:
+    # A non-AITunnel profile must not trigger the public catalog fetch and its
+    # unpriced models report null.
+    app.state.settings.image_models = ["img-1"]
+    app.state.settings.ai_prices = {}
+    captured: dict = {}
+
+    async def fake_fetch(**kwargs) -> dict[str, float]:
+        captured["called"] = True
+        return {"img-1": 0.05}
+
+    monkeypatch.setattr("app.api.routes.image_models.fetch_aitunnel_image_prices", fake_fetch)
+    user_id = uuid.UUID(owner["user"]["id"])
+    profile_id = await _add_profile(
+        app,
+        user_id,
+        name="other-provider",
+        base_url="https://api.other.example/v1",
+        discovered_models=[],
+    )
+    response = await client.get(
+        "/api/v1/image-models",
+        params={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    assert captured.get("called") is None
+    items = response.json()["items"]
+    assert items[0]["price_rub"] is None
+
+
+async def test_image_models_aitunnel_catalog_failure_degrades_to_null(
+    app, client, owner, monkeypatch
+) -> None:
+    # A catalog fetch failure drops to {} which degrades to null, never 500.
+    app.state.settings.image_models = ["img-1"]
+    app.state.settings.ai_prices = {}
+
+    async def fake_fetch(**kwargs) -> dict[str, float]:
+        return {}
+
+    monkeypatch.setattr("app.api.routes.image_models.fetch_aitunnel_image_prices", fake_fetch)
+    user_id = uuid.UUID(owner["user"]["id"])
+    profile_id = await _add_profile(
+        app,
+        user_id,
+        name="aitunnel-failing",
+        base_url="https://api.aitunnel.ru/v1",
+        discovered_models=[],
+    )
+    response = await client.get(
+        "/api/v1/image-models",
+        params={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert items[0]["price_rub"] is None
+
+
 # --- PATCH conversation image_model -------------------------------------------
 
 

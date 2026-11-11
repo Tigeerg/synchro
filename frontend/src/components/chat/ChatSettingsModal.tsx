@@ -24,7 +24,14 @@ import {
   type VoiceSettings,
 } from '../../lib/voiceSettings'
 import { Button } from '../ui/Button'
-import { ArchiveIcon, BookIcon, PencilIcon, PinIcon, SpeakerIcon } from '../ui/Icons'
+import {
+  ArchiveIcon,
+  BookIcon,
+  ChevronDownIcon,
+  PencilIcon,
+  PinIcon,
+  SpeakerIcon,
+} from '../ui/Icons'
 import { Modal } from '../ui/Modal'
 import { AutoscrollToggle } from './AutoscrollToggle'
 import { ChatProviderSelect } from './ChatProviderSelect'
@@ -291,36 +298,39 @@ export function ChatSettingsModal({
         {!flowMode && !conversation.project_id ? (
           <SettingsSection title={t('chat.presetLabel')}>
             <div className="space-y-3">
-              <div className="space-y-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <label
                   htmlFor="chat-preset-select"
-                  className="block text-sm font-medium text-content"
+                  className="shrink-0 text-[11px] uppercase tracking-wide text-content-muted"
                 >
                   {t('chat.presetLabel')}
                 </label>
-                <select
-                  id="chat-preset-select"
-                  value={conversation.preset_key ?? ''}
-                  onChange={(event) => handlePresetChange(event.target.value)}
-                  className={cn(controlClassName, 'h-11 py-0')}
-                  disabled={streaming}
-                >
-                  <option value="">{t('chat.presetNone')}</option>
-                  {presets.map((item) => (
-                    <option key={item.key} value={item.key}>
-                      {item.name}
-                    </option>
-                  ))}
-                  {userPresets.length > 0 ? (
-                    <optgroup label={t('chat.userPresetsGroup')}>
-                      {userPresets.map((item) => (
-                        <option key={item.id} value={userPresetKey(item.id)}>
-                          {item.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                </select>
+                <div className="relative min-w-0">
+                  <select
+                    id="chat-preset-select"
+                    value={conversation.preset_key ?? ''}
+                    onChange={(event) => handlePresetChange(event.target.value)}
+                    className="h-8 w-full min-w-0 appearance-none rounded-lg border border-line bg-surface-muted py-0 pl-2.5 pr-7 text-xs text-content transition-colors hover:border-line focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
+                    disabled={streaming}
+                  >
+                    <option value="">{t('chat.presetNone')}</option>
+                    {presets.map((item) => (
+                      <option key={item.key} value={item.key}>
+                        {item.name}
+                      </option>
+                    ))}
+                    {userPresets.length > 0 ? (
+                      <optgroup label={t('chat.userPresetsGroup')}>
+                        {userPresets.map((item) => (
+                          <option key={item.id} value={userPresetKey(item.id)}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
+                  </select>
+                  <ChevronDownIcon className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-content-muted" />
+                </div>
                 {onManagePresets ? (
                   <Button variant="secondary" size="sm" onClick={onManagePresets}>
                     <PencilIcon className="h-4 w-4" />
