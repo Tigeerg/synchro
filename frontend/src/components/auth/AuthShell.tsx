@@ -58,7 +58,7 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
           <Logo />
         </div>
         <div className="mx-auto w-full max-w-[420px] animate-fade-up">
-          <div className="rounded-3xl border border-line bg-surface/70 p-6 shadow-panel backdrop-blur-xl sm:p-8">
+          <div className="rounded-3xl border border-line bg-surface/90 p-6 shadow-panel sm:bg-surface/70 sm:backdrop-blur-xl sm:p-8">
             <h2 className="text-2xl font-semibold tracking-tight text-content">{title}</h2>
             <p className="mt-2 text-sm leading-6 text-content-muted">{subtitle}</p>
             <div className="mt-6">{children}</div>

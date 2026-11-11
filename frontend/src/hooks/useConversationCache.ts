@@ -5,7 +5,9 @@ import {
   cachePut,
   cacheRemove,
   conversationCacheKey,
+  conversationCacheLimit,
   createConversationCache,
+  isMobileDevice,
   type ConversationCache,
   type ConversationCacheEntry,
 } from '../lib/conversationCache'
@@ -30,6 +32,10 @@ export interface ConversationCacheApi {
  */
 export function useConversationCache(userId: string | null): ConversationCacheApi {
   const cacheRef = useRef<ConversationCache>(createConversationCache())
+
+  // Keep the cap small on phones so a handful of open chats do not each pin a
+  // full message array in RAM (BUG-006). Stable for the component's lifetime.
+  const cacheLimit = useMemo(() => conversationCacheLimit(isMobileDevice()), [])
 
   // Scope the cache to the current user; login, logout and account switching
   // must never reuse another account's cached conversations.
@@ -57,9 +63,9 @@ export function useConversationCache(userId: string | null): ConversationCacheAp
         conversation,
         messages: existing?.messages ?? [],
         hasMore: existing?.hasMore ?? false,
-      })
+      }, cacheLimit)
     },
-    [keyFor],
+    [cacheLimit, keyFor],
   )
 
   const putMessages = useCallback(
@@ -70,9 +76,9 @@ export function useConversationCache(userId: string | null): ConversationCacheAp
         conversation: existing?.conversation ?? null,
         messages,
         hasMore,
-      })
+      }, cacheLimit)
     },
-    [keyFor],
+    [cacheLimit, keyFor],
   )
 
   const remove = useCallback(

@@ -60,7 +60,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.70.0"
+    version: str = "0.71.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -142,6 +142,18 @@ class Settings(BaseSettings):
     memory_summarize_after: int = 8
     memory_auto_summary: bool = True
     max_message_chars: int = 100_000
+
+    # Periodic safe cleanup of Flow chat memory (BUG-005, variant A). A background
+    # task started in the FastAPI lifespan walks every FLOW chat and calls the
+    # existing compress_flow_if_needed, so raw messages beyond the window are
+    # pruned even when the user stops writing. Disabling it, or a provider that
+    # fails mid-pass, never destroys history (that rule lives in
+    # compress_flow_if_needed itself).
+    flow_cleanup_enabled: bool = True
+    # Seconds between cleanup passes (once per day by default).
+    flow_cleanup_interval_seconds: int = 86400
+    # Startup back-off so a fresh process does not hammer the DB/providers.
+    flow_cleanup_initial_delay_seconds: int = 300
 
     # Context compaction (Step 2.7.4, OpenCode-style). When a standard chat's
     # estimated context fills the model window, older messages are folded into a

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import uuid
@@ -321,6 +322,76 @@ async def compress_flow_if_needed(
         )
         await session.commit()
         return created
+
+
+async def list_flow_conversation_ids(database: Database) -> list[uuid.UUID]:
+    """Return the id of every FLOW chat across all users.
+
+    Used by the periodic memory cleanup. FLOW is one per user, but we count them
+    generically so the loop is robust whatever the DB guarantees.
+    """
+    async with database.session_factory() as session:
+        rows = await session.scalars(
+            select(Conversation.id).where(Conversation.mode == CONVERSATION_MODE_FLOW)
+        )
+        return list(rows)
+
+
+async def run_flow_cleanup_once(database: Database, settings: Settings) -> int:
+    """Run a single safe cleanup pass over all FLOW chats (BUG-005, variant A).
+
+    Enumerates the FLOW conversations of every user and calls the existing
+    ``compress_flow_if_needed`` for each, so chats that accumulated more raw
+    messages than the window are squeezed into notes and pruned even when the
+    owner has stopped writing.
+
+    Safety is inherited from ``compress_flow_if_needed``: a provider failure, a
+    truncated or empty summary never deletes history. On top of that, a failure
+    in one conversation is logged and skipped so it neither stops the pass nor
+    crashes the caller. Returns the number of chats that produced new notes.
+    """
+    try:
+        conversation_ids = await list_flow_conversation_ids(database)
+    except Exception:
+        logger.exception("flow cleanup: failed to list flow chats")
+        return 0
+
+    cleaned = 0
+    for conversation_id in conversation_ids:
+        try:
+            created = await compress_flow_if_needed(database, settings, conversation_id)
+        except Exception:
+            logger.exception("flow cleanup failed for conversation %s", conversation_id)
+            continue
+        if created > 0:
+            cleaned += 1
+    if conversation_ids:
+        logger.info(
+            "flow cleanup pass finished", extra={"chats": len(conversation_ids), "cleaned": cleaned}
+        )
+    return cleaned
+
+
+async def run_flow_cleanup_loop(database: Database, settings: Settings) -> None:
+    """Background loop that periodically runs the safe Flow cleanup.
+
+    Designed to run as a cancellable ``asyncio`` task from the FastAPI lifespan.
+    Guards on ``flow_cleanup_enabled``, sleeps through ``asyncio.sleep`` so
+    shutdown can interrupt it promptly, and never raises out of the loop on a
+    bad pass.
+    """
+    if not settings.flow_cleanup_enabled:
+        return
+    if settings.flow_cleanup_initial_delay_seconds > 0:
+        await asyncio.sleep(settings.flow_cleanup_initial_delay_seconds)
+    while settings.flow_cleanup_enabled:
+        try:
+            await run_flow_cleanup_once(database, settings)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("flow cleanup loop iteration failed")
+        await asyncio.sleep(settings.flow_cleanup_interval_seconds)
 
 
 def _build_notes_prompt(notes: list[FlowNote], messages: list[Message]) -> str:

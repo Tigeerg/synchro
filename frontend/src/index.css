@@ -132,6 +132,14 @@
       scroll-behavior: auto !important;
       transition-duration: 0.01ms !important;
     }
+
+    /* Decorative continuous motion is disabled outright (design-system §5), not
+       merely slowed: the blinking caret, typing dots and pulsing indicators. */
+    .animate-caret,
+    .animate-typing-dot,
+    .animate-pulse {
+      animation: none !important;
+    }
   }
 }
 
@@ -150,6 +158,22 @@
 
   .no-scrollbar::-webkit-scrollbar {
     display: none;
+  }
+
+  /* Offscreen message rows are not rendered or laid out; `auto <length>` makes
+     the browser remember each row's last rendered height so the existing
+     scroll-restore logic still measures accurate offsets (BUG-006). */
+  .message-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 120px;
+  }
+
+  /* While a reply streams, freeze the decorative caret/typing animations so the
+     mobile GPU is not repainting them on every flush. One-shot fades still run
+     exactly once and are not paused. */
+  .streaming-active .animate-caret,
+  .streaming-active .animate-typing-dot {
+    animation: none;
   }
 
   .text-balance {

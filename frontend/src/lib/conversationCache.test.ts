@@ -5,8 +5,11 @@ import {
   cachePut,
   cacheRemove,
   conversationCacheKey,
+  conversationCacheLimit,
   createConversationCache,
+  isMobileDevice,
   MAX_CONVERSATION_CACHE,
+  MOBILE_CONVERSATION_CACHE_LIMIT,
   type ConversationCacheEntry,
 } from './conversationCache'
 import type { Conversation, Message } from '../api/types'
@@ -121,6 +124,35 @@ describe('LRU eviction', () => {
     expect(cache.get('chat-0')).toBeDefined()
     expect(cache.get('chat-1')).toBeUndefined()
     expect(cache.get('new')).toBeDefined()
+  })
+})
+
+describe('device-based cache limit', () => {
+  it('returns the desktop cap off a phone', () => {
+    expect(conversationCacheLimit(false)).toBe(MAX_CONVERSATION_CACHE)
+  })
+
+  it('returns the smaller cap on a coarse-pointer small screen', () => {
+    expect(conversationCacheLimit(true)).toBe(MOBILE_CONVERSATION_CACHE_LIMIT)
+    expect(MOBILE_CONVERSATION_CACHE_LIMIT).toBeLessThan(MAX_CONVERSATION_CACHE)
+  })
+
+  it('detects a coarse-pointer small screen via matchMedia', () => {
+    expect(isMobileDevice({ matchMedia: () => ({ matches: true }) })).toBe(true)
+    expect(isMobileDevice({ matchMedia: () => ({ matches: false }) })).toBe(false)
+    expect(isMobileDevice({})).toBe(false)
+  })
+
+  it('evicts to the provided mobile cap', () => {
+    const cache = createConversationCache()
+    for (let index = 0; index < MAX_CONVERSATION_CACHE; index += 1) {
+      cachePut(cache, `chat-${index}`, entry(`chat-${index}`), MOBILE_CONVERSATION_CACHE_LIMIT)
+    }
+    expect(cache.size).toBe(MOBILE_CONVERSATION_CACHE_LIMIT)
+    expect(cache.get('chat-0')).toBeUndefined()
+    // The most recently inserted chats (9, 10, 11) survive the LRU crop.
+    expect(cache.get(`chat-${MAX_CONVERSATION_CACHE - 1}`)).toBeDefined()
+    expect(cache.get(`chat-${MAX_CONVERSATION_CACHE - 2}`)).toBeDefined()
   })
 })
 

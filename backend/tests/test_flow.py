@@ -31,6 +31,7 @@ from app.services.flow import (
     _exchange_for_message,
     compress_flow_if_needed,
     promote_flow,
+    run_flow_cleanup_once,
 )
 from app.services.memory import build_context
 from tests.conftest import register_second_user
@@ -341,6 +342,78 @@ async def test_truncated_compression_keeps_messages_and_notes(
         f"/api/v1/conversations/{flow['id']}/flow-notes", headers=owner["headers"]
     )
     assert notes.json()["items"] == []
+
+
+async def test_flow_cleanup_once_compresses_flow_chats(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    flow = await get_flow(client, owner["headers"])
+    conversation_id = uuid.UUID(flow["id"])
+    await seed_messages(app, conversation_id, 20)
+
+    cleaned = await run_flow_cleanup_once(app.state.db, app.state.settings)
+    assert cleaned == 1
+
+    contents = await message_contents(client, owner["headers"], flow["id"])
+    assert len(contents) == FLOW_KEEP_MESSAGES
+    assert not any(item.startswith("message 1:") for item in contents)
+
+    notes = await client.get(
+        f"/api/v1/conversations/{flow['id']}/flow-notes", headers=owner["headers"]
+    )
+    assert notes.status_code == 200
+    assert len(notes.json()["items"]) == 3
+
+
+async def test_flow_cleanup_once_leaves_flow_within_window_intact(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    flow = await get_flow(client, owner["headers"])
+    conversation_id = uuid.UUID(flow["id"])
+    await seed_messages(app, conversation_id, 4)
+
+    cleaned = await run_flow_cleanup_once(app.state.db, app.state.settings)
+    assert cleaned == 0
+    assert len(await message_contents(client, owner["headers"], flow["id"])) == 4
+
+    notes = await client.get(
+        f"/api/v1/conversations/{flow['id']}/flow-notes", headers=owner["headers"]
+    )
+    assert notes.json()["items"] == []
+
+
+async def test_flow_cleanup_once_failure_keeps_history_and_continues(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch
+) -> None:
+    import app.services.flow as flow_module
+
+    flow = await get_flow(client, owner["headers"])
+    failing_id = uuid.UUID(flow["id"])
+    await seed_messages(app, failing_id, 30)
+
+    other = await register_second_user(client)
+    other_flow = await get_flow(client, other["headers"])
+    other_id = uuid.UUID(other_flow["id"])
+    await seed_messages(app, other_id, 30)
+
+    original = flow_module.compress_flow_if_needed
+
+    async def flaky(database, settings, conversation_id, provider=None):
+        if conversation_id == failing_id:
+            raise ProviderError("provider is down")
+        return await original(database, settings, conversation_id, provider)
+
+    monkeypatch.setattr(flow_module, "compress_flow_if_needed", flaky)
+
+    # A failing chat must neither raise out of the pass nor lose history, and it
+    # must not stop the other chats from being cleaned.
+    cleaned = await run_flow_cleanup_once(app.state.db, app.state.settings)
+    assert cleaned == 1
+    assert len(await message_contents(client, owner["headers"], flow["id"])) == 30
+    assert (
+        len(await message_contents(client, other["headers"], other_flow["id"]))
+        == FLOW_KEEP_MESSAGES
+    )
 
 
 async def test_flow_notes_appear_in_context_instead_of_raw_history(

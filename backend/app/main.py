@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -18,6 +19,7 @@ from app.core.logging import configure_logging, request_id_context
 from app.core.rate_limit import InMemoryRateLimiter
 from app.services.ai.factory import create_provider
 from app.services.errors import QuotaExceededError, RateLimitError, ServiceError
+from app.services.flow import run_flow_cleanup_loop
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -36,7 +38,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         presets = load_presets()
         agents = load_agents()
         logger.info("catalog_loaded", extra={"presets": len(presets), "agents": len(agents)})
+
+        # Periodic safe cleanup of Flow chat memory (BUG-005, variant A). Started
+        # only when enabled; cancelled on shutdown so the loop never outlives the
+        # app or the DB engine.
+        flow_cleanup_task: asyncio.Task | None = None
+        if app_settings.flow_cleanup_enabled:
+            flow_cleanup_task = asyncio.create_task(
+                run_flow_cleanup_loop(database, app_settings),
+                name="flow_cleanup",
+            )
+            logger.info(
+                "flow_cleanup_started",
+                extra={
+                    "interval_seconds": app_settings.flow_cleanup_interval_seconds,
+                    "initial_delay_seconds": app_settings.flow_cleanup_initial_delay_seconds,
+                },
+            )
         yield
+        if flow_cleanup_task is not None:
+            flow_cleanup_task.cancel()
+            try:
+                await flow_cleanup_task
+            except asyncio.CancelledError:
+                pass
         await database.dispose()
 
     app = FastAPI(

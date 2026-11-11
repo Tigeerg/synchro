@@ -53,7 +53,7 @@ export function FlowHeader({
       : t('flow.voice.enable')
 
   return (
-    <header className="shrink-0 border-b border-line bg-surface/55 backdrop-blur-xl">
+    <header className="shrink-0 border-b border-line bg-surface/95 lg:bg-surface/55 lg:backdrop-blur-xl">
       <div className="flex items-center gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-4">
         <Button
           variant="ghost"

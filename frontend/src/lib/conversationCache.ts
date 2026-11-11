@@ -6,6 +6,8 @@ import type { Conversation, Message } from '../api/types'
  * blanking the panel. Entries are evicted oldest-first when the cap is reached.
  */
 export const MAX_CONVERSATION_CACHE = 12
+/** Cap for small-screen / coarse-pointer devices to limit RAM and GC pressure. */
+export const MOBILE_CONVERSATION_CACHE_LIMIT = 3
 
 export interface ConversationCacheEntry {
   conversation: Conversation | null
@@ -28,6 +30,30 @@ export function createConversationCache(): ConversationCache {
   return new Map()
 }
 
+interface MatchMediaLike {
+  matchMedia?: (query: string) => { matches: boolean }
+}
+
+/**
+ * Detect a phone: coarse pointer (touch) combined with a narrow viewport. We
+ * deliberately avoid "mobile" UA sniffing and only consult matchMedia, so the
+ * value is cheap and reflects the actual device class. Testable by passing a
+ * fake window-like object.
+ */
+export function isMobileDevice(
+  windowLike: MatchMediaLike | undefined = typeof window !== 'undefined' ? window : undefined,
+): boolean {
+  if (!windowLike || typeof windowLike.matchMedia !== 'function') {
+    return false
+  }
+  return windowLike.matchMedia('(pointer: coarse) and (max-width: 767px)').matches
+}
+
+/** Conversation cache cap for the current (or an injected) device class. */
+export function conversationCacheLimit(isMobile: boolean = isMobileDevice()): number {
+  return isMobile ? MOBILE_CONVERSATION_CACHE_LIMIT : MAX_CONVERSATION_CACHE
+}
+
 /**
  * Read an entry and refresh its recency so the LRU eviction drops the least
  * recently used chat, not merely the oldest inserted one.
@@ -46,10 +72,11 @@ export function cachePut(
   cache: ConversationCache,
   key: string,
   entry: ConversationCacheEntry,
+  limit: number = MAX_CONVERSATION_CACHE,
 ): ConversationCache {
   cache.delete(key)
   cache.set(key, entry)
-  evictOldest(cache)
+  evictOldest(cache, limit)
   return cache
 }
 
@@ -63,8 +90,8 @@ export function cacheClear(cache: ConversationCache): ConversationCache {
   return cache
 }
 
-function evictOldest(cache: ConversationCache): void {
-  if (cache.size <= MAX_CONVERSATION_CACHE) {
+function evictOldest(cache: ConversationCache, limit: number): void {
+  if (cache.size <= limit) {
     return
   }
   const oldest = cache.keys().next()

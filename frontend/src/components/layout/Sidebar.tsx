@@ -86,7 +86,7 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
       <aside
         aria-label={t('sidebar.label')}
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex-col border-r border-line bg-surface/95 backdrop-blur-xl',
+          'fixed inset-y-0 left-0 z-40 flex-col border-r border-line bg-surface/95 lg:bg-surface/55 lg:backdrop-blur-xl',
           'lg:static lg:z-auto lg:max-w-none lg:bg-surface/55',
           collapsed ? 'lg:w-14' : 'lg:w-[310px]',
           open ? 'flex' : 'hidden lg:flex',

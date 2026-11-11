@@ -4,6 +4,7 @@ import type { AttachmentRead, BranchRead, Message, StreamToolEvent } from '../..
 import { branchesByParentMap } from '../../lib/branches'
 import { attachmentsByMessage } from '../../lib/attachments'
 import { CHAT_SUGGESTION_KEYS } from '../../lib/constants'
+import { streamContentMode } from '../../lib/streaming'
 import { AlertIcon, ChevronLeftIcon, SparklesIcon } from '../ui/Icons'
 import { Spinner } from '../ui/Spinner'
 import { Button } from '../ui/Button'
@@ -190,7 +191,7 @@ export function MessageList({
             </div>
           )
           return (
-            <div key={message.id}>
+            <div key={message.id} className="message-row">
               <MessageBubble
                 message={message}
                 onPromote={onPromoteMessage}
@@ -223,7 +224,10 @@ export function MessageList({
         ) : null}
 
         {streaming || streamText || tool || tools.length > 0 || streamError || stopped ? (
-          <div className="flex animate-fade-up gap-3" aria-label={t('chat.assistantMessageAria')}>
+          <div
+            className={`flex animate-fade-up gap-3${streaming ? ' streaming-active' : ''}`}
+            aria-label={t('chat.assistantMessageAria')}
+          >
             <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-line bg-gradient-to-br from-accent/20 to-mint/10 text-accent-soft">
               <SparklesIcon className="h-4 w-4" />
             </div>
@@ -232,7 +236,13 @@ export function MessageList({
                 {tools.length > 0 ? <StepsProgress tools={tools} running={streaming} id="stream-progress" /> : null}
                 {streamText ? (
                   <div>
-                    <Markdown content={streamText} />
+                    {streamContentMode(streaming, streamText) === 'plain' ? (
+                      <p className="whitespace-pre-wrap break-words text-[0.955rem] leading-[1.75] text-content">
+                        {streamText}
+                      </p>
+                    ) : (
+                      <Markdown content={streamText} />
+                    )}
                     {streaming ? (
                       <span
                         className="ml-0.5 inline-block h-4 w-[2px] animate-caret bg-accent-soft align-text-bottom"
