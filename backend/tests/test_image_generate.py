@@ -708,6 +708,39 @@ async def test_image_models_aitunnel_catalog_failure_degrades_to_null(
     assert items[0]["price_rub"] is None
 
 
+async def test_image_models_without_param_uses_default_provider(
+    app, client, owner, monkeypatch
+) -> None:
+    # An older client that calls /image-models with no provider param must still
+    # get the account's default-provider image catalog (not just the 2 global
+    # defaults). Regression for "image models missing in the picker".
+    app.state.settings.image_models = ["gpt-image-1"]
+    app.state.settings.ai_prices = {}
+
+    async def fake_fetch(**kwargs) -> dict[str, float]:
+        return {"catalog-x": 0.4}
+
+    monkeypatch.setattr("app.api.routes.image_models.fetch_aitunnel_image_prices", fake_fetch)
+    user_id = uuid.UUID(owner["user"]["id"])
+    profile_id = await _add_profile(
+        app,
+        user_id,
+        name="default-ait",
+        base_url="https://api.aitunnel.ru/v1",
+        discovered_models=[],
+    )
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        user.default_provider_profile_id = uuid.UUID(profile_id)
+        await session.commit()
+
+    response = await client.get("/api/v1/image-models", headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    ids = [item["id"] for item in response.json()["items"]]
+    assert "catalog-x" in ids
+    assert "gpt-image-1" in ids
+
+
 # --- PATCH conversation image_model -------------------------------------------
 
 

@@ -171,6 +171,13 @@ async def list_image_models(
         profile = await find_profile(session, user.id, provider_profile_id)
         if profile is None:
             raise NotFoundError("provider profile not found")
+    elif user.default_provider_profile_id is not None:
+        # No explicit profile: fall back to the account's default provider so
+        # even an older client that calls ``/image-models`` without a param still
+        # gets that provider's full image catalog (not just the global defaults).
+        profile = await find_profile(session, user.id, user.default_provider_profile_id)
+
+    if profile is not None:
         aitunnel = _is_aitunnel((profile.base_url or "").strip())
     else:
         aitunnel = _is_aitunnel(settings.resolved_ai_base_url)
