@@ -5,10 +5,11 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings, context_window_for_model
+from app.core.config import Settings, resolve_context_window
 from app.models.chat import Conversation
 from app.services.chat import build_attachments_context, build_project_rules_context
 from app.services.memory import build_context
+from app.services.provider_resolution import resolve_conversation_profile
 
 # Fixed shape of the reported per-part breakdown (Step 2.6.8). "system" is the
 # conversation system prompt, "memory" is the Flow notes/style block or the
@@ -75,7 +76,7 @@ async def estimate_conversation_context(
     else:
         used_tokens = sum(parts.values())
 
-    limit_tokens = context_window_for_model(settings, conversation.model)
+    limit_tokens = await _resolved_limit(session, conversation, settings)
     percent = round(used_tokens / limit_tokens * 100, 1) if used_tokens else 0.0
     return ContextEstimate(
         model=conversation.model,
@@ -84,3 +85,21 @@ async def estimate_conversation_context(
         percent=percent,
         parts=parts,
     )
+
+
+async def _resolved_limit(
+    session: AsyncSession,
+    conversation: Conversation,
+    settings: Settings,
+) -> int:
+    """Profile-aware context limit for the conversation's effective model.
+
+    Prefers the conversation's provider profile (Step 2.6.8 §6.3): its exact
+    ``model_context_windows`` override the global defaults. Fallback to global
+    resolution when the profile cannot be resolved (never raises).
+    """
+    try:
+        profile = await resolve_conversation_profile(session, conversation)
+    except Exception:
+        profile = None
+    return resolve_context_window(settings, profile, conversation.model)

@@ -29,6 +29,11 @@ class ProviderProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     model_providers: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)
     default_model: Mapped[str] = mapped_column(String(120), nullable=False)
     prices: Mapped[dict[str, list[float]]] = mapped_column(JSON, nullable=False, default=dict)
+    # Per-model context-window sizes (tokens) overriding the global defaults
+    # (Step 2.6.8, §6.3). Keys are exact model ids that may appear in
+    # profile.models; resolve_context_window prefers them. Nullable so pre-
+    # migration rows read back cleanly; code treats None as {}.
+    model_context_windows: Mapped[dict[str, int]] = mapped_column(JSON, nullable=True, default=dict)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     __table_args__ = (UniqueConstraint("user_id", "name", name="uq_provider_profiles_user_name"),)

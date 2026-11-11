@@ -49,6 +49,7 @@ def _extract_model_items(payload: object) -> list[DiscoveredModel]:
     for item in raw_items:
         value: str | None = None
         provider: str | None = None
+        context_length: int | None = None
         if isinstance(item, str):
             value = item.strip()
         elif isinstance(item, dict):
@@ -62,13 +63,31 @@ def _extract_model_items(payload: object) -> list[DiscoveredModel]:
                 if isinstance(candidate, str) and candidate.strip():
                     provider = candidate.strip()[:64]
                     break
+            context_length = _positive_int(item.get("context_length") or item.get("context_window"))
         if not value or len(value) > 200 or value in seen:
             continue
         seen.add(value)
-        models.append(DiscoveredModel(id=value, provider=provider))
+        models.append(DiscoveredModel(id=value, provider=provider, context_length=context_length))
         if len(models) >= MAX_DISCOVERED_MODELS:
             break
     return sorted(models, key=lambda item: item.id.lower())
+
+
+def _positive_int(value: object) -> int | None:
+    """A positive integer from a provider field, else None (tolerant parsing)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, float):
+        return int(value) if value > 0 and value.is_integer() else None
+    if isinstance(value, str):
+        try:
+            parsed = int(value)
+        except ValueError:
+            return None
+        return parsed if parsed > 0 else None
+    return None
 
 
 def _extract_model_ids(payload: object) -> list[str]:
@@ -303,7 +322,37 @@ async def discover_models(
     else:
         _mark_plain_chat_models(items)
 
+    # Persist provider-advertised context lengths (Step 2.6.8 §6.3) into the
+    # owning profile so the estimator/compaction can use them later. Best-effort
+    # and safe: only positive ints for selectable chat models are written, and a
+    # failure to persist never fails the discovery response.
+    if profile is not None:
+        try:
+            _merge_discovered_windows(profile, items)
+            await session.commit()
+        except Exception:  # pragma: no cover - defensive, discovery must not break
+            logger.warning(
+                "could not persist discovered context windows into profile %s",
+                profile.id,
+                exc_info=True,
+            )
+            await session.rollback()
+
     return ModelDiscoveryResult(
         models=[item.id for item in items],
         items=items,
     )
+
+
+def _merge_discovered_windows(profile, items: list[DiscoveredModel]) -> None:
+    """Merge discovered context lengths into ``profile.model_context_windows``."""
+    discovered: dict[str, int] = {}
+    for model in items:
+        if not model.selectable or model.context_length is None:
+            continue
+        discovered[model.id] = model.context_length
+    if not discovered:
+        return
+    merged = dict(profile.model_context_windows or {})
+    merged.update(discovered)
+    profile.model_context_windows = merged

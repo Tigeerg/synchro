@@ -24,6 +24,7 @@ class ProviderProfileRead(BaseModel):
     model_providers: dict[str, str]
     default_model: str
     prices: PriceTable
+    model_context_windows: dict[str, int] = Field(default_factory=dict)
     enabled: bool
     created_at: datetime
     updated_at: datetime
@@ -38,6 +39,7 @@ class ProviderProfileCreate(BaseModel):
     model_providers: dict[str, str] = Field(default_factory=dict)
     default_model: str = Field(min_length=1, max_length=120)
     prices: PriceTable = Field(default_factory=dict)
+    model_context_windows: dict[str, int] = Field(default_factory=dict)
     enabled: bool = True
 
     @field_validator("name")
@@ -58,6 +60,7 @@ class ProviderProfileUpdate(BaseModel):
     model_providers: dict[str, str] | None = None
     default_model: str | None = Field(default=None, min_length=1, max_length=120)
     prices: PriceTable | None = None
+    model_context_windows: dict[str, int] | None = None
     enabled: bool | None = None
 
     @field_validator("name")
@@ -93,6 +96,7 @@ class DiscoveredModel(BaseModel):
     output_price: float | None = None
     price_from: float | None = None
     price_to: float | None = None
+    context_length: int | None = None
 
 
 class ModelDiscoveryResult(BaseModel):

@@ -306,3 +306,58 @@ async def test_update_missing_profile_is_404(client: httpx.AsyncClient, owner: d
         headers=owner["headers"],
     )
     assert response.status_code == 404
+
+
+async def test_model_context_windows_round_trip_and_filtering(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    enable_secrets(app)
+    created = await create_profile(
+        client,
+        owner["headers"],
+        model_context_windows={
+            "model-a": 200000,
+            "model-b": 1_000_000,
+            "model-c": -5,  # not in models -> ignored
+        },
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["model_context_windows"] == {"model-a": 200000, "model-b": 1_000_000}
+    profile_id = body["id"]
+
+    fetched = await client.get(f"/api/v1/provider-profiles/{profile_id}", headers=owner["headers"])
+    assert fetched.status_code == 200
+    assert fetched.json()["model_context_windows"] == {"model-a": 200000, "model-b": 1_000_000}
+
+    updated = await client.patch(
+        f"/api/v1/provider-profiles/{profile_id}",
+        json={"model_context_windows": {"model-a": 131072}},
+        headers=owner["headers"],
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["model_context_windows"] == {"model-a": 131072}
+
+    cleared = await client.patch(
+        f"/api/v1/provider-profiles/{profile_id}",
+        json={"model_context_windows": {}},
+        headers=owner["headers"],
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["model_context_windows"] == {}
+
+
+async def test_model_context_windows_validation(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    enable_secrets(app)
+    bad_zero = await create_profile(client, owner["headers"], model_context_windows={"model-a": 0})
+    assert bad_zero.status_code == 422, bad_zero.text
+    bad_negative = await create_profile(
+        client, owner["headers"], model_context_windows={"model-a": -1}
+    )
+    assert bad_negative.status_code == 422, bad_negative.text
+    bad_type = await create_profile(
+        client, owner["headers"], model_context_windows={"model-a": "many"}
+    )
+    assert bad_type.status_code == 422, bad_type.text

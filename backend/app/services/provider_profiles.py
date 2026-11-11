@@ -41,6 +41,7 @@ def profile_to_read(profile: ProviderProfile) -> ProviderProfileRead:
             model: (float(pair[0]), float(pair[1]))
             for model, pair in (profile.prices or {}).items()
         },
+        model_context_windows=dict(profile.model_context_windows or {}),
         enabled=profile.enabled,
         created_at=profile.created_at,
         updated_at=profile.updated_at,
@@ -87,6 +88,26 @@ def _clean_prices(prices: dict[str, tuple[float, float]]) -> dict[str, list[floa
         if input_price < 0 or output_price < 0:
             raise ValidationError("prices cannot be negative")
         cleaned[model] = [input_price, output_price]
+    return cleaned
+
+
+def _clean_context_windows(raw: dict[str, int] | None, models: list[str]) -> dict[str, int]:
+    """Keep only known-model window entries that are positive finite ints."""
+    allowed = set(models)
+    cleaned: dict[str, int] = {}
+    for raw_model, raw_size in (raw or {}).items():
+        model = str(raw_model).strip()
+        if model not in allowed:
+            continue
+        try:
+            size = int(raw_size)
+        except (TypeError, ValueError):
+            raise ValidationError(
+                "model_context_windows must map a known model to a positive token count"
+            ) from None
+        if size <= 0:
+            raise ValidationError("model_context_windows values must be positive")
+        cleaned[model] = size
     return cleaned
 
 
@@ -189,6 +210,7 @@ async def create_profile(
     model_providers = _clean_model_providers(payload.model_providers, models)
     default_model = _validate_default_model(payload.default_model, models)
     prices = _clean_prices(payload.prices)
+    context_windows = _clean_context_windows(payload.model_context_windows, models)
 
     api_key = (payload.api_key or "").strip()
     encrypted: str | None = None
@@ -217,6 +239,7 @@ async def create_profile(
         model_providers=model_providers,
         default_model=default_model,
         prices=prices,
+        model_context_windows=context_windows,
         enabled=payload.enabled,
     )
     session.add(profile)
@@ -282,6 +305,11 @@ async def update_profile(
     else:
         prices = dict(profile.prices or {})
 
+    if "model_context_windows" in data:
+        context_windows = _clean_context_windows(data["model_context_windows"] or {}, models)
+    else:
+        context_windows = dict(profile.model_context_windows or {})
+
     encrypted = profile.api_key_encrypted
     hint = profile.api_key_hint
     if "api_key" in data:
@@ -312,6 +340,7 @@ async def update_profile(
     profile.model_providers = model_providers
     profile.default_model = default_model
     profile.prices = prices
+    profile.model_context_windows = context_windows
     if data.get("enabled") is not None:
         profile.enabled = bool(data["enabled"])
     profile.updated_at = datetime.now(UTC)

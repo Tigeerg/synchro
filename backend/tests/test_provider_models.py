@@ -522,6 +522,45 @@ async def test_discovery_reports_undecryptable_saved_key(app, client, owner) -> 
         )
 
 
+async def test_discovery_parses_context_length(app, owner) -> None:
+    transport = json_transport(
+        {
+            "object": "list",
+            "data": [
+                {"id": "model-a", "context_length": 1_000_000},
+                {"id": "model-b", "context_length": 131072, "owned_by": "openai"},
+                {"id": "model-c", "context_window": 200000},
+                {"id": "model-bad", "context_length": "1M"},
+            ],
+        }
+    )
+
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.example.test/v1", api_key=API_KEY),
+        transport,
+    )
+    by_id = {item.id: item for item in result.items}
+    assert by_id["model-a"].context_length == 1_000_000
+    assert by_id["model-b"].context_length == 131072
+    assert by_id["model-c"].context_length == 200000
+    assert by_id["model-bad"].context_length is None
+
+
+async def test_discovery_disambiguates_missing_context_length(app, owner) -> None:
+    transport = json_transport(
+        {"data": [{"id": "plain-model"}]},
+    )
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.example.test/v1", api_key=API_KEY),
+        transport,
+    )
+    assert result.items[0].context_length is None
+
+
 async def test_discovery_route_requires_auth(client) -> None:
     response = await client.post(
         "/api/v1/provider-profiles/discover-models",

@@ -38,15 +38,20 @@ _DIRECT_AI_PROVIDERS = frozenset(DEFAULT_AI_BASE_URLS)
 _GEMINI_MODEL_PREFIXES = ("gemini-", "models/gemini-")
 _ANTHROPIC_MODEL_PREFIXES = ("claude-", "anthropic/", "anthropic.claude-")
 
-# Default context-window sizes (tokens) per model family (Step 2.6.8). Keys are
-# prefixes so provider-specific variants (e.g. "deepseek-v4-flash-0731") are
-# matched by the longest known prefix; unknown models fall back to
-# Settings.default_context_window. The task bar uses these to show "how full is
-# the context", so they are advisory, not exact provider limits.
+# Default context-window sizes (tokens) per model family (Step 2.6.8 / §6.3 of
+# context-management.md). Keys are prefixes so provider-specific variants (e.g.
+# "deepseek-v4-flash-0731") are matched by the longest known prefix; unknown
+# models fall back to Settings.default_context_window. The task bar uses these
+# to show "how full is the context", so they are advisory, not exact provider
+# limits — they reflect real product-scale model windows (DeepSeek V4 and
+# Gemini support ~1M tokens; Anthropic Claude ~200K; the gpt-oss/qwen3/mistral
+# families ~128K) so compaction and the indicator do not fire prematurely.
+# A provider profile's `model_context_windows` can override these per exact
+# model id (see resolve_context_window).
 DEFAULT_MODEL_CONTEXT_WINDOWS: dict[str, int] = {
-    "deepseek-": 131072,
-    "gemini-": 131072,
-    "claude-": 200000,
+    "deepseek-": 1_000_000,
+    "gemini-": 1_000_000,
+    "claude-": 200_000,
     "gpt-oss-": 131072,
     "qwen3-": 131072,
     "mistral-": 131072,
@@ -60,7 +65,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.71.1"
+    version: str = "0.72.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -121,7 +126,12 @@ class Settings(BaseSettings):
         default_factory=lambda: dict(DEFAULT_MODEL_CONTEXT_WINDOWS)
     )
     # Safe fallback context-window size for models not listed in
-    # model_context_windows.
+    # model_context_windows. Kept at a conservative 32768 on purpose: it must
+    # never exceed what an unknown provider model actually accepts, because the
+    # one-shot "too long" recovery (compaction + retry) is wasted spend. Known
+    # big-window families (deepseek/gemini ~1M, claude ~200K) carry their real
+    # sizes in model_context_windows, so the conservative default only applies
+    # to genuinely unknown model ids.
     default_context_window: int = 32768
     ai_request_timeout_seconds: float = 120.0
     ai_max_output_tokens: int = 8192
@@ -454,3 +464,23 @@ def context_window_for_model(settings: Settings, model: str) -> int:
         if model.startswith(prefix):
             return size
     return settings.default_context_window
+
+
+def resolve_context_window(settings: Settings, profile: object | None, model: str) -> int:
+    """Resolve a model's advisory context-window size, profile-aware.
+
+    Priority (Step 2.6.8 / context-management.md §6.3):
+    1. an exact model id in the provider profile's ``model_context_windows``;
+    2. an exact model id in the global ``model_context_windows``;
+    3. the longest known name prefix the model starts with;
+    4. the safe ``default_context_window`` fallback.
+
+    ``profile`` is the resolved provider profile (or ``None``). It is duck-typed
+    via ``model_context_windows`` so this core helper does not import ORM models
+    (avoiding a config -> models dependency cycle).
+    """
+    if profile is not None:
+        profile_windows = getattr(profile, "model_context_windows", None)
+        if profile_windows and model in profile_windows:
+            return profile_windows[model]
+    return context_window_for_model(settings, model)

@@ -144,7 +144,7 @@ async def test_known_model_uses_its_window(client: httpx.AsyncClient, owner: dic
     await _add_messages(app, cid, count=2)
     data = await _fetch(client, owner["headers"], conversation["id"])
     assert data["model"] == "deepseek-v4-flash"
-    assert data["limit_tokens"] == 131072
+    assert data["limit_tokens"] == 1_000_000
 
 
 async def test_prefix_variant_uses_family_window(
@@ -158,7 +158,58 @@ async def test_prefix_variant_uses_family_window(
         await session.commit()
     data = await _fetch(client, owner["headers"], conversation["id"])
     # No messages but the window still reflects the model family.
-    assert data["limit_tokens"] == 131072
+    assert data["limit_tokens"] == 1_000_000
+
+
+async def test_profile_context_windows_override_global_limit(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    """The conversation's provider profile can override the global window."""
+    from app.models.provider_profile import ProviderProfile
+
+    profile_id = uuid.uuid4()
+    async with app.state.db.session_factory() as session:
+        session.add(
+            ProviderProfile(
+                id=profile_id,
+                user_id=uuid.UUID(owner["user"]["id"]),
+                name="Big Window",
+                kind="openai_compatible",
+                base_url="https://api.example.test/v1",
+                models=["deepseek-v4-flash-0731"],
+                default_model="deepseek-v4-flash-0731",
+                model_context_windows={"deepseek-v4-flash-0731": 500_000},
+                enabled=True,
+            )
+        )
+        await session.commit()
+
+    conversation = await _create(client, owner["headers"])
+    cid = uuid.UUID(conversation["id"])
+    async with app.state.db.session_factory() as session:
+        conv = await session.get(Conversation, cid)
+        assert conv is not None
+        conv.provider_profile_id = profile_id
+        conv.model = "deepseek-v4-flash-0731"
+        await session.commit()
+    await _add_messages(app, cid, count=2)
+
+    data = await _fetch(client, owner["headers"], conversation["id"])
+    # Profile's exact entry beats the global deepseek- 1M family default.
+    assert data["limit_tokens"] == 500_000
+
+
+async def test_no_profile_uses_family_default(client: httpx.AsyncClient, owner: dict, app) -> None:
+    conversation = await _create(client, owner["headers"])
+    cid = uuid.UUID(conversation["id"])
+    async with app.state.db.session_factory() as session:
+        conv = await session.get(Conversation, cid)
+        assert conv is not None
+        conv.model = "gemini-3.8-flash"
+        await session.commit()
+    await _add_messages(app, cid, count=2)
+    data = await _fetch(client, owner["headers"], conversation["id"])
+    assert data["limit_tokens"] == 1_000_000
 
 
 async def test_flow_context_counts_notes_and_grows(
