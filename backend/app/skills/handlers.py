@@ -413,14 +413,14 @@ def _render_diagram_svg(
     # Notched arrowhead (not a plain triangle) with userSpaceOnUse geometry, and a
     # soft drop shadow for "lifted" cards (Synchro house style).
     out.append(
-        f'<defs>'
+        f"<defs>"
         f'<marker id="{marker_id}" markerWidth="8" markerHeight="8" '
         f'refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">'
         f'<path d="M0,0 L8,4 L0,8 L2,4 z" fill="{pal["arrow"]}"/></marker>'
         f'<filter id="cd-shadow" x="-20%" y="-20%" width="140%" height="140%">'
         f'<feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#a0b0c0" '
         f'flood-opacity="0.18"/></filter>'
-        f'</defs>'
+        f"</defs>"
     )
 
     # Groups: dashed container placed behind edges and blocks, labelled top-left.
@@ -831,6 +831,68 @@ async def doc_generate(context: SkillContext, arguments: dict[str, Any]) -> Skil
     )
 
 
+# --- image generation (generate_image, Idea 1.3) ------------------------------
+#
+# The assistant asks the chat's provider profile for an image via the OpenAI-
+# compatible /images/generations endpoint, then stores the resulting bytes as a
+# downloadable conversation attachment (the same sandboxed path as doc_generate).
+
+_IMG_ALLOWED_SIZES = {"256x256", "512x512", "1024x1024", "1024x1792", "1792x1024"}
+_IMG_MAX_PROMPT_CHARS = 4000
+
+
+async def generate_image(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Generate an image and expose it as a downloadable chat attachment."""
+    from app.services.ai.images import ImageGenerationError, generate_image_for_conversation
+
+    data = _as_object(arguments)
+    prompt = _string_arg(data, "prompt", required=True) or ""
+    if len(prompt) > _IMG_MAX_PROMPT_CHARS:
+        raise SkillError(f"prompt не длиннее {_IMG_MAX_PROMPT_CHARS} символов")
+    size = _string_arg(data, "size") or None
+    if size is not None and size not in _IMG_ALLOWED_SIZES:
+        raise SkillError(f"size должен быть одним из: {', '.join(sorted(_IMG_ALLOWED_SIZES))}")
+    model = _string_arg(data, "model") or None
+
+    settings = context.settings or get_settings()
+    try:
+        generated = await generate_image_for_conversation(
+            context.session,
+            settings,
+            context.conversation,
+            prompt=prompt,
+            size=size,
+            model=model,
+        )
+    except ImageGenerationError as exc:
+        raise SkillError(str(exc)) from exc
+
+    mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}.get(
+        generated.ext, generated.mime
+    )
+    filename = f"изображение_{generated.model or 'model'}.{generated.ext}"
+    filename = _safe_attachment_name(filename)
+
+    attachment = await _store_generated_attachment(context, generated.data, filename, mime)
+    return SkillResult(
+        summary=f"Создано изображение {filename}",
+        payload={
+            "attachment_id": str(attachment.id),
+            "filename": filename,
+            "model": generated.model,
+        },
+    )
+
+
+def _safe_attachment_name(filename: str) -> str:
+    """Collapse a generated filename to one safe path segment (no user input)."""
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    base = "".join(ch for ch in base if ord(ch) >= 32)
+    if not base or base in (".", ".."):
+        base = "изображение.png"
+    return base[:255]
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
@@ -846,6 +908,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "list_models": list_models,
     "create_diagram": create_diagram,
     "doc_generate": doc_generate,
+    "generate_image": generate_image,
 }
 
 

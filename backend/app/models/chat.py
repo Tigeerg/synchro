@@ -81,6 +81,9 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     style_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="New chat")
     model: Mapped[str] = mapped_column(String(120), nullable=False)
+    # Per-chat image-generation model (Idea 1.3). NULL means the chat inherits
+    # the platform default image model (settings.default_image_model).
+    image_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     system_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary_through_sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

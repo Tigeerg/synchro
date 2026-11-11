@@ -250,3 +250,28 @@
         description: "Имя файла (по умолчанию из title)"
     required: [format, title, content]
     additionalProperties: false
+
+- key: generate_image
+  name: "Сгенерировать изображение"
+  description: "Создать изображение по описанию (prompt) с помощью модели изображений провайдера. Изображение появляется вложением в чате и доступно для скачивания."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      prompt:
+        type: string
+        minLength: 1
+        maxLength: 4000
+        description: "Подробное описание желаемого изображения на английском (или языке провайдера)"
+      size:
+        type: string
+        enum: [256x256, 512x512, 1024x1024, 1024x1792, 1792x1024]
+        default: 1024x1024
+        description: "Размер изображения"
+      model:
+        type: string
+        minLength: 1
+        description: "Модель изображений (необязательно; по умолчанию модель изображений чата или глобальная)"
+    required: [prompt]
+    additionalProperties: false

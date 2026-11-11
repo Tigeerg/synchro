@@ -21,6 +21,7 @@ const conversation: Conversation = {
   project_name: null,
   provider_profile_id: null,
   style: null,
+  image_model: null,
   created_at: '',
   updated_at: '',
 }

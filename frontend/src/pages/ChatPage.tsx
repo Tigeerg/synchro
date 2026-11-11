@@ -34,6 +34,7 @@ import { useStopAndSend } from '../hooks/useStopAndSend'
 import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
 import { useSplitPane } from '../hooks/useSplitPane'
+import { useImageModels } from '../hooks/useImageModels'
 import { useLanguage } from '../i18n/LanguageProvider'
 import { findPreset } from '../lib/conversations'
 import { freeAttachments } from '../lib/attachments'
@@ -220,6 +221,7 @@ export function ChatPage(): JSX.Element {
   const [projectOpen, setProjectOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [managePresetsOpen, setManagePresetsOpen] = useState(false)
+  const imageModels = useImageModels(settingsOpen)
   const autoScrollUserId = user?.id ?? null
   const [autoScroll, setAutoScroll] = useState<boolean>(() => readAutoScroll(autoScrollUserId))
   const isFlow = conversation?.mode === 'flow'
@@ -1086,6 +1088,10 @@ export function ChatPage(): JSX.Element {
         conversation={conversation}
         models={chatModels}
         modelsLoading={chatProvider ? false : modelsLoading}
+        imageModels={imageModels.items}
+        imageModelsLoading={imageModels.loading}
+        imageModelsError={imageModels.error}
+        onReloadImageModels={imageModels.reload}
         providerProfiles={providerProfiles}
         preset={chatPreset ?? null}
         presets={presets}

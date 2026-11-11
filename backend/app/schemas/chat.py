@@ -72,6 +72,8 @@ class ConversationRead(BaseModel):
     style: Literal["brief", "normal", "detailed"] | None = None
     # Free-form behaviour/presentation prompt for Flow chats.
     style_prompt: str | None = None
+    # Model used for image generation in this chat (NULL = platform default).
+    image_model: str | None = None
 
 
 class ConversationCreate(BaseModel):
@@ -106,6 +108,8 @@ class ConversationUpdate(BaseModel):
     style: Literal["brief", "normal", "detailed"] | None = None
     # Free-form behaviour/presentation prompt for Flow chats (tone, manner).
     style_prompt: str | None = Field(default=None, max_length=2000)
+    # Per-chat image-generation model (must be in settings.image_models).
+    image_model: str | None = Field(default=None, max_length=120)
 
     @field_validator("title")
     @classmethod

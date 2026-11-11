@@ -65,7 +65,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.72.0"
+    version: str = "0.74.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -136,6 +136,20 @@ class Settings(BaseSettings):
     ai_request_timeout_seconds: float = 120.0
     ai_max_output_tokens: int = 8192
     default_model: str = "gemini-3.8-flash"
+    # Image generation (Idea 1.3): OpenAI-compatible POST /images/generations
+    # through the same provider profile as chat. `image_models` lists the model
+    # ids (per the catalog below) that we consider image-capable and offer in the
+    # chat settings selector, sorted by per-image price. `default_image_model`
+    # is used when a chat has not picked one explicitly; the chat's own
+    # `conversations.image_model` always wins when set.
+    #
+    # Price convention for image models: `ai_prices[model]` is normally a
+    # (input, output) tuple of RUB per 1M tokens, but for image-capable models
+    # the FIRST element is treated as the RUB price for ONE generated image
+    # (the second element is ignored). The /image-models endpoint surface this
+    # value as `price_rub`; a model with no entry reports null.
+    image_models: list[str] = Field(default_factory=lambda: ["gpt-image-1", "dall-e-3"])
+    default_image_model: str | None = None
     # Cheap but strong model used only to auto-name chats. It is preferred when
     # the conversation's provider supports it; otherwise the platform falls back
     # to a chain of cheap titling models and finally to the chat's own model.
@@ -338,6 +352,24 @@ class Settings(BaseSettings):
                 raise ValueError(
                     'SYNCHRO_AI_PRICES must be JSON like {"model": [input, output]}'
                 ) from exc
+        return value
+
+    @field_validator("image_models", mode="before")
+    @classmethod
+    def parse_image_models(cls, value: object) -> object:
+        """Accept a comma-separated env string or a JSON list of model ids."""
+        if value in (None, ""):
+            return []
+        if isinstance(value, str):
+            trimmed = value.strip()
+            if trimmed.startswith("["):
+                try:
+                    parsed = json.loads(trimmed)
+                    if isinstance(parsed, list):
+                        return [str(item).strip() for item in parsed if str(item).strip()]
+                except json.JSONDecodeError:
+                    pass
+            return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
     @field_validator("model_context_windows", mode="before")

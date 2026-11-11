@@ -1,0 +1,437 @@
+from __future__ import annotations
+
+import base64
+import json
+import uuid
+
+import httpx
+import pytest
+
+from app.models.chat import Conversation
+from app.models.user import User
+from app.services.ai.images import (
+    GeneratedImage,
+    ImageClient,
+    ImageGenerationError,
+    build_generation_payload,
+    generate_image_for_conversation,
+)
+from app.services.chat import _resolve_skills, _tool_specs
+from app.skills.handlers import (
+    HANDLERS,
+    SkillContext,
+    SkillError,
+    generate_image,
+    get_handler,
+)
+from app.skills.registry import load_skills
+
+_PNG = b"\x89PNG\r\n\x1a\nfake-image-bytes"
+_PNG_URL = "https://cdn.example.com/pics/out.png"
+
+
+def _transport(handler) -> httpx.MockTransport:
+    return httpx.MockTransport(handler)
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+# --- image client: request shape / auth / b64 / url / errors ------------------
+
+
+async def test_image_client_sends_correct_request_and_auth() -> None:
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["request"] = request
+        return httpx.Response(200, json={"data": [{"b64_json": _b64(_PNG)}]})
+
+    client = ImageClient(
+        api_key="secret-key",
+        base_url="https://api.example.com/v1",
+        timeout_seconds=30,
+        transport=_transport(handler),
+    )
+    result = await client.generate("gpt-image-1", "a red cat", "1024x1024")
+
+    assert result.data == _PNG
+    request = captured["request"]
+    assert str(request.url) == "https://api.example.com/v1/images/generations"
+    assert request.headers["Authorization"] == "Bearer secret-key"
+    assert request.headers["Content-Type"].startswith("application/json")
+    body = json.loads(request.content)
+    assert body == {
+        "model": "gpt-image-1",
+        "prompt": "a red cat",
+        "n": 1,
+        "response_format": "b64_json",
+        "size": "1024x1024",
+    }
+
+
+async def test_image_client_b64_json_without_size() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": [{"b64_json": _b64(_PNG)}]})
+
+    client = ImageClient(
+        api_key="",
+        base_url="https://api.example.com/v1",
+        timeout_seconds=30,
+        transport=_transport(handler),
+    )
+    result = await client.generate("gpt-image-1", "a cat")
+    assert result.data == _PNG
+    assert result.ext == "png"
+    assert result.mime == "image/png"
+
+
+async def test_image_client_handles_url_result_offline() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).startswith("https://cdn.example.com"):
+            return httpx.Response(200, content=_PNG)
+        return httpx.Response(200, json={"data": [{"url": _PNG_URL}]})
+
+    client = ImageClient(
+        api_key="k",
+        base_url="https://api.example.com/v1",
+        timeout_seconds=30,
+        transport=_transport(handler),
+    )
+    result = await client.generate("dall-e-3", "a cat")
+    assert result.data == _PNG
+    assert result.ext == "png"
+    assert result.mime == "image/png"
+
+
+async def test_image_client_network_error_is_clean() -> None:
+    async def boom(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom")
+
+    client = ImageClient(
+        api_key="k",
+        base_url="https://api.example.com/v1",
+        timeout_seconds=30,
+        transport=_transport(boom),
+    )
+    with pytest.raises(ImageGenerationError, match="недоступен"):
+        await client.generate("gpt-image-1", "cat")
+
+
+async def test_image_client_http_error_is_clean() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, text='{"error":"bad key"}')
+
+    client = ImageClient(
+        api_key="k",
+        base_url="https://api.example.com/v1",
+        timeout_seconds=30,
+        transport=_transport(handler),
+    )
+    with pytest.raises(ImageGenerationError, match="ошибку"):
+        await client.generate("gpt-image-1", "cat")
+
+
+async def test_image_client_empty_result_is_clean() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": []})
+
+    client = ImageClient(
+        api_key="k",
+        base_url="https://api.example.com/v1",
+        timeout_seconds=30,
+        transport=_transport(handler),
+    )
+    with pytest.raises(ImageGenerationError, match="не вернул изображение"):
+        await client.generate("gpt-image-1", "cat")
+
+
+def test_build_generation_payload_omits_size_when_none() -> None:
+    assert build_generation_payload("m", "p", None) == {
+        "model": "m",
+        "prompt": "p",
+        "n": 1,
+        "response_format": "b64_json",
+    }
+
+
+def test_image_model_price_uses_first_element() -> None:
+    from app.api.routes.image_models import image_model_price
+
+    class FakeSettings:
+        ai_prices = {"dall-e-3": (0.04, 0.0), "free": (0.0, 0.0)}
+
+    assert image_model_price(FakeSettings(), "dall-e-3") == 0.04  # type: ignore[arg-type]
+    assert image_model_price(FakeSettings(), "free") is None
+    assert image_model_price(FakeSettings(), "missing") is None
+
+
+# --- default model resolution --------------------------------------------------
+
+
+async def test_generate_image_for_conversation_uses_chat_image_model(
+    app, owner: dict, monkeypatch
+) -> None:
+    called: dict = {}
+
+    async def fake_generate(self, model, prompt, size=None, **kwargs):
+        called["model"] = model
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=model)
+
+    monkeypatch.setattr(ImageClient, "generate", fake_generate)
+    app.state.settings.ai_base_url = "https://api.test/v1"
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        conv = Conversation(
+            user_id=user.id,
+            title="Chat",
+            model="test-model",
+            image_model="gpt-image-1",
+        )
+        session.add(conv)
+        await session.commit()
+        await session.refresh(conv)
+        result = await generate_image_for_conversation(
+            session, app.state.settings, conv, prompt="cat"
+        )
+    assert called["model"] == "gpt-image-1"
+    assert result.data == _PNG
+
+
+async def test_generate_image_for_conversation_falls_back_to_default(
+    app, owner: dict, monkeypatch
+) -> None:
+    called: dict = {}
+
+    async def fake_generate(self, model, prompt, size=None, **kwargs):
+        called["model"] = model
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=model)
+
+    monkeypatch.setattr(ImageClient, "generate", fake_generate)
+    app.state.settings.default_image_model = "dall-e-3"
+    app.state.settings.ai_base_url = "https://api.test/v1"
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        conv = Conversation(user_id=user.id, title="Chat", model="test-model")
+        session.add(conv)
+        await session.commit()
+        await session.refresh(conv)
+        await generate_image_for_conversation(session, app.state.settings, conv, prompt="cat")
+    assert called["model"] == "dall-e-3"
+
+
+async def test_generate_image_for_conversation_requires_model(app) -> None:
+    app.state.settings.default_image_model = None
+
+    class _Conv:
+        image_model = None
+
+    with pytest.raises(ImageGenerationError, match="модель изображений не выбрана"):
+        await generate_image_for_conversation(
+            None,
+            app.state.settings,
+            _Conv(),
+            prompt="cat",  # type: ignore[arg-type]
+        )
+
+
+def _scratch_dir(app, tmp_path) -> str:
+    scratch = tmp_path / "workspace"
+    app.state.settings.workspace_dir = str(scratch)
+    return str(scratch)
+
+
+async def _conversation(app, owner: dict, *, image_model: str | None) -> SkillContext:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        conversation = Conversation(
+            user_id=user.id, title="Chat", model="test-model", image_model=image_model
+        )
+        session.add(conversation)
+        await session.commit()
+        await session.refresh(conversation)
+        return SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+
+
+# --- skill ---------------------------------------------------------------------
+
+
+async def test_generate_image_is_registered_and_always_available(app, owner: dict) -> None:
+    assert "generate_image" in HANDLERS
+    assert get_handler("generate_image") is generate_image
+    assert any(skill.key == "generate_image" for skill in load_skills())
+    context = await _conversation(app, owner, image_model=None)
+    skills = _resolve_skills(context.conversation)
+    assert any(skill.key == "generate_image" for skill in skills)
+    assert any(spec.name == "generate_image" for spec in _tool_specs(skills))
+
+
+async def test_generate_image_rejects_missing_prompt_and_bad_size(app, owner: dict) -> None:
+    context = await _conversation(app, owner, image_model="gpt-image-1")
+    with pytest.raises(SkillError, match="prompt"):
+        await generate_image(context, {})
+    with pytest.raises(SkillError, match="size"):
+        await generate_image(context, {"prompt": "cat", "size": "999x999"})
+
+
+async def test_generate_image_creates_downloadable_png(
+    app, owner: dict, client, tmp_path, monkeypatch
+) -> None:
+    _scratch_dir(app, tmp_path)
+    context = await _conversation(app, owner, image_model="gpt-image-1")
+
+    async def fake_generate(session, settings, conversation, *, prompt, size=None, model=None):
+        resolved = model or conversation.image_model or settings.default_image_model
+        assert resolved == "gpt-image-1"
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=resolved)
+
+    import app.services.ai.images as images_mod
+
+    monkeypatch.setattr(images_mod, "generate_image_for_conversation", fake_generate)
+
+    result = await generate_image(context, {"prompt": "a cat"})
+    payload = result.payload
+    assert payload is not None
+    assert payload["filename"].endswith(".png")
+    assert payload["model"] == "gpt-image-1"
+    conv_id = str(context.conversation.id)
+
+    response = await client.get(
+        f"/api/v1/conversations/{conv_id}/attachments/{payload['attachment_id']}/download",
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200
+    assert response.content == _PNG
+
+
+async def test_generate_image_attachment_is_conversation_scoped(
+    app, owner: dict, client, tmp_path, monkeypatch
+) -> None:
+    from tests.conftest import register_second_user
+
+    _scratch_dir(app, tmp_path)
+    context = await _conversation(app, owner, image_model="gpt-image-1")
+
+    async def fake_generate(session, settings, conversation, *, prompt, size=None, model=None):
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model="gpt-image-1")
+
+    import app.services.ai.images as images_mod
+
+    monkeypatch.setattr(images_mod, "generate_image_for_conversation", fake_generate)
+
+    result = await generate_image(context, {"prompt": "a cat"})
+    payload = result.payload
+    assert payload is not None
+    attachment_id = payload["attachment_id"]
+
+    other = await register_second_user(client)
+    async with app.state.db.session_factory() as session:
+        other_user = await session.get(User, uuid.UUID(other["user"]["id"]))
+        foreign = Conversation(user_id=other_user.id, title="Foreign", model="test-model")
+        session.add(foreign)
+        await session.commit()
+        await session.refresh(foreign)
+        foreign_id = str(foreign.id)
+
+    response = await client.get(
+        f"/api/v1/conversations/{foreign_id}/attachments/{attachment_id}/download",
+        headers=other["headers"],
+    )
+    assert response.status_code == 404
+
+
+# --- provider error surfaces as SkillError ------------------------------------
+
+
+async def test_generate_image_provider_error_becomes_skill_error(
+    app, owner: dict, monkeypatch
+) -> None:
+    context = await _conversation(app, owner, image_model="gpt-image-1")
+
+    async def fake_generate(session, settings, conversation, *, prompt, size=None, model=None):
+        raise ImageGenerationError("провайдер изображений недоступен")
+
+    import app.services.ai.images as images_mod
+
+    monkeypatch.setattr(images_mod, "generate_image_for_conversation", fake_generate)
+
+    with pytest.raises(SkillError, match="недоступен"):
+        await generate_image(context, {"prompt": "cat"})
+
+
+# --- /image-models endpoint ----------------------------------------------------
+
+
+async def _create_conversation_via_api(client, headers) -> dict:
+    response = await client.post(
+        "/api/v1/conversations",
+        json={"model": "test-model", "title": "Chat"},
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def test_image_models_endpoint_sorted_by_price(app, client) -> None:
+    app.state.settings.image_models = ["dall-e-3", "gpt-image-1", "unknown-model"]
+    app.state.settings.ai_prices = {
+        "gpt-image-1": (0.10, 0.0),
+        "dall-e-3": (0.04, 0.0),
+    }
+    response = await client.get("/api/v1/image-models")
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["id"] for item in items] == ["dall-e-3", "gpt-image-1", "unknown-model"]
+    assert items[0]["price_rub"] == 0.04
+    assert items[1]["price_rub"] == 0.10
+    assert items[2]["price_rub"] is None
+    assert items[0]["name"]  # prettified, non-empty
+
+
+async def test_image_models_endpoint_with_no_prices(app, client) -> None:
+    app.state.settings.image_models = ["a-model", "b-model"]
+    app.state.settings.ai_prices = {}
+    response = await client.get("/api/v1/image-models")
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["id"] for item in items] == ["a-model", "b-model"]
+    assert all(item["price_rub"] is None for item in items)
+
+
+# --- PATCH conversation image_model -------------------------------------------
+
+
+async def test_patch_conversation_persists_image_model(app, client, owner: dict) -> None:
+    app.state.settings.image_models = ["gpt-image-1", "dall-e-3"]
+    conv = await _create_conversation_via_api(client, owner["headers"])
+    conv_id = conv["id"]
+    assert conv["image_model"] is None
+
+    response = await client.patch(
+        f"/api/v1/conversations/{conv_id}",
+        json={"image_model": "gpt-image-1"},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["image_model"] == "gpt-image-1"
+
+    # Reads back on a fresh fetch.
+    fetched = await client.get(f"/api/v1/conversations/{conv_id}", headers=owner["headers"])
+    assert fetched.json()["image_model"] == "gpt-image-1"
+
+    # Unavailable model is rejected.
+    bad = await client.patch(
+        f"/api/v1/conversations/{conv_id}",
+        json={"image_model": "not-in-catalog"},
+        headers=owner["headers"],
+    )
+    assert bad.status_code == 409

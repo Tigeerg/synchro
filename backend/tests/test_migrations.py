@@ -470,6 +470,65 @@ def test_0019_adds_project_instructions_column(tmp_path, monkeypatch) -> None:
         get_settings.cache_clear()
 
 
+def test_0035_image_model_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "image_model.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    conversation_id = "c" * 32
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0034_ctx_windows")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (USER_ID, "image@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.execute(
+                "INSERT INTO conversations "
+                "(id, user_id, title, model, summary_through_sequence, pinned, archived) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (conversation_id, USER_ID, "Old chat", "test-model", 0, 0, 0),
+            )
+            connection.commit()
+
+        # Revision id must stay within Postgres' identifier limit (63 chars).
+        from alembic.script import ScriptDirectory
+
+        heads = ScriptDirectory(str(BACKEND_DIR / "alembic")).get_heads()
+        assert len(heads) == 1
+        assert len(heads[0]) <= 63
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(conversations)")}
+            value = connection.execute(
+                "SELECT image_model FROM conversations WHERE id = ?", (conversation_id,)
+            ).fetchone()[0]
+
+        assert "image_model" in columns
+        assert value is None
+
+        command.downgrade(config, "0034_ctx_windows")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(conversations)")}
+            remaining = connection.execute(
+                "SELECT id, title FROM conversations WHERE id = ?", (conversation_id,)
+            ).fetchone()
+
+        assert "image_model" not in columns
+        assert remaining == (conversation_id, "Old chat")
+    finally:
+        get_settings.cache_clear()
+
+
 def test_0033_user_presets_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
     database_path = tmp_path / "user_presets.db"
     monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")

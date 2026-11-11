@@ -81,6 +81,19 @@ export interface ModelList {
   models: Model[]
 }
 
+/** One image-capable model from the shared catalog (Step 2.2.2). */
+export interface ImageModel {
+  id: string
+  name: string
+  /** Price per single generated image in RUB, or null when the provider catalog has no price. */
+  price_rub: number | null
+}
+
+/** Response of `GET /image-models`: the shared image-model catalog. */
+export interface ImageModelList {
+  items: ImageModel[]
+}
+
 export interface ProviderProfile {
   id: string
   name: string
@@ -357,6 +370,7 @@ export interface Conversation {
   provider_profile_id: string | null
   style: ConversationStyle | null
   style_prompt?: string | null
+  image_model: string | null
   created_at: string
   updated_at: string
 }
@@ -407,6 +421,8 @@ export interface UpdateConversationRequest {
   style?: ConversationStyle | null
   /** Free-form behaviour/presentation prompt (Flow). */
   style_prompt?: string | null
+  /** Model used to generate images; null means the server default. */
+  image_model?: string | null
 }
 
 export interface Message {

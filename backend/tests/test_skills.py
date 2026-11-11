@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 14
-    assert len({skill.key for skill in skills}) == 14
+    assert len(skills) == 15
+    assert len({skill.key for skill in skills}) == 15
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -78,6 +78,7 @@ def test_catalog_loads_valid_skills() -> None:
         "list_models",
         "create_diagram",
         "doc_generate",
+        "generate_image",
     }
     for skill in skills:
         assert skill.danger == "safe"
@@ -109,7 +110,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "14"
+    assert result.stdout.strip() == "15"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -172,6 +173,7 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "list_models",
         "create_diagram",
         "doc_generate",
+        "generate_image",
     }
     assert all(item["danger"] == "safe" for item in items)
     assert all(item["input_schema"]["type"] == "object" for item in items)

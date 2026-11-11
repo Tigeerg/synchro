@@ -32,6 +32,7 @@ function makeConversation(id: string): Conversation {
     project_name: null,
     provider_profile_id: null,
     style: null,
+    image_model: null,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
   }

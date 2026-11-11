@@ -614,6 +614,7 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "list_presets",
     "list_models",
     "doc_generate",
+    "generate_image",
 )
 
 

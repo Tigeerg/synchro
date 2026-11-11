@@ -1,0 +1,260 @@
+from __future__ import annotations
+
+import base64
+import binascii
+import logging
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from app.core.config import Settings
+from app.models.chat import Conversation
+from app.services.ai.http_errors import provider_http_error
+from app.services.provider_resolution import _decrypted_api_key, resolve_conversation_profile
+
+logger = logging.getLogger(__name__)
+
+# Generated images are capped well below the workspace per-file limit so a single
+# tool call can never corner a project quota with an oversized image.
+DEFAULT_IMAGE_MAX_BYTES = 20 * 1024 * 1024  # 20 MB
+
+
+class ImageGenerationError(Exception):
+    """An image request could not be produced; the message is safe to show."""
+
+
+@dataclass(frozen=True)
+class GeneratedImage:
+    data: bytes
+    mime: str
+    ext: str
+    model: str
+
+
+def generation_endpoint(base_url: str) -> str:
+    """OpenAI-compatible images endpoint under a provider's base URL."""
+    return f"{base_url.rstrip('/')}/images/generations"
+
+
+def build_generation_payload(model: str, prompt: str, size: str | None) -> dict[str, Any]:
+    """Body sent to POST {base_url}/images/generations (contract §API генерации)."""
+    payload: dict[str, Any] = {
+        "model": model,
+        "prompt": prompt,
+        "n": 1,
+        "response_format": "b64_json",
+    }
+    if size:
+        payload["size"] = size
+    return payload
+
+
+def _decode_b64_json(raw: object) -> bytes:
+    if not isinstance(raw, str):
+        raise ImageGenerationError("провайдер вернул пустой результат генерации")
+    try:
+        data = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ImageGenerationError("провайдер вернул повреждённые данные изображения") from exc
+    if not data:
+        raise ImageGenerationError("провайдер вернул пустое изображение")
+    return data
+
+
+async def _extract_image(
+    response_json: object,
+    *,
+    max_bytes: int,
+    download: Any | None = None,
+) -> GeneratedImage:
+    """Pull the generated image from a /images/generations response.
+
+    Accepts either ``data[0].b64_json`` (preferred, no extra round-trip) or
+    ``data[0].url`` (fetched by the caller through a download callback). The
+    bytes never come from a user-supplied path.
+    """
+    if not isinstance(response_json, dict):
+        raise ImageGenerationError("провайдер вернул неожиданный ответ")
+    data = response_json.get("data")
+    if not isinstance(data, list) or not data:
+        raise ImageGenerationError("провайдер не вернул изображение")
+    first = data[0]
+    if not isinstance(first, dict):
+        raise ImageGenerationError("провайдер вернул повреждённый ответ")
+    model = str(first.get("model") or response_json.get("model") or "")
+
+    b64 = first.get("b64_json")
+    url = first.get("url")
+    if isinstance(b64, str) and b64:
+        img = _decode_b64_json(b64)
+        return GeneratedImage(data=img, mime="image/png", ext="png", model=model)
+    if isinstance(url, str) and url:
+        if download is None:
+            raise ImageGenerationError("провайдер не вернул изображение")
+        img = await download(url, max_bytes=max_bytes)
+        mime, ext = _mime_for_url(url), _ext_for_url(url)
+        return GeneratedImage(data=img, mime=mime, ext=ext, model=model)
+    raise ImageGenerationError("провайдер не вернул изображение (ни b64_json, ни url)")
+
+
+def _mime_for_url(url: str) -> str:
+    path = url.split("?", 1)[0].lower()
+    if path.endswith(".jpg") or path.endswith(".jpeg"):
+        return "image/jpeg"
+    if path.endswith(".webp"):
+        return "image/webp"
+    if path.endswith(".gif"):
+        return "image/gif"
+    return "image/png"
+
+
+def _ext_for_url(url: str) -> str:
+    path = url.split("?", 1)[0].lower()
+    if path.endswith(".jpg") or path.endswith(".jpeg"):
+        return "jpg"
+    if path.endswith(".webp"):
+        return "webp"
+    if path.endswith(".gif"):
+        return "gif"
+    return "png"
+
+
+async def _download_url(
+    url: str, *, max_bytes: int, transport: httpx.AsyncBaseTransport | None = None
+) -> bytes:
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0, connect=15.0),
+            follow_redirects=True,
+            headers={"User-Agent": "synchro"},
+            transport=transport,
+        ) as client:
+            response = await client.get(url)
+    except httpx.HTTPError as exc:
+        logger.warning("image download network error", exc_info=True)
+        raise ImageGenerationError(
+            "не удалось скачать сгенерированное изображение по ссылке"
+        ) from exc
+    if response.status_code >= 400:
+        raise ImageGenerationError("не удалось скачать сгенерированное изображение по ссылке")
+    data = response.content
+    if len(data) > max_bytes:
+        raise ImageGenerationError("изображение слишком большое")
+    if not data:
+        raise ImageGenerationError("провайдер вернул пустое изображение")
+    return data
+
+
+class ImageClient:
+    """Client for any OpenAI-compatible POST {base_url}/images/generations."""
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str,
+        timeout_seconds: float,
+        max_bytes: int = DEFAULT_IMAGE_MAX_BYTES,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._api_key = (api_key or "").strip()
+        self._base_url = base_url.rstrip("/")
+        self._timeout = httpx.Timeout(timeout_seconds, connect=15.0)
+        self._max_bytes = max_bytes
+        self._transport = transport
+
+    def _client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(timeout=self._timeout, transport=self._transport)
+
+    async def _download(self, url: str, *, max_bytes: int) -> bytes:
+        return await _download_url(url, max_bytes=max_bytes, transport=self._transport)
+
+    def _headers(self) -> dict[str, str]:
+        headers = {"Content-Type": "application/json"}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+        return headers
+
+    async def generate(self, model: str, prompt: str, size: str | None = None) -> GeneratedImage:
+        if not self._base_url:
+            raise ImageGenerationError("провайдер изображений не настроен (нет base URL)")
+        payload = build_generation_payload(model, prompt, size)
+        try:
+            async with self._client() as client:
+                response = await client.post(
+                    generation_endpoint(self._base_url),
+                    headers=self._headers(),
+                    json=payload,
+                )
+        except httpx.HTTPError as exc:
+            logger.warning("image provider network error", exc_info=True)
+            raise ImageGenerationError("провайдер изображений недоступен") from exc
+
+        if response.status_code >= 400:
+            raise ImageGenerationError(
+                f"провайдер изображений вернул ошибку: "
+                f"{provider_http_error(response.status_code, response.text)}"
+            )
+
+        try:
+            body = response.json()
+        except ValueError as exc:
+            logger.warning("image provider returned non-JSON response", exc_info=True)
+            raise ImageGenerationError("провайдер изображений вернул неожиданный ответ") from exc
+
+        image = await _extract_image(body, max_bytes=self._max_bytes, download=self._download)
+        if len(image.data) > self._max_bytes:
+            raise ImageGenerationError("сгенерированное изображение превышает лимит размера")
+        # The provider may echo a model id different from the one requested.
+        return GeneratedImage(
+            data=image.data,
+            mime=image.mime,
+            ext=image.ext,
+            model=image.model or model,
+        )
+
+
+def image_profile_base(settings: Settings, profile: object | None) -> tuple[str, str]:
+    """Return (base_url, api_key) for an image request from a resolved profile.
+
+    Falls back to the global provider settings for project-less/global chats.
+    """
+    if profile is not None:
+        base_url = (getattr(profile, "base_url", None) or "").strip().rstrip("/")
+        is_mock = getattr(profile, "kind", None) == "mock"
+        api_key = "" if is_mock else _decrypted_api_key(settings, profile)
+    else:
+        base_url = (settings.ai_base_url or settings.resolved_ai_base_url).strip().rstrip("/")
+        api_key = settings.ai_api_key_value
+    return base_url, api_key
+
+
+async def generate_image_for_conversation(
+    session,
+    settings: Settings,
+    conversation: Conversation,
+    *,
+    prompt: str,
+    size: str | None = None,
+    model: str | None = None,
+    max_bytes: int = DEFAULT_IMAGE_MAX_BYTES,
+) -> GeneratedImage:
+    """Generate an image for a conversation using its resolved provider profile."""
+    target_model = model or conversation.image_model or settings.default_image_model
+    if not target_model:
+        raise ImageGenerationError(
+            "модель изображений не выбрана: укажите model, image_model чата "
+            "или SYNCHRO_DEFAULT_IMAGE_MODEL"
+        )
+    profile = await resolve_conversation_profile(session, conversation)
+    base_url, api_key = image_profile_base(settings, profile)
+    if not base_url:
+        raise ImageGenerationError("генерация изображений не настроена: нет base URL провайдера")
+    client = ImageClient(
+        api_key=api_key,
+        base_url=base_url,
+        timeout_seconds=settings.ai_request_timeout_seconds,
+        max_bytes=max_bytes,
+    )
+    return await client.generate(target_model, prompt, size)

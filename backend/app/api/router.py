@@ -12,6 +12,7 @@ from app.api.routes import (
     export_import,
     flow,
     health,
+    image_models,
     models,
     oauth,
     projects,
@@ -30,6 +31,7 @@ from app.api.routes import (
 
 api_router = APIRouter()
 api_router.include_router(health.router)
+api_router.include_router(image_models.router)
 api_router.include_router(admin.router)
 api_router.include_router(agent.router)
 api_router.include_router(capabilities.router)

@@ -25,6 +25,7 @@ import type {
   DeviceKeyList,
   ExtractedText,
   FlowNoteList,
+  ImageModelList,
   ImportReport,
   LoginRequest,
   Message,
@@ -173,6 +174,13 @@ export const modelsApi = {
     }
     const suffix = params.toString()
     return request<ModelList>(`/models${suffix ? `?${suffix}` : ''}`, signalInit(signal))
+  },
+}
+
+/** Shared catalog of image-capable models with per-image RUB prices (Step 2.2.2). */
+export const imageModelsApi = {
+  list(signal?: AbortSignal): Promise<ImageModelList> {
+    return request<ImageModelList>('/image-models', signalInit(signal))
   },
 }
 

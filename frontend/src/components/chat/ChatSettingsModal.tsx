@@ -4,6 +4,7 @@ import type {
   Agent,
   Conversation,
   ConversationStyle,
+  ImageModel,
   Model,
   Preset,
   ProviderProfile,
@@ -27,6 +28,7 @@ import { ArchiveIcon, BookIcon, PencilIcon, PinIcon, SpeakerIcon } from '../ui/I
 import { Modal } from '../ui/Modal'
 import { AutoscrollToggle } from './AutoscrollToggle'
 import { ChatProviderSelect } from './ChatProviderSelect'
+import { ImageModelSelect } from './ImageModelSelect'
 import { ModelSelect } from './ModelSelect'
 import { SettingsRoleSection } from './SettingsRoleSection'
 import { SettingsSection } from './SettingsSection'
@@ -39,6 +41,11 @@ interface ChatSettingsModalProps {
   conversation: Conversation
   models: Model[]
   modelsLoading: boolean
+  /** Image-model catalog for the chat's image model selector (Step 2.2.2). */
+  imageModels?: ImageModel[]
+  imageModelsLoading?: boolean
+  imageModelsError?: string | null
+  onReloadImageModels?: () => void
   providerProfiles: ProviderProfile[]
   preset: Preset | null
   presets: Preset[]
@@ -85,6 +92,10 @@ export function ChatSettingsModal({
   conversation,
   models,
   modelsLoading,
+  imageModels = [],
+  imageModelsLoading = false,
+  imageModelsError = null,
+  onReloadImageModels,
   providerProfiles,
   preset,
   presets,
@@ -261,6 +272,18 @@ export function ChatSettingsModal({
             loading={modelsLoading}
             disabled={streaming}
             onChange={(model) => void onPatch({ model })}
+          />
+        </SettingsSection>
+
+        <SettingsSection title={t('chat.imageModelLabel')}>
+          <ImageModelSelect
+            items={imageModels}
+            value={conversation.image_model}
+            loading={imageModelsLoading}
+            error={imageModelsError}
+            disabled={streaming}
+            onRetry={onReloadImageModels}
+            onChange={(imageModel) => void onPatch({ image_model: imageModel })}
           />
         </SettingsSection>
 

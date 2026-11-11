@@ -83,6 +83,7 @@ def conversation_to_read(conversation: Conversation, message_count: int) -> Conv
         provider_profile_id=conversation.provider_profile_id,
         style=conversation.style,
         style_prompt=conversation.style_prompt,
+        image_model=conversation.image_model,
     )
 
 
@@ -409,6 +410,10 @@ async def update_conversation(
             profile = await resolve_conversation_profile(session, conversation)
             allowed_models = list(profile.models) if profile is not None else None
         data["model"] = validate_model(settings, data["model"], allowed_models)
+    if "image_model" in data and data["image_model"] is not None:
+        # The per-chat image model must come from the configured image catalog.
+        if data["image_model"] not in settings.image_models:
+            raise ConflictError(f"image model is not available: {data['image_model']}")
     if (
         not project_changed
         and not preset_changed
