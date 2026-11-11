@@ -80,7 +80,11 @@ export function Tabs({ idBase, label, tabs, active, onChange, className }: TabsP
       role="tablist"
       aria-label={label}
       onKeyDown={handleKeyDown}
-      className={cn('flex w-full items-start gap-0.5 overflow-x-auto border-b border-line', className)}
+      className={cn(
+        'flex w-full items-start gap-0.5 overflow-x-auto border-b border-line',
+        '[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden',
+        className,
+      )}
     >
       {tabs.map((tab) => {
         const isActive = tab.id === active

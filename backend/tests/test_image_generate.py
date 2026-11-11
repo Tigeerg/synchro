@@ -239,6 +239,183 @@ async def test_generate_image_for_conversation_requires_model(app) -> None:
         )
 
 
+async def test_generate_image_for_conversation_uses_profile_default_image_model(
+    app, owner: dict, monkeypatch
+) -> None:
+    called: dict = {}
+
+    async def fake_generate(self, model, prompt, size=None, **kwargs):
+        called["model"] = model
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=model)
+
+    monkeypatch.setattr(ImageClient, "generate", fake_generate)
+    app.state.settings.default_image_model = None
+    user_id = uuid.UUID(owner["user"]["id"])
+
+    async with app.state.db.session_factory() as session:
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="profile-default-img",
+            kind="mock",
+            base_url="https://profile.example/v1",
+            default_model="chat-1",
+            models=["chat-1"],
+            default_image_model="img-x",
+            model_providers={},
+            prices={},
+            discovered_models=[],
+        )
+        session.add(profile)
+        await session.commit()
+        conv = Conversation(
+            user_id=user_id,
+            title="Chat",
+            model="test-model",
+            image_model=None,
+            provider_profile_id=profile.id,
+        )
+        session.add(conv)
+        await session.commit()
+        await session.refresh(conv)
+        await generate_image_for_conversation(session, app.state.settings, conv, prompt="cat")
+    assert called["model"] == "img-x"
+
+
+async def test_generate_image_for_conversation_falls_back_to_user_default(
+    app, owner: dict, monkeypatch
+) -> None:
+    called: dict = {}
+
+    async def fake_generate(self, model, prompt, size=None, **kwargs):
+        called["model"] = model
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=model)
+
+    monkeypatch.setattr(ImageClient, "generate", fake_generate)
+    app.state.settings.default_image_model = None
+    user_id = uuid.UUID(owner["user"]["id"])
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        # Profile present but without an image default; account default applies.
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="no-img-default",
+            kind="mock",
+            base_url="https://profile.example/v1",
+            default_model="chat-1",
+            models=["chat-1"],
+            default_image_model=None,
+            model_providers={},
+            prices={},
+            discovered_models=[],
+        )
+        session.add(profile)
+        await session.commit()
+        conv = Conversation(
+            user_id=user_id,
+            title="Chat",
+            model="test-model",
+            image_model=None,
+            provider_profile_id=profile.id,
+        )
+        session.add(conv)
+        user.default_image_model = "img-user"
+        await session.commit()
+        await session.refresh(conv)
+        await generate_image_for_conversation(session, app.state.settings, conv, prompt="cat")
+        user.default_image_model = None
+        await session.commit()
+    assert called["model"] == "img-user"
+
+
+async def test_generate_image_for_conversation_profile_beats_user_default(
+    app, owner: dict, monkeypatch
+) -> None:
+    called: dict = {}
+
+    async def fake_generate(self, model, prompt, size=None, **kwargs):
+        called["model"] = model
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=model)
+
+    monkeypatch.setattr(ImageClient, "generate", fake_generate)
+    app.state.settings.default_image_model = None
+    user_id = uuid.UUID(owner["user"]["id"])
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="profile-beats-user",
+            kind="mock",
+            base_url="https://profile.example/v1",
+            default_model="chat-1",
+            models=["chat-1"],
+            default_image_model="img-profile",
+            model_providers={},
+            prices={},
+            discovered_models=[],
+        )
+        session.add(profile)
+        await session.commit()
+        conv = Conversation(
+            user_id=user_id,
+            title="Chat",
+            model="test-model",
+            image_model=None,
+            provider_profile_id=profile.id,
+        )
+        session.add(conv)
+        user.default_image_model = "img-user"
+        await session.commit()
+        await session.refresh(conv)
+        await generate_image_for_conversation(session, app.state.settings, conv, prompt="cat")
+        user.default_image_model = None
+        await session.commit()
+    assert called["model"] == "img-profile"
+
+
+async def test_generate_image_for_conversation_chat_model_beats_profile_default(
+    app, owner: dict, monkeypatch
+) -> None:
+    called: dict = {}
+
+    async def fake_generate(self, model, prompt, size=None, **kwargs):
+        called["model"] = model
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=model)
+
+    monkeypatch.setattr(ImageClient, "generate", fake_generate)
+    app.state.settings.default_image_model = None
+    user_id = uuid.UUID(owner["user"]["id"])
+
+    async with app.state.db.session_factory() as session:
+        profile = ProviderProfile(
+            user_id=user_id,
+            name="profile-vs-chat",
+            kind="mock",
+            base_url="https://profile.example/v1",
+            default_model="chat-1",
+            models=["chat-1"],
+            default_image_model="img-profile",
+            model_providers={},
+            prices={},
+            discovered_models=[],
+        )
+        session.add(profile)
+        await session.commit()
+        conv = Conversation(
+            user_id=user_id,
+            title="Chat",
+            model="test-model",
+            image_model="img-chat",
+            provider_profile_id=profile.id,
+        )
+        session.add(conv)
+        await session.commit()
+        await session.refresh(conv)
+        await generate_image_for_conversation(session, app.state.settings, conv, prompt="cat")
+    assert called["model"] == "img-chat"
+
+
 def _scratch_dir(app, tmp_path) -> str:
     scratch = tmp_path / "workspace"
     app.state.settings.workspace_dir = str(scratch)

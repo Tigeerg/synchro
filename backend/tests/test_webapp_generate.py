@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-from io import BytesIO
 
 import pytest
 
@@ -13,8 +12,8 @@ from app.skills.handlers import (
     SkillContext,
     SkillError,
     _build_webapp_html,
-    _wg_escape,
     _webapp_filename,
+    _wg_escape,
     get_handler,
     webapp_generate,
 )
@@ -158,7 +157,9 @@ def test_webapp_generate_assigned_to_layout_designer() -> None:
 # --- end-to-end: attachment created and downloaded ------------------------------
 
 
-async def test_webapp_generate_creates_downloadable_html(app, owner: dict, client, tmp_path) -> None:
+async def test_webapp_generate_creates_downloadable_html(
+    app, owner: dict, client, tmp_path
+) -> None:
     _scratch_dir(app, tmp_path)
     context = await _conversation(app, owner)
     result = await webapp_generate(

@@ -10,6 +10,7 @@ import httpx
 
 from app.core.config import Settings
 from app.models.chat import Conversation
+from app.models.user import User
 from app.services.ai.http_errors import provider_http_error
 from app.services.provider_resolution import _decrypted_api_key, resolve_conversation_profile
 
@@ -241,13 +242,31 @@ async def generate_image_for_conversation(
     max_bytes: int = DEFAULT_IMAGE_MAX_BYTES,
 ) -> GeneratedImage:
     """Generate an image for a conversation using its resolved provider profile."""
-    target_model = model or conversation.image_model or settings.default_image_model
+    # Resolve the provider profile once: it supplies both the image model default
+    # and the endpoint/credentials.
+    profile = (
+        await resolve_conversation_profile(session, conversation) if session is not None else None
+    )
+
+    # Model resolution priority:
+    #   explicit `model` arg -> conversation.image_model
+    #   -> resolved provider profile's default_image_model
+    #   -> account (user) default_image_model -> settings.default_image_model.
+    target_model = model or conversation.image_model
+    if not target_model and profile is not None:
+        target_model = getattr(profile, "default_image_model", None)
+    if not target_model and session is not None:
+        user_id = getattr(conversation, "user_id", None)
+        if user_id is not None:
+            owner = await session.get(User, user_id)
+            if owner is not None:
+                target_model = getattr(owner, "default_image_model", None)
+    target_model = target_model or settings.default_image_model
     if not target_model:
         raise ImageGenerationError(
-            "модель изображений не выбрана: укажите model, image_model чата "
-            "или SYNCHRO_DEFAULT_IMAGE_MODEL"
+            "модель изображений не выбрана: укажите model, image_model чата, "
+            "default_image_model профиля/аккаунта или SYNCHRO_DEFAULT_IMAGE_MODEL"
         )
-    profile = await resolve_conversation_profile(session, conversation)
     base_url, api_key = image_profile_base(settings, profile)
     if not base_url:
         raise ImageGenerationError("генерация изображений не настроена: нет base URL провайдера")
