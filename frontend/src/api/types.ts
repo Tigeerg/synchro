@@ -559,6 +559,10 @@ export interface ConversationUsage {
   output_tokens: number
   cost_rub: number
   messages: number
+  /** Number of generated images (optional for backward-compatible fixtures). */
+  image_count?: number
+  /** Cost of generated images in rubles (optional for backward-compatible fixtures). */
+  image_cost_rub?: number
 }
 
 /** Per-part token breakdown of the context that will be sent to the model (Step 2.6.8). */

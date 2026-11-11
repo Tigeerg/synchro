@@ -988,6 +988,82 @@ def test_0042_image_usage_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
         get_settings.cache_clear()
 
 
+def test_0043_image_usage_conversation_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "image_usage_conversation.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    conversation_id = "c" * 32
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0042_image_usage")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (USER_ID, "imgconv@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.execute(
+                "INSERT INTO conversations "
+                "(id, user_id, title, model, summary_through_sequence, pinned, archived) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (conversation_id, USER_ID, "Old chat", "test-model", 0, 0, 0),
+            )
+            connection.commit()
+
+        # Revision id must stay within Postgres' identifier limit; the project
+        # convention caps revisions at 32 chars.
+        from alembic.script import ScriptDirectory
+
+        script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
+        heads = script.get_heads()
+        assert len(heads) == 1
+        assert len(heads[0]) <= 32
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("PRAGMA foreign_keys=ON")
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(image_usage)")}
+            indexes = {row[1] for row in connection.execute("PRAGMA index_list(image_usage)")}
+            connection.execute(
+                "INSERT INTO image_usage "
+                "(id, user_id, conversation_id, provider, model, images, cost_rub, "
+                "created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                ("0" * 32, USER_ID, conversation_id, "openai_compatible", "img-a", 2, 0.5),
+            )
+            connection.commit()
+            row = connection.execute("SELECT provider, conversation_id FROM image_usage").fetchone()
+            # Conversation deletion clears the link but keeps the ledger row.
+            connection.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
+            connection.commit()
+            detached = connection.execute("SELECT conversation_id FROM image_usage").fetchone()
+
+        assert "conversation_id" in columns
+        assert "ix_image_usage_conversation_id" in indexes
+        assert row == ("openai_compatible", conversation_id)
+        assert detached == (None,)
+
+        command.downgrade(config, "0042_image_usage")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(image_usage)")}
+            indexes = {row[1] for row in connection.execute("PRAGMA index_list(image_usage)")}
+            remaining = connection.execute("SELECT model, images FROM image_usage").fetchall()
+
+        assert "conversation_id" not in columns
+        assert "ix_image_usage_conversation_id" not in indexes
+        assert remaining == [("img-a", 2)]
+    finally:
+        get_settings.cache_clear()
+
+
 def test_0041_profile_category_defaults_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
     database_path = tmp_path / "profile_category_defaults.db"
     monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")

@@ -5,9 +5,9 @@ import type {
   ConversationUsage,
   UpdateConversationRequest,
 } from '../../api/types'
-import { usageCompactLabel, usageDetailLabel } from '../../lib/usage'
+import { usageCompactLabel, usageDetailLabel, imageUsageCompactLabel, imageUsageDetailLabel } from '../../lib/usage'
 import { Button } from '../ui/Button'
-import { GlobeIcon, FolderIcon, MenuIcon, SettingsIcon } from '../ui/Icons'
+import { GlobeIcon, FolderIcon, ImageIcon, MenuIcon, SettingsIcon } from '../ui/Icons'
 import { ChatActionsMenu } from './ChatActionsMenu'
 import { ContextUsageIndicator } from './ContextUsageIndicator'
 import { EditableTitle } from './EditableTitle'
@@ -54,6 +54,8 @@ export function ChatHeader({
   const { t } = useTranslation()
   const usageLabel = usage ? usageCompactLabel(usage) : null
   const usageDetail = usage ? usageDetailLabel(usage) : null
+  const imageUsageLabel = usage ? imageUsageCompactLabel(usage) : null
+  const imageUsageDetail = usage ? imageUsageDetailLabel(usage) : null
 
   return (
     <header className="relative z-30 shrink-0 border-b border-line bg-surface/95 lg:bg-surface/55 lg:backdrop-blur-xl">
@@ -107,6 +109,16 @@ export function ChatHeader({
             >
               <GlobeIcon className="h-3.5 w-3.5" />
               <span className="tabular-nums">{usageLabel}</span>
+            </span>
+          ) : null}
+          {imageUsageLabel && imageUsageDetail ? (
+            <span
+              title={imageUsageDetail}
+              aria-label={imageUsageDetail}
+              className="hidden shrink-0 items-center gap-1 px-1 py-1 text-[11px] text-content-muted sm:inline-flex"
+            >
+              <ImageIcon className="h-3.5 w-3.5" />
+              <span className="tabular-nums">{imageUsageLabel}</span>
             </span>
           ) : null}
           <Button

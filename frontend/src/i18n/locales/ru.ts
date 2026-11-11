@@ -554,6 +554,8 @@ export const ru = {
     usageCompact: '{{tokens}} ток. · {{cost}}',
     usageDetail: '{{input}} вход / {{output}} выход · {{cost}}',
     usageAria: 'Расход чата: {{value}}',
+    imageUsageCompact: '{{count}} · {{cost}}',
+    imageUsageDetail: 'Генерация изображений: {{count}} шт · {{cost}}',
     contextTooltip:
       'Контекст модели заполнен на {{percent}}% ({{used}} из {{limit}} токенов). При заполнении старые сообщения сжимаются.',
     contextAria: 'Контекст модели: заполнен на {{percent}}% ({{used}} из {{limit}} токенов)',

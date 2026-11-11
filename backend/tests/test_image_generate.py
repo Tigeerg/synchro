@@ -233,6 +233,34 @@ async def test_generate_image_for_conversation_uses_chat_image_model(
     assert result.data == _PNG
 
 
+async def test_generate_image_records_conversation_id(app, owner: dict, monkeypatch) -> None:
+    from sqlalchemy import select
+
+    from app.models.image_usage import ImageUsage
+
+    async def fake_generate(self, model, prompt, size=None, **kwargs):
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=model)
+
+    monkeypatch.setattr(ImageClient, "generate", fake_generate)
+    app.state.settings.default_image_model = "dall-e-3"
+    app.state.settings.ai_base_url = "https://api.test/v1"
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        conv = Conversation(user_id=user.id, title="Chat", model="test-model")
+        session.add(conv)
+        await session.commit()
+        await session.refresh(conv)
+        conv_id = conv.id
+        await generate_image_for_conversation(session, app.state.settings, conv, prompt="cat")
+
+    async with app.state.db.session_factory() as session:
+        rows = (await session.execute(select(ImageUsage))).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].conversation_id == conv_id
+    assert rows[0].user_id == uuid.UUID(owner["user"]["id"])
+
+
 async def test_generate_image_for_conversation_falls_back_to_default(
     app, owner: dict, monkeypatch
 ) -> None:

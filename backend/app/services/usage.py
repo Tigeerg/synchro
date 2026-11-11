@@ -59,9 +59,19 @@ async def conversation_usage(session: AsyncSession, conversation: Conversation) 
             ).where(Message.conversation_id == conversation.id)
         )
     ).one()
+    image_row = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(ImageUsage.cost_rub), 0),
+                func.coalesce(func.sum(ImageUsage.images), 0),
+            ).where(ImageUsage.conversation_id == conversation.id)
+        )
+    ).one()
     return UsageRead(
         input_tokens=int(message_row[0]) + int(conversation.summary_input_tokens),
         output_tokens=int(message_row[1]) + int(conversation.summary_output_tokens),
         cost_rub=float(message_row[2]) + float(conversation.summary_cost_rub),
         messages=int(message_row[3]),
+        image_cost_rub=float(image_row[0]),
+        image_count=int(image_row[1]),
     )

@@ -397,3 +397,13 @@ export function DownloadIcon(props: IconProps): JSX.Element {
     </IconBase>
   )
 }
+
+export function ImageIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <circle cx="8.5" cy="8.5" r="1.5" />
+      <path d="M21 15l-5-5L5 21" />
+    </IconBase>
+  )
+}

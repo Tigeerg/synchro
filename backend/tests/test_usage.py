@@ -156,6 +156,72 @@ async def test_conversation_usage_empty_chat_returns_zeroes(
     }
 
 
+async def test_conversation_usage_aggregates_images_for_its_conversation(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    from decimal import Decimal
+
+    from app.models.chat import Conversation
+    from app.models.image_usage import ImageUsage
+    from app.models.user import User
+
+    user_id = uuid.UUID(owner["user"]["id"])
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        this = Conversation(user_id=user_id, title="This", model="test-model")
+        other = Conversation(user_id=user_id, title="Other", model="test-model")
+        session.add_all([this, other])
+        await session.commit()
+        await session.refresh(this)
+        await session.refresh(other)
+        # Two images in `this`, one in `other`; must only aggregate `this`.
+        session.add_all(
+            [
+                ImageUsage(
+                    user_id=user_id,
+                    conversation_id=this.id,
+                    provider="openai_compatible",
+                    model="img-a",
+                    images=1,
+                    cost_rub=Decimal("0.25"),
+                ),
+                ImageUsage(
+                    user_id=user_id,
+                    conversation_id=this.id,
+                    provider="openai_compatible",
+                    model="img-b",
+                    images=1,
+                    cost_rub=Decimal("0.10"),
+                ),
+                ImageUsage(
+                    user_id=user_id,
+                    conversation_id=other.id,
+                    provider="openai_compatible",
+                    model="img-c",
+                    images=1,
+                    cost_rub=Decimal("9.99"),
+                ),
+            ]
+        )
+        await session.commit()
+
+    response = await client.get(f"/api/v1/conversations/{this.id}/usage", headers=owner["headers"])
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["image_cost_rub"] == pytest.approx(0.35)
+    assert body["image_count"] == 2
+
+    other_response = await client.get(
+        f"/api/v1/conversations/{other.id}/usage", headers=owner["headers"]
+    )
+    assert other_response.status_code == 200, other_response.text
+    other_body = other_response.json()
+    assert other_body["image_cost_rub"] == pytest.approx(9.99)
+    assert other_body["image_count"] == 1
+
+
 async def test_conversation_usage_foreign_chat_returns_404(
     client: httpx.AsyncClient, owner: dict
 ) -> None:

@@ -340,6 +340,7 @@ async def _record_image_usage(
             session.add(
                 ImageUsage(
                     user_id=user_id,
+                    conversation_id=conversation.id,
                     provider=getattr(profile, "kind", None),
                     model=used_model,
                     images=1,

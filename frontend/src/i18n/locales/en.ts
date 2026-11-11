@@ -558,6 +558,8 @@ export const en: TranslationCatalog = {
     usageCompact: '{{tokens}} tok. · {{cost}}',
     usageDetail: '{{input}} in / {{output}} out · {{cost}}',
     usageAria: 'Chat usage: {{value}}',
+    imageUsageCompact: '{{count}} · {{cost}}',
+    imageUsageDetail: 'Image generation: {{count}} · {{cost}}',
     contextTooltip:
       'The model context is {{percent}}% full ({{used}} of {{limit}} tokens). As it fills, older messages are compressed.',
     contextAria: 'Model context: {{percent}}% full ({{used}} of {{limit}} tokens)',

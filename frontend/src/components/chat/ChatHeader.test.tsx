@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Conversation } from '../../api/types'
+import type { Conversation, ConversationUsage } from '../../api/types'
 import i18n from '../../i18n'
 import { ChatHeader } from './ChatHeader'
 
@@ -107,5 +107,42 @@ describe('ChatHeader files toggle', () => {
       />,
     )
     expect(screen.getByRole('button', { name: 'Files' }).textContent).toBe('Files')
+  })
+})
+
+describe('ChatHeader image usage indicator', () => {
+  const baseUsage: ConversationUsage = {
+    input_tokens: 1000,
+    output_tokens: 100,
+    cost_rub: 1.5,
+    messages: 5,
+  }
+
+  function renderWithUsage(usage: ConversationUsage) {
+    return render(
+      <ChatHeader
+        conversation={conversation()}
+        usage={usage}
+        onOpenProject={noop}
+        onOpenSettings={noop}
+        onOpenSidebar={noop}
+        onPatch={vi.fn()}
+        onExport={noop}
+        onRequestDelete={noop}
+      />,
+    )
+  }
+
+  it('shows the image indicator with a non-zero image_count', () => {
+    renderWithUsage({ ...baseUsage, image_count: 3, image_cost_rub: 2.7 })
+    const indicator = screen.getByTitle(/Image generation/)
+    expect(indicator).toBeTruthy()
+    expect(indicator.textContent).toContain('3')
+    expect(indicator.getAttribute('aria-label')).toContain('Image generation')
+  })
+
+  it('hides the image indicator when image_count is zero or missing', () => {
+    renderWithUsage(baseUsage)
+    expect(screen.queryByTitle(/Image generation/)).toBeNull()
   })
 })
