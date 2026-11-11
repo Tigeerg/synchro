@@ -746,3 +746,55 @@ def test_0033_user_presets_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
         assert "user_roles" not in tables
     finally:
         get_settings.cache_clear()
+
+
+def test_0038_user_default_image_model_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "user_default_image_model.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0037_discovered_models")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (USER_ID, "img@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.commit()
+
+        # Revision id must stay within Postgres' identifier limit (63 chars).
+        from alembic.script import ScriptDirectory
+
+        heads = ScriptDirectory(str(BACKEND_DIR / "alembic")).get_heads()
+        assert len(heads) == 1
+        assert len(heads[0]) <= 63
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
+            value = connection.execute(
+                "SELECT default_image_model FROM users WHERE id = ?", (USER_ID,)
+            ).fetchone()[0]
+
+        assert "default_image_model" in columns
+        assert value is None
+
+        command.downgrade(config, "0037_discovered_models")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
+            remaining = connection.execute(
+                "SELECT id, email FROM users WHERE id = ?", (USER_ID,)
+            ).fetchone()
+
+        assert "default_image_model" not in columns
+        assert remaining == (USER_ID, "img@example.com")
+    finally:
+        get_settings.cache_clear()

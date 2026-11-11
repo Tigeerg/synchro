@@ -5,6 +5,7 @@ import { API_BASE_URL } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { DevicesSection } from '../components/settings/DevicesSection'
 import { DefaultProviderSection } from '../components/settings/DefaultProviderSection'
+import { DefaultImageModelSection } from '../components/settings/DefaultImageModelSection'
 import { OAuthLinks } from '../components/settings/OAuthLinks'
 import { ProviderProfilesSection } from '../components/settings/ProviderProfilesSection'
 import { SecuritySection } from '../components/settings/SecuritySection'
@@ -77,6 +78,7 @@ export function SettingsPage(): JSX.Element {
           <UsagePanel />
           <ProviderProfilesSection />
           <DefaultProviderSection />
+          <DefaultImageModelSection />
           <SecuritySection />
           <OAuthLinks />
           <DevicesSection />

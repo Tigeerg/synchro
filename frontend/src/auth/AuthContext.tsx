@@ -25,7 +25,10 @@ interface AuthContextValue {
   register: (payload: RegisterRequest) => Promise<void>
   adoptTokens: (access: string, refresh: string) => Promise<void>
   updateLocale: (locale: SupportedLanguage) => Promise<void>
-  updateProfile: (patch: { default_provider_profile_id?: string | null }) => Promise<void>
+  updateProfile: (patch: {
+    default_provider_profile_id?: string | null
+    default_image_model?: string | null
+  }) => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -130,7 +133,10 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
 
   /** Persist profile fields (e.g. the default provider) and refresh the cached user. */
   const updateProfile = useCallback(
-    async (patch: { default_provider_profile_id?: string | null }): Promise<void> => {
+    async (patch: {
+      default_provider_profile_id?: string | null
+      default_image_model?: string | null
+    }): Promise<void> => {
       const updated = await authApi.updateProfile(patch)
       setUser(updated)
     },

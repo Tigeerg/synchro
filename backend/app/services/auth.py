@@ -308,6 +308,9 @@ async def update_user_profile(session: AsyncSession, user: User, profile: Profil
         user.default_provider_profile_id = profile_id
     if data.get("locale") is not None:
         user.locale = data["locale"]
+    if "default_image_model" in data:
+        value = (data["default_image_model"] or "").strip()
+        user.default_image_model = value or None
     await session.commit()
     await session.refresh(user)
     return user

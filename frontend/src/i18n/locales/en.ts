@@ -786,6 +786,12 @@ export const en: TranslationCatalog = {
     defaultProviderServer: 'Server (default)',
     defaultProviderSaved: 'Provider saved.',
     defaultProviderError: 'Could not save the provider. Please try again.',
+    defaultImageModelTitle: 'Default image model',
+    defaultImageModelDescription:
+      'New chats use this model; you can override it per chat.',
+    defaultImageModelGlobal: 'Default (global)',
+    defaultImageModelSaved: 'Image model saved.',
+    defaultImageModelError: 'Could not save the model. Please try again.',
     oauth: {
       title: 'Linked external accounts',
       description: 'Link Yandex, Mail.ru or Google to sign in without a password.',

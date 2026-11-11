@@ -10,6 +10,8 @@ export interface User {
   is_owner: boolean
   /** API provider profile used by default for new chats without their own provider. Null means the server default. */
   default_provider_profile_id: string | null
+  /** Image model used by default for new chats. Null means the server default. */
+  default_image_model: string | null
 }
 
 export interface Tokens {

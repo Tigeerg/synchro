@@ -16,6 +16,7 @@ vi.mock('../../auth/AuthContext', () => ({
       locale: null,
       is_owner: true,
       default_provider_profile_id: null,
+      default_image_model: null,
     } as never,
     updateProfile: (...args: unknown[]) => updateProfileMock(...args),
   }),

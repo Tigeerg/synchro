@@ -121,9 +121,10 @@ export const authApi = {
     })
   },
 
-  /** Update profile fields on `PATCH /auth/profile` (default provider, locale). */
+  /** Update profile fields on `PATCH /auth/profile` (default provider, image model, locale). */
   updateProfile(payload: {
     default_provider_profile_id?: string | null
+    default_image_model?: string | null
     locale?: SupportedLocale
   }): Promise<User> {
     return request<User>('/auth/profile', {

@@ -231,6 +231,9 @@ async def create_conversation(
         agent_key=agent_key,
         preset_key=preset_key,
         provider_profile_id=profile.id if profile is not None else None,
+        # Snapshot the account's default image model so the chat carries it even
+        # if the user changes their default later. NULL keeps the platform default.
+        image_model=user.default_image_model,
     )
     session.add(conversation)
     await session.commit()

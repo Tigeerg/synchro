@@ -784,6 +784,12 @@ export const ru = {
     defaultProviderServer: 'Серверный (по умолчанию)',
     defaultProviderSaved: 'Провайдер сохранён.',
     defaultProviderError: 'Не удалось сохранить провайдера. Попробуйте ещё раз.',
+    defaultImageModelTitle: 'Модель изображений по умолчанию',
+    defaultImageModelDescription:
+      'Новые чаты используют эту модель; в чате можно переопределить.',
+    defaultImageModelGlobal: 'По умолчанию (глобальная)',
+    defaultImageModelSaved: 'Модель сохранена.',
+    defaultImageModelError: 'Не удалось сохранить модель. Попробуйте ещё раз.',
     oauth: {
       title: 'Привязки внешних аккаунтов',
       description: 'Подключите Яндекс, Mail.ru или Google, чтобы входить без пароля.',

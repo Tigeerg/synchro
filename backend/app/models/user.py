@@ -48,6 +48,9 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
         nullable=True,
     )
+    # The account-wide default image-generation model, snapshotted onto new chats.
+    # NULL keeps the global platform default (settings.default_image_model).
+    default_image_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
     conversations: Mapped[list[Conversation]] = relationship(
         back_populates="user",

@@ -23,6 +23,8 @@ class UserRead(ORMModel):
     # The user's default provider profile used for unassigned chats without an
     # explicit profile. NULL keeps the global provider.
     default_provider_profile_id: uuid.UUID | None = None
+    # The account-wide default image-generation model snapshotted onto new chats.
+    default_image_model: str | None = None
 
 
 class LocaleUpdate(BaseModel):
@@ -33,6 +35,7 @@ class ProfileUpdate(BaseModel):
     """Mutable user preferences editable by the authenticated account."""
 
     default_provider_profile_id: uuid.UUID | None = None
+    default_image_model: str | None = Field(default=None, max_length=120)
     locale: SupportedLocale | None = None
 
 
