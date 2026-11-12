@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { adminApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
-import type { AnalyticsResponse, DiagnosticsSnapshot } from '../../api/types'
+import type { AnalyticsResponse, DiagnosticsSnapshot, ProviderBillingSnapshot } from '../../api/types'
 import { AdminProviderBillingCard } from './AdminProviderBillingCard'
 import { Button } from '../ui/Button'
 import { ActivityIcon, ChartIcon, RefreshIcon, UserIcon } from '../ui/Icons'
@@ -84,12 +84,26 @@ export function AdminOverviewView(): JSX.Element {
   const { t } = useTranslation()
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null)
   const [snap, setSnap] = useState<DiagnosticsSnapshot | null>(null)
+  const [billing, setBilling] = useState<ProviderBillingSnapshot | null>(null)
+  const [billingUnavailable, setBillingUnavailable] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
     setError(null)
+    // The provider spend ("facts") is fetched independently: a failure there
+    // must not take down the whole overview — we quietly fall back to our
+    // estimate for the cost card.
+    const billingPromise = adminApi.providerBilling
+      .refresh({ period: '7d', group_by: 'day,model' })
+      .then((result) => {
+        setBilling(result)
+        setBillingUnavailable(false)
+      })
+      .catch(() => {
+        setBillingUnavailable(true)
+      })
     try {
       const [analyticsResult, diagnosticsResult] = await Promise.all([
         adminApi.analytics({ days: OVERVIEW_DAYS }),
@@ -102,6 +116,7 @@ export function AdminOverviewView(): JSX.Element {
     } finally {
       setLoading(false)
     }
+    await billingPromise
   }, [])
 
   useEffect(() => {
@@ -147,7 +162,19 @@ export function AdminOverviewView(): JSX.Element {
                 value={formatNumber(analytics?.users.length ?? 0)}
                 hint={totals ? t('admin.panel.overview.activeUsers', { count: formatNumber(totals.users) }) : undefined}
               />
-              <MetricCard label={t('admin.panel.overview.cost')} value={formatRub(totals?.cost_rub ?? 0)} />
+              <MetricCard
+                label={t('admin.panel.overview.cost')}
+                value={billing ? formatRub(billing.cost_rub) : formatRub(totals?.cost_rub ?? 0)}
+                hint={
+                  billing
+                    ? t('admin.panel.overview.ourEstimateHint', {
+                        value: formatRub(totals?.cost_rub ?? 0),
+                      })
+                    : billingUnavailable
+                      ? t('admin.panel.overview.estimateHint')
+                      : undefined
+                }
+              />
               <MetricCard
                 label={t('admin.panel.overview.tokens')}
                 value={formatTokens(sumTokens(totals?.input_tokens ?? 0, totals?.output_tokens ?? 0))}

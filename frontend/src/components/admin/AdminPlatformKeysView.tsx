@@ -1,8 +1,9 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { adminApi } from '../../api/endpoints'
+import { adminApi, providerProfilesApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import type {
+  ModelDiscoveryResult,
   PlatformProvider,
   PlatformProviderKind,
   PlatformProviderUpdate,
@@ -449,6 +450,32 @@ function PlatformKeyDialog({
     setErrors(EMPTY_ERRORS)
   }
 
+  /**
+   * Model discovery endpoint selection:
+   *  - a freshly typed key → the generic provider discovery with that key;
+   *  - no typed key while editing a provider that already has a stored key →
+   *    the owner platform-key discovery that uses the server-side key;
+   *  - otherwise (creating with no key) → never called (button is disabled by
+   *    `canLoad`), and we surface an inline hint instead.
+   */
+  const canUseStoredKey = isEdit && Boolean(provider?.id) && Boolean(provider?.has_key)
+  const noKeyHint = !isEdit ? t('admin.keys.form.discoverNeedsKey') : undefined
+
+  function discover(): Promise<ModelDiscoveryResult> {
+    const trimmedKey = apiKey.trim()
+    if (trimmedKey) {
+      return providerProfilesApi.discoverModels({
+        base_url: baseUrl.trim() || null,
+        api_key: trimmedKey,
+        profile_id: undefined,
+      })
+    }
+    if (canUseStoredKey && provider) {
+      return adminApi.platformProviders.discoverModels(provider.id)
+    }
+    return Promise.reject(new Error(t('admin.keys.form.discoverNeedsKey')))
+  }
+
   return (
     <Modal
       open={open}
@@ -556,6 +583,8 @@ function PlatformKeyDialog({
           apiKey={apiKey}
           profile={null}
           hasSavedKey={Boolean(provider?.has_key)}
+          discovery={discover}
+          noCredentialsHint={noKeyHint}
           selectedModels={models}
           onChange={(next) => {
             setModels(next)

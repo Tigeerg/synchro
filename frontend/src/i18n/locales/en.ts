@@ -1022,6 +1022,12 @@ export const en: TranslationCatalog = {
     colAvgCost: 'Avg. cost per message',
     noProject: 'No project',
     never: '—',
+    providerActual: 'Provider actual (AITunnel): {{value}} · requests {{requests}}',
+    ourEstimate: 'Our estimate: {{value}}',
+    providerDelta: 'delta {{delta}}',
+    providerUnavailable: 'actual unavailable',
+    providerRefresh: 'Refresh',
+    providerFallback: 'estimate: {{value}}',
   },
   admin: {
     panel: {
@@ -1051,6 +1057,8 @@ export const en: TranslationCatalog = {
         users: 'Users',
         activeUsers: 'active: {{count}}',
         cost: 'Cost',
+        ourEstimateHint: 'our estimate: {{value}}',
+        estimateHint: 'estimate',
         tokens: 'Tokens',
         messages: 'Messages',
         health: 'Server health',
@@ -1172,6 +1180,7 @@ export const en: TranslationCatalog = {
         apiKeyPlaceholder: 'Paste the key',
         apiKeyCreateHint: 'Required. The key is stored encrypted and never shown again.',
         apiKeyEditHint: 'Leave blank to keep the saved key unchanged.',
+        discoverNeedsKey: 'Enter a key to load models.',
         keySecurity:
           'API keys are stored encrypted on the server. Only the last 4 characters are ever shown.',
         defaultModelLabel: 'Default model',

@@ -15,6 +15,21 @@ SECRETS_KEY = "platform-secrets-key-at-least-32-characters"
 API_KEY = "plat-sk-super-secret-1234"
 ROTATED_KEY = "plat-rotated-secret-key-9999"
 BASE = "/api/v1/admin/platform-providers"
+DISCOVER = f"{BASE}/{{provider_id}}/discover-models"
+
+
+def json_transport(
+    payload: object,
+    *,
+    status: int = 200,
+    seen: list[httpx.Request] | None = None,
+) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        return httpx.Response(status, json=payload)
+
+    return httpx.MockTransport(handler)
 
 
 def enable_secrets(app, key: str = SECRETS_KEY) -> None:
@@ -262,3 +277,83 @@ async def test_category_models_roundtrip_dedup_and_defaults(
     assert pbody["default_image_model"] is None
     assert pbody["default_video_model"] is None
     assert pbody["default_audio_model"] is None
+
+
+async def test_discover_models_uses_stored_key(client: httpx.AsyncClient, owner: dict, app) -> None:
+    enable_secrets(app)
+    seen: list[httpx.Request] = []
+    app.state.provider_models_transport = json_transport(
+        {"data": [{"id": "gpt-4o"}, {"id": "claude-sonnet"}]},
+        seen=seen,
+    )
+
+    created = await create_provider(client, owner["headers"])
+    assert created.status_code == 201, created.text
+    pid = created.json()["id"]
+
+    response = await client.post(DISCOVER.format(provider_id=pid), headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["models"] == ["claude-sonnet", "gpt-4o"]
+
+    # The key is never reflected in the response, and the discovery request
+    # carried the decrypted stored key as an Authorization bearer token only.
+    assert API_KEY not in response.text
+    assert len(seen) == 1
+    assert str(seen[0].url) == "https://api.aitunnel.test/v1/models"
+    assert seen[0].headers["authorization"] == f"Bearer {API_KEY}"
+
+
+async def test_discover_models_owner_only(client: httpx.AsyncClient, owner: dict, app) -> None:
+    enable_secrets(app)
+    created = await create_provider(client, owner["headers"])
+    pid = created.json()["id"]
+
+    # Unauthenticated -> 401.
+    unauth = await client.post(DISCOVER.format(provider_id=pid))
+    assert unauth.status_code == 401
+
+    # Authenticated but not the owner -> 403.
+    other = await register_second_user(client)
+    forbidden = await client.post(DISCOVER.format(provider_id=pid), headers=other["headers"])
+    assert forbidden.status_code == 403
+
+
+async def test_discover_models_unknown_404(client: httpx.AsyncClient, owner: dict) -> None:
+    pid = "00000000-0000-0000-0000-000000000000"
+    response = await client.post(DISCOVER.format(provider_id=pid), headers=owner["headers"])
+    assert response.status_code == 404
+
+
+async def test_discover_models_missing_base_url_422(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    enable_secrets(app)
+    # A mock-kind platform provider normalizes its base URL to None.
+    created = await create_provider(client, owner["headers"], kind="mock")
+    assert created.status_code == 201, created.text
+    pid = created.json()["id"]
+
+    response = await client.post(DISCOVER.format(provider_id=pid), headers=owner["headers"])
+    assert response.status_code == 422, response.text
+    assert "base URL" in response.json()["detail"]
+    assert API_KEY not in response.text
+
+
+async def test_discover_models_missing_key_422(client: httpx.AsyncClient, owner: dict, app) -> None:
+    enable_secrets(app)
+    created = await create_provider(client, owner["headers"])
+    pid = created.json()["id"]
+
+    # Simulate a provider with no stored key by clearing the encrypted copy.
+    async with app.state.db.session_factory() as session:
+        row = await session.get(PlatformProvider, uuid.UUID(pid))
+        assert row is not None
+        row.api_key_encrypted = None
+        await session.commit()
+
+    app.state.provider_models_transport = json_transport({"data": [{"id": "gpt-4o"}]})
+    response = await client.post(DISCOVER.format(provider_id=pid), headers=owner["headers"])
+    assert response.status_code == 422, response.text
+    assert "api_key" in response.text
+    assert API_KEY not in response.text

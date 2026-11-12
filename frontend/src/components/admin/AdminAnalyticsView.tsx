@@ -3,10 +3,11 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { adminApi } from '../../api/endpoints'
 import { normalizeError, toUserMessage } from '../../api/errors'
-import type { AnalyticsDaily, AnalyticsResponse } from '../../api/types'
+import type { AnalyticsDaily, AnalyticsResponse, ProviderBillingSnapshot } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { QuotasSection } from '../diagnostics/QuotasSection'
-import { ActivityIcon, ChartIcon } from '../ui/Icons'
+import { ActivityIcon, AlertIcon, ChartIcon, RefreshIcon } from '../ui/Icons'
+import { Button } from '../ui/Button'
 import { Tabs, tabPanelId } from '../ui/Tabs'
 import {
   barRatio,
@@ -92,6 +93,73 @@ function DailyBarChart({ items, title, labelKey, getValue, formatValue }: BarCha
   )
 }
 
+interface ProviderSpendBannerProps {
+  /** Actual provider spend snapshot (facts), or null when unavailable/yet unknown. */
+  actual: ProviderBillingSnapshot | null
+  /** Our estimated model cost for the same window (analytics `totals.cost_rub`). */
+  estimate: number
+  loading: boolean
+  unavailable: boolean
+  onRefresh: () => void
+}
+
+/**
+ * Prominent owner banner contrasting the provider's ACTUAL spend (AITunnel
+ * billing facts) with our internal estimate for the same window. The actual
+ * figure leads; the estimate is secondary and muted.
+ */
+function ProviderSpendBanner({
+  actual,
+  estimate,
+  loading,
+  unavailable,
+  onRefresh,
+}: ProviderSpendBannerProps): JSX.Element {
+  const { t } = useTranslation()
+
+  if (unavailable || (actual == null && !loading)) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-elevated/[0.05] px-4 py-3">
+        <p className="flex items-center gap-2 text-sm text-content-muted">
+          <AlertIcon className="h-4 w-4 shrink-0" />
+          {t('analytics.providerUnavailable')}
+        </p>
+        <Button variant="secondary" size="sm" onClick={onRefresh}>
+          <RefreshIcon className="h-4 w-4" />
+          {t('analytics.providerRefresh')}
+        </Button>
+      </div>
+    )
+  }
+
+  if (actual == null) {
+    return (
+      <div className="rounded-2xl border border-line bg-elevated/[0.05] px-4 py-3 text-sm text-content-muted">
+        {t('admin.panel.loading')}
+      </div>
+    )
+  }
+
+  const actualCost = Number.isFinite(actual.cost_rub) ? actual.cost_rub : 0
+  const delta = actualCost - estimate
+
+  return (
+    <div className="rounded-2xl border border-accent/30 bg-accent/[0.08] px-4 py-3">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-content">
+        {t('analytics.providerActual', {
+          value: formatRub(actualCost),
+          requests: formatNumber(actual.requests),
+        })}
+      </p>
+      <p className="mt-1 text-xs text-content-muted">
+        {t('analytics.ourEstimate', { value: formatRub(estimate) })}
+        {' · '}
+        {t('analytics.providerDelta', { delta: formatRub(delta) })}
+      </p>
+    </div>
+  )
+}
+
 /**
  * The full analytics screen content (period picker, analytics sub-tabs and the
  * per-tab tables). No page header is rendered here so the component can be
@@ -107,6 +175,9 @@ export function AdminAnalyticsView(): JSX.Element {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<string>(DEFAULT_TAB)
+  const [billing, setBilling] = useState<ProviderBillingSnapshot | null>(null)
+  const [billingLoading, setBillingLoading] = useState(false)
+  const [billingUnavailable, setBillingUnavailable] = useState(false)
 
   const isOwner = canSeeOwnerAnalytics(user)
 
@@ -139,6 +210,58 @@ export function AdminAnalyticsView(): JSX.Element {
       cancelled = true
     }
   }, [days, isOwner, t])
+
+  // When analytics resolves for a period, also pull the provider's ACTUAL spend
+  // for the exact same window. `days: 0` ("all time") has no AITunnel preset, so
+  // we always pass `from`/`to` from the analytics period bounds.
+  useEffect(() => {
+    if (!data?.period) {
+      return
+    }
+    let cancelled = false
+    setBillingLoading(true)
+    setBillingUnavailable(false)
+    adminApi.providerBilling
+      .refresh({ from: data.period.from, to: data.period.to, group_by: 'day,model' })
+      .then((result) => {
+        if (!cancelled) {
+          setBilling(result)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBillingUnavailable(true)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setBillingLoading(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [data])
+
+  async function retryBilling(): Promise<void> {
+    if (!data?.period) {
+      return
+    }
+    setBillingLoading(true)
+    setBillingUnavailable(false)
+    try {
+      const result = await adminApi.providerBilling.refresh({
+        from: data.period.from,
+        to: data.period.to,
+        group_by: 'day,model',
+      })
+      setBilling(result)
+    } catch {
+      setBillingUnavailable(true)
+    } finally {
+      setBillingLoading(false)
+    }
+  }
 
   if (!isOwner) {
     return (
@@ -214,6 +337,15 @@ export function AdminAnalyticsView(): JSX.Element {
             </div>
           ) : totals ? (
             <div>
+              <div className="mb-5">
+                <ProviderSpendBanner
+                  actual={billing}
+                  estimate={totals.cost_rub}
+                  loading={billingLoading}
+                  unavailable={billingUnavailable}
+                  onRefresh={() => void retryBilling()}
+                />
+              </div>
               <div
                 role="tabpanel"
                 id={tabPanelId('ana', 'overview')}

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import { AdminPlatformKeysView } from './AdminPlatformKeysView'
+import { ApiError } from '../../api/errors'
 import type { DiscoveredModel, PlatformProvider } from '../../api/types'
 
 const listMock = vi.fn()
@@ -10,6 +11,7 @@ const createMock = vi.fn()
 const updateMock = vi.fn()
 const removeMock = vi.fn()
 const discoverMock = vi.fn()
+const platformDiscoverMock = vi.fn()
 
 vi.mock('../../api/endpoints', () => ({
   adminApi: {
@@ -18,6 +20,7 @@ vi.mock('../../api/endpoints', () => ({
       create: (...args: unknown[]) => createMock(...args),
       update: (...args: unknown[]) => updateMock(...args),
       remove: (...args: unknown[]) => removeMock(...args),
+      discoverModels: (...args: unknown[]) => platformDiscoverMock(...args),
     },
   },
   providerProfilesApi: {
@@ -95,6 +98,12 @@ async function openCreate(): Promise<void> {
   fireEvent.click(screen.getByRole('button', { name: 'Add platform key' }))
 }
 
+async function openEdit(): Promise<void> {
+  render(<AdminPlatformKeysView />)
+  await screen.findByText('AITunnel main')
+  fireEvent.click(screen.getByRole('button', { name: 'Edit the platform key “AITunnel main”' }))
+}
+
 async function fillAndLoadModels(): Promise<void> {
   fireEvent.change(screen.getByLabelText('Base URL'), {
     target: { value: 'https://api.test/v1' },
@@ -111,8 +120,10 @@ beforeEach(async () => {
   updateMock.mockReset()
   removeMock.mockReset()
   discoverMock.mockReset()
+  platformDiscoverMock.mockReset()
   listMock.mockResolvedValue({ items: [provider] })
   discoverMock.mockResolvedValue(textDiscovered)
+  platformDiscoverMock.mockResolvedValue(editDiscovered)
 })
 
 describe('AdminPlatformKeysView', () => {
@@ -226,24 +237,18 @@ describe('AdminPlatformKeysView', () => {
     expect(defaultSelect.value).toBe('m-a')
   })
 
-  it('edit initialises from the provider and loads models without re-typing the key (has_saved_key)', async () => {
-    discoverMock.mockResolvedValue(editDiscovered)
+  it('edit initialises from the provider and loads models via the stored key (platform endpoint)', async () => {
+    platformDiscoverMock.mockResolvedValue(editDiscovered)
     updateMock.mockResolvedValue(provider)
-    render(<AdminPlatformKeysView />)
-    await screen.findByText('AITunnel main')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Edit the platform key “AITunnel main”' }))
+    await openEdit()
 
     // Base URL is prefilled and no API key is typed, yet models can be loaded
-    // because the key is already saved server-side.
+    // because the key is already saved server-side. The dialog must route to
+    // the owner platform endpoint that uses the stored key — NOT the generic
+    // discovery with an empty api_key.
     fireEvent.click(screen.getByRole('button', { name: 'Load model list' }))
-    await waitFor(() =>
-      expect(discoverMock).toHaveBeenCalledWith({
-        base_url: 'https://api.example.com/v1',
-        api_key: undefined,
-        profile_id: undefined,
-      }),
-    )
+    await waitFor(() => expect(platformDiscoverMock).toHaveBeenCalledWith('pp-1'))
+    expect(discoverMock).not.toHaveBeenCalled()
 
     const modelA = await screen.findByRole('checkbox', { name: /model-a/ })
     expect((modelA as HTMLInputElement).checked).toBe(true)
@@ -273,6 +278,56 @@ describe('AdminPlatformKeysView', () => {
       ),
     )
     expect(updateMock.mock.calls[0][1].api_key).toBeUndefined()
+  })
+
+  it('edit with a re-typed key uses the generic discovery with that key', async () => {
+    platformDiscoverMock.mockResolvedValue(editDiscovered)
+    await openEdit()
+
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-new-5678' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Load model list' }))
+
+    await waitFor(() =>
+      expect(discoverMock).toHaveBeenCalledWith({
+        base_url: 'https://api.example.com/v1',
+        api_key: 'sk-new-5678',
+        profile_id: undefined,
+      }),
+    )
+    expect(platformDiscoverMock).not.toHaveBeenCalled()
+    await screen.findByRole('checkbox', { name: /m-a/ })
+  })
+
+  it('shows a hint and does not call the API when creating without a key', async () => {
+    await openCreate()
+
+    // No Base URL / API key yet → the hint is shown and the button is disabled.
+    fireEvent.change(screen.getByLabelText('Base URL'), {
+      target: { value: 'https://api.test/v1' },
+    })
+    expect(screen.getByText('Enter a key to load models.')).toBeTruthy()
+    const button = screen.getByRole('button', { name: 'Load model list' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+
+    fireEvent.click(button)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(discoverMock).not.toHaveBeenCalled()
+    expect(platformDiscoverMock).not.toHaveBeenCalled()
+  })
+
+  it('renders discovery errors in the discovery area without the save-validation banner', async () => {
+    platformDiscoverMock.mockRejectedValue(new ApiError('Key rejected'))
+    await openEdit()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load model list' }))
+
+    // The real API error shows in the discovery area…
+    await screen.findByText('Key rejected')
+    // …and does NOT surface the generic save-validation banner.
+    expect(
+      screen.queryByText('Fill in the name, set the API details and allow at least one model.'),
+    ).toBeNull()
+    expect(platformDiscoverMock).toHaveBeenCalledWith('pp-1')
   })
 
   it('does not show the generic validation error for valid input, and clears it on change', async () => {

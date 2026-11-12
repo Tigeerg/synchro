@@ -1021,6 +1021,12 @@ export const ru = {
     colAvgCost: 'Средняя стоимость сообщения',
     noProject: 'Без проекта',
     never: '—',
+    providerActual: 'Факт провайдера (AITunnel): {{value}} · запросов {{requests}}',
+    ourEstimate: 'Наша оценка: {{value}}',
+    providerDelta: 'разница {{delta}}',
+    providerUnavailable: 'факт недоступен',
+    providerRefresh: 'Обновить',
+    providerFallback: 'оценка: {{value}}',
   },
   admin: {
     panel: {
@@ -1050,6 +1056,8 @@ export const ru = {
         users: 'Пользователей',
         activeUsers: 'активных: {{count}}',
         cost: 'Расход',
+        ourEstimateHint: 'наша оценка: {{value}}',
+        estimateHint: 'оценка',
         tokens: 'Токены',
         messages: 'Сообщения',
         health: 'Здоровье сервера',
@@ -1171,6 +1179,7 @@ export const ru = {
         apiKeyPlaceholder: 'Вставьте ключ',
         apiKeyCreateHint: 'Обязателен. Ключ шифруется и больше не показывается.',
         apiKeyEditHint: 'Оставьте пустым, чтобы сохранить прежний ключ.',
+        discoverNeedsKey: 'Введите ключ, чтобы загрузить модели.',
         keySecurity:
           'API-ключи хранятся на сервере в зашифрованном виде. Показываются только последние 4 символа.',
         defaultModelLabel: 'Модель по умолчанию',

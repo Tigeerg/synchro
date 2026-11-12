@@ -993,6 +993,17 @@ export const adminApi = {
         { method: 'DELETE' },
       )
     },
+
+    /**
+     * Discover the platform provider's models using its server-side stored key
+     * (owner-only). Returns the same shape as `providerProfilesApi.discoverModels`.
+     */
+    discoverModels(id: string, signal?: AbortSignal): Promise<ModelDiscoveryResult> {
+      return request<ModelDiscoveryResult>(
+        `/admin/platform-providers/${encodeURIComponent(id)}/discover-models`,
+        signalInit(signal),
+      )
+    },
   },
 }
 

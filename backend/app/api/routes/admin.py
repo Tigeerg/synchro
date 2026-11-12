@@ -7,6 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings, get_owner_user, get_session
 from app.core.config import Settings
+from app.core.secrets import (
+    SecretDecryptionError,
+    SecretsNotConfigured,
+    decrypt_secret,
+)
 from app.models.user import User
 from app.schemas.admin_users import AdminUserAccessUpdate, AdminUserList, AdminUserRead
 from app.schemas.analytics import AnalyticsResponse
@@ -29,12 +34,16 @@ from app.schemas.provider_billing import (
     ProviderBillingRefreshRequest,
     ProviderBillingSnapshotRead,
 )
+from app.schemas.provider_profiles import (
+    ModelDiscoveryRequest,
+    ModelDiscoveryResult,
+)
 from app.schemas.quota import QuotaList, QuotaRead, QuotaUpdate
 from app.services.admin_users import list_admin_users, update_admin_user_access
 from app.services.analytics import get_analytics
 from app.services.auth import reset_user_password
 from app.services.diagnostics import build_bundle, build_history, build_snapshot, load_service_log
-from app.services.errors import NotFoundError
+from app.services.errors import NotFoundError, SecretsUnavailableError, ValidationError
 from app.services.invites import (
     create_invite,
     decrypt_invite_code,
@@ -46,6 +55,7 @@ from app.services.invites import (
 from app.services.platform_providers import (
     create_platform_provider,
     delete_platform_provider,
+    get_platform_provider,
     list_platform_providers,
     update_platform_provider,
 )
@@ -53,6 +63,7 @@ from app.services.provider_billing import (
     list_billing_snapshots,
     refresh_billing_snapshot,
 )
+from app.services.provider_models import discover_models
 from app.services.quotas import list_quotas, update_quota
 from app.services.user_preset_access import list_preset_access, replace_preset_access
 
@@ -314,3 +325,45 @@ async def delete_admin_platform_provider(
 ) -> Response:
     await delete_platform_provider(session, provider_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/platform-providers/{provider_id}/discover-models",
+    response_model=ModelDiscoveryResult,
+)
+async def post_admin_platform_provider_discover_models(
+    provider_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> ModelDiscoveryResult:
+    """Discover the platform provider's model catalog using its STORED key.
+
+    The admin "Ключ платформы" editor edits a ``PlatformProvider``, whose key is
+    encrypted and is not a ``ProviderProfile``, so the generic discovery endpoint
+    cannot decrypt it. This route decrypts the stored key (never logging or
+    returning it), builds a discovery request from the provider's base URL and
+    key, and returns the usual model catalog. A ``mock`` provider or a provider
+    without a stored key has no usable key and is rejected with 422 by the
+    discovery service if models are requested anyway.
+    """
+    provider = await get_platform_provider(session, provider_id)
+    base_url = (provider.base_url or "").strip()
+    if not base_url:
+        raise ValidationError("platform provider has no base URL; cannot discover models")
+
+    api_key: str | None = None
+    if provider.kind != "mock" and provider.api_key_encrypted:
+        try:
+            api_key = decrypt_secret(provider.api_key_encrypted, settings.secrets_key) or None
+        except SecretsNotConfigured as exc:
+            raise SecretsUnavailableError(str(exc)) from exc
+        except SecretDecryptionError as exc:
+            raise SecretsUnavailableError(
+                "stored platform provider API key cannot be decrypted"
+            ) from exc
+
+    payload = ModelDiscoveryRequest(base_url=base_url, api_key=api_key)
+    transport = getattr(request.app.state, "provider_models_transport", None)
+    return await discover_models(session, settings, user, payload, transport=transport)

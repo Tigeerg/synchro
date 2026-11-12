@@ -4,6 +4,7 @@ import { providerProfilesApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import type {
   DiscoveredModel,
+  ModelDiscoveryResult,
   ProviderKind,
   ProviderProfile,
 } from '../../api/types'
@@ -41,6 +42,15 @@ interface ModelDiscoveryProps {
    * to `profile?.has_key`.
    */
   hasSavedKey?: boolean
+  /**
+   * Optional custom discovery handler. When provided it replaces the default
+   * `providerProfilesApi.discoverModels` call, letting callers route discovery
+   * to a different endpoint (e.g. the admin platform-key endpoint that uses a
+   * server-side stored key instead of a client-supplied one).
+   */
+  discovery?: () => Promise<ModelDiscoveryResult>
+  /** Custom hint shown instead of the default when credentials are missing. */
+  noCredentialsHint?: string
   selectedModels: string[]
   onChange: (models: string[], meta: ModelSelectionMeta) => void
   /** Category-specific selections (Step 2.6.12), routed by discovery category. */
@@ -86,6 +96,8 @@ export function ModelDiscovery({
   apiKey,
   profile,
   hasSavedKey,
+  discovery,
+  noCredentialsHint,
   selectedModels,
   onChange,
   selectedImageModels = [],
@@ -297,11 +309,13 @@ export function ModelDiscovery({
     setLoading(true)
     setError(null)
     try {
-      const result = await providerProfilesApi.discoverModels({
-        base_url: trimmedBase || null,
-        api_key: apiKey.trim() || undefined,
-        profile_id: profile?.id,
-      })
+      const result = discovery
+        ? await discovery()
+        : await providerProfilesApi.discoverModels({
+            base_url: trimmedBase || null,
+            api_key: apiKey.trim() || undefined,
+            profile_id: profile?.id,
+          })
       const discovered = result.items?.length
         ? result.items
         : result.models.map((id) => ({
@@ -379,7 +393,7 @@ export function ModelDiscovery({
           <p className="mt-0.5 text-xs leading-5 text-content-muted">
             {canLoad
               ? t('providers.form.discoverHint')
-              : t('providers.form.discoverNeedsCredentials')}
+              : (noCredentialsHint ?? t('providers.form.discoverNeedsCredentials'))}
           </p>
         </div>
         <Button
