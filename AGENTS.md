@@ -73,6 +73,17 @@
   контракт ещё не заморожен.
 - [docs/design/step-2.10.1-invite-design.md](docs/design/step-2.10.1-invite-design.md) — черновик
   Этапа 2.10.1: инвайт-ключи закрытой регистрации и два уровня аккаунтов (`byok`/`managed`).
+- [docs/design/step-2.10.2-managed-keys-design.md](docs/design/step-2.10.2-managed-keys-design.md) —
+  черновик Этапа 2.10.2: ключи платформы, назначение API, квоты, пробный режим, доступ к пресетам.
+- [docs/design/step-2.3.1-agent-customization-design.md](docs/design/step-2.3.1-agent-customization-design.md) —
+  черновик Этапа 2.3.1: кастомизация пресетов и скилов агентом.
+- [docs/design/step-3.1-mcp-tools-design.md](docs/design/step-3.1-mcp-tools-design.md) — черновик
+  Этапа 3.1: MCP-минимум для демонстрации (речь + не-речевые задачи, UI исполнителя).
+- [docs/design/beta-readiness-plan.md](docs/design/beta-readiness-plan.md) — сводный план выхода
+  на бета-тест с живыми пользователями (порядок, зависимости, роли, критерии).
+- [docs/design/admin-panel-design.md](docs/design/admin-panel-design.md) — контракт единой
+  админ-панели: одна кнопка, вкладки (обзор, пользователи, ключи, инвайты, аналитика,
+  сервер, настройки, аудит).
 - [docs/packages.md](docs/packages.md) — каталог пакетов готовых решений (первый —
   «Бизнес-документы»), товар слоя 2.
 - [docs/design/step-4.5.1-design.md](docs/design/step-4.5.1-design.md) — черновик Этапа 4.5.1: журнал
