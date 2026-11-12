@@ -3,7 +3,7 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
-## [0.100.0] - 2026-11-12
+## [0.99.4] - 2026-11-12
 
 ### Добавлено
 
