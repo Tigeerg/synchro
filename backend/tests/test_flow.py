@@ -392,6 +392,25 @@ async def test_flow_cleanup_once_failure_keeps_history_and_continues(
     await seed_messages(app, failing_id, 30)
 
     other = await register_second_user(client)
+    # A non-owner can no longer be served by the global `.env` provider, so give
+    # the second account an own mock profile so its Flow cleanup still resolves.
+    other_profile = await client.post(
+        "/api/v1/provider-profiles",
+        json={
+            "name": "Own",
+            "kind": "mock",
+            "models": ["test-model"],
+            "default_model": "test-model",
+        },
+        headers=other["headers"],
+    )
+    assert other_profile.status_code == 201, other_profile.text
+    set_default = await client.patch(
+        "/api/v1/auth/profile",
+        json={"default_provider_profile_id": other_profile.json()["id"]},
+        headers=other["headers"],
+    )
+    assert set_default.status_code == 200, set_default.text
     other_flow = await get_flow(client, other["headers"])
     other_id = uuid.UUID(other_flow["id"])
     await seed_messages(app, other_id, 30)

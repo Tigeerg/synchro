@@ -125,6 +125,30 @@ describe('AdminUsersView', () => {
     expect(within(table).getByText(/100 \/ 500/)).toBeTruthy()
   })
 
+  it('renders tier badge on a single line with nowrap', async () => {
+    const table = await renderLoaded()
+
+    const badge = within(table).getByText('Bring your key')
+    expect(badge.className).toContain('whitespace-nowrap')
+  })
+
+  it('renders quota as numeric usage/limit when limited', async () => {
+    const table = await renderLoaded()
+    const aliceRow = within(table).getByText('alice@test.dev').closest('tr') as HTMLElement
+
+    expect(within(aliceRow).getByText(/100 \/ 500/)).toBeTruthy()
+    expect(within(aliceRow).getByText(/200 \/ 1,000/)).toBeTruthy()
+  })
+
+  it('renders quota as ∞ when the tier has no limit', async () => {
+    const table = await renderLoaded()
+    // bob has no monthly token/cost limits
+    const bobRow = within(table).getByText('bob@test.dev').closest('tr') as HTMLElement
+
+    expect(within(bobRow).getByText('∞')).toBeTruthy()
+    expect(within(bobRow).getByText('∞ ₽')).toBeTruthy()
+  })
+
   it('filters by search query', async () => {
     const table = await renderLoaded()
 
@@ -143,15 +167,17 @@ describe('AdminUsersView', () => {
     expect(within(table).getByText('carol@test.dev')).toBeTruthy()
   })
 
-  it('edits access and sends a PATCH with tier/key/trial/is_active', async () => {
+  it('edits access and sends a PATCH, omitting trial_until for a non-trial tier', async () => {
     const table = await renderLoaded()
 
     fireEvent.click(within(table).getByRole('button', { name: 'Edit access for alice@test.dev' }))
 
     expect(await screen.findByLabelText('Account tier')).toBeTruthy()
+    // Trial field is only shown for the trial tier.
+    expect(screen.queryByLabelText('Trial until')).toBeNull()
     fireEvent.change(screen.getByLabelText('Account tier'), { target: { value: 'managed' } })
+    expect(screen.queryByLabelText('Trial until')).toBeNull()
     fireEvent.change(screen.getByLabelText('Platform key'), { target: { value: 'pp-1' } })
-    fireEvent.change(screen.getByLabelText('Trial until'), { target: { value: '2026-12-01T12:00' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'Account active' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -163,10 +189,45 @@ describe('AdminUsersView', () => {
           tier: 'managed',
           platform_provider_id: 'pp-1',
           is_active: false,
+          trial_until: null,
+        }),
+      ),
+    )
+  })
+
+  it('shows the trial field only for the trial tier and sends trial_until', async () => {
+    const table = await renderLoaded()
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Edit access for alice@test.dev' }))
+
+    expect(await screen.findByLabelText('Account tier')).toBeTruthy()
+    expect(screen.queryByLabelText('Trial until')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Account tier'), { target: { value: 'trial' } })
+    const trialInput = screen.getByLabelText('Trial until')
+    expect(trialInput).toBeTruthy()
+    fireEvent.change(trialInput, { target: { value: '2026-12-01T12:00' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(updateAccessMock).toHaveBeenCalledWith(
+        'u1',
+        expect.objectContaining({
+          tier: 'trial',
           trial_until: expect.any(String),
         }),
       ),
     )
+  })
+
+  it('shows the updated key hint about own keys without a platform key', async () => {
+    const table = await renderLoaded()
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Edit access for alice@test.dev' }))
+
+    expect(
+      await screen.findByText(/without a platform key, the user will work only with their own keys/i),
+    ).toBeTruthy()
   })
 
   it('sets quotas via PATCH', async () => {

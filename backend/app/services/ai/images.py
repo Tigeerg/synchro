@@ -19,7 +19,11 @@ from app.services.platform_providers import (
     resolve_platform_provider_for_user,
 )
 from app.services.provider_models import _is_aitunnel, fetch_aitunnel_image_prices
-from app.services.provider_resolution import _decrypted_api_key, resolve_conversation_profile
+from app.services.provider_resolution import (
+    NO_PROVIDER_CONFIGURED_MESSAGE,
+    _decrypted_api_key,
+    resolve_conversation_profile,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -396,17 +400,23 @@ async def generate_image_for_conversation(
     # A managed/trial user without an own profile runs image generation on the
     # assigned platform provider (Step 2.10.2): use its base URL and key rather
     # than the global provider.
+    platform_used = False
     if profile is None and session is not None:
         user_id = getattr(conversation, "user_id", None)
-        if user_id is not None:
-            owner = await session.get(User, user_id)
-            if owner is not None:
-                platform_provider = await resolve_platform_provider_for_user(session, owner)
-                if platform_provider is not None:
-                    platform_config = provider_config_from_platform(settings, platform_provider)
-                    if platform_config.base_url:
-                        base_url = platform_config.base_url
-                        api_key = platform_config.api_key or ""
+        owner = await session.get(User, user_id) if user_id is not None else None
+        if owner is not None:
+            platform_provider = await resolve_platform_provider_for_user(session, owner)
+            if platform_provider is not None:
+                platform_config = provider_config_from_platform(settings, platform_provider)
+                if platform_config.base_url:
+                    base_url = platform_config.base_url
+                    api_key = platform_config.api_key or ""
+                    platform_used = True
+        # A non-owner with neither an own profile nor a platform provider must
+        # not silently fall back to the global `.env` provider (only the owner
+        # may). Surface a clear error instead of using the shared global key.
+        if owner is not None and not owner.is_owner and not platform_used:
+            raise ImageGenerationError(NO_PROVIDER_CONFIGURED_MESSAGE)
     if not base_url:
         raise ImageGenerationError("генерация изображений не настроена: нет base URL провайдера")
     client = ImageClient(

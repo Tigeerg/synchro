@@ -304,9 +304,27 @@ async def test_export_hides_composed_or_base_prompts(client, owner) -> None:
 async def test_export_is_scoped_to_the_user(client, owner) -> None:
     await create_project(client, owner["headers"], name="Owner only project")
     second = await register_second_user(client)
+    # A non-owner without an own profile and without a platform provider can no
+    # longer stream on the global provider, so give the foreign account its own
+    # mock profile to exercise the export scoping with a real chat message.
+    profile = await client.post(
+        "/api/v1/provider-profiles",
+        json={
+            "name": "Own",
+            "kind": "mock",
+            "models": ["test-model"],
+            "default_model": "test-model",
+        },
+        headers=second["headers"],
+    )
+    assert profile.status_code == 201, profile.text
     other_project = await create_project(client, second["headers"], name="Foreign secret project")
     other_conv = await create_project_conversation(
-        client, second["headers"], other_project["id"], model="test-model"
+        client,
+        second["headers"],
+        other_project["id"],
+        model="test-model",
+        provider_profile_id=profile.json()["id"],
     )
     await stream_turn(client, second["headers"], other_conv["id"], "private foreign message")
 

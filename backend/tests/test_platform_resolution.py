@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 
 import httpx
+import pytest
 from pydantic import SecretStr
 
 from app.core.secrets import decrypt_secret, encrypt_secret
@@ -11,7 +12,12 @@ from app.models.platform_provider import PlatformProvider
 from app.models.provider_profile import ProviderProfile
 from app.models.user import User
 from app.services.errors import QuotaExceededError
-from app.services.provider_resolution import resolve_conversation_provider
+from app.services.provider_resolution import (
+    NO_PROVIDER_CONFIGURED_MESSAGE,
+    ProviderConfigurationError,
+    resolve_conversation_provider,
+    resolve_user_provider,
+)
 from app.services.quotas import check_quota
 
 SECRETS_KEY = "platform-resolution-secrets-key-32-characters"
@@ -122,7 +128,7 @@ async def test_trial_user_with_platform_provider_uses_platform_key(
     assert resolved.config.api_key == API_KEY
 
 
-async def test_disabled_platform_provider_falls_back_to_global(
+async def test_disabled_platform_provider_raises_for_non_owner(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
     enable_secrets(app)
@@ -130,24 +136,25 @@ async def test_disabled_platform_provider_falls_back_to_global(
     user = await register_user(client, "disabled@example.com")
     await set_user_platform(app, user["user"]["id"], tier="managed", provider_id=provider.id)
 
-    resolved, _ = await _resolve_for_user(app, user["user"]["id"])
+    # A disabled platform provider resolves to nothing; the non-owner has no own
+    # profile, so the global `.env` provider must NOT serve them.
+    with pytest.raises(ProviderConfigurationError):
+        await _resolve_for_user(app, user["user"]["id"])
 
-    assert resolved.profile is None
-    assert resolved.config is None
 
-
-async def test_managed_user_without_platform_provider_falls_back_to_global(
+async def test_managed_user_without_platform_provider_raises_for_non_owner(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
     user = await register_user(client, "noprovider@example.com")
     await set_user_platform(app, user["user"]["id"], tier="managed", provider_id=None)
 
-    resolved, _ = await _resolve_for_user(app, user["user"]["id"])
+    # No assigned platform provider and no own profile: a non-owner must not be
+    # silently served by the global `.env` provider.
+    with pytest.raises(ProviderConfigurationError):
+        await _resolve_for_user(app, user["user"]["id"])
 
-    assert resolved.config is None
 
-
-async def test_byok_user_never_uses_platform_provider(
+async def test_byok_user_without_platform_or_profile_raises_for_non_owner(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
     enable_secrets(app)
@@ -155,9 +162,10 @@ async def test_byok_user_never_uses_platform_provider(
     user = await register_user(client, "byok@example.com")
     await set_user_platform(app, user["user"]["id"], tier="byok", provider_id=provider.id)
 
-    resolved, _ = await _resolve_for_user(app, user["user"]["id"])
-
-    assert resolved.config is None
+    # `byok` never uses the platform provider; with no own profile the non-owner
+    # must get a clear configuration error, not the global provider.
+    with pytest.raises(ProviderConfigurationError):
+        await _resolve_for_user(app, user["user"]["id"])
 
 
 async def test_own_user_profile_still_wins_over_platform(
@@ -295,3 +303,85 @@ async def test_platform_key_decrypts_and_never_leaks_plaintext(
     assert resolved.config.api_key == API_KEY
     # The plaintext never appears in the encrypted config surface.
     assert API_KEY not in provider.api_key_encrypted
+
+
+async def test_non_owner_chat_stream_returns_422_without_provider(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    user = await register_user(client, "no-config@example.com")
+
+    created = await client.post("/api/v1/conversations", json={}, headers=user["headers"])
+    assert created.status_code == 201, created.text
+    cid = created.json()["id"]
+
+    response = await client.post(
+        f"/api/v1/conversations/{cid}/messages/stream",
+        json={"content": "hello"},
+        headers=user["headers"],
+    )
+    assert response.status_code == 422
+    assert NO_PROVIDER_CONFIGURED_MESSAGE in response.json()["detail"]
+
+
+async def test_non_owner_with_own_profile_uses_own(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    user = await register_user(client, "own-profile@example.com")
+    profile = await client.post(
+        "/api/v1/provider-profiles",
+        json={
+            "name": "Own",
+            "kind": "mock",
+            "models": ["own-a"],
+            "default_model": "own-a",
+        },
+        headers=user["headers"],
+    )
+    assert profile.status_code == 201, profile.text
+    profile_id = profile.json()["id"]
+
+    created = await client.post(
+        "/api/v1/conversations",
+        json={"provider_profile_id": profile_id, "model": "own-a"},
+        headers=user["headers"],
+    )
+    assert created.status_code == 201, created.text
+
+    async with app.state.db.session_factory() as session:
+        conv = await session.get(Conversation, uuid.UUID(created.json()["id"]))
+        resolved = await resolve_conversation_provider(session, app.state.settings, conv)
+
+    assert resolved.profile is not None
+    assert str(resolved.profile.id) == profile_id
+    assert resolved.config is not None
+    assert list(resolved.config.models) == ["own-a"]
+
+
+async def test_resolve_user_provider_non_owner_without_config_returns_none(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    user = await register_user(client, "bg-none@example.com")
+
+    async with app.state.db.session_factory() as session:
+        resolved = await resolve_user_provider(
+            session, app.state.settings, uuid.UUID(user["user"]["id"])
+        )
+
+    # A non-owner with no own profile and no platform provider must be skipped,
+    # not silently served by the global `.env` provider.
+    assert resolved is None
+
+
+async def test_resolve_user_provider_owner_uses_global_non_mock(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch
+) -> None:
+    monkeypatch.setattr(app.state.settings, "ai_provider", "openai_compatible")
+
+    async with app.state.db.session_factory() as session:
+        resolved = await resolve_user_provider(
+            session, app.state.settings, uuid.UUID(owner["user"]["id"])
+        )
+
+    assert resolved is not None
+    assert resolved.profile is None
+    assert resolved.config is None

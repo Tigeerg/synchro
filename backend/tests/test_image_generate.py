@@ -284,6 +284,49 @@ async def test_generate_image_for_conversation_falls_back_to_default(
     assert called["model"] == "dall-e-3"
 
 
+async def test_generate_image_non_owner_without_provider_raises(app, client, owner: dict) -> None:
+    from tests.conftest import register_second_user
+
+    other = await register_second_user(client)
+    app.state.settings.default_image_model = "dall-e-3"
+    app.state.settings.ai_base_url = "https://api.test/v1"
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(other["user"]["id"]))
+        conv = Conversation(user_id=user.id, title="Chat", model="test-model")
+        session.add(conv)
+        await session.commit()
+        await session.refresh(conv)
+        # A non-owner with no own profile and no platform provider must not fall
+        # back to the global `.env` image provider.
+        with pytest.raises(ImageGenerationError, match="API не настроен"):
+            await generate_image_for_conversation(session, app.state.settings, conv, prompt="cat")
+
+
+async def test_generate_image_owner_without_provider_uses_global(
+    app, owner: dict, monkeypatch
+) -> None:
+    called: dict = {}
+
+    async def fake_generate(self, model, prompt, size=None, **kwargs):
+        called["model"] = model
+        return GeneratedImage(data=_PNG, mime="image/png", ext="png", model=model)
+
+    monkeypatch.setattr(ImageClient, "generate", fake_generate)
+    app.state.settings.default_image_model = "dall-e-3"
+    app.state.settings.ai_base_url = "https://api.test/v1"
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        conv = Conversation(user_id=user.id, title="Chat", model="test-model")
+        session.add(conv)
+        await session.commit()
+        await session.refresh(conv)
+        # The owner may still image-generate on the global `.env` provider.
+        await generate_image_for_conversation(session, app.state.settings, conv, prompt="cat")
+    assert called["model"] == "dall-e-3"
+
+
 async def test_generate_image_for_conversation_requires_model(app) -> None:
     app.state.settings.default_image_model = None
 
@@ -784,8 +827,6 @@ async def test_generate_image_attachment_is_conversation_scoped(
 
 
 # --- provider error surfaces as SkillError ------------------------------------
-
-
 async def test_generate_image_provider_error_becomes_skill_error(
     app, owner: dict, monkeypatch
 ) -> None:

@@ -27,6 +27,13 @@ class ProviderConfigurationError(ProviderError, ServiceError):
         self.message = message
 
 
+# Shown to a non-owner with neither an own provider profile nor an assigned
+# platform provider. The global `.env` provider is reserved for the owner only.
+NO_PROVIDER_CONFIGURED_MESSAGE = (
+    "API не настроен: добавьте свой ключ провайдера или обратитесь к администратору"
+)
+
+
 @dataclass(frozen=True)
 class ResolvedProvider:
     provider: ChatProvider
@@ -140,9 +147,12 @@ async def resolve_user_provider(
 ) -> ResolvedProvider | None:
     """Best provider for background work (e.g. file summaries) of one user.
 
-    Prefers the user's default provider profile; otherwise the global provider
-    when it is a real (non-mock) one. Returns ``None`` when nothing usable is
-    configured, so callers can skip instead of storing mock output.
+    Prefers the user's default provider profile, then their assigned enabled
+    platform provider, and finally the global `.env` provider — but only for the
+    platform owner. A non-owner with neither an own profile nor a platform
+    provider returns ``None`` (skipped) instead of silently using the global
+    provider. Returns ``None`` when nothing usable is configured, so callers can
+    skip instead of storing mock output.
     """
     from app.models.user import User
 
@@ -156,6 +166,10 @@ async def resolve_user_provider(
     platform_provider = await _platform_provider_for_user(session, owner)
     if platform_provider is not None:
         return _platform_resolved_provider(settings, platform_provider)
+    # The global `.env` provider is reserved for the owner; a non-owner with no
+    # own profile and no platform provider gets nothing so the caller skips.
+    if owner is not None and not owner.is_owner:
+        return None
     if settings.ai_provider != "mock":
         provider = default_provider if default_provider is not None else create_provider(settings)
         return ResolvedProvider(provider=provider, config=None, profile=None)
@@ -172,6 +186,9 @@ async def resolve_conversation_provider(
 
     Order: conversation snapshot -> project profile -> user default profile
     -> assigned platform provider (managed/trial) -> global environment.
+    The global `.env` provider applies only to the platform owner; a non-owner
+    with no own profile and no platform provider raises so they are told to add
+    their own key instead of being silently served by the shared global provider.
     A configured profile that cannot be decrypted raises instead of falling back,
     because silently using another provider would hide a broken master key. A
     disabled platform provider is skipped and falls back to the global provider.
@@ -184,6 +201,12 @@ async def resolve_conversation_provider(
     platform_provider = await _platform_provider_for_user(session, owner)
     if platform_provider is not None:
         return _platform_resolved_provider(settings, platform_provider)
+
+    # The global `.env` provider is reserved for the owner. A non-owner with no
+    # own profile and no platform provider can only work with their own keys, so
+    # surface a clear error instead of silently using the shared global provider.
+    if owner is not None and not owner.is_owner:
+        raise ProviderConfigurationError(NO_PROVIDER_CONFIGURED_MESSAGE)
 
     provider = default_provider if default_provider is not None else create_provider(settings)
     return ResolvedProvider(provider=provider, config=None, profile=None)

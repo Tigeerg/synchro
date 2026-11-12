@@ -75,18 +75,70 @@ function usageRatio(used: number, limit: number | null): number | null {
   return Math.min(1, used / limit)
 }
 
-function QuotaText({
-  used,
-  limit,
-}: {
-  used: number
-  limit: number | null
-}): { text: string; ratio: number | null } {
-  if (limit == null || limit <= 0) {
-    return { text: '∞', ratio: null }
-  }
-  const ratio = Math.min(1, used / limit)
-  return { text: `${formatNumber(Math.round(used))} / ${formatNumber(limit)}`, ratio }
+/** Returns the numeric limit, or null when the user has no limit for it. */
+function finiteLimit(limit: number | null): number | null {
+  return limit != null && limit > 0 ? limit : null
+}
+
+/** Tier label badge — always on a single line with a consistent min width. */
+function TierBadge({ tier }: { tier: Tier }): JSX.Element {
+  const { t } = useTranslation()
+  return (
+    <span
+      className={cn(
+        'inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-5',
+        'min-w-[72px] text-center',
+        TIER_CLASSES[tier],
+      )}
+    >
+      {t(tierLabelKey(tier))}
+    </span>
+  )
+}
+
+/** Slim quota progress bar. Only rendered when a numeric limit exists. */
+function SlimBar({ ratio }: { ratio: number }): JSX.Element {
+  return (
+    <div className="h-1 w-full overflow-hidden rounded-full bg-elevated/[0.08]">
+      <div
+        className="h-full rounded-full bg-accent/70"
+        style={{ width: `${Math.min(100, Math.max(2, ratio * 100))}%` }}
+      />
+    </div>
+  )
+}
+
+/** Compact «Квота» cell: current-month usage vs limit (or ∞), with slim bars. */
+function QuotaCell({ user }: { user: AdminUser }): JSX.Element {
+  const { t } = useTranslation()
+  const tokenLimit = finiteLimit(user.monthly_token_limit)
+  const costLimit = finiteLimit(user.monthly_cost_limit)
+  const tokenRatio = tokenLimit ? usageRatio(user.used_tokens, tokenLimit) : null
+  const costRatio = costLimit ? usageRatio(user.used_cost_rub, costLimit) : null
+
+  return (
+    <div className="space-y-1 text-xs">
+      <div className="whitespace-nowrap text-content">
+        {tokenLimit
+          ? t('admin.users.quotaTokens', {
+              used: formatNumber(Math.round(user.used_tokens)),
+              limit: formatNumber(tokenLimit),
+            })
+          : t('admin.users.unlimited')}
+      </div>
+      <div className="whitespace-nowrap text-content-muted">
+        {costLimit
+          ? `${formatNumber(user.used_cost_rub)} / ${formatNumber(costLimit)} ₽`
+          : `${t('admin.users.unlimited')} ₽`}
+      </div>
+      {tokenRatio !== null || costRatio !== null ? (
+        <div className="w-32 space-y-0.5 pt-0.5">
+          {tokenRatio !== null ? <SlimBar ratio={tokenRatio} /> : null}
+          {costRatio !== null ? <SlimBar ratio={costRatio} /> : null}
+        </div>
+      ) : null}
+    </div>
+  )
 }
 
 interface RowActionsProps {
@@ -125,24 +177,6 @@ function RowActions({ user, onEdit, onQuota, onReset }: RowActionsProps): JSX.El
       >
         <KeyIcon className="h-4 w-4" />
       </Button>
-    </div>
-  )
-}
-
-function UsageBar({ used, limit }: { used: number; limit: number | null }): JSX.Element {
-  const { t } = useTranslation()
-  const ratio = usageRatio(used, limit)
-  if (ratio === null) {
-    return <span className="text-xs text-content">{t('admin.users.unlimited')}</span>
-  }
-  return (
-    <div className="w-24">
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-elevated/[0.08]">
-        <div
-          className="h-full rounded-full bg-accent/70"
-          style={{ width: `${Math.max(2, ratio * 100)}%` }}
-        />
-      </div>
     </div>
   )
 }
@@ -295,24 +329,14 @@ export function AdminUsersView(): JSX.Element {
                         <p className="font-medium text-content">{user.email}</p>
                         <p className="text-xs text-content-muted">{user.display_name || t('admin.users.noName')}</p>
                       </td>
-                      <td className="px-4 py-3">
-                        <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', TIER_CLASSES[user.tier])}>
-                          {t(tierLabelKey(user.tier))}
-                        </span>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <TierBadge tier={user.tier} />
                       </td>
                       <td className="px-4 py-3 text-content-muted">
                         {user.platform_provider_name || t('admin.users.noKey')}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-3">
-                          <UsageBar used={user.used_tokens} limit={user.monthly_token_limit} />
-                          <UsageBar used={user.used_cost_rub} limit={user.monthly_cost_limit} />
-                          <span className="whitespace-nowrap text-xs text-content-muted">
-                            {QuotaText({ used: user.used_tokens, limit: user.monthly_token_limit }).text}
-                            {' · '}
-                            {QuotaText({ used: user.used_cost_rub, limit: user.monthly_cost_limit }).text} ₽
-                          </span>
-                        </div>
+                        <QuotaCell user={user} />
                       </td>
                       <td className="px-4 py-3">
                         <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', STATUS_CLASSES[statusKey(user)])}>
@@ -340,9 +364,7 @@ export function AdminUsersView(): JSX.Element {
                       <p className="truncate font-medium text-content">{user.email}</p>
                       <p className="truncate text-xs text-content-muted">{user.display_name || t('admin.users.noName')}</p>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', TIER_CLASSES[user.tier])}>
-                          {t(tierLabelKey(user.tier))}
-                        </span>
+                        <TierBadge tier={user.tier} />
                         <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', STATUS_CLASSES[statusKey(user)])}>
                           {t(`admin.users.status.${statusKey(user)}`)}
                         </span>
@@ -363,12 +385,8 @@ export function AdminUsersView(): JSX.Element {
                     </div>
                     <div>
                       <dt className="text-content-muted">{t('admin.users.colQuota')}</dt>
-                      <dd className="mt-0.5 flex flex-col gap-1 text-content">
-                        <span>
-                          {QuotaText({ used: user.used_tokens, limit: user.monthly_token_limit }).text}
-                          {user.monthly_token_limit != null && user.monthly_token_limit > 0 ? ' tokens' : ''}
-                        </span>
-                        <span>{QuotaText({ used: user.used_cost_rub, limit: user.monthly_cost_limit }).text} ₽</span>
+                      <dd className="mt-0.5 text-content">
+                        <QuotaCell user={user} />
                       </dd>
                     </div>
                     <div>
@@ -468,7 +486,7 @@ function EditAccessDialog({
     const payload: AdminUserAccessUpdate = {
       tier,
       platform_provider_id: keyId ? keyId : null,
-      trial_until: trial ? new Date(trial).toISOString() : null,
+      trial_until: tier === 'trial' ? (trial ? new Date(trial).toISOString() : null) : null,
       is_active: active,
     }
     try {
@@ -517,11 +535,10 @@ function EditAccessDialog({
           >
             {TIERS.map((value) => (
               <option key={value} value={value}>
-                {t(tierLabelKey(value))}
+                {t(tierLabelKey(value))} — {t(`admin.users.access.tierDesc.${value}`)}
               </option>
             ))}
           </select>
-          <p className="text-xs text-content-muted">{t('admin.users.access.tierHint')}</p>
         </div>
 
         <div className="space-y-1.5">
@@ -544,13 +561,15 @@ function EditAccessDialog({
           <p className="text-xs text-content-muted">{t('admin.users.access.keyHint')}</p>
         </div>
 
-        <Input
-          label={t('admin.users.access.trialLabel')}
-          type="datetime-local"
-          value={trial}
-          onChange={(event) => setTrial(event.target.value)}
-          hint={t('admin.users.access.trialHint')}
-        />
+        {tier === 'trial' ? (
+          <Input
+            label={t('admin.users.access.trialLabel')}
+            type="datetime-local"
+            value={trial}
+            onChange={(event) => setTrial(event.target.value)}
+            hint={t('admin.users.access.trialHint')}
+          />
+        ) : null}
 
         <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-app/40 px-3 py-2.5">
           <input
