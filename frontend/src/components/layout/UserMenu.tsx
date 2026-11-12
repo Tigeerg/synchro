@@ -3,12 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import { useAppLanguage } from '../../i18n/useAppLanguage'
 import { canSeeOwnerAnalytics } from '../../lib/analytics'
-import { canSeeOwnerDiagnostics } from '../../lib/diagnostics'
 import { initials } from '../../lib/format'
 import { Menu, MenuItem } from '../ui/Menu'
 import {
-  ActivityIcon,
-  ChartIcon,
   CheckIcon,
   GlobeIcon,
   LogOutIcon,
@@ -68,24 +65,13 @@ export function UserMenu(): JSX.Element {
           </MenuItem>
           {canSeeOwnerAnalytics(user) ? (
             <MenuItem
-              icon={<ChartIcon />}
+              icon={<SettingsIcon />}
               onClick={() => {
                 close()
-                navigate('/admin/analytics')
+                navigate('/admin')
               }}
             >
-              {t('userMenu.analytics')}
-            </MenuItem>
-          ) : null}
-          {canSeeOwnerDiagnostics(user) ? (
-            <MenuItem
-              icon={<ActivityIcon />}
-              onClick={() => {
-                close()
-                navigate('/admin/diagnostics')
-              }}
-            >
-              {t('userMenu.diagnostics')}
+              {t('admin.panel.title')}
             </MenuItem>
           ) : null}
           <div className="my-1 border-t border-line" />

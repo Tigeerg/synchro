@@ -25,11 +25,8 @@ const SettingsPage = lazy(() =>
 const WelcomePage = lazy(() =>
   import('./pages/WelcomePage').then((module) => ({ default: module.WelcomePage })),
 )
-const AdminAnalyticsPage = lazy(() =>
-  import('./pages/AdminAnalyticsPage').then((module) => ({ default: module.AdminAnalyticsPage })),
-)
-const AdminDiagnosticsPage = lazy(() =>
-  import('./pages/AdminDiagnosticsPage').then((module) => ({ default: module.AdminDiagnosticsPage })),
+const AdminPanelPage = lazy(() =>
+  import('./pages/AdminPanelPage').then((module) => ({ default: module.AdminPanelPage })),
 )
 const ChangelogPage = lazy(() =>
   import('./pages/ChangelogPage').then((module) => ({ default: module.ChangelogPage })),
@@ -69,8 +66,9 @@ export function App(): JSX.Element {
           <Route path="projects/:projectId" element={<ProjectPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="changelog" element={<ChangelogPage />} />
-          <Route path="admin/analytics" element={<AdminAnalyticsPage />} />
-          <Route path="admin/diagnostics" element={<AdminDiagnosticsPage />} />
+          <Route path="admin" element={<AdminPanelPage />} />
+          <Route path="admin/analytics" element={<Navigate to="/admin?tab=analytics" replace />} />
+          <Route path="admin/diagnostics" element={<Navigate to="/admin?tab=server" replace />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
