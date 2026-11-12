@@ -1,9 +1,9 @@
 ---
-name: Synchro Backend
-description: Build and test Synchro FastAPI backend changes with the project standards
+name: Backend
+description: Build and test the repo's FastAPI backend changes with the project standards
 ---
 
-# Synchro Backend
+# Backend
 
 1. Read `docs/process/standards.md` sections 2, 3, 5, 6, 7, 8 and the frozen API contract.
 2. Write a failing test for the agreed behavior before production code.

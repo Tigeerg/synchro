@@ -1,11 +1,11 @@
 ---
-name: Synchro Docs
-description: Maintain Synchro documentation end-to-end — structure, single source of truth, cross-references, CHANGELOG/VERSION, SVG diagrams, PDF, link checks. Adapted from Anthropic doc-coauthoring (Apache-2.0) and the repo's own rules.
+name: Docs
+description: Maintain project documentation end-to-end — structure, single source of truth, cross-references, CHANGELOG/VERSION, SVG diagrams, PDF, link checks. Adapted from Anthropic doc-coauthoring (Apache-2.0) and the repo's own rules.
 ---
 
-# Synchro Docs
+# Docs
 
-Ведение документации Synchro. Скилл помогает писать и **перестраивать** документы так, чтобы
+Ведение документации проекта. Скилл помогает писать и **перестраивать** документы так, чтобы
 они читались, не противоречили друг другу и проходили проверки. Адаптирован из
 Anthropic `doc-coauthoring` (Apache-2.0) и правил репозитория (`AGENTS.md`,
 `docs/process/standards.md`, `docs/process/versioning.md`).
@@ -22,7 +22,7 @@ Anthropic `doc-coauthoring` (Apache-2.0) и правил репозитория 
 2. **Документация — по-русски**, код/комментарии/коммиты — по-английски.
 3. **Без эмодзи.** Вместо значков — текстовые метки (`сделано`, `частично`, `P0`).
 4. **Ссылки проверяемы.** Относительные пути от места файла (`../assets/...` для подпапок).
-5. **Схема = часть текста.** Диаграммы рисуются скилом `synchro-drawio`; противоречие
+5. **Схема = часть текста.** Диаграммы рисуются скилом `drawio`; противоречие
    рисунка и текста хуже отсутствия рисунка.
 6. **Изменение фиксируется вместе с кодом:** затронутые документы + `CHANGELOG.md` +
    `VERSION` в одном коммите (или явная пометка «версия не поднимается» для внутренних
@@ -58,7 +58,7 @@ Anthropic `doc-coauthoring` (Apache-2.0) и правил репозитория 
 python %TEMP%\opencode\check_links.py
 
 # 2) стрелки схем не наезжают на блоки (нужен TOTAL: 0)
-python .opencode/skills/synchro-drawio/scripts/audit_arrows.py docs/assets/<схема>.svg
+python .opencode/skills/drawio/scripts/audit_arrows.py docs/assets/<схема>.svg
 
 # 3) PDF со встроенными схемами
 python %TEMP%\opencode\build_pdf3.py <md-относительно-docs> <out-name>
@@ -100,4 +100,4 @@ python %TEMP%\opencode\build_pdf3.py <md-относительно-docs> <out-nam
 ## Что читать при сомнениях
 
 `docs/process/standards.md`, `docs/process/versioning.md`, `docs/README.md`,
-`.opencode/skills/synchro-drawio/SKILL.md`.
+`.opencode/skills/drawio/SKILL.md`.

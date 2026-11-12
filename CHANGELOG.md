@@ -3,6 +3,20 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [агентные скилы] - 2026-11-12
+
+### Изменено
+
+- **Агентные скилы в `.opencode/skills/` переименованы без бренда «Synchro»**, чтобы
+  не путать их с продуктовыми пресетами/скилами. Переименованы папки и `name:` в
+  SKILL.md: `synchro-backend`→`backend`, `synchro-frontend`→`frontend`,
+  `synchro-lead`→`lead`, `synchro-review`→`review`, `synchro-drawio`→`drawio`,
+  `synchro-rust`→`rust`, `synchro-docs`→`docs`, `business-strategy` (имя без бренда).
+  Обновлены перекрёстные ссылки (`docs/README.md`, `docs/analysis/agent-skills.md`,
+  `docs/design/beta-readiness-plan.md`, `docs/ideas.md`, `AGENTS.md`). Внутренние
+  ссылки внутри скилов обновлены; история CHANGELOG не переписывается.
+  Версия не поднимается — чисто внутреннее изменение агентских скилов без кода продукта.
+
 ## [документация] - 2026-11-12
 
 ### Изменено

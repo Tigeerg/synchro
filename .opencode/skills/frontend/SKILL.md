@@ -1,9 +1,9 @@
 ---
-name: Synchro Frontend
-description: Build Synchro React/TypeScript/PWA screens that match the frozen API contract
+name: Frontend
+description: Build React/TypeScript/PWA screens that match the frozen API contract
 ---
 
-# Synchro Frontend
+# Frontend
 
 1. Read `docs/api-contract.md`, `docs/process/standards.md` section 4 and `AGENTS.md`.
 2. Keep API types in `src/api/types.ts` and network code in `src/api/client.ts`; no `any`.

@@ -1,9 +1,9 @@
 ---
-name: Synchro Review
-description: Independently verify Synchro changes, security and release gates
+name: Review
+description: Independently verify changes, security and release gates
 ---
 
-# Synchro Review
+# Review
 
 1. Read gates G4–G7 in `docs/process/workflow.md` and all of
    `docs/process/standards.md`.

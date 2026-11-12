@@ -1,9 +1,9 @@
 ---
-name: Synchro Lead
-description: Plan and delegate Synchro work, freeze interfaces, run gates, accept results
+name: Lead
+description: Plan and delegate work, freeze interfaces, run gates, accept results
 ---
 
-# Synchro Lead
+# Lead
 
 1. Read `docs/charter.md`, `docs/architecture.md`, `docs/roadmap.md`,
    `docs/process/workflow.md` and `docs/process/standards.md`.

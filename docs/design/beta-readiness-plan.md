@@ -106,7 +106,7 @@ C1 (речь, демо) ─► C2 (не-речевые) ─► C3 (UI) ─► C4
 | A1–A4 бэкенд | `builder` | `backend/app/models/*`, `api/routes/admin.py`, `api/routes/auth.py`, `services/*`, `alembic/versions/*` |
 | A5 UI | `product-ux` | `frontend/src/pages/Admin*.tsx`, `components/settings/*`, `i18n/locales/*` |
 | B скилы | `builder` | `skills/catalog.yaml`, `skills/handlers.py`, `services/user_presets.py` |
-| C1–C2 MCP | `builder` + `synchro-rust` | `desktop/agent`, `desktop/mcp` |
+| C1–C2 MCP | `builder` + `rust` | `desktop/agent`, `desktop/mcp` |
 | C3 UI | `product-ux` | чат/настройки устройства |
 | Ревью | `verifier` | независимые тесты и безопасность |
 

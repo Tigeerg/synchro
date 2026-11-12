@@ -31,7 +31,7 @@
 ## Графика (`assets/`)
 
 Векторные блок-схемы (SVG) к документам. Стиль — пастельный «house style» (см. скил
-`.opencode/skills/synchro-drawio`). Рисуются вручную как SVG, встраиваются в markdown
+`.opencode/skills/drawio`). Рисуются вручную как SVG, встраиваются в markdown
 через `![](assets/...)`.
 
 - `assets/product-overview.*.svg` — схемы к [`product-overview.md`](product-overview.md):

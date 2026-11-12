@@ -1,11 +1,11 @@
 ---
-name: Synchro Business Strategy
-description: Model and stress-test Synchro's business strategy — one canonical tariff pool, unit economics (COGS, contribution, margin), break-even, scenarios and pre-mortem. Adapted from Eterdis strategy frameworks (CC BY 4.0) plus standard unit-economics practice.
+name: business-strategy
+description: Model and stress-test the project's business strategy — one canonical tariff pool, unit economics (COGS, contribution, margin), break-even, scenarios and pre-mortem. Adapted from Eterdis strategy frameworks (CC BY 4.0) plus standard unit-economics practice.
 ---
 
-# Synchro Business Strategy
+# Business Strategy
 
-Построение и переработка бизнес-модели Synchro. Скилл даёт **структуру**, **формулы** и
+Построение и переработка бизнес-модели проекта. Скилл даёт **структуру**, **формулы** и
 **фреймворки**, чтобы модель была единой, проверяемой и без противоречий. Адаптирован из
 `eterdis/strategy-skills` (CC BY 4.0) и стандартной практики юнит-экономики.
 
@@ -69,7 +69,7 @@ contribution   = цена − себестоимость
 - Таблица допущений с источником или пометкой «оценка».
 - Никаких двух конкурирующих тарифных таблиц.
 - Деньги — в рублях, диапазоны честные (не одна «красивая» цифра).
-- Проверять, что схемы и PDF совпадают с текстом (скилы `synchro-drawio`, `synchro-docs`).
+- Проверять, что схемы и PDF совпадают с текстом (скилы `drawio`, `docs`).
 - Фиксировать: `business-model.md` + `CHANGELOG.md` (+ `VERSION`, если правило требует).
 
 ## Анти-паттерны

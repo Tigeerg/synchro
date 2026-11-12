@@ -1,11 +1,11 @@
 ---
-name: Synchro Drawio
-description: Draw premium, calm, editorial block diagrams for Synchro docs as hand-placed SVG — soft pastel house style with exact geometry (from bybit-exchange/svg-diagram + alharkan7/agent-skills)
+name: Drawio
+description: Draw premium, calm, editorial block diagrams for the project's docs as hand-placed SVG — soft pastel house style with exact geometry (from bybit-exchange/svg-diagram + alharkan7/agent-skills)
 ---
 
-# Synchro Drawio
+# Drawio
 
-Рисуем **стильные, «премиальные» блок-схемы** для документации Synchro как **вручную
+Рисуем **стильные, «премиальные» блок-схемы** для документации проекта как **вручную
 свёрстанный SVG** (не mermaid, не draw.io XML). Стиль — мягкий пастельный «house style»
 с инженерно-точной геометрией. Источники правил: `bybit-exchange/svg-diagram`
 (геометрия, палитра, соединения, чек-лист) и `alharkan7/agent-skills/svg-diagram`
@@ -74,7 +74,7 @@ description: Draw premium, calm, editorial block diagrams for Synchro docs as ha
 - Центрируй подпись ребра по середине зазора + `text-anchor="middle"`.
 - **Подписи у кривых** — не на линии: ≥15px до ближайшей точки кривой.
 - **Проверяй автоматически, а не глазами:** после рисования запусти
-  `python .opencode/skills/synchro-drawio/scripts/audit_arrows.py <файл.svg ...>`
+  `python .opencode/skills/drawio/scripts/audit_arrows.py <файл.svg ...>`
   — он находит стрелки, чей конец ближе 9px к блоку или внутри него (крупные фоновые
   контейнеры игнорируются). Цель — `TOTAL: 0` перед сдачей.
 

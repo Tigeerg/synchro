@@ -1,9 +1,9 @@
 ---
-name: Synchro Rust
-description: Write idiomatic Rust for the Synchro desktop agent (desktop/) that reads naturally, not like translated Python. Reference: BeautifulRust + clippy config.
+name: Rust
+description: Write idiomatic Rust for the desktop agent (desktop/) that reads naturally, not like translated Python. Reference: BeautifulRust + clippy config.
 ---
 
-# Synchro Rust
+# Rust
 
 Use when editing the Rust codebase under `desktop/` (agent, mcp, desktop shell).
 The goal: Rust that is idiomatic — compiles, but reads like Rust, not like
