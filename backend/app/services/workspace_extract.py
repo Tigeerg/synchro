@@ -7,17 +7,18 @@ The API process never parses untrusted document/archive bytes itself.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from anyio import to_thread
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -31,6 +32,11 @@ from app.services.workspace import get_owned_file, resolve_file_path
 logger = logging.getLogger(__name__)
 
 _FINAL = "ready"
+
+# Extra seconds above the extraction timeout before a stuck "pending" file is
+# considered orphaned and eligible for reconciliation (BUG-019). Actual parsing
+# fails within `extract_timeout`, so anything older than this is a lost task.
+_RECONCILE_GRACE_SECONDS = 60
 
 
 @dataclass
@@ -131,6 +137,44 @@ async def run_extraction(
     return build_extracted_text(row)
 
 
+async def _process_extraction(
+    db: Database,
+    settings: Settings,
+    user_id,
+    project_id,
+    file_id,
+) -> str | None:
+    """Atomically claim and run extraction for one file (BUG-019).
+
+    Claims the file with a conditional ``UPDATE ... SET extract_status='extracting'
+    WHERE extract_status='pending'`` so only the first caller wins; a concurrent
+    pass or a duplicate schedule sees ``extracting`` and returns ``None`` instead
+    of re-parsing. Returns the final status (``ready``/``failed``) or ``None``
+    when the file was not claimed / no longer exists. Never deletes user data.
+    """
+    async with db.session_factory() as session:
+        claimed = await session.execute(
+            update(WorkspaceFile)
+            .where(
+                WorkspaceFile.id == file_id,
+                # Allow retrying a previous "failed" file (manual retry), while
+                # still releasing duplicate concurrent schedules.
+                WorkspaceFile.extract_status.in_(["pending", "failed"]),
+            )
+            .values(extract_status="extracting", extract_error=None)
+        )
+        await session.commit()
+        if claimed.rowcount == 0:
+            return None
+        row = await session.get(WorkspaceFile, file_id)
+        if row is None:
+            return None
+        await to_thread.run_sync(_run_and_store, row, settings)
+        await session.commit()
+        await session.refresh(row)
+        return row.extract_status
+
+
 async def auto_extract(
     db: Database,
     settings: Settings,
@@ -138,23 +182,165 @@ async def auto_extract(
     project_id,
     file_id,
 ) -> None:
-    """Background auto-extraction launched right after a supported upload."""
-    async with db.session_factory() as session:
-        row = await session.scalar(
-            select(WorkspaceFile).where(
-                WorkspaceFile.id == file_id,
-                WorkspaceFile.project_id == project_id,
-                WorkspaceFile.user_id == user_id,
-            )
-        )
-        if row is None:
-            return
-        await to_thread.run_sync(_run_and_store, row, settings)
-        await session.commit()
+    """Background auto-extraction launched right after a supported upload.
+
+    Delegates to the atomic claim-and-run path (also used by reconciliation) so a
+    duplicated schedule cannot run the same file twice.
+    """
+    status = await _process_extraction(db, settings, user_id, project_id, file_id)
+    if status == _FINAL:
         # Step 3.1: summarise this file (one file at a time) for lean context.
         from app.services.file_summary import summarize_workspace_file
 
         await summarize_workspace_file(db, settings, user_id, project_id, file_id)
+
+
+@dataclass
+class ReconcileResult:
+    claimed: int = 0
+    extract_ready: int = 0
+    extract_failed: int = 0
+    summary_ready: int = 0
+    summary_failed: int = 0
+
+
+async def reconcile_stuck_extractions(
+    db: Database,
+    settings: Settings,
+    *,
+    limit: int = 20,
+) -> ReconcileResult:
+    """Find files stuck in ``pending`` beyond the grace window and reprocess them.
+
+    Covers BOTH ``extract_status`` and ``summary_status`` (BUG-019): a lost
+    BackgroundTasks job or a crashed summary must not leave a file stuck in
+    "готовится" forever. Each file is claimed atomically by
+    :func:`_process_extraction` / :func:`app.services.file_summary.summarize_workspace_file`
+    so concurrent passes never double-process. At most ``limit`` files per pass.
+    """
+    cutoff = datetime.now(UTC) - timedelta(
+        seconds=settings.extract_timeout + _RECONCILE_GRACE_SECONDS
+    )
+    result = ReconcileResult()
+    async with db.session_factory() as session:
+        rows = (
+            await session.execute(
+                select(
+                    WorkspaceFile.id,
+                    WorkspaceFile.user_id,
+                    WorkspaceFile.project_id,
+                    WorkspaceFile.extract_status,
+                    WorkspaceFile.summary_status,
+                )
+                .where(
+                    or_(
+                        and_(
+                            WorkspaceFile.extract_status == "pending",
+                            WorkspaceFile.updated_at < cutoff,
+                        ),
+                        and_(
+                            WorkspaceFile.summary_status == "pending",
+                            WorkspaceFile.summary_updated_at < cutoff,
+                        ),
+                    )
+                )
+                .order_by(WorkspaceFile.updated_at)
+                .limit(limit)
+            )
+        ).all()
+
+    from app.services.file_summary import summarize_workspace_file
+
+    for file_id, user_id, project_id, extract_status, _summary_status in rows:
+        if extract_status == "pending":
+            status = await _process_extraction(db, settings, user_id, project_id, file_id)
+            if status == _FINAL:
+                result.claimed += 1
+                result.extract_ready += 1
+                # Follow-through on the summary so a stuck file isn't left with a
+                # dangling summary job. summarize_workspace_file claims atomically.
+                summary_ok = await summarize_workspace_file(
+                    db, settings, user_id, project_id, file_id
+                )
+                _tally_summary(result, summary_ok)
+            elif status == "failed":
+                result.claimed += 1
+                result.extract_failed += 1
+        else:
+            # extract is already done; only the summary is stuck.
+            summary_ok = await summarize_workspace_file(db, settings, user_id, project_id, file_id)
+            _tally_summary(result, summary_ok)
+            if summary_ok:
+                result.claimed += 1
+    return result
+
+
+def _tally_summary(result: ReconcileResult, summary_ok: str | None) -> None:
+    """Accumulate a summary outcome into the result counters."""
+    if summary_ok == "ready":
+        result.summary_ready += 1
+    elif summary_ok == "failed":
+        result.summary_failed += 1
+
+
+# Process-wide guard so at most one reconciliation pass runs (or is queued) at a
+# time; the DB-level atomic claims are the real safety net when multiple workers
+# run, this only collapses repeated lazy triggers within one process.
+_reconcile_lock = asyncio.Lock()
+_reconcile_queued = False
+
+
+async def run_reconcile_guarded(
+    db: Database,
+    settings: Settings,
+    *,
+    limit: int = 20,
+    reason: str = "trigger",
+) -> None:
+    """Run one reconciliation pass guarded by a process-wide dedup flag.
+
+    Best-effort and never raises: a failure logs and is swallowed so callers
+    (startup or in-request triggers) never crash.
+    """
+    global _reconcile_queued
+    if _reconcile_queued:
+        return
+    _reconcile_queued = True
+    try:
+        async with _reconcile_lock:
+            result = await reconcile_stuck_extractions(db, settings, limit=limit)
+        if result.claimed or result.extract_failed:
+            logger.info(
+                "reconcile_done",
+                extra={
+                    "reason": reason,
+                    "claimed": result.claimed,
+                    "extract_ready": result.extract_ready,
+                    "extract_failed": result.extract_failed,
+                    "summary_ready": result.summary_ready,
+                    "summary_failed": result.summary_failed,
+                },
+            )
+    except Exception:  # noqa: BLE001 - reconciliation must never break the caller
+        logger.exception("reconcile_failed", extra={"reason": reason})
+    finally:
+        _reconcile_queued = False
+
+
+def schedule_reconcile(
+    db: Database,
+    settings: Settings,
+    *,
+    limit: int = 20,
+) -> None:
+    """Fire-and-forget lazy reconciliation from within a request (BUG-019).
+
+    Spawns a background asyncio task that is deduplicated by
+    :func:`run_reconcile_guarded`; the request returns immediately.
+    """
+    asyncio.get_running_loop().create_task(
+        run_reconcile_guarded(db, settings, limit=limit, reason="lazy")
+    )
 
 
 def build_extracted_text(row: WorkspaceFile) -> ExtractedText:
@@ -168,7 +354,7 @@ def build_extracted_text(row: WorkspaceFile) -> ExtractedText:
     meta = dict(raw_meta)
     meta["redactions"] = redactions
     return ExtractedText(
-        status=row.extract_status,
+        status="pending" if row.extract_status == "extracting" else row.extract_status,
         text=text,
         redactions=redactions,
         policy=policy,

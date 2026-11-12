@@ -3,6 +3,7 @@ import { attachmentsApi } from '../api/endpoints'
 import { ApiError, toUserMessage } from '../api/errors'
 import type { AttachmentRead } from '../api/types'
 import i18n from '../i18n'
+import { ATTACHMENT_POLL_DURATION_MS, ATTACHMENT_POLL_INTERVAL_MS } from '../lib/extract'
 
 export interface ConversationAttachmentsState {
   attachments: AttachmentRead[]
@@ -12,6 +13,10 @@ export interface ConversationAttachmentsState {
   attachingId: string | null
   /** Attachment id currently being removed, or null. */
   detachingId: string | null
+  /** True while an attachment is still pending and the poll window is open. */
+  pending: boolean
+  /** True when polling stopped while an attachment was still pending (stuck). */
+  pendingStuck: boolean
   attach: (fileId: string) => Promise<boolean>
   upload: (file: File) => Promise<boolean>
   detach: (attachmentId: string) => Promise<boolean>
@@ -35,7 +40,9 @@ export function useConversationAttachments(
   const [error, setError] = useState<string | null>(null)
   const [attachingId, setAttachingId] = useState<string | null>(null)
   const [detachingId, setDetachingId] = useState<string | null>(null)
+  const [pendingStuck, setPendingStuck] = useState(false)
   const requestIdRef = useRef(0)
+  const pollDeadlineRef = useRef<number | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
     if (!conversationId) {
@@ -62,6 +69,31 @@ export function useConversationAttachments(
       requestIdRef.current += 1
     }
   }, [load, conversationId])
+
+  // Poll the attachment list while any attachment is still pending (extraction
+  // in progress). Stops the moment nothing is pending anymore, and stops after
+  // a fixed ceiling and flags the list as "stuck" so the UI can offer a retry.
+  useEffect(() => {
+    const hasPending = attachments.some((a) => a.extract_status === 'pending')
+    if (!hasPending) {
+      pollDeadlineRef.current = null
+      setPendingStuck(false)
+      return
+    }
+    const now = Date.now()
+    if (pollDeadlineRef.current === null) {
+      pollDeadlineRef.current = now + ATTACHMENT_POLL_DURATION_MS
+    }
+    if (now >= pollDeadlineRef.current) {
+      setPendingStuck(true)
+      return
+    }
+    setPendingStuck(false)
+    const timer = window.setTimeout(() => {
+      void load()
+    }, ATTACHMENT_POLL_INTERVAL_MS)
+    return () => window.clearTimeout(timer)
+  }, [attachments, load])
 
   const attach = useCallback(
     async (fileId: string): Promise<boolean> => {
@@ -143,6 +175,8 @@ export function useConversationAttachments(
     error,
     attachingId,
     detachingId,
+    pending: attachments.some((a) => a.extract_status === 'pending'),
+    pendingStuck,
     attach,
     upload,
     detach,

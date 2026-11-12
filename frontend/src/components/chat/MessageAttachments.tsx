@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { attachmentsApi } from '../../api/endpoints'
 import type { AttachmentRead } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatFileSize } from '../../lib/workspaceFiles'
+import { Button } from '../ui/Button'
 import { PaperclipIcon } from '../ui/Icons'
 
 interface MessageAttachmentsProps {
@@ -34,8 +35,10 @@ function Chip({ attachment }: { attachment: AttachmentRead }): JSX.Element {
 
 /**
  * Lazily loads the bytes of an IMAGE attachment and renders it as a small
- * rounded thumbnail. Falls back to the file chip quietly while loading or on
- * error. Clicking opens the existing file viewer (`onView`).
+ * rounded thumbnail. While loading shows a compact placeholder; on error shows
+ * an explicit message with a "Retry" button that re-downloads the bytes.
+ * Clicking opens the existing file viewer (`onView`). The plain file chip is
+ * only used for non-image attachments.
  */
 function ImageThumbnail({
   attachment,
@@ -49,6 +52,7 @@ function ImageThumbnail({
   const { t } = useTranslation()
   const [objectUrl, setObjectUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -75,11 +79,38 @@ function ImageThumbnail({
         URL.revokeObjectURL(url)
       }
     }
-  }, [conversationId, attachment.id])
+  }, [conversationId, attachment.id, attempt])
 
-  // Loading or error: quietly fall back to the plain chip.
-  if (!objectUrl || failed) {
-    return <Chip attachment={attachment} />
+  const retry = useCallback((): void => {
+    setFailed(false)
+    setObjectUrl(null)
+    setAttempt((current) => current + 1)
+  }, [])
+
+  // Download failed: show an explicit error + retry instead of a silent chip.
+  if (failed) {
+    return (
+      <span className="inline-flex max-w-sm flex-col gap-1 rounded-md border border-line bg-surface/70 px-2 py-1.5" role="alert">
+        <span className="text-[11px] leading-4 text-content-muted">
+          {t('attach.imageLoadFailed', { name: attachment.name })}
+        </span>
+        <span className="flex">
+          <Button variant="secondary" size="sm" onClick={retry}>
+            {t('common.retry')}
+          </Button>
+        </span>
+      </span>
+    )
+  }
+
+  // Still loading: compact placeholder so the layout does not jump.
+  if (!objectUrl) {
+    return (
+      <span className="inline-flex max-w-[10rem] items-center gap-1 rounded-md border border-line bg-surface/70 px-1.5 py-0.5 text-[11px] leading-4 text-content-muted">
+        <PaperclipIcon className="h-3 w-3 shrink-0 text-content-muted" />
+        <span className="truncate">{attachment.name}</span>
+      </span>
+    )
   }
 
   const img = (

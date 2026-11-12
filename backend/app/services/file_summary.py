@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.config import Settings
 from app.core.database import Database
@@ -122,8 +122,14 @@ async def summarize_workspace_file(
     user_id,
     project_id,
     file_id,
-) -> None:
-    """Best-effort background summary of one file (never raises)."""
+) -> str | None:
+    """Best-effort background summary of one file (never raises).
+
+    Returns the resulting ``summary_status`` (``ready``/``failed``/``skipped``)
+    or ``None`` if the file is not eligible or was already claimed. Claims the
+    file atomically (BUG-019) so the upload path and reconciliation never run two
+    summaries for the same file at once; also lets a ``failed`` summary be retried.
+    """
     async with db.session_factory() as session:
         row = await session.scalar(
             select(WorkspaceFile).where(
@@ -133,14 +139,37 @@ async def summarize_workspace_file(
             )
         )
         if row is None or row.extract_status != "ready" or not row.extracted_text:
-            return
+            return None
+
+        # Atomic claim: only one caller moves the row out of none/pending/failed,
+        # so concurrent runs (upload task vs reconciliation) never double-summarise.
+        claimed = await session.execute(
+            update(WorkspaceFile)
+            .where(
+                WorkspaceFile.id == file_id,
+                WorkspaceFile.summary_status.in_(["none", "pending", "failed"]),
+            )
+            .values(summary_status="extracting", summary_updated_at=datetime.now(UTC))
+        )
+        await session.commit()
+        if claimed.rowcount == 0:
+            return None
+        row = await session.scalar(
+            select(WorkspaceFile).where(
+                WorkspaceFile.id == file_id,
+                WorkspaceFile.project_id == project_id,
+                WorkspaceFile.user_id == user_id,
+            )
+        )
+        if row is None or row.extract_status != "ready" or not row.extracted_text:
+            return None
 
         resolved = await resolve_user_provider(session, settings, user_id)
         if resolved is None:
             row.summary_status = "skipped"
             row.summary_updated_at = datetime.now(UTC)
             await session.commit()
-            return
+            return "skipped"
 
         # Imported lazily to avoid a circular import with workspace_extract.
         from app.services.workspace_extract import build_extracted_text
@@ -151,11 +180,7 @@ async def summarize_workspace_file(
             row.summary_status = "skipped"
             row.summary_updated_at = datetime.now(UTC)
             await session.commit()
-            return
-
-        row.summary_status = "pending"
-        row.summary_updated_at = datetime.now(UTC)
-        await session.commit()
+            return "skipped"
 
         model = settings.file_summary_model or resolved.default_model or settings.default_model
         try:
@@ -169,3 +194,4 @@ async def summarize_workspace_file(
             row.summary_status = "ready" if summary else "failed"
         row.summary_updated_at = datetime.now(UTC)
         await session.commit()
+        return row.summary_status

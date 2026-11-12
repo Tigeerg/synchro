@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttachmentRead } from '../../api/types'
 import i18n from '../../i18n'
@@ -83,10 +83,23 @@ describe('MessageAttachments', () => {
     expect(onView).toHaveBeenCalledWith(att)
   })
 
-  it('falls back to a chip quietly when the image download fails', async () => {
+  it('shows an explicit error with a Retry button when the image download fails', async () => {
     downloadMock.mockRejectedValue(new Error('boom'))
     render(<MessageAttachments attachments={[attachment()]} conversationId="c-1" />)
-    await waitFor(() => expect(getChipText()).toContain('photo.png'))
+    await screen.findByText(i18n.t('attach.imageLoadFailed', { name: 'photo.png' }))
+    expect(screen.getByRole('button', { name: i18n.t('common.retry') })).toBeTruthy()
+  })
+
+  it('retries the image download on Retry and renders the thumbnail', async () => {
+    downloadMock
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce(new Blob(['x'], { type: 'image/png' }))
+    render(<MessageAttachments attachments={[attachment()]} conversationId="c-1" />)
+    await screen.findByText(i18n.t('attach.imageLoadFailed', { name: 'photo.png' }))
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }))
+    const img = await waitFor(() => screen.getByRole('img', { name: 'photo.png' }))
+    expect(img.getAttribute('src')).toBe('blob:mock-url')
+    expect(downloadMock).toHaveBeenCalledTimes(2)
   })
 
   it('revokes the object URL on unmount', async () => {
@@ -97,8 +110,3 @@ describe('MessageAttachments', () => {
     expect(revokeObjectUrl).toHaveBeenCalledWith('blob:mock-url')
   })
 })
-
-function getChipText(): string {
-  const el = document.body.querySelector('ul span')
-  return el ? el.textContent ?? '' : ''
-}

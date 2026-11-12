@@ -15,6 +15,10 @@ ExtractStatus = Literal["none", "pending", "ready", "failed"]
 def normalize_extract_status(raw: str) -> ExtractStatus:
     if raw == "unsupported":
         return "none"
+    # "extracting" is an internal in-flight state; expose it to the client as
+    # "pending" (BUG-019).
+    if raw == "extracting":
+        return "pending"
     if raw in ("pending", "ready", "failed"):
         return raw  # type: ignore[return-value]
     return "none"

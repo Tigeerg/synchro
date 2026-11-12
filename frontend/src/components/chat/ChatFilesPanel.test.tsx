@@ -90,6 +90,7 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
       projectId: null,
       attachments,
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
@@ -110,6 +111,7 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
       projectId: null,
       attachments,
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
@@ -124,6 +126,7 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
       projectId: null,
       attachments,
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
@@ -141,6 +144,7 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
       projectId: null,
       attachments: [],
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
@@ -155,6 +159,7 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
       projectId: null,
       attachments,
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
@@ -173,6 +178,7 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
       projectId: null,
       attachments,
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: onView,
       onDownloadAttachment: vi.fn(),
@@ -193,6 +199,7 @@ describe('ChatFilesPanel workspace (chat in a project)', () => {
       projectId: 'p1',
       attachments: [],
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
@@ -220,6 +227,7 @@ describe('ChatFilesPanel workspace (chat in a project)', () => {
       projectId: 'p1',
       attachments: [],
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
@@ -243,6 +251,7 @@ describe('ChatFilesPanel workspace (chat in a project)', () => {
       projectId: 'p1',
       attachments: [],
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
@@ -262,6 +271,7 @@ describe('ChatFilesPanel chrome', () => {
       projectId: null,
       attachments: [attachment('a1', 'x.txt', 'x.txt')],
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
@@ -278,6 +288,7 @@ describe('ChatFilesPanel chrome', () => {
       projectId: null,
       attachments: [attachment('a1', 'x.txt', 'x.txt')],
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
@@ -294,10 +305,104 @@ describe('ChatFilesPanel chrome', () => {
       projectId: 'p1',
       attachments: [],
       attachmentsError: null,
+      attachmentsStuck: false,
       onReloadAttachments: vi.fn(),
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
     })
     expect(await screen.findByText(i18n.t('chat.filesProjectTitle'))).toBeTruthy()
+  })
+
+  it('uses an opaque surface background on mobile (no translucent overlay)', () => {
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: null,
+      attachments: [attachment('a1', 'x.txt', 'x.txt')],
+      attachmentsError: null,
+      attachmentsStuck: false,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    const aside = screen.getByRole('complementary')
+    expect(aside.className).toContain('bg-surface')
+    expect(aside.className).not.toContain('bg-surface/70')
+  })
+
+  it('auto-focuses the filter on a fine-pointer device', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) =>
+        ({
+          matches: query === '(pointer: fine)',
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as unknown as MediaQueryList,
+    )
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: null,
+      attachments: [attachment('a1', 'x.txt', 'x.txt')],
+      attachmentsError: null,
+      attachmentsStuck: false,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    expect(document.activeElement).toBe(screen.getByLabelText('Filter by name or path'))
+    vi.unstubAllGlobals()
+  })
+
+  it('does not auto-focus the filter on a coarse-pointer (touch) device', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) =>
+        ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as unknown as MediaQueryList,
+    )
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: null,
+      attachments: [attachment('a1', 'x.txt', 'x.txt')],
+      attachmentsError: null,
+      attachmentsStuck: false,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    expect(document.activeElement).not.toBe(screen.getByLabelText('Filter by name or path'))
+    vi.unstubAllGlobals()
+  })
+
+  it('shows a stuck banner with a retry when attachment processing timed out', () => {
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: null,
+      attachments: [attachment('a1', 'plan.md', 'docs/plan.md', 'pending')],
+      attachmentsError: null,
+      attachmentsStuck: true,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    expect(screen.getByText(i18n.t('chat.filesStuckError'))).toBeTruthy()
+    expect(screen.getByRole('button', { name: i18n.t('common.retry') })).toBeTruthy()
   })
 })

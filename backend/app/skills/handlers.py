@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import csv
-import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -303,14 +302,11 @@ _CD_TITLE_Y = 30
 _CD_TITLE_GAP = 60
 _CD_MIN_BLOCK_W = 180
 
-# The transport truncates tool results to 4000 chars: chat.py
-# MAX_TOOL_MESSAGE_CHARS = 4_000 (via _serialize_result) and
-# tool_runs.py MAX_RESULT_CHARS = 4_000. Duplicating the value here is
-# intentional — importing from app.services.chat/tool_runs would create a
-# circular import. If a serialized diagram would be cut off silently (SVG
-# without closing </svg>), we raise SkillError instead of returning a broken
-# payload. See _cd_serialized_len.
-_CD_MAX_SERIALIZED_CHARS = 4_000
+# The SVG is delivered as a real attachment (like doc_generate), not inside the
+# tool payload, so it is never subject to the transport's 4000-char result cap.
+_CD_EXT = ".svg"
+_CD_MIME = "image/svg+xml"
+_CD_FALLBACK_NAME = "схема"
 
 _CD_PALETTE = {
     "block_fill": "#cbf1d8",
@@ -331,16 +327,6 @@ def _escape_xml(text: str) -> str:
     return (
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
     )
-
-
-def _cd_serialized_len(summary: str, payload: dict[str, Any]) -> int:
-    """Length of the exact JSON the transport will send the model.
-
-    Mirrors chat.py `_serialize_result` (json.dumps of {"summary", "data"}),
-    so the handler can refuse to produce a payload that the transport would
-    silently truncate.
-    """
-    return len(json.dumps({"summary": summary, "data": payload}, ensure_ascii=False, default=str))
 
 
 def _round_up_10(value: int) -> int:
@@ -518,9 +504,25 @@ def _render_diagram_svg(
     return "".join(out), width, height
 
 
+def _diagram_svg_filename(title: str) -> str:
+    """Collapse a title to one safe path segment with the .svg extension.
+
+    Path separators and control characters are stripped; storage paths are never
+    derived from user input beyond this sanitized single segment.
+    """
+    base = (title or _CD_FALLBACK_NAME).replace("\\", "/").rsplit("/", 1)[-1].strip()
+    base = base.replace("/", "").replace("\\", "")
+    base = "".join(ch for ch in base if ord(ch) >= 32)
+    if not base or base in (".", ".."):
+        base = _CD_FALLBACK_NAME
+    stem = base.rsplit(".", 1)[0] if "." in base else base
+    if not stem:
+        stem = _CD_FALLBACK_NAME
+    return stem[: (120 - len(_CD_EXT))].rstrip(" .") + _CD_EXT
+
+
 async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
-    """Draw a block diagram as SVG from a title, nodes and edges (offline)."""
-    del context  # the generator is pure: no session/network access
+    """Draw a block diagram as an SVG attachment from a title, nodes and edges."""
     data = _as_object(arguments)
     title = _string_arg(data, "title", required=True)
     if len(title) > 120:
@@ -580,13 +582,21 @@ async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> Sk
         edges.append({"from": from_id, "to": to_id, "label": label})
 
     svg, width, height = _render_diagram_svg(title, nodes, edges, direction)
-    payload: dict[str, Any] = {"svg": svg, "width": width, "height": height, "title": title}
+    name = _diagram_svg_filename(title)
+    attachment = await _store_generated_attachment(context, svg.encode("utf-8"), name, _CD_MIME)
     summary = f"Схема «{title}»: {len(nodes)} бл., {len(edges)} связ."
-    if _cd_serialized_len(summary, payload) >= _CD_MAX_SERIALIZED_CHARS:
-        # The transport would truncate this SVG mid-document (missing </svg>).
-        # Fail honestly instead of returning a silently corrupted diagram.
-        raise SkillError("Схема слишком большая — упростите: меньше блоков/короче подписи")
-    return SkillResult(summary=summary, payload=payload)
+    return SkillResult(
+        summary=summary,
+        payload={
+            "attachment_id": str(attachment.id),
+            "filename": name,
+            "width": width,
+            "height": height,
+            "title": title,
+            "nodes": [{"id": n["id"], "label": n["label"]} for n in nodes],
+            "edges": [{"from": e["from"], "to": e["to"], "label": e.get("label")} for e in edges],
+        },
+    )
 
 
 # --- generated documents (doc_generate) --------------------------------------

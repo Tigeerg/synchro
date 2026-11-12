@@ -4,6 +4,10 @@ import type { ExtractPolicy, ExtractStatus } from '../api/types'
 export const EXTRACT_POLL_INTERVAL_MS = 2000
 /** Hard ceiling: stop polling once this much time has passed since it started. */
 export const EXTRACT_POLL_DURATION_MS = 30000
+/** Composer attachment-status polling interval (conversation attachments). */
+export const ATTACHMENT_POLL_INTERVAL_MS = 2500
+/** Ceiling for composer attachment-status polling before we surface "stuck". */
+export const ATTACHMENT_POLL_DURATION_MS = 40000
 /** Characters shown before the text preview collapses behind "show more". */
 export const EXTRACT_PREVIEW_MAX = 4000
 

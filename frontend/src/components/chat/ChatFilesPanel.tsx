@@ -23,6 +23,8 @@ interface ChatFilesPanelProps {
   /** Attachments of this chat, used when the chat has no project. */
   attachments: AttachmentRead[]
   attachmentsError: string | null
+  /** True when the attachment poll ceiling passed with still-pending files. */
+  attachmentsStuck: boolean
   onReloadAttachments: () => Promise<void>
   onViewAttachment: (attachment: AttachmentRead) => void
   onDownloadAttachment: (attachment: AttachmentRead) => void
@@ -41,6 +43,7 @@ export function ChatFilesPanel({
   projectId,
   attachments,
   attachmentsError,
+  attachmentsStuck,
   onReloadAttachments,
   onViewAttachment,
   onDownloadAttachment,
@@ -49,13 +52,16 @@ export function ChatFilesPanel({
   const [filter, setFilter] = useState('')
   const filterInputRef = useRef<HTMLInputElement>(null)
 
-  // Close with Escape, and focus the filter when the panel opens so keyboard
-  // users can start typing right away.
+  // Close with Escape. Focus the filter only on fine-pointer (mouse/keyboard)
+  // devices so touch users don't get the on-screen keyboard thrown open when
+  // the panel opens.
   useEffect(() => {
     if (!open) {
       return
     }
-    filterInputRef.current?.focus()
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches) {
+      filterInputRef.current?.focus()
+    }
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         onClose()
@@ -77,7 +83,7 @@ export function ChatFilesPanel({
         role="complementary"
         aria-label={t('chat.filesPanelAria')}
         className={cn(
-          'flex min-h-0 flex-col border-l border-line bg-surface/70',
+          'flex min-h-0 flex-col border-l border-line bg-surface',
           // Narrow screens: fixed drawer overlaying the layout.
           'fixed inset-y-0 right-0 z-50 w-[min(20rem,92vw)] shadow-panel',
           // Wide screens: static column that pushes the thread left.
@@ -140,6 +146,7 @@ export function ChatFilesPanel({
             <AttachmentsBody
               attachments={attachments}
               error={attachmentsError}
+              stuck={attachmentsStuck}
               filter={filter}
               onReload={onReloadAttachments}
               onView={onViewAttachment}
@@ -163,6 +170,7 @@ function AttachmentRow({
 }): JSX.Element {
   const { t } = useTranslation()
   const noText = attachment.extract_status === 'none'
+  const pending = attachment.extract_status === 'pending'
   return (
     <li
       className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-elevated/[0.05] px-3 py-2"
@@ -178,6 +186,11 @@ function AttachmentRow({
           {noText ? (
             <span className="inline-flex items-center rounded-full border border-line bg-elevated/[0.06] px-2 py-0.5 text-[11px] font-medium text-content-muted">
               {t('attach.status.unsupported')}
+            </span>
+          ) : null}
+          {pending ? (
+            <span className="inline-flex items-center rounded-full border border-line bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-content-muted">
+              {t('attach.status.pending')}
             </span>
           ) : null}
         </p>
@@ -209,6 +222,7 @@ function AttachmentRow({
 function AttachmentsBody({
   attachments,
   error,
+  stuck,
   filter,
   onReload,
   onView,
@@ -216,6 +230,7 @@ function AttachmentsBody({
 }: {
   attachments: AttachmentRead[]
   error: string | null
+  stuck: boolean
   filter: string
   onReload: () => Promise<void>
   onView: (attachment: AttachmentRead) => void
@@ -252,16 +267,29 @@ function AttachmentsBody({
     )
   }
   return (
-    <ul className="space-y-1.5" aria-label={t('chat.filesTitle')}>
-      {filtered.map((attachment) => (
-        <AttachmentRow
-          key={attachment.id}
-          attachment={attachment}
-          onView={() => onView(attachment)}
-          onDownload={() => onDownload(attachment)}
-        />
-      ))}
-    </ul>
+    <div className="space-y-2">
+      {stuck ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] leading-4 text-content"
+        >
+          <span>{t('chat.filesStuckError')}</span>
+          <Button variant="secondary" size="sm" onClick={() => void onReload()}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      ) : null}
+      <ul className="space-y-1.5" aria-label={t('chat.filesTitle')}>
+        {filtered.map((attachment) => (
+          <AttachmentRow
+            key={attachment.id}
+            attachment={attachment}
+            onView={() => onView(attachment)}
+            onDownload={() => onDownload(attachment)}
+          />
+        ))}
+      </ul>
+    </div>
   )
 }
 

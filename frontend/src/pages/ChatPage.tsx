@@ -797,6 +797,25 @@ export function ChatPage(): JSX.Element {
     [conversationId],
   )
 
+  // Opening an attachment from the "Files" panel closes the panel so the
+  // AttachmentViewer modal is on top, fully clickable and not competing for
+  // the same z-index (BUG-017).
+  const handleViewAttachment = useCallback(
+    (attachment: AttachmentRead): void => {
+      filesPanel.close()
+      setViewingAttachment(attachment)
+    },
+    [filesPanel.close],
+  )
+
+  // Belt-and-suspenders: while the attachment viewer modal is open the files
+  // panel must never remain on screen above it.
+  useEffect(() => {
+    if (viewingAttachment) {
+      filesPanel.close()
+    }
+  }, [viewingAttachment, filesPanel.close])
+
   const handleUploadAttachment = useCallback(
     async (file: File): Promise<boolean> => {
       setAttachUploadError(null)
@@ -1120,8 +1139,9 @@ export function ChatPage(): JSX.Element {
           projectId={conversation.project_id ?? null}
           attachments={attachments.attachments}
           attachmentsError={attachments.error}
+          attachmentsStuck={attachments.pendingStuck}
           onReloadAttachments={() => attachments.reload()}
-          onViewAttachment={setViewingAttachment}
+          onViewAttachment={handleViewAttachment}
           onDownloadAttachment={handleDownloadAttachment}
         />
       ) : null}

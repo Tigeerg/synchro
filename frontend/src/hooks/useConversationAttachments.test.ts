@@ -100,4 +100,60 @@ describe('useConversationAttachments', () => {
     expect(mockedRemove).toHaveBeenCalledWith('conv-1', 'att-1')
     expect(result.current.attachments).toHaveLength(0)
   })
+
+  it('polls while an attachment is pending and stops once it is ready', async () => {
+    vi.useFakeTimers()
+    try {
+      let calls = 0
+      mockedList.mockImplementation(async () => {
+        calls += 1
+        if (calls === 1) {
+          return { items: [attachment({ extract_status: 'pending' })] }
+        }
+        return { items: [attachment({ extract_status: 'ready' })] }
+      })
+      const { result } = renderHook(() => useConversationAttachments('conv-1'))
+      await act(async () => {})
+      expect(result.current.attachments).toHaveLength(1)
+      expect(result.current.pending).toBe(true)
+      expect(result.current.pendingStuck).toBe(false)
+
+      // Advance past one poll interval so the effect reloads the list.
+      await act(async () => {
+        vi.advanceTimersByTime(2600)
+      })
+      expect(result.current.pending).toBe(false)
+      expect(result.current.pendingStuck).toBe(false)
+      expect(calls).toBeGreaterThanOrEqual(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('flags pendingStuck once the polling window expires while still pending', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(1000)
+      // Fresh array per call so each reload re-renders and re-triggers the effect.
+      mockedList.mockImplementation(async () => ({
+        items: [attachment({ extract_status: 'pending' })],
+      }))
+      const { result } = renderHook(() => useConversationAttachments('conv-1'))
+      await act(async () => {})
+      expect(result.current.pending).toBe(true)
+      expect(result.current.pendingStuck).toBe(false)
+
+      // Advance interval by interval, flushing microtasks between rounds, until
+      // the monotonic poll window (40s) has passed and the list is flagged stuck.
+      for (let i = 0; i < 24 && !result.current.pendingStuck; i += 1) {
+        await act(async () => {
+          vi.advanceTimersByTime(2500)
+        })
+      }
+      expect(result.current.pending).toBe(true)
+      expect(result.current.pendingStuck).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

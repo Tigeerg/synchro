@@ -32,23 +32,34 @@ from app.services.workspace import (
     resolve_file_path,
     workspace_to_read,
 )
-from app.services.workspace_extract import auto_extract, build_extracted_text
+from app.services.workspace_extract import (
+    auto_extract,
+    build_extracted_text,
+    schedule_reconcile,
+)
 
 router = APIRouter(prefix="/conversations", tags=["attachments"])
 
 
 @router.get("/{conversation_id}/attachments", response_model=AttachmentList)
 async def get_attachments(
+    request: Request,
     conversation_id: uuid.UUID,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
 ) -> AttachmentList:
     conversation = await get_owned_conversation(session, user, conversation_id)
-    return AttachmentList(items=await list_attachments(session, user, conversation))
+    items = await list_attachments(session, user, conversation)
+    # Lazy reconciliation (BUG-019): schedule a guarded pass if any attachment is
+    # stuck in "pending"; the request itself never blocks on the worker.
+    schedule_reconcile(request.app.state.db, settings)
+    return AttachmentList(items=items)
 
 
 @router.get("/{conversation_id}/attachments/files", response_model=WorkspaceFileList)
 async def get_attachment_files(
+    request: Request,
     conversation_id: uuid.UUID,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
@@ -75,6 +86,8 @@ async def get_attachment_files(
                 .distinct()
             )
         )
+        # Lazy reconciliation (BUG-019): schedule a guarded pass if any file is stuck.
+        schedule_reconcile(request.app.state.db, settings)
         return WorkspaceFileList(
             items=[workspace_to_read(row) for row in rows],
             total=len(rows),
@@ -86,6 +99,8 @@ async def get_attachment_files(
             ),
         )
     project = await get_owned_project(session, user, conversation.project_id)
+    # Lazy reconciliation (BUG-019): schedule a guarded pass if any file is stuck.
+    schedule_reconcile(request.app.state.db, settings)
     return await list_files(session, user, settings, project.id)
 
 

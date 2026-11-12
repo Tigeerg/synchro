@@ -55,6 +55,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "initial_delay_seconds": app_settings.flow_cleanup_initial_delay_seconds,
                 },
             )
+
+        # One best-effort reconciliation pass on startup for files stuck in
+        # "pending" (BUG-019): a lost BackgroundTasks job or a crashed summary
+        # must not leave files stuck forever. Never crashes startup.
+        from app.services.workspace_extract import reconcile_stuck_extractions
+
+        try:
+            startup_result = await reconcile_stuck_extractions(database, app_settings)
+            if startup_result.claimed or startup_result.extract_failed:
+                logger.info(
+                    "startup_reconcile_done",
+                    extra={
+                        "claimed": startup_result.claimed,
+                        "extract_ready": startup_result.extract_ready,
+                        "extract_failed": startup_result.extract_failed,
+                        "summary_ready": startup_result.summary_ready,
+                        "summary_failed": startup_result.summary_failed,
+                    },
+                )
+        except Exception:  # noqa: BLE001 - startup must never fail because of reconcile
+            logger.exception("startup_reconcile_failed")
+
         yield
         if flow_cleanup_task is not None:
             flow_cleanup_task.cancel()
@@ -65,7 +87,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await database.dispose()
 
     app = FastAPI(
-        title="Synchro API",
         version=app_settings.version,
         lifespan=lifespan,
         docs_url="/api/docs" if not app_settings.is_production else None,
