@@ -28,6 +28,10 @@ import type {
   FlowNoteList,
   ImageModelList,
   ImportReport,
+  InviteCreate,
+  InviteCreated,
+  InviteList,
+  InviteRead,
   LoginRequest,
   Message,
   MessageList,
@@ -868,6 +872,23 @@ export const adminApi = {
       `/admin/users/${encodeURIComponent(userId)}/password`,
       { method: 'POST', body: JSON.stringify(payload) },
     )
+  },
+
+  invites: {
+    list(signal?: AbortSignal): Promise<InviteList> {
+      return request<InviteList>('/admin/invites', signalInit(signal))
+    },
+
+    create(payload: InviteCreate): Promise<InviteCreated> {
+      return request<InviteCreated>('/admin/invites', jsonBody(payload))
+    },
+
+    revoke(id: string): Promise<InviteRead> {
+      return request<InviteRead>(
+        `/admin/invites/${encodeURIComponent(id)}/revoke`,
+        { method: 'POST' },
+      )
+    },
   },
 }
 

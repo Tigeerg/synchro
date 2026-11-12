@@ -16,14 +16,56 @@ from app.schemas.diagnostics import (
     DiagnosticsLogs,
     DiagnosticsSnapshot,
 )
+from app.schemas.invite import InviteCreate, InviteCreated, InviteList, InviteRead
 from app.schemas.quota import QuotaList, QuotaRead, QuotaUpdate
 from app.services.analytics import get_analytics
 from app.services.auth import reset_user_password
 from app.services.diagnostics import build_bundle, build_history, build_snapshot, load_service_log
 from app.services.errors import NotFoundError
+from app.services.invites import (
+    create_invite,
+    invite_status,
+    list_invites,
+    revoke_invite,
+)
 from app.services.quotas import list_quotas, update_quota
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+def _invite_to_read(invite) -> InviteRead:
+    """Serialize an invite row with its computed status (never the code)."""
+    return InviteRead.model_validate({**invite.__dict__, "status": invite_status(invite)})
+
+
+@router.get("/invites", response_model=InviteList)
+async def get_admin_invites(
+    _: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> InviteList:
+    invites = await list_invites(session)
+    return InviteList(items=[_invite_to_read(i) for i in invites])
+
+
+@router.post("/invites", response_model=InviteCreated, status_code=201)
+async def post_admin_invites(
+    payload: InviteCreate,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> InviteCreated:
+    invite, code = await create_invite(session, user, payload)
+    read = _invite_to_read(invite)
+    return InviteCreated(**read.model_dump(), code=code, link=f"/register?invite={code}")
+
+
+@router.post("/invites/{invite_id}/revoke", response_model=InviteRead)
+async def post_admin_invites_revoke(
+    invite_id: uuid.UUID,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> InviteRead:
+    invite = await revoke_invite(session, invite_id)
+    return _invite_to_read(invite)
 
 
 @router.get("/quotas", response_model=QuotaList)

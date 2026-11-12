@@ -1064,6 +1064,118 @@ def test_0043_image_usage_conversation_upgrade_and_downgrade(tmp_path, monkeypat
         get_settings.cache_clear()
 
 
+def test_0044_invites_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "invites.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    invite_id = "a1" * 16
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0043_image_usage_conversation")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (USER_ID, "invites@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.commit()
+
+        # Revision id must stay within Postgres' identifier limit; the project
+        # convention caps revisions at 32 chars.
+        from alembic.script import ScriptDirectory
+
+        script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
+        heads = script.get_heads()
+        assert len(heads) == 1
+        assert len(heads[0]) <= 32
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            tables = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            invite_columns = {row[1] for row in connection.execute("PRAGMA table_info(invites)")}
+            user_columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
+            invite_indexes = {row[1] for row in connection.execute("PRAGMA index_list(invites)")}
+            user_indexes = {row[1] for row in connection.execute("PRAGMA index_list(users)")}
+            connection.execute(
+                "INSERT INTO invites "
+                "(id, code_hash, code_hint, created_by, tier, max_uses, used_count, "
+                "revoked, default_token_limit, default_cost_limit, note, "
+                "created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                (
+                    invite_id,
+                    "h" * 64,
+                    "1234",
+                    USER_ID,
+                    "managed",
+                    10,
+                    0,
+                    0,
+                    5000,
+                    12.5,
+                    "beta",
+                ),
+            )
+            connection.commit()
+            invite_row = connection.execute(
+                "SELECT tier, max_uses, used_count, revoked, default_token_limit, "
+                "default_cost_limit, note FROM invites WHERE id = ?",
+                (invite_id,),
+            ).fetchone()
+            tier = connection.execute("SELECT tier FROM users").fetchone()[0]
+
+        assert "invites" in tables
+        assert {
+            "id",
+            "code_hash",
+            "code_hint",
+            "created_by",
+            "tier",
+            "max_uses",
+            "used_count",
+            "revoked",
+            "default_token_limit",
+            "default_cost_limit",
+            "expires_at",
+            "note",
+        } <= invite_columns
+        assert {"tier", "invite_id"} <= user_columns
+        assert "ix_invites_code_hash" in invite_indexes
+        assert "ix_invites_created_by" in invite_indexes
+        assert "ix_invites_created_at" in invite_indexes
+        assert "ix_users_invite_id" in user_indexes
+        assert invite_row == ("managed", 10, 0, 0, 5000, 12.5, "beta")
+        assert tier == "byok"  # pre-migration rows default to byok
+
+        command.downgrade(config, "0043_image_usage_conversation")
+
+        with sqlite3.connect(database_path) as connection:
+            tables = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            user_columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
+            remaining = connection.execute(
+                "SELECT email FROM users WHERE id = ?", (USER_ID,)
+            ).fetchone()
+
+        assert "invites" not in tables
+        assert not ({"tier", "invite_id"} & user_columns)
+        assert remaining == ("invites@example.com",)
+    finally:
+        get_settings.cache_clear()
+
+
 def test_0041_profile_category_defaults_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
     database_path = tmp_path / "profile_category_defaults.db"
     monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")

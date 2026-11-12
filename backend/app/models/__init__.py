@@ -13,6 +13,7 @@ from app.models.chat import (
     conversation_tags,
 )
 from app.models.image_usage import ImageUsage
+from app.models.invite import Invite
 from app.models.oauth_account import UserOAuthAccount
 from app.models.project import Project
 from app.models.provider_profile import ProviderProfile
@@ -34,6 +35,7 @@ __all__ = [
     "DeviceKey",
     "FlowNote",
     "ImageUsage",
+    "Invite",
     "Message",
     "MessageRole",
     "Project",

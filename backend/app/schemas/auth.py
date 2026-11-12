@@ -61,11 +61,22 @@ class RegisterRequest(BaseModel):
     password: str = Field(min_length=10, max_length=128)
     display_name: str = Field(default="Owner", min_length=1, max_length=100)
     locale: SupportedLocale = "ru"
+    # Step 2.10.1: required when the platform runs invite-only. Carried in the
+    # registration link ("/?invite=<code>") or typed by the user.
+    invite_code: str | None = Field(default=None, max_length=64)
 
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: EmailStr) -> str:
         return value.lower()
+
+    @field_validator("invite_code")
+    @classmethod
+    def strip_invite_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
 
 
 class LoginRequest(BaseModel):

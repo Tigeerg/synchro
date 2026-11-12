@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useShell } from '../components/layout/ShellContext'
 import { AdminAnalyticsView } from '../components/admin/AdminAnalyticsView'
 import { AdminDiagnosticsView } from '../components/admin/AdminDiagnosticsView'
+import { AdminInvitesView } from '../components/admin/AdminInvitesView'
 import { AdminOverviewView } from '../components/admin/AdminOverviewView'
 import { Button } from '../components/ui/Button'
 import { AlertIcon, ChevronLeftIcon, MenuIcon, SettingsIcon } from '../components/ui/Icons'
@@ -111,6 +112,8 @@ export function AdminPanelPage(): JSX.Element {
           <AdminAnalyticsView />
         ) : tab === 'server' ? (
           <AdminDiagnosticsView />
+        ) : tab === 'invites' ? (
+          <AdminInvitesView />
         ) : (
           <SoonPlaceholder />
         )}

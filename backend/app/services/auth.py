@@ -118,6 +118,19 @@ async def register_user(
     if user_count > 0 and not settings.allow_registration:
         raise ForbiddenError("registration is closed")
 
+    invite = None
+    if settings.invite_only:
+        # Closed beta: every new account must redeem a valid invite code. The
+        # invite is consumed atomically; an invalid/expired/used-up code is
+        # deliberately rejected without detailing which case it was.
+        if not payload.invite_code:
+            raise ForbiddenError("invalid or expired invite")
+        from app.services.invites import validate_and_consume
+
+        invite = await validate_and_consume(session, payload.invite_code)
+        if invite is None:
+            raise ForbiddenError("invalid or expired invite")
+
     user = User(
         email=payload.email,
         password_hash=hash_password(payload.password),
@@ -125,6 +138,17 @@ async def register_user(
         locale=payload.locale,
         is_owner=user_count == 0,
     )
+    if invite is not None:
+        # Invited accounts inherit the invite's tier and (for managed invites)
+        # its default quota; they are never owners (first-user-owner logic only
+        # applies in open mode, and a first invited account still starts alone
+        # as owner to bootstrap the instance).
+        user.tier = invite.tier
+        user.invite_id = invite.id
+        if invite.default_token_limit is not None:
+            user.monthly_token_limit = invite.default_token_limit
+        if invite.default_cost_limit is not None:
+            user.monthly_cost_limit = invite.default_cost_limit
     session.add(user)
     try:
         await session.commit()

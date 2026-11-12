@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
-import { toUserMessage } from '../api/errors'
+import { normalizeError, toUserMessage } from '../api/errors'
 import { AuthShell } from '../components/auth/AuthShell'
 import { Button } from '../components/ui/Button'
 import { AlertIcon } from '../components/ui/Icons'
@@ -15,10 +15,12 @@ export function RegisterPage(): JSX.Element {
   const { t } = useTranslation()
   const { register } = useAuth()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [passwordRepeat, setPasswordRepeat] = useState('')
+  const [inviteCode, setInviteCode] = useState(searchParams.get('invite') ?? '')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -43,10 +45,15 @@ export function RegisterPage(): JSX.Element {
         email: email.trim(),
         password,
         display_name: displayName.trim() || undefined,
+        invite_code: inviteCode.trim() || undefined,
       })
       navigate('/', { replace: true })
     } catch (caught) {
-      setError(toUserMessage(caught))
+      if (normalizeError(caught).status === 403) {
+        setError(t('auth.register.registrationClosed'))
+      } else {
+        setError(toUserMessage(caught))
+      }
     } finally {
       setLoading(false)
     }
@@ -126,6 +133,16 @@ export function RegisterPage(): JSX.Element {
           placeholder={t('auth.register.passwordRepeatPlaceholder')}
           maxLength={128}
           required
+        />
+        <Input
+          label={t('auth.register.inviteCodeLabel')}
+          type="text"
+          autoComplete="off"
+          value={inviteCode}
+          onChange={(event) => setInviteCode(event.target.value)}
+          placeholder={t('auth.register.inviteCodePlaceholder')}
+          hint={t('auth.register.inviteCodeHint')}
+          maxLength={64}
         />
         <Button type="submit" variant="primary" className="w-full" loading={loading}>
           {t('auth.register.submit')}

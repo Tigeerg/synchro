@@ -14,6 +14,8 @@ export interface User {
   default_image_model: string | null
   /** Account-level model preferences per task category (Step 2.6.11). */
   model_preferences: ModelPreferences
+  /** Account tier negotiated at registration via an invite (Step 2.10.1): `byok` or `managed`. */
+  tier?: string
 }
 
 /** Categories a user can pick default models for (Step 2.6.11). */
@@ -75,6 +77,8 @@ export interface RegisterRequest {
   password: string
   display_name?: string
   locale?: SupportedLocale
+  /** One-time registration invite code (Step 2.10.1), required when invite-only is on. */
+  invite_code?: string
 }
 
 export interface PasswordChangeRequest {
@@ -851,6 +855,52 @@ export interface QuotaRead {
 
 export interface QuotaList {
   items: QuotaRead[]
+}
+
+/** Account tier negotiated at registration via an invite (Step 2.10.1). */
+export type InviteTier = 'byok' | 'managed'
+
+/** Lifecycle state of an invite, derived by the backend from use/expiry/revocation. */
+export type InviteStatus = 'active' | 'used_up' | 'expired' | 'revoked'
+
+/** Read model of an invite. The plaintext code is deliberately NOT returned. */
+export interface InviteRead {
+  id: string
+  /** Masked code, e.g. `••••-4F2K`. */
+  code_hint: string
+  tier: InviteTier
+  /** Maximum uses; 0 means unlimited. */
+  max_uses: number
+  used_count: number
+  revoked: boolean
+  expires_at: string | null
+  note: string | null
+  created_at: string
+  status: InviteStatus
+}
+
+/** Payload to create an invite (owner-only). */
+export interface InviteCreate {
+  tier: InviteTier
+  max_uses: number
+  /** ISO timestamp; null/absent means no expiry. */
+  expires_at?: string | null
+  /** Default monthly token limit for `managed` accounts; null means unlimited. */
+  default_token_limit?: number | null
+  /** Default monthly cost limit (RUB) for `managed` accounts; null means unlimited. */
+  default_cost_limit?: number | null
+  /** Optional human note shown in the invitation. */
+  note?: string | null
+}
+
+/** Result of creating an invite: the plaintext code and link are returned only once. */
+export interface InviteCreated extends InviteRead {
+  code: string
+  link: string
+}
+
+export interface InviteList {
+  items: InviteRead[]
 }
 
 /** Fields that can be updated for a user's quotas. Absent or null values remove the limit. */

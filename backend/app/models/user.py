@@ -41,6 +41,16 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     total_cost_rub: Mapped[Decimal] = mapped_column(
         Numeric(12, 6), nullable=False, default=Decimal("0"), server_default="0"
     )
+    # Step 2.10.1: account tier assigned from the invite at registration
+    # ("byok" = bring-your-own-key, "managed" = platform key + quotas).
+    tier: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="byok", server_default="byok"
+    )
+    # The invite (if any) via which this account was created; SET NULL if the
+    # invite is ever removed so the account history is not orphaned.
+    invite_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("invites.id", ondelete="SET NULL"), index=True, nullable=True
+    )
     # Step 2.10: the user's default provider profile, used for chats without an
     # explicit profile and without a project. NULL keeps the global provider.
     default_provider_profile_id: Mapped[uuid.UUID | None] = mapped_column(

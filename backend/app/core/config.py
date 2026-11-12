@@ -65,7 +65,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.91.0"
+    version: str = "0.92.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -82,6 +82,11 @@ class Settings(BaseSettings):
     access_token_minutes: int = 30
     refresh_token_days: int = 30
     allow_registration: bool = False
+
+    # Step 2.10.1: when True, registration is invite-only and every new account
+    # must redeem a valid invite code (403 otherwise). Default False keeps
+    # current deployments and tests working; the admin toggle ships later.
+    invite_only: bool = False
 
     # Brute-force guard for the auth endpoints (in-memory, per process). Login is
     # keyed by (client IP, email); register and refresh by client IP alone.
