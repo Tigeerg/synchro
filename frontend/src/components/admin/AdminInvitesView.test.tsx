@@ -75,10 +75,10 @@ describe('AdminInvitesView', () => {
     listMock.mockResolvedValue({ items: [inviteWithCode] })
     render(<AdminInvitesView />)
 
-    expect(await screen.findByText('7K2M-4F2K')).toBeTruthy()
-    expect(
-      screen.getByText('https://synchro.example/register?invite=7K2M-4F2K'),
-    ).toBeTruthy()
+    const codeText = await screen.findByText('7K2M-4F2K')
+    const linkText = screen.getByText('https://synchro.example/register?invite=7K2M-4F2K')
+    expect(codeText).toBeTruthy()
+    expect(linkText).toBeTruthy()
     // Exactly one copy action per field — no duplicate top-right icons and no labeled big buttons.
     const copyCode = screen.getAllByRole('button', { name: 'Copy code' })
     const copyLink = screen.getAllByRole('button', { name: 'Copy link' })
@@ -87,6 +87,11 @@ describe('AdminInvitesView', () => {
     // The copy buttons are icon-only (no visible text label).
     expect(copyCode[0].querySelector('span:not(.sr-only)')).toBeNull()
     expect(copyLink[0].querySelector('span:not(.sr-only)')).toBeNull()
+    // The copy icon sits to the LEFT of its value (button precedes the text in DOM order).
+    expect(copyCode[0].compareDocumentPosition(codeText) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(copyLink[0].compareDocumentPosition(linkText) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Two-column container (code/link on the left, meta on the right) is present.
+    expect(screen.getByTestId('invite-details')).toBeTruthy()
     // The tier badge is gone: only the status badge remains.
     expect(screen.queryByText('Bring your key')).toBeNull()
   })

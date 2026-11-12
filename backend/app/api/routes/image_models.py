@@ -12,6 +12,7 @@ from app.api.deps import get_app_settings, get_current_user, get_session
 from app.core.config import Settings
 from app.models.user import User
 from app.services.errors import NotFoundError
+from app.services.platform_providers import resolve_platform_provider_for_user
 from app.services.provider_models import (
     _is_aitunnel,
     fetch_aitunnel_image_prices,
@@ -177,6 +178,10 @@ async def list_image_models(
     model and fills in real per-image prices — even when the profile was never
     (re)discovered, so its ``discovered_models`` is empty. Models without a
     known price sort to the end.
+
+    A managed/trial user with an assigned, enabled platform provider and no own
+    profile sees that platform key's ``image_models`` so the chat settings
+    picker stays consistent with the model actually used for generation.
     """
     profile = None
     if provider_profile_id is not None:
@@ -189,8 +194,16 @@ async def list_image_models(
         # gets that provider's full image catalog (not just the global defaults).
         profile = await find_profile(session, user.id, user.default_provider_profile_id)
 
+    # A managed/trial user without an own profile is served on the assigned
+    # platform key (Step 2.10.2): its ``image_models`` are the catalog.
+    platform_provider = None
+    if profile is None:
+        platform_provider = await resolve_platform_provider_for_user(session, user)
+
     if profile is not None:
         aitunnel = _is_aitunnel((profile.base_url or "").strip())
+    elif platform_provider is not None:
+        aitunnel = _is_aitunnel((platform_provider.base_url or "").strip())
     else:
         aitunnel = _is_aitunnel(settings.resolved_ai_base_url)
 
@@ -220,6 +233,19 @@ async def list_image_models(
         )
         if catalog is not None:
             return ImageModelList(items=catalog)
+
+    # Platform key (managed/trial, no own profile): the picker offers exactly
+    # the key's selected image models (Step 2.6.12, mirroring a profile's
+    # ``image_models`` selection), priced from the global table/AITunnel catalog.
+    if platform_provider is not None and platform_provider.image_models:
+        catalog = _build_catalog(
+            settings,
+            discovered=None,
+            global_models=[],
+            aitunnel_prices=aitunnel_prices,
+            selected_ids=platform_provider.image_models,
+        )
+        return ImageModelList(items=catalog or [])
 
     return ImageModelList(
         items=_build_catalog(

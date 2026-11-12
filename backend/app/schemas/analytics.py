@@ -15,6 +15,18 @@ class AnalyticsPeriod(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
+class AnalyticsTierSplit(BaseModel):
+    """Approximate cost split by the users' current account tier.
+
+    ``platform`` groups ``managed`` and ``trial`` accounts (platform keys +
+    quotas); ``byok`` is bring-your-own-key. Approximate: a user's whole period
+    cost is attributed to their current tier, not the tier at spend time.
+    """
+
+    platform_cost_rub: float = 0.0
+    byok_cost_rub: float = 0.0
+
+
 class AnalyticsTotals(BaseModel):
     users: int
     conversations: int
@@ -22,6 +34,7 @@ class AnalyticsTotals(BaseModel):
     input_tokens: int
     output_tokens: int
     cost_rub: float
+    by_tier: AnalyticsTierSplit = AnalyticsTierSplit()
 
 
 class AnalyticsUser(BaseModel):

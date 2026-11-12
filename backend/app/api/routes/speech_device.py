@@ -17,6 +17,7 @@ from app.schemas.device_speech import (
 )
 from app.services.device_routing import SpeechDeviceUnavailableError, route_speech
 from app.services.stt import recognize
+from app.services.stt_usage import record_stt_usage, stt_seconds_from_pcm
 from app.services.tts import synthesize_with_type
 
 router = APIRouter(prefix="/speech/device", tags=["speech"])
@@ -34,7 +35,12 @@ def _route_result(executor: str, **fields) -> SpeechDeviceResult:
     return SpeechDeviceResult(executor=executor, **fields)
 
 
-async def _cloud_stt(settings: Settings, payload: DeviceSTTRequest) -> SpeechDeviceResult:
+async def _cloud_stt(
+    settings: Settings,
+    payload: DeviceSTTRequest,
+    session: AsyncSession,
+    user: User,
+) -> SpeechDeviceResult:
     if not payload.audio_base64:
         raise SpeechDeviceUnavailableError(
             "no online device and no cloud audio provided for speech.stt"
@@ -44,6 +50,9 @@ async def _cloud_stt(settings: Settings, payload: DeviceSTTRequest) -> SpeechDev
     except (binascii.Error, ValueError):
         raise SpeechDeviceUnavailableError("audio_base64 is not valid base64") from None
     text = await recognize(settings, pcm, payload.sample_rate)
+    await record_stt_usage(
+        session, settings, user.id, stt_seconds_from_pcm(pcm, payload.sample_rate)
+    )
     return _route_result("cloud", result={"text": text})
 
 
@@ -93,7 +102,7 @@ async def device_stt(
     if payload.policy is DeviceSpeechPolicy.none:
         raise SpeechDeviceUnavailableError("no online device with speech.stt available")
     # prefer_device_then_cloud: fall back to the existing server STT.
-    return await _cloud_stt(settings, payload)
+    return await _cloud_stt(settings, payload, session, user)
 
 
 @router.post("/tts", response_model=SpeechDeviceResult)

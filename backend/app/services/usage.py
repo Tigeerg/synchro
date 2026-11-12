@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chat import Conversation, Message
 from app.models.image_usage import ImageUsage
+from app.models.stt_usage import STTUsage
+from app.models.tts_usage import TTSUsage
 from app.models.user import User
 from app.schemas.chat import UsageRead
 
@@ -16,6 +18,8 @@ async def usage_summary(session: AsyncSession, user: User) -> UsageRead:
     a chat is deleted, so deleting a chat does not shrink the overall totals.
     The live message count is still reported for convenience. Image generation is
     metered into ``image_usage`` and summed here into the image cost/count fields.
+    Server-side speech spend is metered into ``tts_usage``/``stt_usage`` and
+    summed into the tts/stt cost and count fields.
     """
     message_count = int(
         await session.scalar(
@@ -33,6 +37,22 @@ async def usage_summary(session: AsyncSession, user: User) -> UsageRead:
             ).where(ImageUsage.user_id == user.id)
         )
     ).one()
+    tts_row = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(TTSUsage.cost_rub), 0),
+                func.coalesce(func.sum(TTSUsage.characters), 0),
+            ).where(TTSUsage.user_id == user.id)
+        )
+    ).one()
+    stt_row = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(STTUsage.cost_rub), 0),
+                func.coalesce(func.sum(STTUsage.seconds), 0),
+            ).where(STTUsage.user_id == user.id)
+        )
+    ).one()
     return UsageRead(
         input_tokens=int(user.total_input_tokens),
         output_tokens=int(user.total_output_tokens),
@@ -40,6 +60,10 @@ async def usage_summary(session: AsyncSession, user: User) -> UsageRead:
         messages=message_count,
         image_cost_rub=float(image_row[0]),
         image_count=int(image_row[1]),
+        tts_cost_rub=float(tts_row[0]),
+        tts_characters=int(tts_row[1]),
+        stt_cost_rub=float(stt_row[0]),
+        stt_seconds=int(stt_row[1]),
     )
 
 

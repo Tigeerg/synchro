@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.chat import Conversation, Message
 from app.models.image_usage import ImageUsage
 from app.models.project import Project
+from app.models.stt_usage import STTUsage
+from app.models.tts_usage import TTSUsage
 from app.models.user import User
 from app.schemas.analytics import (
     AnalyticsDaily,
@@ -17,6 +19,7 @@ from app.schemas.analytics import (
     AnalyticsPreset,
     AnalyticsProject,
     AnalyticsResponse,
+    AnalyticsTierSplit,
     AnalyticsTotals,
     AnalyticsUser,
 )
@@ -37,6 +40,27 @@ def _num(value) -> int:
 
 def _money(value) -> float:
     return round(float(value or 0), 4)
+
+
+def _by_tier_split(user_list: list[AnalyticsUser], user_tier: dict[str, str]) -> AnalyticsTierSplit:
+    """Approximate cost split by the user's current account tier.
+
+    ``platform`` covers ``managed`` and ``trial`` accounts (platform keys +
+    quotas); ``byok`` is bring-your-own-key. The split is approximate because it
+    attributes a user's whole period cost to their *current* tier, not the tier
+    they held when the cost was incurred (tier is not stored historically).
+    """
+    byok_cost = 0.0
+    platform_cost = 0.0
+    for u in user_list:
+        if user_tier.get(str(u.user_id)) == "byok":
+            byok_cost += u.cost_rub
+        else:
+            platform_cost += u.cost_rub
+    return AnalyticsTierSplit(
+        platform_cost_rub=round(platform_cost, 4),
+        byok_cost_rub=round(byok_cost, 4),
+    )
 
 
 def _date_key(value) -> str:
@@ -196,6 +220,40 @@ def _analytics_statements(from_date: datetime) -> dict[str, Select]:
         )
         .where(ImageUsage.created_at >= from_date)
         .group_by(func.date(ImageUsage.created_at)),
+        # --- speech TTS: by user -------------------------------------------------
+        # Server TTS is metered in TTSUsage by cost (and characters). It flows
+        # into the per-user cost and so into the total, but never adds
+        # tokens/messages.
+        "tts_user": select(
+            TTSUsage.user_id,
+            func.coalesce(func.sum(TTSUsage.cost_rub), 0),
+            func.coalesce(func.sum(TTSUsage.characters), 0),
+        )
+        .where(TTSUsage.created_at >= from_date)
+        .group_by(TTSUsage.user_id),
+        # --- speech STT: by user -------------------------------------------------
+        # Server STT is metered in STTUsage by cost (and seconds).
+        "stt_user": select(
+            STTUsage.user_id,
+            func.coalesce(func.sum(STTUsage.cost_rub), 0),
+            func.coalesce(func.sum(STTUsage.seconds), 0),
+        )
+        .where(STTUsage.created_at >= from_date)
+        .group_by(STTUsage.user_id),
+        # --- speech TTS: by day ---------------------------------------------------
+        "tts_day": select(
+            func.date(TTSUsage.created_at),
+            func.coalesce(func.sum(TTSUsage.cost_rub), 0),
+        )
+        .where(TTSUsage.created_at >= from_date)
+        .group_by(func.date(TTSUsage.created_at)),
+        # --- speech STT: by day ---------------------------------------------------
+        "stt_day": select(
+            func.date(STTUsage.created_at),
+            func.coalesce(func.sum(STTUsage.cost_rub), 0),
+        )
+        .where(STTUsage.created_at >= from_date)
+        .group_by(func.date(STTUsage.created_at)),
     }
 
 
@@ -235,6 +293,11 @@ async def get_analytics(
     img_preset_rows = (await execs["img_preset"]).all()
     img_model_rows = (await execs["img_model"]).all()
     img_day_rows = (await execs["img_day"]).all()
+
+    tts_user_rows = (await execs["tts_user"]).all()
+    stt_user_rows = (await execs["stt_user"]).all()
+    tts_day_rows = (await execs["tts_day"]).all()
+    stt_day_rows = (await execs["stt_day"]).all()
 
     # --- merge into per-key aggregates ---------------------------------------
 
@@ -441,10 +504,63 @@ async def get_analytics(
         entry = daily.setdefault(key, {"date": key, "messages": 0, "cost_rub": 0.0})
         entry["cost_rub"] = _money(entry["cost_rub"] + _money(cost))
 
+    # --- merge server speech spend into the aggregates -------------------------
+    # TTS (tts_usage) and STT (stt_usage) are metered separately (cost, never
+    # tokens/messages). They are added to per-user cost and daily cost; totals
+    # derive from the merged per-user costs, so speech flows into the total too.
+    # Projects/presets/models remain message-scoped and do not include speech.
+
+    for user_id, cost, _characters in tts_user_rows:
+        entry = users.setdefault(
+            str(user_id),
+            {
+                "user_id": user_id,
+                "messages": 0,
+                "conversations": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cost_rub": 0.0,
+                "last_activity": None,
+                "_summary_input": 0,
+                "_summary_output": 0,
+                "_summary_cost": 0.0,
+            },
+        )
+        entry["cost_rub"] = _money(entry["cost_rub"] + _money(cost))
+
+    for user_id, cost, _seconds in stt_user_rows:
+        entry = users.setdefault(
+            str(user_id),
+            {
+                "user_id": user_id,
+                "messages": 0,
+                "conversations": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cost_rub": 0.0,
+                "last_activity": None,
+                "_summary_input": 0,
+                "_summary_output": 0,
+                "_summary_cost": 0.0,
+            },
+        )
+        entry["cost_rub"] = _money(entry["cost_rub"] + _money(cost))
+
+    for day, cost in tts_day_rows:
+        key = _date_key(day)
+        entry = daily.setdefault(key, {"date": key, "messages": 0, "cost_rub": 0.0})
+        entry["cost_rub"] = _money(entry["cost_rub"] + _money(cost))
+
+    for day, cost in stt_day_rows:
+        key = _date_key(day)
+        entry = daily.setdefault(key, {"date": key, "messages": 0, "cost_rub": 0.0})
+        entry["cost_rub"] = _money(entry["cost_rub"] + _money(cost))
+
     # --- build response rows ------------------------------------------------
 
     user_email = {}
     user_name = {}
+    user_tier = {}
     if users:
         id_list = [u["user_id"] for u in users.values()]
         user_rows = (
@@ -453,6 +569,7 @@ async def get_analytics(
         for u in user_rows:
             user_email[str(u.id)] = u.email
             user_name[str(u.id)] = u.display_name
+            user_tier[str(u.id)] = u.tier
 
     user_list = [
         AnalyticsUser(
@@ -519,6 +636,7 @@ async def get_analytics(
         input_tokens=sum(u.input_tokens for u in user_list),
         output_tokens=sum(u.output_tokens for u in user_list),
         cost_rub=round(sum(u.cost_rub for u in user_list), 4),
+        by_tier=_by_tier_split(user_list, user_tier),
     )
 
     return AnalyticsResponse(

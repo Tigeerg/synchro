@@ -88,6 +88,53 @@ async def add_image_usage(
         await session.commit()
 
 
+async def add_tts_usage(
+    app,
+    user_id: str,
+    *,
+    characters: int,
+    cost_rub: str,
+    created_at: datetime | None = None,
+) -> None:
+    from app.models.tts_usage import TTSUsage
+
+    async with app.state.db.session_factory() as session:
+        session.add(
+            TTSUsage(
+                user_id=uuid.UUID(user_id),
+                provider="yandex",
+                voice="alena",
+                characters=characters,
+                cost_rub=Decimal(cost_rub),
+                created_at=created_at or datetime.now(UTC),
+            )
+        )
+        await session.commit()
+
+
+async def add_stt_usage(
+    app,
+    user_id: str,
+    *,
+    seconds: int,
+    cost_rub: str,
+    created_at: datetime | None = None,
+) -> None:
+    from app.models.stt_usage import STTUsage
+
+    async with app.state.db.session_factory() as session:
+        session.add(
+            STTUsage(
+                user_id=uuid.UUID(user_id),
+                provider="yandex",
+                seconds=seconds,
+                cost_rub=Decimal(cost_rub),
+                created_at=created_at or datetime.now(UTC),
+            )
+        )
+        await session.commit()
+
+
 async def test_unauthenticated_gets_401(client: httpx.AsyncClient, owner: dict) -> None:
     response = await client.get("/api/v1/admin/analytics")
     assert response.status_code == 401
@@ -125,6 +172,7 @@ async def test_owner_sees_all_users_and_totals_converge(
         "input_tokens": 465,
         "output_tokens": 177,
         "cost_rub": 4.23,
+        "by_tier": {"platform_cost_rub": 0.0, "byok_cost_rub": 4.23},
     }
 
     users = {u["email"]: u for u in body["users"]}
@@ -151,6 +199,7 @@ async def test_empty_period_returns_zeroes(client: httpx.AsyncClient, owner: dic
         "input_tokens": 0,
         "output_tokens": 0,
         "cost_rub": 0.0,
+        "by_tier": {"platform_cost_rub": 0.0, "byok_cost_rub": 0.0},
     }
     assert body["users"] == []
     assert body["projects"] == []
@@ -203,6 +252,7 @@ async def test_breakdown_projects_presets_models_days(
         "input_tokens": 130,
         "output_tokens": 65,
         "cost_rub": 1.5,
+        "by_tier": {"platform_cost_rub": 0.0, "byok_cost_rub": 1.5},
     }
 
     # projects: sorted by cost desc; the null-project row first
@@ -517,6 +567,61 @@ async def test_image_usage_merges_into_all_breaks(
     assert preset["preset_key"] == "personal_assistant"
     assert preset["messages"] == 1
     assert preset["cost_rub"] == 3.7
+
+
+async def test_speech_usage_merges_into_totals_users_daily_and_tier_split(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    """Server TTS/STT spend (tts_usage/stt_usage) must flow into cost_rub of
+    totals, users and daily (cost only, never tokens/messages), and the by_tier
+    split must attribute each user's cost to their current tier."""
+    from datetime import timedelta
+
+    from app.models.user import User
+
+    second = await register_second_user(client)
+    owner_id = owner["user"]["id"]
+    second_id = second["user"]["id"]
+    # Make the second user a platform "managed" account to exercise the split.
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(second_id))
+        assert user is not None
+        user.tier = "managed"
+        await session.commit()
+
+    now = datetime.now(UTC)
+    # Owner (byok): TTS + STT
+    await add_tts_usage(app, owner_id, characters=100, cost_rub="1.0")
+    await add_stt_usage(app, owner_id, seconds=60, cost_rub="0.5")
+    # Second (managed): STT
+    await add_stt_usage(app, second_id, seconds=120, cost_rub="0.9")
+    # Out-of-window speech -> excluded from the 30-day window
+    await add_tts_usage(
+        app, owner_id, characters=10, cost_rub="9.99", created_at=now - timedelta(days=60)
+    )
+
+    response = await client.get("/api/v1/admin/analytics", headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    # totals: only the owner's in-window speech (1.0 + 0.5) plus the managed
+    # user's (0.9); token/message counts stay zero.
+    assert body["totals"]["cost_rub"] == 2.4
+    assert body["totals"]["messages"] == 0
+    assert body["totals"]["by_tier"] == {
+        "platform_cost_rub": 0.9,
+        "byok_cost_rub": 1.5,
+    }
+
+    users = {u["email"]: u for u in body["users"]}
+    assert users["owner@example.com"]["cost_rub"] == 1.5
+    assert users["second@example.com"]["cost_rub"] == 0.9
+
+    # daily: today includes both in-window TTS + STT costs; message count 0.
+    today = now.date().isoformat()
+    day = next(d for d in body["daily"] if d["date"] == today)
+    assert day["cost_rub"] == 2.4
+    assert day["messages"] == 0
 
 
 async def test_image_period_filter_excludes_old_and_all_time_includes(

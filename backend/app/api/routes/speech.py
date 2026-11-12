@@ -15,6 +15,7 @@ from app.core.config import Settings
 from app.models.tts_usage import TTSUsage
 from app.models.user import User
 from app.services.stt import recognize
+from app.services.stt_usage import record_stt_usage, stt_seconds_from_pcm
 from app.services.tts import list_voices, synthesize_with_type
 
 router = APIRouter(prefix="/speech", tags=["speech"])
@@ -60,10 +61,12 @@ async def post_stt(
     sample_rate: int = 16000,
     settings: Settings = Depends(get_app_settings),
     user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
 ) -> dict:
     """Transcribe raw 16-bit little-endian mono PCM (voice input fallback)."""
     audio = await request.body()
     text = await recognize(settings, audio, sample_rate)
+    await record_stt_usage(session, settings, user.id, stt_seconds_from_pcm(audio, sample_rate))
     return {"text": text}
 
 

@@ -175,6 +175,13 @@ class UsageRead(BaseModel):
     # 0 when no images were generated or the table predates the metering.
     image_cost_rub: float = 0.0
     image_count: int = 0
+    # Server-side speech metering (cumulative ledger sums). TTS is metered by
+    # characters synthesized, STT by whole seconds of recognized audio. All
+    # default to 0 when no speech was metered for the user.
+    tts_cost_rub: float = 0.0
+    tts_characters: int = 0
+    stt_cost_rub: float = 0.0
+    stt_seconds: int = 0
 
 
 class ContextUsageRead(BaseModel):

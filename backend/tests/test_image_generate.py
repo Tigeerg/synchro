@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from app.models.chat import Conversation
+from app.models.platform_provider import PlatformProvider
 from app.models.provider_profile import ProviderProfile
 from app.models.user import User
 from app.services.ai.images import (
@@ -26,6 +27,8 @@ from app.skills.handlers import (
     get_handler,
 )
 from app.skills.registry import load_skills
+
+from .conftest import register_second_user
 
 _PNG = b"\x89PNG\r\n\x1a\nfake-image-bytes"
 _PNG_URL = "https://cdn.example.com/pics/out.png"
@@ -1399,3 +1402,127 @@ async def test_patch_image_model_accepts_discovered_image_model(app, client, own
     )
     assert response.status_code == 200, response.text
     assert response.json()["image_model"] == "disc-img"
+
+
+# --- /image-models with an assigned platform provider (managed/trial) ---------
+
+
+async def _create_platform_provider(app, *, image_models: list[str], models: list[str]):
+    from app.core.secrets import encrypt_secret
+
+    key = "test-secret-at-least-32-characters-long"
+    provider = PlatformProvider(
+        name="platform-img",
+        kind="openai_compatible",
+        base_url="https://api.aitunnel.ru/v1",
+        api_key_encrypted=encrypt_secret("sk-platform-1234", key),
+        api_key_hint="1234",
+        models=models,
+        image_models=image_models,
+        video_models=[],
+        speech_models=[],
+        default_model=models[0],
+        default_image_model=image_models[0] if image_models else None,
+        prices={},
+        enabled=True,
+    )
+    async with app.state.db.session_factory() as session:
+        session.add(provider)
+        await session.commit()
+        await session.refresh(provider)
+        return provider.id
+
+
+async def _assign_platform(app, user_id: str, *, tier: str, provider_id):
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(user_id))
+        user.tier = tier
+        user.platform_provider_id = provider_id
+        await session.commit()
+
+
+async def test_image_models_managed_user_uses_platform_image_models(
+    app, client, owner, monkeypatch
+) -> None:
+    # A managed/trial user with no own profile and an assigned, enabled platform
+    # provider sees that key's image_models in the chat settings picker.
+    app.state.settings.image_models = ["global-img"]
+    app.state.settings.ai_prices = {"plat-img-b": (0.09, 0.0)}
+
+    async def fake_fetch(**kwargs) -> dict[str, float]:
+        return {}
+
+    monkeypatch.setattr("app.api.routes.image_models.fetch_aitunnel_image_prices", fake_fetch)
+    second = await register_second_user(client)
+    provider_id = await _create_platform_provider(
+        app, image_models=["plat-img-a", "plat-img-b"], models=["chat-a"]
+    )
+    await _assign_platform(app, second["user"]["id"], tier="managed", provider_id=provider_id)
+
+    response = await client.get("/api/v1/image-models", headers=second["headers"])
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    ids = [item["id"] for item in items]
+    # Exactly the platform key's image models (priced first), not the global fallback.
+    assert sorted(ids) == ["plat-img-a", "plat-img-b"]
+    assert ids == ["plat-img-b", "plat-img-a"]
+    assert all(item["name"] for item in items)
+    by_id = {item["id"]: item for item in items}
+    assert by_id["plat-img-b"]["price_rub"] == 0.09
+
+
+async def test_image_models_byok_unaffected_by_platform_provider(
+    app, client, owner, monkeypatch
+) -> None:
+    # A byok user does not run on a platform key, so no assigned provider and no
+    # own profile keeps the global fallback even if a provider is assigned.
+    app.state.settings.image_models = ["global-img"]
+    second = await register_second_user(client)
+    provider_id = await _create_platform_provider(
+        app, image_models=["plat-img-a"], models=["chat-a"]
+    )
+    await _assign_platform(app, second["user"]["id"], tier="byok", provider_id=provider_id)
+
+    response = await client.get("/api/v1/image-models", headers=second["headers"])
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["items"]] == ["global-img"]
+
+
+async def test_image_models_managed_user_without_platform_falls_back(
+    app, client, owner, monkeypatch
+) -> None:
+    # A managed user with no assigned platform provider keeps the existing
+    # global fallback (no crash, no fabricated platform catalog).
+    app.state.settings.image_models = ["global-img"]
+    second = await register_second_user(client)
+    await _assign_platform(app, second["user"]["id"], tier="managed", provider_id=None)
+
+    response = await client.get("/api/v1/image-models", headers=second["headers"])
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["items"]] == ["global-img"]
+
+
+async def test_catalog_models_managed_user_uses_platform_text_models(
+    app, client, owner, monkeypatch
+) -> None:
+    # For catalog category=text a managed user on a platform key sees the key's
+    # text models (platform.models), not the global catalog.
+    second = await register_second_user(client)
+
+    async def fake_index(**kwargs) -> dict[str, dict]:
+        return {}
+
+    monkeypatch.setattr("app.api.routes.catalog_models.fetch_aitunnel_catalog_index", fake_index)
+    provider_id = await _create_platform_provider(
+        app, image_models=["plat-img-a"], models=["plat-text-a", "plat-text-b"]
+    )
+    await _assign_platform(app, second["user"]["id"], tier="managed", provider_id=provider_id)
+
+    response = await client.get(
+        "/api/v1/catalog-models", params={"category": "text"}, headers=second["headers"]
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["category"] == "text"
+    ids = [item["id"] for item in body["items"]]
+    assert ids == ["plat-text-a", "plat-text-b"]

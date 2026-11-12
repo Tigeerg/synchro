@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 import httpx
 import pytest
 
@@ -90,3 +92,62 @@ async def test_stt_capabilities_route(client, owner) -> None:
     body = response.json()
     assert "enabled" in body
     assert body["sample_rate"] == 16000
+
+
+async def test_post_stt_records_stt_usage(client, owner, app, monkeypatch) -> None:
+    """A real STT call meters the user's speech-recognition spend by seconds."""
+    from sqlalchemy import select
+
+    from app.models.stt_usage import STTUsage
+
+    async def fake_recognize(settings, pcm, sample_rate):
+        return "распознано"
+
+    monkeypatch.setattr("app.api.routes.speech.recognize", fake_recognize)
+    # 3 seconds of 16 kHz mono PCM = 3 * 16000 samples * 2 bytes = 48000 byte-pairs.
+    response = await client.post(
+        "/api/v1/speech/stt?sample_rate=16000",
+        headers=owner["headers"],
+        content=b"\x00\x00" * 48000,
+    )
+    assert response.status_code == 200
+    assert response.json()["text"] == "распознано"
+
+    async with app.state.db.session_factory() as session:
+        rows = (await session.execute(select(STTUsage))).scalars().all()
+        assert len(rows) == 1
+        assert rows[0].seconds == 3
+        assert str(rows[0].user_id) == owner["user"]["id"]
+        # No per-minute price configured by default -> cost 0 but still recorded.
+        assert rows[0].cost_rub == 0
+
+
+async def test_record_stt_usage_computes_cost_from_per_minute_price() -> None:
+    from app.services.stt_usage import record_stt_usage, stt_seconds_from_pcm
+
+    assert stt_seconds_from_pcm(b"\x00\x00" * 32000, 16000) == 2
+    assert stt_seconds_from_pcm(b"", 16000) == 0
+    assert stt_seconds_from_pcm(b"\x00\x00", 0) == 0
+
+    settings = _settings(yandex_stt_price_per_minute=30.0)
+
+    class _FakeSession:
+        def __init__(self) -> None:
+            self.added = None
+            self.committed = False
+
+        def add(self, obj) -> None:
+            self.added = obj
+
+        async def commit(self) -> None:
+            self.committed = True
+
+        async def rollback(self) -> None:
+            pass
+
+    session = _FakeSession()
+    await record_stt_usage(session, settings, uuid.uuid4(), 120)  # type: ignore[arg-type]
+    assert session.committed
+    assert session.added.seconds == 120
+    # 120 s / 60 s * 30 RUB/min = 60 RUB.
+    assert float(session.added.cost_rub) == 60.0

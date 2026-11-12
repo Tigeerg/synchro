@@ -65,7 +65,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.98.4"
+    version: str = "0.99.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -305,6 +305,11 @@ class Settings(BaseSettings):
     stt_tasks_max_concurrent: int = 2
     yandex_stt_lang: str = "ru-RU"
     yandex_stt_endpoint: str = "https://stt.api.cloud.yandex.net/speech/v1/stt:recognize"
+    # Yandex SpeechKit short-audio recognition price, RUB per minute of audio
+    # (incl. VAT). Used only to meter how much of the owner's budget a user's
+    # speech recognition consumes; billing still happens in Yandex Cloud. When
+    # left 0 (no price configured) STT spend is still recorded with cost 0.
+    yandex_stt_price_per_minute: float = 0.0
     # Yandex SpeechKit API v1 price, RUB per 1M characters (incl. VAT). Used only
     # to meter how much of the owner's budget a user's synthesis consumes; billing
     # still happens in Yandex Cloud.

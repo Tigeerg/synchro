@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.models.stt_task import SttTask
-from app.models.tts_usage import TTSUsage
+from app.models.stt_usage import STTUsage
 from app.services import stt
 from app.services.stt import STTUnavailableError
 
@@ -115,7 +115,7 @@ async def process_stt_task(
             task.error = None
             await session.commit()
             try:
-                await _meter(session, settings, user_id, len(result["text"]))
+                await _meter(session, settings, user_id, sample_rate, pcm)
             except Exception:  # noqa: BLE001 - metering must never fail recognition
                 logger.exception("stt_meter_failed")
         except STTUnavailableError as exc:
@@ -164,23 +164,27 @@ async def _recognize_chunks(settings: Settings, pcm: bytes, sample_rate: int) ->
 
 
 async def _meter(
-    session: AsyncSession, settings: Settings, user_id: uuid.UUID, characters: int
+    session: AsyncSession,
+    settings: Settings,
+    user_id: uuid.UUID,
+    sample_rate: int,
+    pcm: bytes,
 ) -> None:
     """Record SpeechKit recognition spend into the shared usage ledger.
 
-    Mirrors the TTS metering pattern (provider/voice/characters/cost_rub) using
-    the same per-character price; recognition only consumes real budget so we
-    meter by recognized character count. Local/mock engines are not metered.
+    Mirrors the TTS metering pattern (provider/seconds/cost_rub) using the
+    per-minute price; recognition is billed by the amount of audio, so it is
+    metered by whole PCM seconds. Local/mock engines are not metered.
     """
-    if characters <= 0:
+    seconds = len(pcm) // (sample_rate * 2) if sample_rate > 0 else 0
+    if seconds <= 0:
         return
-    cost = round(characters * settings.yandex_tts_price_per_million / 1_000_000, 6)
+    cost = round(seconds / 60 * settings.yandex_stt_price_per_minute, 6)
     session.add(
-        TTSUsage(
+        STTUsage(
             user_id=user_id,
-            provider="stt",
-            voice="stt",
-            characters=characters,
+            provider="yandex",
+            seconds=seconds,
             cost_rub=Decimal(str(cost)),
         )
     )

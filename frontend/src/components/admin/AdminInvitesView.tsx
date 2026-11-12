@@ -172,45 +172,50 @@ export function AdminInvitesView(): JSX.Element {
                   <p className="mt-2 text-sm text-content-muted">{invite.note}</p>
                 ) : null}
 
-                {!invite.code ? (
-                  <p className="mt-3 rounded-xl border border-line bg-elevated/[0.06] px-3 py-2 text-sm text-content-muted">
-                    {t('admin.invites.codeHiddenNote')}:{' '}
-                    <code className="font-mono text-content">{invite.code_hint}</code>
-                  </p>
-                ) : null}
-
-                {invite.code ? (
-                  <div className="mt-3 rounded-xl border border-line bg-elevated/[0.06] px-3 py-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <code className="min-w-0 flex-1 truncate font-mono text-sm text-content">
-                        {invite.code}
-                      </code>
-                      <CopyButton text={invite.code} label={t('admin.invites.copyCode')} />
-                    </div>
-                    {invite.link ? (
-                      <div className="mt-1.5 flex min-w-0 items-center gap-2 border-t border-line pt-1.5">
-                        <code className="min-w-0 flex-1 truncate font-mono text-xs text-content-muted">
-                          {invite.link}
-                        </code>
-                        <CopyButton text={invite.link} label={t('admin.invites.copyLink')} />
+                <div
+                  data-testid="invite-details"
+                  className="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
+                >
+                  <div className="min-w-0 sm:max-w-sm">
+                    {!invite.code ? (
+                      <p className="rounded-xl border border-line bg-elevated/[0.06] px-3 py-2 text-sm text-content-muted">
+                        {t('admin.invites.codeHiddenNote')}:{' '}
+                        <code className="font-mono text-content">{invite.code_hint}</code>
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex min-w-0 items-center gap-2 rounded-xl border border-line bg-elevated/[0.06] px-2 py-1.5">
+                          <CopyButton text={invite.code} label={t('admin.invites.copyCode')} />
+                          <code className="min-w-0 truncate font-mono text-sm text-content">
+                            {invite.code}
+                          </code>
+                        </div>
+                        {invite.link ? (
+                          <div className="flex min-w-0 items-center gap-2 rounded-xl border border-line bg-elevated/[0.06] px-2 py-1.5">
+                            <CopyButton text={invite.link} label={t('admin.invites.copyLink')} />
+                            <code className="min-w-0 truncate font-mono text-xs text-content-muted">
+                              {invite.link}
+                            </code>
+                          </div>
+                        ) : null}
                       </div>
-                    ) : null}
+                    )}
                   </div>
-                ) : null}
 
-                <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-                  <Stat
-                    label={t('admin.invites.colUses')}
-                    value={formatNumber(invite.used_count) + ' / ' + (invite.max_uses === 0 ? t('admin.invites.unlimited') : formatNumber(invite.max_uses))}
-                  />
-                  <Stat
-                    label={t('admin.invites.colExpiry')}
-                    value={invite.expires_at ? formatDateTime(invite.expires_at) : t('admin.invites.never')}
-                  />
-                  <Stat
-                    label={t('admin.invites.colCreated')}
-                    value={formatDateTime(invite.created_at)}
-                  />
+                  <div className="flex flex-col gap-2 sm:min-w-[12rem] sm:text-right">
+                    <Stat
+                      label={t('admin.invites.colUses')}
+                      value={formatNumber(invite.used_count) + ' / ' + (invite.max_uses === 0 ? t('admin.invites.unlimited') : formatNumber(invite.max_uses))}
+                    />
+                    <Stat
+                      label={t('admin.invites.colExpiry')}
+                      value={invite.expires_at ? formatDateTime(invite.expires_at) : t('admin.invites.never')}
+                    />
+                    <Stat
+                      label={t('admin.invites.colCreated')}
+                      value={formatDateTime(invite.created_at)}
+                    />
+                  </div>
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">

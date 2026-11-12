@@ -95,6 +95,47 @@ async def test_usage_summary_aggregates_image_usage(
     assert usage["image_count"] == 2
 
 
+async def test_usage_summary_aggregates_tts_and_stt(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    from app.models.stt_usage import STTUsage
+    from app.models.tts_usage import TTSUsage
+
+    user_id = uuid.UUID(owner["user"]["id"])
+    async with app.state.db.session_factory() as session:
+        session.add_all(
+            [
+                TTSUsage(
+                    user_id=user_id,
+                    provider="yandex",
+                    voice="alena",
+                    characters=100,
+                    cost_rub=Decimal("0.1342"),
+                ),
+                TTSUsage(
+                    user_id=user_id,
+                    provider="yandex",
+                    voice="filipp",
+                    characters=50,
+                    cost_rub=Decimal("0.0671"),
+                ),
+                STTUsage(
+                    user_id=user_id,
+                    provider="yandex",
+                    seconds=120,
+                    cost_rub=Decimal("0.5"),
+                ),
+            ]
+        )
+        await session.commit()
+
+    usage = (await client.get("/api/v1/usage/summary", headers=owner["headers"])).json()
+    assert usage["tts_characters"] == 150
+    assert usage["tts_cost_rub"] == pytest.approx(0.2013)
+    assert usage["stt_seconds"] == 120
+    assert usage["stt_cost_rub"] == pytest.approx(0.5)
+
+
 async def test_conversation_usage_sums_messages_and_summary(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
@@ -133,6 +174,10 @@ async def test_conversation_usage_sums_messages_and_summary(
         "messages": 2,
         "image_cost_rub": 0.0,
         "image_count": 0,
+        "tts_cost_rub": 0.0,
+        "tts_characters": 0,
+        "stt_cost_rub": 0.0,
+        "stt_seconds": 0,
     }
 
 
@@ -153,6 +198,10 @@ async def test_conversation_usage_empty_chat_returns_zeroes(
         "messages": 0,
         "image_cost_rub": 0.0,
         "image_count": 0,
+        "tts_cost_rub": 0.0,
+        "tts_characters": 0,
+        "stt_cost_rub": 0.0,
+        "stt_seconds": 0,
     }
 
 

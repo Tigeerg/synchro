@@ -108,6 +108,35 @@ async def test_create_task_pending_then_done(client, owner, monkeypatch) -> None
     assert final["result"]["segments"][0]["start_ms"] == 0
 
 
+async def test_task_meters_stt_usage(client, owner, app, monkeypatch) -> None:
+    """A completed background recognition job meters STTUsage by whole seconds."""
+    from sqlalchemy import select
+
+    from app.models.stt_usage import STTUsage
+
+    async def fake_recognize(settings, pcm, sample_rate, lang=None):
+        return "распознано"
+
+    monkeypatch.setattr(stt_service, "recognize", fake_recognize)
+
+    response = await client.post(
+        "/api/v1/speech/stt/tasks?sample_rate=16000",
+        headers=owner["headers"],
+        content=_pcm(3),  # exactly 3 seconds of 16 kHz mono PCM
+    )
+    assert response.status_code == 201
+    task_id = response.json()["task_id"]
+
+    final = await _wait_for(client, owner["headers"], task_id)
+    assert final["status"] == "done"
+
+    async with app.state.db.session_factory() as session:
+        rows = (await session.execute(select(STTUsage))).scalars().all()
+        assert len(rows) == 1
+        assert rows[0].seconds == 3
+        assert str(rows[0].user_id) == owner["user"]["id"]
+
+
 async def test_multipart_upload(client, owner, monkeypatch) -> None:
     async def fake_recognize(settings, pcm, sample_rate, lang=None):
         return "мультипарт"

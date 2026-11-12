@@ -12,6 +12,7 @@ from app.api.deps import get_app_settings, get_current_user, get_session
 from app.core.config import Settings
 from app.models.user import User
 from app.services.errors import NotFoundError
+from app.services.platform_providers import resolve_platform_provider_for_user
 from app.services.provider_models import (
     _is_aitunnel,
     _price,
@@ -180,6 +181,11 @@ async def list_catalog_models(
     profile's discovered models of the same category (de-duplicated by id). For
     any other provider only the profile's discovered models are used (empty list
     when none).
+
+    A managed/trial user with an assigned, enabled platform provider and no own
+    profile sees that platform key's per-category model lists: text -> ``models``,
+    images -> ``image_models``, videos -> ``video_models``, speech ->
+    ``speech_models``.
     """
     profile = None
     if provider_profile_id is not None:
@@ -189,12 +195,58 @@ async def list_catalog_models(
     elif user.default_provider_profile_id is not None:
         profile = await find_profile(session, user.id, user.default_provider_profile_id)
 
+    # A managed/trial user without an own profile is served on the assigned
+    # platform key (Step 2.10.2): its per-category model lists are the catalog.
+    platform_provider = None
+    if profile is None:
+        platform_provider = await resolve_platform_provider_for_user(session, user)
+
+    group = CATEGORY_GROUP[category]
+
+    # Platform key (managed/trial, no own profile): the category's selected model
+    # list on the key defines the catalog, merged with the AITunnel public group
+    # for real prices when the key points at AITunnel.
+    if platform_provider is not None:
+        if group == "chat":
+            platform_models = list(platform_provider.models)
+        elif group == "images":
+            platform_models = list(platform_provider.image_models or [])
+        elif group == "videos":
+            platform_models = list(platform_provider.video_models or [])
+        elif group == "speech":
+            platform_models = list(platform_provider.speech_models or [])
+        else:
+            # transcriptions: the platform key has no dedicated list.
+            platform_models = []
+        if platform_models:
+            aitunnel = _is_aitunnel((platform_provider.base_url or "").strip())
+            catalog: dict[str, dict] = {}
+            if aitunnel:
+                catalog = (await fetch_aitunnel_catalog_index()).get(group, {})
+            items: dict[str, CatalogModelRead] = {
+                model_id: _build_item(
+                    model_id,
+                    category,
+                    discovered_entry=None,
+                    catalog_entry=catalog.get(model_id),
+                )
+                for model_id in platform_models
+            }
+            ordered = sorted(
+                items.values(),
+                key=lambda item: (
+                    item.price_from is None,  # priced first, then unpriced
+                    item.price_from if item.price_from is not None else float("inf"),
+                    item.id,
+                ),
+            )
+            return CatalogModelList(category=category, items=ordered)
+
     if profile is not None:
         aitunnel = _is_aitunnel((profile.base_url or "").strip())
     else:
         aitunnel = _is_aitunnel(settings.resolved_ai_base_url)
 
-    group = CATEGORY_GROUP[category]
     discovered = _discovered_entries(
         profile.discovered_models if profile is not None else None,
         group,
