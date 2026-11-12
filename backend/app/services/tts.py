@@ -300,9 +300,14 @@ async def _yandex_bytes(
             audio = await _post_yandex(client, url, data, headers)
 
     # Only a real (non-cached) Yandex call consumes the budget, so meter it here.
+    # Speech runs on our server key, so we charge the provider's actual cost x
+    # price_markup (never at or below cost).
     if on_synthesized is not None:
         chars = len(stripped)
-        cost = round(chars * settings.yandex_tts_price_per_million / 1_000_000, 6)
+        cost = round(
+            chars * settings.yandex_tts_price_per_million / 1_000_000 * settings.price_markup,
+            6,
+        )
         await on_synthesized("yandex", voice_id, chars, cost)
 
     _cache_store(key, audio)

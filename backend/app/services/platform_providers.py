@@ -359,3 +359,15 @@ def provider_config_from_platform(settings: Settings, provider: PlatformProvider
         default_model=provider.default_model,
         prices=dict(provider.prices or {}),
     )
+
+
+def _apply_prices(config: ProviderConfig, prices: dict[str, list[float]]) -> ProviderConfig:
+    """Return ``config`` with an explicit ``prices`` table (markup-adjusted)."""
+    return ProviderConfig(
+        kind=config.kind,
+        base_url=config.base_url,
+        api_key=config.api_key,
+        models=config.models,
+        default_model=config.default_model,
+        prices=prices,
+    )

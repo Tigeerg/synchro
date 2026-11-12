@@ -362,10 +362,49 @@ async def fetch_aitunnel_image_prices(
         return prices
 
 
+async def fetch_aitunnel_image_price_ranges(
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, tuple[float, float]]:
+    """Best-effort map of AITunnel model id -> (min, max) per-image RUB price.
+
+    Like :func:`fetch_aitunnel_image_prices` but keeps both ends of the range so
+    callers can meter a single image at the average of ``min_price_per_image``
+    and ``max_price_per_image``. Only ``images``-group entries with both bounds
+    are returned. Cached in-process for ``AITUNNEL_PRICES_TTL`` seconds and
+    never raises: on any error it logs a warning and returns ``{}`` so callers
+    degrade to another price source. No secrets are involved.
+    """
+    now = time.monotonic()
+    async with _aitunnel_image_ranges_lock:
+        global _aitunnel_image_ranges_cache
+        cached = _aitunnel_image_ranges_cache
+        fetched_at = cached.get("fetched_at")
+        if fetched_at is not None and now - fetched_at < AITUNNEL_PRICES_TTL:
+            return dict(cached.get("ranges", {}))
+
+        payload = await _fetch_aitunnel_catalog(transport, request_timeout=AITUNNEL_PRICES_TIMEOUT)
+        if payload is None:
+            return {}
+        ranges: dict[str, tuple[float, float]] = {}
+        for model_id, (group, entry) in _catalog_index(payload).items():
+            if group != "images":
+                continue
+            lo, hi = _range(entry.get("min_price_per_image"), entry.get("max_price_per_image"))
+            if lo is not None and hi is not None:
+                ranges[model_id] = (lo, hi)
+        _aitunnel_image_ranges_cache = {"fetched_at": now, "ranges": ranges}
+        return ranges
+
+
 # Small in-process cache for the grouped AITunnel catalog (group -> model -> entry).
 # Populated only on a successful fetch so a transient failure retries next time.
 _aitunnel_catalog_index_cache: dict[str, object] = {}
 _aitunnel_catalog_index_lock = asyncio.Lock()
+
+# Small in-process cache of per-image price RANGES (model_id -> (min, max)),
+# used only to meter platform-key image spend at the catalog's real price.
+_aitunnel_image_ranges_cache: dict[str, object] = {}
+_aitunnel_image_ranges_lock = asyncio.Lock()
 AITUNNEL_CATALOG_INDEX_TTL = 600.0
 AITUNNEL_CATALOG_INDEX_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
 

@@ -13,6 +13,7 @@ from app.models.user import User
 from app.services.ai.base import ChatProvider, ProviderError
 from app.services.ai.factory import ProviderConfig, create_provider
 from app.services.errors import ServiceError
+from app.services.provider_models import _is_aitunnel, fetch_aitunnel_catalog_index
 from app.services.provider_profiles import find_profile
 
 
@@ -165,7 +166,7 @@ async def resolve_user_provider(
             return resolve_profile_provider(settings, profile)
     platform_provider = await _platform_provider_for_user(session, owner)
     if platform_provider is not None:
-        return _platform_resolved_provider(settings, platform_provider)
+        return await _platform_resolved_provider(settings, platform_provider)
     # The global `.env` provider is reserved for the owner; a non-owner with no
     # own profile and no platform provider gets nothing so the caller skips.
     if owner is not None and not owner.is_owner:
@@ -200,7 +201,7 @@ async def resolve_conversation_provider(
     owner = await session.get(User, conversation.user_id)
     platform_provider = await _platform_provider_for_user(session, owner)
     if platform_provider is not None:
-        return _platform_resolved_provider(settings, platform_provider)
+        return await _platform_resolved_provider(settings, platform_provider)
 
     # The global `.env` provider is reserved for the owner. A non-owner with no
     # own profile and no platform provider can only work with their own keys, so
@@ -221,11 +222,69 @@ async def _platform_provider_for_user(session: AsyncSession, owner: User | None)
     return await resolve_platform_provider_for_user(session, owner)
 
 
-def _platform_resolved_provider(settings: Settings, platform_provider) -> ResolvedProvider:
-    """Build a resolved provider that runs on the platform key (no user profile)."""
-    from app.services.platform_providers import provider_config_from_platform
+def _catalog_money(entry: object, key: str) -> float | None:
+    """Best-effort RUB price from a raw AITunnel catalog entry field."""
+    if not isinstance(entry, dict):
+        return None
+    value = entry.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if number >= 0 else None
+
+
+async def _platform_chat_prices(settings: Settings, platform_provider) -> dict[str, list[float]]:
+    """Prices table (RUB per 1M tokens) for platform-key chat usage.
+
+    Charges the provider's ACTUAL price x ``settings.price_markup`` so platform
+    usage never goes below the provider's real cost. Per model the base price
+    comes from the AITunnel public catalog actual ``prompt_cost``/``completion``
+    cost when available, else the platform provider's stored ``prices``, else
+    ``settings.ai_prices``; every value is then multiplied by ``price_markup``.
+    """
+    markup = settings.price_markup
+    raw: dict[str, tuple[float, float]] = {}
+
+    stored = dict(platform_provider.prices or {})
+    models = list(platform_provider.models or [])
+    # Seed with stored/settings prices for the provider's own models (fallback).
+    for model in models or list(dict({**stored, **settings.ai_prices})):
+        pair = stored.get(model)
+        if pair is None:
+            pair = settings.ai_prices.get(model)
+        if pair and len(pair) >= 2:
+            try:
+                raw[model] = (float(pair[0]), float(pair[1]))
+            except (TypeError, ValueError):
+                continue
+
+    # Overlay catalog ACTUAL prices for every chat model (authoritative).
+    base_url = (platform_provider.base_url or "").strip() or settings.resolved_ai_base_url
+    if _is_aitunnel(base_url):
+        index = await fetch_aitunnel_catalog_index()
+        for model, entry in (index.get("chat", {}) or {}).items():
+            prompt = _catalog_money(entry, "prompt_cost")
+            completion = _catalog_money(entry, "completion_cost")
+            if prompt is not None and completion is not None:
+                raw[model] = (prompt, completion)
+
+    return {model: [round(p * markup, 6), round(c * markup, 6)] for model, (p, c) in raw.items()}
+
+
+async def _platform_resolved_provider(settings: Settings, platform_provider) -> ResolvedProvider:
+    """Build a resolved provider that runs on the platform key (no user profile).
+
+    Prices for platform-key chat usage are built from the AITunnel catalog actuals
+    x markup (see :func:`_platform_chat_prices`).
+    """
+    from app.services.platform_providers import (
+        _apply_prices,
+        provider_config_from_platform,
+    )
 
     config = provider_config_from_platform(settings, platform_provider)
+    prices = await _platform_chat_prices(settings, platform_provider)
+    config = _apply_prices(config, prices)
     return ResolvedProvider(
         provider=create_provider(settings, config),
         config=config,

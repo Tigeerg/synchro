@@ -65,7 +65,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.99.1"
+    version: str = "0.99.2"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     # Model prices in RUB per 1M tokens: {"model": [input, output]}. Empty means 0.
     # NoDecode lets the validator accept an empty env value instead of failing in JSON.
     ai_prices: Annotated[dict[str, tuple[float, float]], NoDecode] = Field(default_factory=dict)
+    # Multiplier charged above the provider's ACTUAL cost for usage that runs on
+    # our own keys: platform-key (managed/trial) chat+images and our server
+    # speech (TTS/STT). We charge ACTUAL x price_markup so we never go below
+    # what a provider bills us. Clamped to >= 1.0 so it can never undercharge.
+    price_markup: float = 1.15
     # Model context-window sizes in tokens, used to show how full the chat's
     # context is (Step 2.6.8). Keys are model names or name prefixes; exact keys
     # win, otherwise the longest matching prefix, otherwise default_context_window.
@@ -352,6 +357,12 @@ class Settings(BaseSettings):
             return False
         key, folder = self.yandex_search_credentials
         return bool(key) and bool(folder)
+
+    @field_validator("price_markup")
+    @classmethod
+    def clamp_price_markup(cls, value: float) -> float:
+        """Never allow a markup below 1.0 (that would undercharge and lose money)."""
+        return max(1.0, float(value))
 
     @field_validator("cors_origins", mode="before")
     @classmethod

@@ -39,7 +39,9 @@ async def record_stt_usage(
     """
     if seconds <= 0:
         return
-    cost = round(seconds / 60 * settings.yandex_stt_price_per_minute, 6)
+    # Speech runs on our server key, so we charge the provider's actual cost x
+    # price_markup (never at or below cost).
+    cost = round(seconds / 60 * settings.yandex_stt_price_per_minute * settings.price_markup, 6)
     try:
         session.add(
             STTUsage(

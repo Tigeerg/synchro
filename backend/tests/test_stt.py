@@ -16,6 +16,7 @@ def _settings(**overrides: object) -> Settings:
         "jwt_secret": TEST_SECRET,
         "yandex_tts_api_key": "stt-key",
         "yandex_tts_folder_id": "folder-1",
+        "price_markup": 1.0,
     }
     base.update(overrides)
     return Settings(**base)  # type: ignore[arg-type]

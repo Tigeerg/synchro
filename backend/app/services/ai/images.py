@@ -18,7 +18,11 @@ from app.services.platform_providers import (
     provider_config_from_platform,
     resolve_platform_provider_for_user,
 )
-from app.services.provider_models import _is_aitunnel, fetch_aitunnel_image_prices
+from app.services.provider_models import (
+    _is_aitunnel,
+    fetch_aitunnel_image_price_ranges,
+    fetch_aitunnel_image_prices,
+)
 from app.services.provider_resolution import (
     NO_PROVIDER_CONFIGURED_MESSAGE,
     _decrypted_api_key,
@@ -317,12 +321,55 @@ async def _aitunnel_image_price(
     return float(value)
 
 
+async def _aitunnel_image_price_range_avg(
+    settings: Settings, profile: object | None, model_id: str
+) -> float | None:
+    """Average of the AITunnel catalog's per-image price range, only for AITunnel hosts.
+
+    Returns ``(min_price_per_image + max_price_per_image) / 2`` so platform-key
+    metering uses the catalog's real mid-range price, not just the minimum.
+    """
+    base_url = (getattr(profile, "base_url", None) or "").strip() if profile is not None else ""
+    if not base_url:
+        base_url = settings.resolved_ai_base_url or ""
+    if not _is_aitunnel(base_url):
+        return None
+    ranges = await fetch_aitunnel_image_price_ranges()
+    pair = ranges.get(model_id)
+    if not pair:
+        return None
+    lo, hi = pair
+    if lo is None or hi is None:
+        return None
+    return (lo + hi) / 2
+
+
+async def _platform_image_price(
+    settings: Settings, platform_provider: object, model_id: str
+) -> float | None:
+    """Per-image RUB price x markup for a platform-key image generation.
+
+    Base price = catalog mid-range average (AITunnel) -> settings ``ai_prices``
+    -> catalog minimum; then multiplied by ``price_markup`` so platform image
+    usage never goes below the provider's real cost.
+    """
+    base = await _aitunnel_image_price_range_avg(settings, platform_provider, model_id)
+    if base is None:
+        base = _settings_image_price(settings, model_id)
+    if base is None:
+        base = await _aitunnel_image_price(settings, platform_provider, model_id)
+    if base is None:
+        return None
+    return round(base * settings.price_markup, 6)
+
+
 async def _record_image_usage(
     session,
     settings: Settings,
     profile: object | None,
     conversation: Conversation,
     used_model: str,
+    platform_provider: object | None = None,
 ) -> None:
     """Best-effort cost metering for one generated image (never raises).
 
@@ -332,24 +379,36 @@ async def _record_image_usage(
     here is safe because callers either own a fresh session or keep their own
     subsequent commits (the same pattern as the TTS/STT ``_meter`` helpers).
 
-    Price priority: discovered ``price_from`` -> ``settings.ai_prices[model][0]``
-    -> AITunnel public catalog ``min_price_per_image`` -> 0.
+    Price priority for a user's OWN profile (BYOK, informational, no markup):
+    discovered ``price_from`` -> ``settings.ai_prices[model][0]`` -> AITunnel
+    public catalog ``min_price_per_image`` -> 0. For a PLATFORM-key generation
+    (managed/trial) the base price is the catalog's average range and every
+    value is multiplied by ``settings.price_markup`` so platform usage never
+    goes below the provider's real cost.
     """
     user_id = getattr(conversation, "user_id", None)
     if session is None or user_id is None:
         return
     try:
-        price = _discovered_image_price(profile, used_model)
-        if price is None:
-            price = _settings_image_price(settings, used_model)
-        if price is None:
-            price = await _aitunnel_image_price(settings, profile, used_model)
+        if platform_provider is not None:
+            price = await _platform_image_price(settings, platform_provider, used_model)
+        else:
+            price = _discovered_image_price(profile, used_model)
+            if price is None:
+                price = _settings_image_price(settings, used_model)
+            if price is None:
+                price = await _aitunnel_image_price(settings, profile, used_model)
+        provider = (
+            getattr(platform_provider, "kind", None)
+            if platform_provider is not None
+            else getattr(profile, "kind", None)
+        )
         async with session.begin_nested():
             session.add(
                 ImageUsage(
                     user_id=user_id,
                     conversation_id=conversation.id,
-                    provider=getattr(profile, "kind", None),
+                    provider=provider,
                     model=used_model,
                     images=1,
                     cost_rub=Decimal(str(price if price is not None else 0.0)),
@@ -433,5 +492,12 @@ async def generate_image_for_conversation(
     # The provider may echo a model id different from the one requested; record
     # that echo (falling back to the requested model) in the usage ledger.
     used_model = image.model or target_model
-    await _record_image_usage(session, settings, profile, conversation, used_model)
+    await _record_image_usage(
+        session,
+        settings,
+        profile,
+        conversation,
+        used_model,
+        platform_provider=platform_provider if platform_used else None,
+    )
     return image

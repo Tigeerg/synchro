@@ -25,6 +25,7 @@ def _yandex_settings(tmp_path) -> Settings:
         tts_piper_path="/opt/piper/piper",
         yandex_tts_api_key="secret-key-123",
         yandex_tts_folder_id="folder-abc",
+        price_markup=1.0,
     )
 
 
