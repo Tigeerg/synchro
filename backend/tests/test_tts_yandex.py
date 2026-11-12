@@ -305,7 +305,9 @@ async def test_yandex_usage_sink_reports_on_cache_miss_only(tmp_path) -> None:
     assert provider == "yandex"
     assert voice == "ermil"
     assert chars == 3
-    assert cost == pytest.approx(3 * settings.yandex_tts_price_per_million / 1_000_000, rel=1e-6)
+    assert cost == pytest.approx(
+        round(3 * settings.yandex_tts_price_per_million / 1_000_000, 6), rel=1e-6
+    )
 
 
 async def test_piper_path_unbroken_via_with_type(tmp_path) -> None:

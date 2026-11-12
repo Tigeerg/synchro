@@ -119,8 +119,8 @@ async def test_post_stt_records_stt_usage(client, owner, app, monkeypatch) -> No
         assert len(rows) == 1
         assert rows[0].seconds == 3
         assert str(rows[0].user_id) == owner["user"]["id"]
-        # No per-minute price configured by default -> cost 0 but still recorded.
-        assert rows[0].cost_rub == 0
+        # 3 s of audio at the configured per-minute price (0.61 ₽/min, markup 1.0).
+        assert float(rows[0].cost_rub) == pytest.approx(3 / 60 * 0.61, rel=1e-6)
 
 
 async def test_record_stt_usage_computes_cost_from_per_minute_price() -> None:

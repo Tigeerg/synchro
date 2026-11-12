@@ -322,11 +322,11 @@ class Settings(BaseSettings):
     # (incl. VAT). Used only to meter how much of the owner's budget a user's
     # speech recognition consumes; billing still happens in Yandex Cloud. When
     # left 0 (no price configured) STT spend is still recorded with cost 0.
-    yandex_stt_price_per_minute: float = 0.0
+    yandex_stt_price_per_minute: float = 0.61
     # Yandex SpeechKit API v1 price, RUB per 1M characters (incl. VAT). Used only
     # to meter how much of the owner's budget a user's synthesis consumes; billing
     # still happens in Yandex Cloud.
-    yandex_tts_price_per_million: float = 1342.0
+    yandex_tts_price_per_million: float = 183.05
 
     @property
     def yandex_tts_enabled(self) -> bool:
