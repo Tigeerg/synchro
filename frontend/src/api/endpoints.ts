@@ -1001,7 +1001,7 @@ export const adminApi = {
     discoverModels(id: string, signal?: AbortSignal): Promise<ModelDiscoveryResult> {
       return request<ModelDiscoveryResult>(
         `/admin/platform-providers/${encodeURIComponent(id)}/discover-models`,
-        signalInit(signal),
+        { method: 'POST', ...signalInit(signal) },
       )
     },
   },
