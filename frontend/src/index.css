@@ -7,37 +7,38 @@
    * RGB triples so Tailwind can emit `rgb(var(--token) / <alpha-value>)`. */
   :root {
     color-scheme: dark;
-    --bg: 5 8 11;
-    --surface: 11 17 24;
-    --surface-muted: 15 23 32;
+    --bg: 6 9 13;
+    --surface: 17 24 33;
+    --surface-muted: 26 35 46;
     --elevated: 255 255 255;
-    --line: 44 49 56;
-    --content: 226 232 240;
-    --content-muted: 148 163 184;
-    --content-strong: 248 250 252;
-    --accent: 34 211 238;
-    --accent-soft: 103 232 249;
-    --mint: 52 211 153;
-    --mint-soft: 110 231 183;
+    --line: 74 84 96;
+    --content: 234 240 247;
+    --content-muted: 165 178 191;
+    --content-strong: 250 251 253;
+    --accent: 45 212 240;
+    --accent-soft: 110 235 250;
+    --mint: 60 216 160;
+    --mint-soft: 120 235 190;
     --warning: 251 191 36;
     --danger: 248 113 113;
   }
 
-  /* Light theme: pastel-gray palette from design-system.md §3. */
+  /* Light theme: muted pastel-gray palette (no pure white surfaces) from
+   * design-system.md §3. Deeper surfaces keep the screen from glaring. */
   :root[data-theme='light'] {
     color-scheme: light;
-    --bg: 246 247 248;
-    --surface: 255 255 255;
-    --surface-muted: 238 240 242;
+    --bg: 236 238 241;
+    --surface: 247 248 250;
+    --surface-muted: 228 231 235;
     --elevated: 0 0 0;
-    --line: 217 221 226;
-    --content: 31 41 51;
-    --content-muted: 91 101 112;
-    --content-strong: 17 24 39;
-    --accent: 8 145 178;
+    --line: 203 209 216;
+    --content: 27 37 47;
+    --content-muted: 82 94 106;
+    --content-strong: 15 22 30;
+    --accent: 6 116 145;
     --accent-soft: 34 211 238;
-    --mint: 5 150 105;
-    --mint-soft: 16 185 129;
+    --mint: 4 116 84;
+    --mint-soft: 4 128 94;
     --warning: 180 83 9;
     --danger: 185 28 28;
   }
@@ -71,6 +72,13 @@
     color: #0891b2;
   }
 
+  /* Light theme: chat links and inline code were bright cyan (hard to read on
+   * the light surface). Use a deeper teal; icons keep their own accent-soft. */
+  :root[data-theme='light'] .markdown a,
+  :root[data-theme='light'] .markdown code {
+    color: #0e7490;
+  }
+
   html,
   body,
   #root {
@@ -94,7 +102,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid #22d3ee;
+    outline: 2px solid rgb(var(--accent));
     outline-offset: 2px;
   }
 

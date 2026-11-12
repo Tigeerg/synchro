@@ -31,6 +31,10 @@ const AdminPanelPage = lazy(() =>
 const ChangelogPage = lazy(() =>
   import('./pages/ChangelogPage').then((module) => ({ default: module.ChangelogPage })),
 )
+// Dev-only UI experiment scene (no auth, not linked in navigation).
+const PlaygroundPage = lazy(() =>
+  import('./pages/PlaygroundPage').then((module) => ({ default: module.PlaygroundPage })),
+)
 
 export function App(): JSX.Element {
   return (
@@ -71,6 +75,7 @@ export function App(): JSX.Element {
           <Route path="admin/diagnostics" element={<Navigate to="/admin?tab=server" replace />} />
         </Route>
       </Route>
+      <Route path="/_playground" element={<PlaygroundPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
     </ThemeProvider>

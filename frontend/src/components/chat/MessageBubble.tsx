@@ -99,8 +99,8 @@ export const MessageBubble = memo(function MessageBubble({
         aria-label={t('chat.userMessageAria')}
       >
         <div className="max-w-[88%] sm:max-w-[78%]">
-          <div className="rounded-2xl rounded-br-md border border-accent/20 bg-accent/[0.09] px-4 py-2.5">
-            <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-content">
+          <div className="rounded-xl rounded-br-sm border border-accent/20 bg-accent/[0.09] px-3 py-2">
+            <p className="whitespace-pre-wrap break-words text-[15px] leading-6 text-content">
               {message.content}
             </p>
           </div>
@@ -136,7 +136,7 @@ export const MessageBubble = memo(function MessageBubble({
         <SparklesIcon className="h-4 w-4" />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="rounded-2xl rounded-tl-md border border-line bg-elevated/[0.06] px-4 py-3">
+        <div className="px-0.5">
           <Markdown content={message.content} />
         </div>
         {attachments.length > 0 ? (

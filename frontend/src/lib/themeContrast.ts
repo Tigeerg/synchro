@@ -28,14 +28,14 @@ export interface DarkThemeToken {
  * the `bg` background. Keep this in sync with tailwind.config.ts / index.css.
  */
 export const DARK_THEME: DarkThemeToken = {
-  bg: '#05080b',
-  surface: '#0b1118',
-  surfaceMuted: '#0f1720',
-  text: '#e2e8f0',
-  textMuted: '#94a3b8',
-  accent: '#22d3ee',
+  bg: '#06090d',
+  surface: '#111821',
+  surfaceMuted: '#1a232e',
+  text: '#eaf0f7',
+  textMuted: '#a5b2bf',
+  accent: '#2dd4f0',
   danger: '#f87171',
-  border: '#2c3138',
+  border: '#4a5460',
 }
 
 export interface LightThemeToken {
@@ -54,14 +54,14 @@ export interface LightThemeToken {
  * the deeper cyan so links and icons keep a strong 3:1 contrast on white.
  */
 export const LIGHT_THEME: LightThemeToken = {
-  bg: '#f6f7f8',
-  surface: '#ffffff',
-  surfaceMuted: '#eef0f2',
-  text: '#1f2933',
-  textMuted: '#5b6570',
-  accent: '#0891b2',
+  bg: '#eceef1',
+  surface: '#f7f8fa',
+  surfaceMuted: '#e4e7eb',
+  text: '#1b252f',
+  textMuted: '#525e6a',
+  accent: '#067491',
   danger: '#b91c1c',
-  border: '#d9dde2',
+  border: '#cbd1d8',
 }
 
 /** WCAG minimums. */
