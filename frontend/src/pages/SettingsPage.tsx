@@ -87,16 +87,16 @@ export function SettingsPage(): JSX.Element {
         <h1 className="text-base font-semibold text-content">{t('settings.title')}</h1>
       </header>
 
+      <Tabs
+        idBase="set"
+        label={t('settings.tabs.label')}
+        tabs={TAB_KEYS.map((tab) => ({ id: tab.id, label: t(tab.key) }))}
+        active={tab}
+        onChange={selectTab}
+      />
+
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-3 py-5 sm:px-6 sm:py-8">
-          <Tabs
-            idBase="set"
-            label={t('settings.tabs.label')}
-            tabs={TAB_KEYS.map((tab) => ({ id: tab.id, label: t(tab.key) }))}
-            active={tab}
-            onChange={selectTab}
-          />
-
           <div className="pt-4">
             <div
               role="tabpanel"

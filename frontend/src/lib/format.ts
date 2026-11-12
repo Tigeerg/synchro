@@ -88,9 +88,10 @@ export function formatNumber(value: number, locale?: string): string {
   return getNumberFormatter(resolveLanguage(locale)).format(value)
 }
 
-export function formatRub(value: number, locale?: string): string {
+export function formatRub(value: number | string, locale?: string): string {
+  const numeric = typeof value === 'number' ? value : Number(value)
   const language = resolveLanguage(locale)
-  const amount = Number.isFinite(value) && value > 0 ? value : 0
+  const amount = Number.isFinite(numeric) && numeric > 0 ? numeric : 0
   const maximumFractionDigits = amount > 0 && amount < 0.01 ? 4 : 2
   return new Intl.NumberFormat(intlLocale(language), {
     style: 'currency',

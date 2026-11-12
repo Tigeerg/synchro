@@ -16,6 +16,8 @@ export interface User {
   model_preferences: ModelPreferences
   /** Account tier negotiated at registration via an invite (Step 2.10.1): `byok` or `managed`. */
   tier?: string
+  /** Assigned platform (owner-scoped) API key, if any. Null/undefined means the user brings their own key. */
+  platform_provider_id?: string | null
 }
 
 /** Categories a user can pick default models for (Step 2.6.11). */
@@ -986,11 +988,12 @@ export interface ProviderBillingSnapshot {
   from_date: string | null
   to_date: string | null
   requests: number
-  cost_rub: number
-  tool_cost_rub: number
-  log_cost_rub: number
-  cache_savings_rub: number
-  discount_savings_rub: number
+  /** Decimal serialized as a string by the API; coerce before arithmetic. */
+  cost_rub: number | string
+  tool_cost_rub: number | string
+  log_cost_rub: number | string
+  cache_savings_rub: number | string
+  discount_savings_rub: number | string
   prompt_tokens: number
   completion_tokens: number
   cached_tokens: number

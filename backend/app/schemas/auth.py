@@ -27,6 +27,13 @@ class UserRead(ORMModel):
     default_image_model: str | None = None
     # Per-category model preferences (Step 2.6.11). Empty when unset.
     model_preferences: dict = Field(default_factory=dict)
+    # Account tier ("byok" = bring-your-own-key, "managed" = platform key,
+    # "trial" = trial window). Lets the UI hide the "server default key"
+    # selector when the account does not bring its own key.
+    tier: str = "byok"
+    # The platform provider key assigned to this account (managed/trial).
+    # NULL keeps the global .env provider / server default key.
+    platform_provider_id: uuid.UUID | None = None
 
 
 class LocaleUpdate(BaseModel):

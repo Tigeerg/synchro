@@ -9,7 +9,7 @@ import { SparklesIcon } from '../ui/Icons'
  * Pick the API provider profile used by default for new chats that have no
  * provider of their own. Changing it persists to the user profile.
  */
-export function DefaultProviderSection(): JSX.Element {
+export function DefaultProviderSection(): JSX.Element | null {
   const { t } = useTranslation()
   const { user, updateProfile } = useAuth()
   const { providerProfiles, refreshModels } = useWorkspace()
@@ -21,7 +21,21 @@ export function DefaultProviderSection(): JSX.Element {
     providerProfiles,
     user?.default_provider_profile_id,
   )
+  // The «server default» option (value "") corresponds to the platform key the
+  // server would use. It only makes sense when this user actually has a platform
+  // key assigned; otherwise there is nothing server-side to fall back on.
+  const hasPlatformKey = user?.platform_provider_id != null
+  // When neither the user's own profiles nor a platform key are available there
+  // is nothing to choose from, so the whole section is hidden.
+  if (!hasPlatformKey && options.length === 0) {
+    return null
+  }
   const value = user?.default_provider_profile_id ?? ''
+  // If the server-default option is hidden but the stored value still points at
+  // it, fall back to the first selectable profile so the field always has a
+  // valid selected option (the stored profile is not mutated until the user
+  // actually changes it).
+  const effectiveValue = hasPlatformKey || value !== '' ? value : options[0]?.id ?? ''
 
   async function handleChange(profileId: string): Promise<void> {
     setSaving(true)
@@ -56,13 +70,13 @@ export function DefaultProviderSection(): JSX.Element {
         {t('settings.defaultProviderDescription')}
       </p>
       <select
-        value={value}
-        disabled={saving || options.length === 0}
+        value={effectiveValue}
+        disabled={saving || (options.length === 0 && !hasPlatformKey)}
         onChange={(event) => void handleChange(event.target.value)}
         aria-label={t('settings.defaultProviderTitle')}
         className="mt-3 w-full appearance-none rounded-xl border border-line bg-app/70 px-3 py-2.5 text-sm text-content outline-none transition-colors focus:border-accent/40 focus:ring-2 focus:ring-accent/30 disabled:opacity-60"
       >
-        <option value="">{t('settings.defaultProviderServer')}</option>
+        {hasPlatformKey ? <option value="">{t('settings.defaultProviderServer')}</option> : null}
         {options.map((profile) => (
           <option key={profile.id} value={profile.id}>
             {profile.name}

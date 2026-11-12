@@ -280,6 +280,76 @@ describe('AdminPlatformKeysView', () => {
     expect(updateMock.mock.calls[0][1].api_key).toBeUndefined()
   })
 
+  it('edit opens the dialog fully pre-filled from the provider', async () => {
+    updateMock.mockResolvedValue(provider)
+    await openEdit()
+
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('AITunnel main')
+    expect((screen.getByLabelText('Base URL') as HTMLInputElement).value).toBe(
+      'https://api.example.com/v1',
+    )
+    expect((screen.getByLabelText('API type') as HTMLSelectElement).value).toBe(
+      'openai_compatible',
+    )
+
+    // The stored key is never surfaced: the field is empty with a masked
+    // placeholder pointing at the saved key, so a save keeps it unchanged.
+    const apiKey = screen.getByLabelText('API key') as HTMLInputElement
+    expect(apiKey.value).toBe('')
+    expect(apiKey.placeholder).toBe('••••abcd')
+
+    // Default text model pre-filled from the provider's own model list.
+    const defaultSelect = screen.getByLabelText('Default model') as HTMLSelectElement
+    expect([...defaultSelect.options].map((option) => option.value)).toEqual(['model-a', 'model-b'])
+    expect(defaultSelect.value).toBe('model-a')
+
+    // The key stays enabled.
+    expect((screen.getByLabelText(/Key enabled/) as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('edit resets stale / out-of-range defaults instead of blocking a valid save', async () => {
+    const stale: PlatformProvider = {
+      ...provider,
+      id: 'pp-2',
+      name: 'Stale defaults',
+      models: ['model-a'],
+      image_models: ['kept-img'],
+      default_model: 'stale-model',
+      default_image_model: 'kept-img',
+    }
+    listMock.mockResolvedValue({ items: [stale] })
+    updateMock.mockResolvedValue(stale)
+    render(<AdminPlatformKeysView />)
+    await screen.findByText('Stale defaults')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the platform key “Stale defaults”' }))
+
+    // The out-of-range text default is reset to the first selected text model,
+    // and an in-range category default is preserved.
+    expect((screen.getByLabelText('Default model') as HTMLSelectElement).value).toBe('model-a')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(updateMock).toHaveBeenCalledWith(
+        'pp-2',
+        expect.objectContaining({
+          name: 'Stale defaults',
+          models: ['model-a'],
+          default_model: 'model-a',
+          default_image_model: 'kept-img',
+          default_video_model: null,
+          default_audio_model: null,
+        }),
+      ),
+    )
+    // An empty key field is never sent back to the server.
+    expect(updateMock.mock.calls[0][1].api_key).toBeUndefined()
+    // A valid edit does not surface the generic validation banner.
+    expect(
+      screen.queryByText('Fill in the name, set the API details and allow at least one model.'),
+    ).toBeNull()
+  })
+
   it('edit with a re-typed key uses the generic discovery with that key', async () => {
     platformDiscoverMock.mockResolvedValue(editDiscovered)
     await openEdit()

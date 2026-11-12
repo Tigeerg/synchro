@@ -5,7 +5,6 @@ import { adminApi } from '../../api/endpoints'
 import { normalizeError, toUserMessage } from '../../api/errors'
 import type { AnalyticsDaily, AnalyticsResponse, ProviderBillingSnapshot } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
-import { QuotasSection } from '../diagnostics/QuotasSection'
 import { ActivityIcon, AlertIcon, ChartIcon, RefreshIcon } from '../ui/Icons'
 import { Button } from '../ui/Button'
 import { Tabs, tabPanelId } from '../ui/Tabs'
@@ -140,8 +139,12 @@ function ProviderSpendBanner({
     )
   }
 
-  const actualCost = Number.isFinite(actual.cost_rub) ? actual.cost_rub : 0
+  // Snapshot money fields are Decimal -> serialized as strings in JSON, so
+  // coerce before comparing (Number.isFinite on a string is false).
+  const actualNumeric = typeof actual.cost_rub === 'number' ? actual.cost_rub : Number(actual.cost_rub)
+  const actualCost = Number.isFinite(actualNumeric) ? actualNumeric : 0
   const delta = actualCost - estimate
+  const deltaLabel = `${delta >= 0 ? '+' : '−'}${formatRub(Math.abs(delta))}`
 
   return (
     <div className="rounded-2xl border border-accent/30 bg-accent/[0.08] px-4 py-3">
@@ -154,7 +157,7 @@ function ProviderSpendBanner({
       <p className="mt-1 text-xs text-content-muted">
         {t('analytics.ourEstimate', { value: formatRub(estimate) })}
         {' · '}
-        {t('analytics.providerDelta', { delta: formatRub(delta) })}
+        {t('analytics.providerDelta', { delta: deltaLabel })}
       </p>
     </div>
   )
@@ -384,8 +387,6 @@ export function AdminAnalyticsView(): JSX.Element {
                     formatValue={(value) => formatNumber(value)}
                   />
                 </div>
-
-                <QuotasSection />
               </div>
 
               <div

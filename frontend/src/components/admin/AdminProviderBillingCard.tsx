@@ -30,8 +30,9 @@ function rowCost(row: Record<string, unknown>): number {
   return Number.isFinite(value) ? value : 0
 }
 
-function costRub(value: number): number {
-  return Number.isFinite(value) ? value : 0
+function costRub(value: number | string): number {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(numeric) ? numeric : 0
 }
 
 /** Aggregate day+model rows into the top models by cost. */

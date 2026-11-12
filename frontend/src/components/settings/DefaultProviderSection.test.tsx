@@ -7,32 +7,28 @@ import { DefaultProviderSection } from './DefaultProviderSection'
 const updateProfileMock = vi.fn()
 const refreshModelsMock = vi.fn()
 
+let currentUser: Record<string, unknown>
+let providerProfilesValue: unknown[]
+
 vi.mock('../../auth/AuthContext', () => ({
   useAuth: () => ({
-    user: {
-      id: 'u1',
-      display_name: 'Owner',
-      email: 'o@synchro.local',
-      locale: null,
-      is_owner: true,
-      default_provider_profile_id: null,
-      default_image_model: null,
-      model_preferences: {},
-    } as never,
+    user: currentUser as never,
     updateProfile: (...args: unknown[]) => updateProfileMock(...args),
   }),
 }))
 
 vi.mock('../../workspace/WorkspaceContext', () => ({
   useWorkspace: () => ({
-    providerProfiles: [
-      { id: 'p-1', name: 'AITunnel', enabled: true } as never,
-      { id: 'p-2', name: 'OpenRouter', enabled: true } as never,
-      { id: 'p-3', name: 'Disabled', enabled: false } as never,
-    ],
+    providerProfiles: providerProfilesValue,
     refreshModels: (...args: unknown[]) => refreshModelsMock(...args),
   }),
 }))
+
+const profiles = [
+  { id: 'p-1', name: 'AITunnel', enabled: true } as never,
+  { id: 'p-2', name: 'OpenRouter', enabled: true } as never,
+  { id: 'p-3', name: 'Disabled', enabled: false } as never,
+]
 
 beforeEach(async () => {
   await i18n.changeLanguage('en')
@@ -40,6 +36,21 @@ beforeEach(async () => {
   updateProfileMock.mockResolvedValue(undefined)
   refreshModelsMock.mockReset()
   refreshModelsMock.mockResolvedValue(undefined)
+  providerProfilesValue = profiles
+  // By default the user has a platform key assigned, so the server-default
+  // option is available. Tests that exercise "no key" override this.
+  currentUser = {
+    id: 'u1',
+    display_name: 'Owner',
+    email: 'o@synchro.local',
+    locale: null,
+    is_owner: true,
+    default_provider_profile_id: null,
+    default_image_model: null,
+    model_preferences: {},
+    tier: 'managed',
+    platform_provider_id: 'pk-1',
+  }
 })
 
 describe('DefaultProviderSection', () => {
@@ -112,5 +123,33 @@ describe('DefaultProviderSection', () => {
   it('labels the empty option as the server default', () => {
     render(<DefaultProviderSection />)
     expect(screen.getAllByRole('option')[0]?.textContent).toBe(i18n.t('settings.defaultProviderServer'))
+  })
+
+  it('hides the server-default option when the user has no assigned platform key', () => {
+    currentUser = { ...currentUser, platform_provider_id: null }
+    render(<DefaultProviderSection />)
+    const select = screen.getByRole('combobox', {
+      name: i18n.t('settings.defaultProviderTitle'),
+    }) as HTMLSelectElement
+    const optionValues = Array.from(select.options).map((option) => option.value)
+    expect(optionValues).toEqual(['p-1', 'p-2'])
+    expect(optionValues).not.toContain('')
+  })
+
+  it('hides the whole section when there are no profiles and no platform key', () => {
+    providerProfilesValue = []
+    currentUser = { ...currentUser, platform_provider_id: null, default_provider_profile_id: null }
+    render(<DefaultProviderSection />)
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByText(i18n.t('settings.defaultProviderTitle'))).toBeNull()
+  })
+
+  it('keeps the server-default option when a platform key is assigned', () => {
+    render(<DefaultProviderSection />)
+    const select = screen.getByRole('combobox', {
+      name: i18n.t('settings.defaultProviderTitle'),
+    }) as HTMLSelectElement
+    const optionValues = Array.from(select.options).map((option) => option.value)
+    expect(optionValues).toContain('')
   })
 })

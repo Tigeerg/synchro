@@ -291,6 +291,40 @@ const EMPTY_ERRORS: FormErrors = {
   apiKey: false,
 }
 
+interface DefaultsState {
+  defaultModel: string
+  defaultImageModel: string
+  defaultVideoModel: string
+  defaultAudioModel: string
+}
+
+/**
+ * Category/text defaults must always be one of the currently selected models of
+ * that category (or empty); otherwise they would point at a hidden/removed
+ * model. Used when the dialog initialises so an out-of-range or empty default
+ * from a previously saved provider is reset instead of blocking a valid edit.
+ */
+function settleDefaults(
+  models: string[],
+  imageModels: string[],
+  videoModels: string[],
+  speechModels: string[],
+  defaults: DefaultsState,
+): DefaultsState {
+  return {
+    defaultModel: models.includes(defaults.defaultModel) ? defaults.defaultModel : models[0] ?? '',
+    defaultImageModel: imageModels.includes(defaults.defaultImageModel)
+      ? defaults.defaultImageModel
+      : '',
+    defaultVideoModel: videoModels.includes(defaults.defaultVideoModel)
+      ? defaults.defaultVideoModel
+      : '',
+    defaultAudioModel: speechModels.includes(defaults.defaultAudioModel)
+      ? defaults.defaultAudioModel
+      : '',
+  }
+}
+
 function PlatformKeyDialog({
   open,
   provider,
@@ -322,25 +356,34 @@ function PlatformKeyDialog({
     if (!open) {
       return
     }
+    const textModels = provider?.models ?? []
+    const imageModels = provider?.image_models ?? []
+    const videoModels = provider?.video_models ?? []
+    const speechModels = provider?.speech_models ?? []
+    const settled = settleDefaults(textModels, imageModels, videoModels, speechModels, {
+      defaultModel: provider?.default_model ?? '',
+      defaultImageModel: provider?.default_image_model ?? '',
+      defaultVideoModel: provider?.default_video_model ?? '',
+      defaultAudioModel: provider?.default_audio_model ?? '',
+    })
     setName(provider?.name ?? '')
     setKind(provider?.kind ?? 'openai_compatible')
     setBaseUrl(provider?.base_url ?? '')
     setApiKey('')
-    setModels(provider?.models ?? [])
-    setImageModels(provider?.image_models ?? [])
-    setVideoModels(provider?.video_models ?? [])
-    setSpeechModels(provider?.speech_models ?? [])
-    setDefaultModel(provider?.default_model ?? '')
-    setDefaultImageModel(provider?.default_image_model ?? '')
-    setDefaultVideoModel(provider?.default_video_model ?? '')
-    setDefaultAudioModel(provider?.default_audio_model ?? '')
+    setModels(textModels)
+    setImageModels(imageModels)
+    setVideoModels(videoModels)
+    setSpeechModels(speechModels)
+    setDefaultModel(settled.defaultModel)
+    setDefaultImageModel(settled.defaultImageModel)
+    setDefaultVideoModel(settled.defaultVideoModel)
+    setDefaultAudioModel(settled.defaultAudioModel)
     setEnabled(provider?.enabled ?? true)
     setErrors(EMPTY_ERRORS)
     setInvalid(false)
     setSubmitError(null)
     setLoading(false)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+  }, [open, provider])
 
   /** Default is always one of the currently selected text models; never outside it. */
   const effectiveDefault = models.includes(defaultModel) ? defaultModel : models[0] ?? ''

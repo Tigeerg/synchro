@@ -23,10 +23,6 @@ vi.mock('../../auth/AuthContext', () => ({
   useAuth: () => ({ user: { is_owner: true } }),
 }))
 
-vi.mock('../diagnostics/QuotasSection', () => ({
-  QuotasSection: () => <div>QUOTAS</div>,
-}))
-
 const analytics30: AnalyticsResponse = {
   period: { days: 30, from: '2026-10-13T00:00:00Z', to: '2026-11-11T23:59:59Z' },
   totals: {

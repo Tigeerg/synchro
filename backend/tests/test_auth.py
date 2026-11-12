@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 import httpx
 
 from app.core.config import Settings
@@ -36,6 +38,10 @@ async def test_register_login_and_me(client: httpx.AsyncClient) -> None:
     )
     assert me.status_code == 200
     assert me.json()["email"] == "owner@example.com"
+    # A freshly registered account has no platform key: tier defaults to "byok"
+    # and no platform provider is assigned.
+    assert me.json()["tier"] == "byok"
+    assert me.json()["platform_provider_id"] is None
 
     login = await client.post(
         "/api/v1/auth/login",
@@ -132,6 +138,50 @@ async def test_missing_token_is_rejected(client: httpx.AsyncClient) -> None:
     response = await client.get("/api/v1/conversations")
     assert response.status_code == 401
     assert response.json()["code"] == "authentication_error"
+
+
+async def test_me_exposes_assigned_platform_key_and_tier(client: httpx.AsyncClient, app) -> None:
+    registered = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "platform-user@example.com", "password": PASSWORD},
+    )
+    assert registered.status_code == 201
+    body = registered.json()
+    headers = {"Authorization": f"Bearer {body['tokens']['access_token']}"}
+    user_id = uuid.UUID(body["user"]["id"])
+
+    # Assign a managed platform provider key to this user directly.
+    from pydantic import SecretStr
+
+    from app.core.secrets import encrypt_secret
+    from app.models.platform_provider import PlatformProvider
+    from app.models.user import User
+
+    app.state.settings.secrets_key = SecretStr("auth-test-secrets-key-32-characters-min")
+    async with app.state.db.session_factory() as session:
+        provider = PlatformProvider(
+            name="Platform",
+            kind="openai_compatible",
+            base_url="https://api.platform.test/v1",
+            api_key_encrypted=encrypt_secret("key", "auth-test-secrets-key-32-characters-min"),
+            api_key_hint="test",
+            models=["plat-a"],
+            default_model="plat-a",
+            enabled=True,
+        )
+        session.add(provider)
+        await session.commit()
+        await session.refresh(provider)
+        user = await session.get(User, user_id)
+        assert user is not None
+        user.tier = "managed"
+        user.platform_provider_id = provider.id
+        await session.commit()
+
+    me = await client.get("/api/v1/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["tier"] == "managed"
+    assert me.json()["platform_provider_id"] == str(provider.id)
 
 
 async def test_registration_closes_after_first_owner(tmp_path) -> None:
