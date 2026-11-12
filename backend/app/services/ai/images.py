@@ -14,6 +14,7 @@ from app.models.chat import Conversation
 from app.models.image_usage import ImageUsage
 from app.models.user import User
 from app.services.ai.http_errors import provider_http_error
+from app.services.ai.requests_cost import fetch_aitunnel_request_cost_rub
 from app.services.platform_providers import (
     provider_config_from_platform,
     resolve_platform_provider_for_user,
@@ -61,6 +62,10 @@ class GeneratedImage:
     mime: str
     ext: str
     model: str
+    # Provider id of the request that produced the image (AITunnel sends it in
+    # the ``x-request-id`` response header, not in the body). Used to look up
+    # the exact per-request cost.
+    request_id: str | None = None
 
 
 def generation_endpoint(base_url: str) -> str:
@@ -247,11 +252,14 @@ class ImageClient:
         if len(image.data) > self._max_bytes:
             raise ImageGenerationError("сгенерированное изображение превышает лимит размера")
         # The provider may echo a model id different from the one requested.
+        # AITunnel identifies the request via the ``x-request-id`` response
+        # header (there is no id in the body) — carry it for exact-cost lookup.
         return GeneratedImage(
             data=image.data,
             mime=image.mime,
             ext=image.ext,
             model=image.model or model,
+            request_id=response.headers.get("x-request-id"),
         )
 
 
@@ -370,6 +378,7 @@ async def _record_image_usage(
     conversation: Conversation,
     used_model: str,
     platform_provider: object | None = None,
+    exact_cost_rub: float | None = None,
 ) -> None:
     """Best-effort cost metering for one generated image (never raises).
 
@@ -390,7 +399,11 @@ async def _record_image_usage(
     if session is None or user_id is None:
         return
     try:
-        if platform_provider is not None:
+        if exact_cost_rub is not None:
+            # The provider's ACTUAL per-request cost is authoritative: it
+            # overrides the token x price estimate (and any markup).
+            price = exact_cost_rub
+        elif platform_provider is not None:
             price = await _platform_image_price(settings, platform_provider, used_model)
         else:
             price = _discovered_image_price(profile, used_model)
@@ -492,6 +505,12 @@ async def generate_image_for_conversation(
     # The provider may echo a model id different from the one requested; record
     # that echo (falling back to the requested model) in the usage ledger.
     used_model = image.model or target_model
+    # For AITunnel hosts we can read the provider's ACTUAL per-request cost via
+    # the request id and record it as the authoritative ImageUsage.cost_rub,
+    # overriding the estimate. Best-effort: a lookup failure keeps the estimate.
+    exact_cost = None
+    if settings.exact_provider_cost and image.request_id:
+        exact_cost = await fetch_aitunnel_request_cost_rub(base_url, api_key, image.request_id)
     await _record_image_usage(
         session,
         settings,
@@ -499,5 +518,6 @@ async def generate_image_for_conversation(
         conversation,
         used_model,
         platform_provider=platform_provider if platform_used else None,
+        exact_cost_rub=exact_cost,
     )
     return image

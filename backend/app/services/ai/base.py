@@ -49,6 +49,9 @@ class ProviderChunk:
     # caller distinguish a genuine empty completion from truncation by the
     # output-token limit ("length"), which is what reasoning models often hit.
     finish_reason: str | None = None
+    # The provider response id (e.g. AITunnel "chat-..." / "img-..."). Carried
+    # through the plumbing so an exact per-request cost can be looked up later.
+    request_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,8 @@ class ProviderResult:
     model: str
     finish_reason: str | None = None
     tool_calls: tuple[ToolCall, ...] = ()
+    # Provider response id, mirrored from the completion body (AITunnel).
+    request_id: str | None = None
 
 
 class ChatProvider(Protocol):

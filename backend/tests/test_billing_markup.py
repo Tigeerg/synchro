@@ -83,8 +83,12 @@ async def _resolve_for_user(app, user_id: str):
 # --- config ----------------------------------------------------------------
 
 
-def test_price_markup_default_is_1_15() -> None:
-    assert Settings().price_markup == pytest.approx(1.15)
+def test_price_markup_default_is_1_0_no_markup() -> None:
+    # Default is 1.0 = NO markup: we bill the provider's exact cost. A margin
+    # can be raised later via SYNCHRO_PRICE_MARKUP.
+    assert Settings().price_markup == pytest.approx(1.0)
+    # Raised via env: still works.
+    assert Settings(price_markup=1.2).price_markup == pytest.approx(1.2)
 
 
 def test_price_markup_clamps_below_one_to_one() -> None:

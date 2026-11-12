@@ -43,6 +43,7 @@ def _from_config(settings: Settings, config: ProviderConfig) -> ChatProvider:
             timeout_seconds=settings.ai_request_timeout_seconds,
             max_output_tokens=settings.ai_max_output_tokens,
             prices=config.prices,
+            exact_provider_cost=settings.exact_provider_cost,
         )
     if config.kind == "gemini_direct":
         return GeminiDirectProvider(
@@ -79,6 +80,7 @@ def create_provider(settings: Settings, config: ProviderConfig | None = None) ->
             timeout_seconds=settings.ai_request_timeout_seconds,
             max_output_tokens=settings.ai_max_output_tokens,
             prices=settings.ai_prices,
+            exact_provider_cost=settings.exact_provider_cost,
         )
     if settings.ai_provider == "gemini_direct":
         return GeminiDirectProvider(

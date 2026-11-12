@@ -18,6 +18,7 @@ from app.services.ai.base import (
 )
 from app.services.ai.http_errors import provider_http_error
 from app.services.ai.pricing import safe_estimate_cost_rub
+from app.services.ai.requests_cost import fetch_aitunnel_request_cost_rub
 
 logger = logging.getLogger(__name__)
 
@@ -106,13 +107,16 @@ class OpenAICompatibleProvider(ChatProvider):
         max_output_tokens: int,
         prices: Mapping[str, Sequence[float]] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        exact_provider_cost: bool = True,
     ) -> None:
         self._api_key = (api_key or "").strip()
         self._base_url = base_url.rstrip("/")
         self._timeout = httpx.Timeout(timeout_seconds, connect=15.0)
+        self._timeout_seconds = timeout_seconds
         self._max_output_tokens = max_output_tokens
         self._prices = prices or {}
         self._transport = transport
+        self._exact_provider_cost = exact_provider_cost
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=self._timeout, transport=self._transport)
@@ -144,6 +148,18 @@ class OpenAICompatibleProvider(ChatProvider):
             payload["tool_choice"] = "auto"
         return payload
 
+    async def _exact_cost(self, request_id: str) -> float | None:
+        """Provider-actual per-request cost when enabled + AITunnel, else None."""
+        if not self._exact_provider_cost or not request_id:
+            return None
+        return await fetch_aitunnel_request_cost_rub(
+            self._base_url,
+            self._api_key,
+            request_id,
+            timeout_seconds=self._timeout_seconds,
+            transport=self._transport,
+        )
+
     async def stream(
         self,
         messages: Sequence[ProviderMessage],
@@ -156,6 +172,7 @@ class OpenAICompatibleProvider(ChatProvider):
         output_tokens = 0
         tool_state: dict[int, dict[str, str]] = {}
         finish_reason: str | None = None
+        request_id: str | None = None
         try:
             async with self._client() as client:
                 async with client.stream(
@@ -179,6 +196,11 @@ class OpenAICompatibleProvider(ChatProvider):
                             logger.debug("ignored malformed provider SSE chunk")
                             continue
                         response_model = event.get("model") or response_model
+                        # The first chunk carries the provider request id (e.g.
+                        # AITunnel "chat-..."); later chunks repeat it.
+                        raw_id = event.get("id")
+                        if request_id is None and isinstance(raw_id, str) and raw_id:
+                            request_id = raw_id
                         usage = event.get("usage") or {}
                         if usage:
                             input_tokens = int(usage.get("prompt_tokens") or 0)
@@ -218,18 +240,26 @@ class OpenAICompatibleProvider(ChatProvider):
         if tool_calls:
             yield ProviderChunk(tool_calls=tool_calls, model=response_model)
 
+        cost_rub = safe_estimate_cost_rub(
+            response_model,
+            input_tokens,
+            output_tokens,
+            self._prices,
+            fallback_model=model,
+        )
+        # Override the token x price estimate with the provider's exact per-
+        # request cost when available (best-effort; failure keeps the estimate).
+        if request_id is not None:
+            exact = await self._exact_cost(request_id)
+            if exact is not None:
+                cost_rub = exact
         yield ProviderChunk(
             input_tokens=input_tokens,
             output_tokens=output_tokens,
-            cost_rub=safe_estimate_cost_rub(
-                response_model,
-                input_tokens,
-                output_tokens,
-                self._prices,
-                fallback_model=model,
-            ),
+            cost_rub=cost_rub,
             model=response_model,
             finish_reason=finish_reason,
+            request_id=request_id,
         )
 
     @staticmethod
@@ -290,20 +320,29 @@ class OpenAICompatibleProvider(ChatProvider):
         response_model = body.get("model") or model
         input_tokens = int(usage.get("prompt_tokens") or 0)
         output_tokens = int(usage.get("completion_tokens") or 0)
+        request_id = body.get("id") if isinstance(body.get("id"), str) and body.get("id") else None
+        # Override the token x price estimate with the provider's exact per-
+        # request cost when available (best-effort; failure keeps the estimate).
+        cost_rub = safe_estimate_cost_rub(
+            response_model,
+            input_tokens,
+            output_tokens,
+            self._prices,
+            fallback_model=model,
+        )
+        if request_id is not None:
+            exact = await self._exact_cost(request_id)
+            if exact is not None:
+                cost_rub = exact
         return ProviderResult(
             text=text,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
-            cost_rub=safe_estimate_cost_rub(
-                response_model,
-                input_tokens,
-                output_tokens,
-                self._prices,
-                fallback_model=model,
-            ),
+            cost_rub=cost_rub,
             model=response_model,
             finish_reason=finish_reason,
             tool_calls=_parse_tool_calls(message.get("tool_calls")),
+            request_id=request_id,
         )
 
 

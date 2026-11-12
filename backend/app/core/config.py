@@ -65,7 +65,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.99.2"
+    version: str = "0.99.3"
 
     # Product edition / feature-set seam (docs/step-3-design.md §16–17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -126,8 +126,16 @@ class Settings(BaseSettings):
     # Multiplier charged above the provider's ACTUAL cost for usage that runs on
     # our own keys: platform-key (managed/trial) chat+images and our server
     # speech (TTS/STT). We charge ACTUAL x price_markup so we never go below
-    # what a provider bills us. Clamped to >= 1.0 so it can never undercharge.
-    price_markup: float = 1.15
+    # what a provider bills us. The default is 1.0 = NO markup (we bill exactly
+    # the provider's cost); it can be raised via env SYNCHRO_PRICE_MARKUP when a
+    # margin is wanted. Clamped to >= 1.0 so it can never undercharge.
+    price_markup: float = 1.0
+    # When True, for AITunnel hosts we read the provider's ACTUAL per-request
+    # cost after a chat completion or image generation (GET /v1/aitunnel/requests/
+    # {id}) and use it as the authoritative Message.cost_rub / ImageUsage.cost_rub,
+    # overriding the token x price estimate. Best-effort: a lookup failure never
+    # breaks the turn and the estimate is kept. Controlled by SYNCHRO_EXACT_PROVIDER_COST.
+    exact_provider_cost: bool = True
     # Model context-window sizes in tokens, used to show how full the chat's
     # context is (Step 2.6.8). Keys are model names or name prefixes; exact keys
     # win, otherwise the longest matching prefix, otherwise default_context_window.
