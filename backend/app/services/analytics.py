@@ -7,6 +7,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chat import Conversation, Message
+from app.models.image_usage import ImageUsage
 from app.models.project import Project
 from app.models.user import User
 from app.schemas.analytics import (
@@ -144,6 +145,57 @@ def _analytics_statements(from_date: datetime) -> dict[str, Select]:
         .outerjoin(Project, Project.id == Conversation.project_id)
         .where(Conversation.updated_at >= from_date)
         .group_by(Conversation.preset_key, Project.preset_key),
+        # --- images: by user -----------------------------------------------------
+        # Image generation is metered separately in ImageUsage (cost per image,
+        # never tokens). It contributes cost (and optional count), not tokens.
+        "img_user": select(
+            ImageUsage.user_id,
+            func.coalesce(func.sum(ImageUsage.cost_rub), 0),
+            func.coalesce(func.sum(ImageUsage.images), 0),
+        )
+        .where(ImageUsage.created_at >= from_date)
+        .group_by(ImageUsage.user_id),
+        # --- images: by project (best-effort; conversation_id IS NULL -> skipped)
+        "img_project": select(
+            Conversation.project_id,
+            Project.name,
+            Project.preset_key,
+            func.coalesce(func.sum(ImageUsage.cost_rub), 0),
+            func.coalesce(func.sum(ImageUsage.images), 0),
+        )
+        .select_from(ImageUsage)
+        .join(Conversation, Conversation.id == ImageUsage.conversation_id)
+        .outerjoin(Project, Project.id == Conversation.project_id)
+        .where(ImageUsage.created_at >= from_date)
+        .group_by(Conversation.project_id, Project.name, Project.preset_key),
+        # --- images: by preset (conv.preset_key or project.preset_key or none) ---
+        "img_preset": select(
+            Conversation.preset_key,
+            Project.preset_key,
+            func.coalesce(func.sum(ImageUsage.cost_rub), 0),
+            func.coalesce(func.sum(ImageUsage.images), 0),
+        )
+        .select_from(ImageUsage)
+        .join(Conversation, Conversation.id == ImageUsage.conversation_id)
+        .outerjoin(Project, Project.id == Conversation.project_id)
+        .where(ImageUsage.created_at >= from_date)
+        .group_by(Conversation.preset_key, Project.preset_key),
+        # --- images: by model (None mapped to "unknown" on the Python side) ------
+        "img_model": select(
+            ImageUsage.model,
+            func.coalesce(func.sum(ImageUsage.cost_rub), 0),
+            func.coalesce(func.sum(ImageUsage.images), 0),
+        )
+        .where(ImageUsage.created_at >= from_date)
+        .group_by(ImageUsage.model),
+        # --- images: by day ------------------------------------------------------
+        "img_day": select(
+            func.date(ImageUsage.created_at),
+            func.coalesce(func.sum(ImageUsage.cost_rub), 0),
+            func.coalesce(func.sum(ImageUsage.images), 0),
+        )
+        .where(ImageUsage.created_at >= from_date)
+        .group_by(func.date(ImageUsage.created_at)),
     }
 
 
@@ -177,6 +229,12 @@ async def get_analytics(
     summary_user_rows = (await execs["summary_user"]).all()
     summary_project_rows = (await execs["summary_project"]).all()
     summary_preset_rows = (await execs["summary_preset"]).all()
+
+    img_user_rows = (await execs["img_user"]).all()
+    img_project_rows = (await execs["img_project"]).all()
+    img_preset_rows = (await execs["img_preset"]).all()
+    img_model_rows = (await execs["img_model"]).all()
+    img_day_rows = (await execs["img_day"]).all()
 
     # --- merge into per-key aggregates ---------------------------------------
 
@@ -301,6 +359,87 @@ async def get_analytics(
         _date_key(day): {"date": _date_key(day), "messages": _num(m), "cost_rub": _money(c)}
         for day, m, c in msg_day_rows
     }
+
+    # --- merge image-generation cost into the aggregates ----------------------
+    # Image generation is metered in ImageUsage (cost, never tokens).
+    # It is added to cost_rub of users/models/daily/projects/presets. Totals
+    # derive from the merged per-user costs, so images flow into the total too.
+
+    for user_id, cost, _images in img_user_rows:
+        entry = users.setdefault(
+            str(user_id),
+            {
+                "user_id": user_id,
+                "messages": 0,
+                "conversations": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cost_rub": 0.0,
+                "last_activity": None,
+                "_summary_input": 0,
+                "_summary_output": 0,
+                "_summary_cost": 0.0,
+            },
+        )
+        entry["cost_rub"] = _money(entry["cost_rub"] + _money(cost))
+
+    for project_id, name, preset_key, cost, _images in img_project_rows:
+        key = str(project_id) if project_id else None
+        entry = projects.setdefault(
+            key,
+            {
+                "project_id": project_id,
+                "name": name or "",
+                "preset_key": preset_key,
+                "messages": 0,
+                "conversations": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cost_rub": 0.0,
+                "_summary_input": 0,
+                "_summary_output": 0,
+                "_summary_cost": 0.0,
+            },
+        )
+        entry["cost_rub"] = _money(entry["cost_rub"] + _money(cost))
+
+    for conv_preset, proj_preset, cost, _images in img_preset_rows:
+        preset_key = conv_preset or proj_preset or _NONE_PRESET
+        key = str(preset_key)
+        entry = presets.setdefault(
+            key,
+            {
+                "preset_key": key,
+                "messages": 0,
+                "conversations": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cost_rub": 0.0,
+                "_summary_input": 0,
+                "_summary_output": 0,
+                "_summary_cost": 0.0,
+            },
+        )
+        entry["cost_rub"] = _money(entry["cost_rub"] + _money(cost))
+
+    for model, cost, _images in img_model_rows:
+        key = model or _UNKNOWN_MODEL
+        entry = models.setdefault(
+            key,
+            {
+                "model": key,
+                "messages": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cost_rub": 0.0,
+            },
+        )
+        entry["cost_rub"] = _money(entry["cost_rub"] + _money(cost))
+
+    for day, cost, _images in img_day_rows:
+        key = _date_key(day)
+        entry = daily.setdefault(key, {"date": key, "messages": 0, "cost_rub": 0.0})
+        entry["cost_rub"] = _money(entry["cost_rub"] + _money(cost))
 
     # --- build response rows ------------------------------------------------
 

@@ -3,13 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { adminApi, providerProfilesApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import type {
+  DiscoveredModel,
   PlatformProvider,
   PlatformProviderKind,
   PlatformProviderUpdate,
 } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatNumber } from '../../lib/format'
-import { PROVIDER_KINDS, parseModelsText, providerKindKey } from '../../lib/providers'
+import { PROVIDER_KINDS, providerKindKey } from '../../lib/providers'
 import { Button } from '../ui/Button'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { AlertIcon, KeyIcon, PencilIcon, PlusIcon, RefreshIcon, TrashIcon } from '../ui/Icons'
@@ -288,15 +289,16 @@ function PlatformKeyDialog({
   const [kind, setKind] = useState<PlatformProviderKind>('openai_compatible')
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
-  const [modelsText, setModelsText] = useState('')
+  const [models, setModels] = useState<string[]>([])
+  const [discovered, setDiscovered] = useState<DiscoveredModel[]>([])
+  const [discoveredLoaded, setDiscoveredLoaded] = useState(false)
+  const [existingPool, setExistingPool] = useState<string[]>([])
   const [defaultModel, setDefaultModel] = useState('')
   const [enabled, setEnabled] = useState(true)
   const [discovering, setDiscovering] = useState(false)
   const [discoverError, setDiscoverError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-
-  const models = parseModelsText(modelsText)
 
   useEffect(() => {
     if (!open) {
@@ -306,7 +308,10 @@ function PlatformKeyDialog({
     setKind(provider?.kind ?? 'openai_compatible')
     setBaseUrl(provider?.base_url ?? '')
     setApiKey('')
-    setModelsText(provider?.models?.join('\n') ?? '')
+    setModels(provider?.models ?? [])
+    setDiscovered([])
+    setDiscoveredLoaded(false)
+    setExistingPool(provider?.models ?? [])
     setDefaultModel(provider?.default_model ?? '')
     setEnabled(provider?.enabled ?? true)
     setDiscovering(false)
@@ -314,6 +319,16 @@ function PlatformKeyDialog({
     setError(null)
     setLoading(false)
   }, [open, provider])
+
+  /** Default is always one of the currently selected models; never outside it. */
+  const effectiveDefault = models.includes(defaultModel) ? defaultModel : models[0] ?? ''
+  const selectedSet = new Set(models)
+
+  useEffect(() => {
+    if (models.length > 0 && !models.includes(defaultModel)) {
+      setDefaultModel(models[0] ?? '')
+    }
+  }, [models, defaultModel])
 
   function maskedPlaceholder(): string {
     if (isEdit && provider?.has_key) {
@@ -338,22 +353,62 @@ function PlatformKeyDialog({
         base_url: baseUrl.trim() || null,
         api_key: apiKey.trim() || undefined,
       })
-      const ids = result.items?.length
-        ? result.items
-            .filter((item) => {
-              const category = item.category ?? ''
-              return category === '' || category === 'chat' || category === 'text'
-            })
-            .map((item) => item.id)
-        : result.models
-      const unique = Array.from(new Set(ids))
-      setModelsText(unique.join('\n'))
-      setDefaultModel((current) => current || (unique[0] ?? ''))
+      let items: DiscoveredModel[] = result.items ? [...result.items] : []
+      if (items.length === 0 && result.models?.length) {
+        items = result.models.map((id) => ({
+          id,
+          provider: null,
+          category: 'chat',
+          selectable: true,
+          price_unit: null,
+          input_price: null,
+          output_price: null,
+          price_from: null,
+          price_to: null,
+          inputs: ['text'],
+          outputs: ['text'],
+        }))
+      }
+      // Only chat/text models are relevant for managed user keys.
+      items = items.filter((item) => {
+        const category = item.category ?? ''
+        return category === '' || category === 'chat' || category === 'text'
+      })
+      const ids = Array.from(new Set(items.map((item) => item.id)))
+      setDiscovered(items)
+      setDiscoveredLoaded(true)
+      setExistingPool([])
+      // Keep the (edit) selections that are still available, drop stale ones.
+      setModels((current) => current.filter((id) => ids.includes(id)))
     } catch (caught) {
       setDiscoverError(toUserMessage(caught))
     } finally {
       setDiscovering(false)
     }
+  }
+
+  function toggleModel(id: string): void {
+    setModels((current) => (current.includes(id) ? current.filter((m) => m !== id) : [...current, id]))
+  }
+
+  /** Range text for price_from/price_to discovery prices, when present. */
+  function rangeText(from: number | null | undefined, to: number | null | undefined): string | null {
+    if (from === null || from === undefined) {
+      return to === null || to === undefined ? null : formatNumber(to)
+    }
+    if (to === null || to === undefined || to === from) {
+      return formatNumber(from)
+    }
+    return `${formatNumber(from)}–${formatNumber(to)}`
+  }
+
+  function priceLabel(item: DiscoveredModel): string | null {
+    if (item.input_price !== null || item.output_price !== null) {
+      return `${item.input_price === null ? '—' : formatNumber(item.input_price)} / ${
+        item.output_price === null ? '—' : formatNumber(item.output_price)
+      }`
+    }
+    return rangeText(item.price_from, item.price_to)
   }
 
   function validate(): { name: boolean; baseUrl: string | null; models: boolean; apiKey: boolean } {
@@ -390,7 +445,7 @@ function PlatformKeyDialog({
         kind,
         base_url: baseUrl.trim() ? baseUrl.trim() : null,
         models,
-        default_model: defaultModel.trim() || (models[0] ?? ''),
+        default_model: effectiveDefault,
         enabled,
       }
       if (isEdit && provider) {
@@ -494,10 +549,20 @@ function PlatformKeyDialog({
         />
 
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor={`${formId}-models`} className="block text-sm font-medium text-content">
-              {t('admin.keys.form.modelsLabel')}
-            </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <label
+                htmlFor={`${formId}-models`}
+                className="block text-sm font-medium text-content"
+              >
+                {t('admin.keys.form.modelsLabel')}
+              </label>
+              <p className="mt-0.5 text-xs leading-5 text-content-muted">
+                {discoveredLoaded
+                  ? t('admin.keys.form.modelsSelected', { count: models.length })
+                  : t('admin.keys.form.modelsHint')}
+              </p>
+            </div>
             <Button
               type="button"
               size="sm"
@@ -508,19 +573,77 @@ function PlatformKeyDialog({
               {discovering ? t('admin.keys.form.discovering') : t('admin.keys.form.discoverButton')}
             </Button>
           </div>
-          <textarea
-            id={`${formId}-models`}
-            value={modelsText}
-            onChange={(event) => setModelsText(event.target.value)}
-            placeholder={t('admin.keys.form.modelsPlaceholder')}
-            rows={4}
-            className={cn(controlClassName, 'min-h-[96px] resize-y font-mono text-xs')}
-          />
-          <p className="text-xs text-content-muted">{t('admin.keys.form.modelsHint')}</p>
+
           {discoverError ? (
             <p role="alert" className="text-xs text-red-200">
               {discoverError}
             </p>
+          ) : null}
+
+          {discoveredLoaded ? (
+            discovered.length > 0 ? (
+              <fieldset className="max-h-64 overflow-y-auto rounded-xl border border-line bg-surface/50">
+                {discovered.map((item) => {
+                  const price = priceLabel(item)
+                  return (
+                    <label
+                      key={item.id}
+                      className="flex cursor-pointer items-center gap-2.5 border-b border-line px-3 py-2 last:border-b-0 hover:bg-elevated/[0.06]"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedSet.has(item.id)}
+                        onChange={() => toggleModel(item.id)}
+                        aria-label={item.id}
+                        className="h-4 w-4 shrink-0 rounded border-line bg-surface accent-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      />
+                      <span
+                        className="min-w-0 flex-1 truncate font-mono text-xs text-content"
+                        title={item.id}
+                      >
+                        {item.id}
+                      </span>
+                      {item.category ? (
+                        <span className="shrink-0 rounded-md border border-line bg-elevated/[0.06] px-1.5 py-0.5 text-[10px] capitalize text-content-muted">
+                          {item.category}
+                        </span>
+                      ) : null}
+                      {price ? (
+                        <span className="shrink-0 text-[10px] text-content-muted">{price}</span>
+                      ) : null}
+                    </label>
+                  )
+                })}
+              </fieldset>
+            ) : (
+              <p className="rounded-xl border border-line bg-app/40 px-3 py-2.5 text-xs text-content-muted">
+                {t('admin.keys.form.modelsEmpty')}
+              </p>
+            )
+          ) : existingPool.length > 0 ? (
+            <fieldset className="max-h-64 overflow-y-auto rounded-xl border border-line bg-surface/50">
+              {existingPool.map((id) => (
+                <label
+                  key={id}
+                  className="flex cursor-pointer items-center gap-2.5 border-b border-line px-3 py-2 last:border-b-0 hover:bg-elevated/[0.06]"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedSet.has(id)}
+                    onChange={() => toggleModel(id)}
+                    aria-label={id}
+                    className="h-4 w-4 shrink-0 rounded border-line bg-surface accent-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  />
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-content" title={id}>
+                    {id}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+
+          {!discoveredLoaded && existingPool.length > 0 ? (
+            <p className="text-xs text-content-muted">{t('admin.keys.form.modelsFallbackHint')}</p>
           ) : null}
         </div>
 
@@ -531,20 +654,22 @@ function PlatformKeyDialog({
           >
             {t('admin.keys.form.defaultModelLabel')}
           </label>
-          <input
+          <select
             id={`${formId}-default-model`}
-            list={`${formId}-models-list`}
-            value={defaultModel}
+            value={effectiveDefault}
             onChange={(event) => setDefaultModel(event.target.value)}
-            placeholder={t('admin.keys.form.defaultModelPlaceholder')}
-            className={controlClassName}
-            autoComplete="off"
-          />
-          <datalist id={`${formId}-models-list`}>
+            className={cn(controlClassName, 'h-11 py-0')}
+            disabled={models.length === 0}
+          >
+            {models.length === 0 ? (
+              <option value="">{t('admin.keys.form.defaultModelEmpty')}</option>
+            ) : null}
             {models.map((model) => (
-              <option key={model} value={model} />
+              <option key={model} value={model}>
+                {model}
+              </option>
             ))}
-          </datalist>
+          </select>
           <p className="text-xs text-content-muted">{t('admin.keys.form.defaultModelHint')}</p>
         </div>
 

@@ -7,6 +7,7 @@ from decimal import Decimal
 import httpx
 
 from app.models.chat import Message, MessageRole
+from app.models.image_usage import ImageUsage
 from tests.conftest import register_second_user
 from tests.test_conversation_projects import create_chat
 from tests.test_projects import create_project, create_project_conversation
@@ -59,6 +60,31 @@ async def set_summary(
         conv.summary_input_tokens = input_tokens
         conv.summary_output_tokens = output_tokens
         conv.summary_cost_rub = Decimal(cost_rub)
+        await session.commit()
+
+
+async def add_image_usage(
+    app,
+    user_id: str,
+    *,
+    conversation_id: str | None = None,
+    model: str = "gpt-image-1",
+    images: int = 1,
+    cost_rub: str,
+    created_at: datetime | None = None,
+) -> None:
+    async with app.state.db.session_factory() as session:
+        session.add(
+            ImageUsage(
+                user_id=uuid.UUID(user_id),
+                conversation_id=uuid.UUID(conversation_id) if conversation_id else None,
+                provider="test-provider",
+                model=model,
+                images=images,
+                cost_rub=Decimal(cost_rub),
+                created_at=created_at or datetime.now(UTC),
+            )
+        )
         await session.commit()
 
 
@@ -410,6 +436,133 @@ async def test_days_zero_route_returns_all_time_totals(
     assert body["period"]["days"] == 9999
     assert body["totals"]["messages"] == 1
     assert body["totals"]["cost_rub"] == 0.4
+
+
+async def test_image_usage_merges_into_all_breaks(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    """Image generation (ImageUsage) must flow into cost_rub of totals, users,
+    models, daily, projects and presets — counting cost, never tokens/messages.
+    Images outside the window and with no conversation are handled correctly."""
+    from datetime import timedelta
+
+    project = await create_project(
+        client, owner["headers"], name="Img", preset_key="personal_assistant"
+    )
+    pchat = await create_project_conversation(client, owner["headers"], project["id"])
+    await add_message(app, pchat["id"], 1, 10, 5, "0.2")
+
+    user_id = owner["user"]["id"]
+    now = datetime.now(UTC)
+    # in-window image attributed to a project chat
+    await add_image_usage(
+        app, user_id, conversation_id=pchat["id"], model="gpt-image-1", cost_rub="3.5"
+    )
+    # in-window image with no conversation -> cost for user/model/daily, skipped
+    # for project/preset (unattributable)
+    await add_image_usage(
+        app, user_id, conversation_id=None, model="gpt-image-2", images=1, cost_rub="1.25"
+    )
+    # out-of-window image -> excluded from the default 30-day window
+    await add_image_usage(
+        app,
+        user_id,
+        model="gpt-image-old",
+        cost_rub="9.99",
+        created_at=now - timedelta(days=60),
+    )
+
+    response = await client.get("/api/v1/admin/analytics", headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    # totals: message 0.2 + gpt-image-1 3.5 + gpt-image-2 1.25 = 4.95 (old excluded)
+    assert body["totals"]["cost_rub"] == 4.95
+    assert body["totals"]["messages"] == 1  # messages unchanged
+    assert body["totals"]["input_tokens"] == 10
+    assert body["totals"]["output_tokens"] == 5
+
+    # user cost includes image cost
+    user = body["users"][0]
+    assert user["cost_rub"] == 4.95
+    assert user["messages"] == 1
+
+    # models: image models carry cost but zero messages/tokens; old is excluded
+    models = {m["model"]: m for m in body["models"]}
+    assert set(models) == {"test-model", "gpt-image-1", "gpt-image-2"}
+    assert models["gpt-image-1"]["cost_rub"] == 3.5
+    assert models["gpt-image-1"]["messages"] == 0
+    assert models["gpt-image-1"]["input_tokens"] == 0
+    assert models["gpt-image-2"]["cost_rub"] == 1.25
+    assert models["test-model"]["cost_rub"] == 0.2
+    assert models["test-model"]["messages"] == 1
+
+    # daily: today includes the image cost; message count stays as message count
+    today = now.date().isoformat()
+    day = body["daily"][0]
+    assert day["date"] == today
+    assert day["cost_rub"] == 4.95
+    assert day["messages"] == 1
+
+    # projects: only the image bound to a conversation is attributed
+    assert len(body["projects"]) == 1
+    proj = body["projects"][0]
+    assert proj["project_id"] == project["id"]
+    assert proj["messages"] == 1
+    assert proj["cost_rub"] == 3.7  # 0.2 message + 3.5 image
+
+    # presets: the project chat uses the project preset; unattributed image skipped
+    assert len(body["presets"]) == 1
+    preset = body["presets"][0]
+    assert preset["preset_key"] == "personal_assistant"
+    assert preset["messages"] == 1
+    assert preset["cost_rub"] == 3.7
+
+
+async def test_image_period_filter_excludes_old_and_all_time_includes(
+    app,
+    client: httpx.AsyncClient,
+    owner: dict,
+) -> None:
+    """The same from_date window applies to ImageUsage; days=0 (all-time) spans
+    even old images."""
+    from datetime import timedelta
+
+    from app.services.analytics import get_analytics
+
+    chat = await create_chat(client, owner["headers"])
+    user_id = owner["user"]["id"]
+    now = datetime.now(UTC)
+
+    await add_image_usage(
+        app,
+        user_id,
+        conversation_id=chat["id"],
+        model="gpt-image-old",
+        cost_rub="0.2",
+        created_at=now - timedelta(days=60),
+    )
+    await add_image_usage(
+        app,
+        user_id,
+        conversation_id=chat["id"],
+        model="gpt-image-new",
+        cost_rub="0.3",
+        created_at=now - timedelta(days=1),
+    )
+
+    # 30-day window excludes the old image
+    async with app.state.db.session_factory() as session:
+        res_30 = await get_analytics(session, days=30, now=now)
+    assert res_30.totals.cost_rub == 0.3
+    assert [m.model for m in res_30.models] == ["gpt-image-new"]
+
+    # all-time (days=0) includes both
+    async with app.state.db.session_factory() as session:
+        res_0 = await get_analytics(session, days=0, now=now)
+    assert res_0.totals.cost_rub == 0.5
+    assert {m.model for m in res_0.models} == {"gpt-image-old", "gpt-image-new"}
+    assert res_0.period.days == 9999
 
 
 def test_group_by_compiles_under_postgresql_and_uses_plain_columns() -> None:

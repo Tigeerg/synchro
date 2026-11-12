@@ -40,6 +40,42 @@ const provider: PlatformProvider = {
   updated_at: '2026-01-01T10:00:00Z',
 }
 
+const discovered = {
+  models: ['m-a', 'm-b', 'm-c'],
+  items: [
+    {
+      id: 'm-a',
+      category: 'chat',
+      provider: null,
+      input_price: 1,
+      output_price: 2,
+      price_unit: 'tokens' as const,
+      price_from: null,
+      price_to: null,
+    },
+    {
+      id: 'm-b',
+      category: 'text',
+      provider: 'x',
+      input_price: null,
+      output_price: null,
+      price_unit: null,
+      price_from: null,
+      price_to: null,
+    },
+    {
+      id: 'm-c',
+      category: 'text',
+      provider: null,
+      input_price: null,
+      output_price: null,
+      price_unit: null,
+      price_from: null,
+      price_to: null,
+    },
+  ],
+}
+
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   listMock.mockReset()
@@ -48,6 +84,7 @@ beforeEach(async () => {
   removeMock.mockReset()
   discoverMock.mockReset()
   listMock.mockResolvedValue({ items: [provider] })
+  discoverMock.mockResolvedValue(discovered)
 })
 
 describe('AdminPlatformKeysView', () => {
@@ -62,8 +99,30 @@ describe('AdminPlatformKeysView', () => {
     expect(screen.getByText('enabled')).toBeTruthy()
   })
 
-  it('creates a key sending the api_key', async () => {
-    createMock.mockResolvedValue({ ...provider, id: 'pp-2', name: 'Test key' })
+  it('shows model checkboxes after loading the list', async () => {
+    render(<AdminPlatformKeysView />)
+    await screen.findByText('AITunnel main')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add platform key' }))
+    fireEvent.change(screen.getByLabelText('Base URL'), {
+      target: { value: 'https://api.test/v1' },
+    })
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-test-1234' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Load models' }))
+
+    await waitFor(() => expect(discoverMock).toHaveBeenCalled())
+
+    const m1 = await screen.findByLabelText('m-a')
+    expect(m1).toBeTruthy()
+    expect(screen.getByLabelText('m-b')).toBeTruthy()
+    expect(screen.getByLabelText('m-c')).toBeTruthy()
+    expect(discoverMock).toHaveBeenCalledWith({
+      base_url: 'https://api.test/v1',
+      api_key: 'sk-test-1234',
+    })
+  })
+
+  it('creates a key sending api_key, models and a default that is within the selection', async () => {
     render(<AdminPlatformKeysView />)
     await screen.findByText('AITunnel main')
 
@@ -73,9 +132,16 @@ describe('AdminPlatformKeysView', () => {
       target: { value: 'https://api.test/v1' },
     })
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-test-1234' } })
-    fireEvent.change(screen.getByLabelText('Models'), {
-      target: { value: 'model-a\nmodel-b' },
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Load models' }))
+
+    fireEvent.click(await screen.findByLabelText('m-a'))
+    fireEvent.click(screen.getByLabelText('m-b'))
+
+    // Default select offers only the selected models.
+    const defaultSelect = screen.getByLabelText('Default model') as HTMLSelectElement
+    expect([...defaultSelect.options].map((option) => option.value)).toEqual(['m-a', 'm-b'])
+    fireEvent.change(defaultSelect, { target: { value: 'm-b' } })
+
     fireEvent.click(screen.getByRole('button', { name: 'Add key' }))
 
     await waitFor(() =>
@@ -84,8 +150,8 @@ describe('AdminPlatformKeysView', () => {
           name: 'Test key',
           kind: 'openai_compatible',
           base_url: 'https://api.test/v1',
-          models: ['model-a', 'model-b'],
-          default_model: 'model-a',
+          models: ['m-a', 'm-b'],
+          default_model: 'm-b',
           api_key: 'sk-test-1234',
           enabled: true,
         }),
@@ -93,20 +159,47 @@ describe('AdminPlatformKeysView', () => {
     )
   })
 
-  it('edit keeps the existing key when the key field is left empty', async () => {
+  it('default model select lists only selected models', async () => {
+    render(<AdminPlatformKeysView />)
+    await screen.findByText('AITunnel main')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add platform key' }))
+    fireEvent.change(screen.getByLabelText('Base URL'), {
+      target: { value: 'https://api.test/v1' },
+    })
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-test-1234' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Load models' }))
+
+    fireEvent.click(await screen.findByLabelText('m-a'))
+    fireEvent.click(screen.getByLabelText('m-c'))
+
+    const defaultSelect = screen.getByLabelText('Default model') as HTMLSelectElement
+    expect([...defaultSelect.options].map((option) => option.value)).toEqual(['m-a', 'm-c'])
+    expect([...defaultSelect.options].some((option) => option.value === 'm-b')).toBe(false)
+    expect(defaultSelect.value).toBe('m-a')
+  })
+
+  it('edit initialises checkboxes and default from the saved models and keeps the key', async () => {
     updateMock.mockResolvedValue(provider)
     render(<AdminPlatformKeysView />)
     await screen.findByText('AITunnel main')
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit the platform key “AITunnel main”' }))
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed key' } })
+
+    // Existing models shown as checked checkboxes, default within them.
+    expect((screen.getByLabelText('model-a') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText('model-b') as HTMLInputElement).checked).toBe(true)
+    const defaultSelect = screen.getByLabelText('Default model') as HTMLSelectElement
+    expect([...defaultSelect.options].map((option) => option.value)).toEqual(['model-a', 'model-b'])
+    expect(defaultSelect.value).toBe('model-a')
+
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
       expect(updateMock).toHaveBeenCalledWith(
         'pp-1',
         expect.objectContaining({
-          name: 'Renamed key',
+          name: 'AITunnel main',
           models: ['model-a', 'model-b'],
           default_model: 'model-a',
           enabled: true,
