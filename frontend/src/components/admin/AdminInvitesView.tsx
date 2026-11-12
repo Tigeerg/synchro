@@ -166,14 +166,6 @@ export function AdminInvitesView(): JSX.Element {
                       {t(statusLabelKey(invite.status))}
                     </span>
                   </div>
-                  {invite.code ? (
-                    <div className="flex items-center gap-1.5">
-                      <CopyButton text={invite.code} label={t('admin.invites.copyCode')} />
-                      {invite.link ? (
-                        <CopyButton text={invite.link} label={t('admin.invites.copyLink')} />
-                      ) : null}
-                    </div>
-                  ) : null}
                 </div>
 
                 {invite.note ? (
@@ -193,14 +185,14 @@ export function AdminInvitesView(): JSX.Element {
                       <code className="min-w-0 flex-1 truncate font-mono text-sm text-content">
                         {invite.code}
                       </code>
-                      <CopyButton text={invite.code} label={t('admin.invites.copyCode')} showLabel />
+                      <CopyButton text={invite.code} label={t('admin.invites.copyCode')} />
                     </div>
                     {invite.link ? (
                       <div className="mt-1.5 flex min-w-0 items-center gap-2 border-t border-line pt-1.5">
                         <code className="min-w-0 flex-1 truncate font-mono text-xs text-content-muted">
                           {invite.link}
                         </code>
-                        <CopyButton text={invite.link} label={t('admin.invites.copyLink')} showLabel />
+                        <CopyButton text={invite.link} label={t('admin.invites.copyLink')} />
                       </div>
                     ) : null}
                   </div>

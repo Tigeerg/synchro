@@ -71,7 +71,7 @@ describe('AdminInvitesView', () => {
     expect(screen.getByText('pilot')).toBeTruthy()
   })
 
-  it('shows the code with copy buttons when present', async () => {
+  it('shows inline copy actions next to the code and link, without duplicates or labeled buttons', async () => {
     listMock.mockResolvedValue({ items: [inviteWithCode] })
     render(<AdminInvitesView />)
 
@@ -79,10 +79,34 @@ describe('AdminInvitesView', () => {
     expect(
       screen.getByText('https://synchro.example/register?invite=7K2M-4F2K'),
     ).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: 'Copy code' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: 'Copy link' }).length).toBeGreaterThan(0)
+    // Exactly one copy action per field — no duplicate top-right icons and no labeled big buttons.
+    const copyCode = screen.getAllByRole('button', { name: 'Copy code' })
+    const copyLink = screen.getAllByRole('button', { name: 'Copy link' })
+    expect(copyCode).toHaveLength(1)
+    expect(copyLink).toHaveLength(1)
+    // The copy buttons are icon-only (no visible text label).
+    expect(copyCode[0].querySelector('span:not(.sr-only)')).toBeNull()
+    expect(copyLink[0].querySelector('span:not(.sr-only)')).toBeNull()
     // The tier badge is gone: only the status badge remains.
     expect(screen.queryByText('Bring your key')).toBeNull()
+  })
+
+  it('copies the code and link from the inline icon buttons', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+    listMock.mockResolvedValue({ items: [inviteWithCode] })
+    render(<AdminInvitesView />)
+
+    await screen.findByText('7K2M-4F2K')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Copy code' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Copy link' })[0])
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('7K2M-4F2K')
+      expect(writeText).toHaveBeenCalledWith(
+        'https://synchro.example/register?invite=7K2M-4F2K',
+      )
+    })
   })
 
   it('creates an invite without a tier and shows the one-time code and link', async () => {
