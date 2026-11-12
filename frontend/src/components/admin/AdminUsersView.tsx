@@ -1,17 +1,18 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { adminApi } from '../../api/endpoints'
+import { adminApi, catalogApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import type {
   AdminUser,
   AdminUserAccessUpdate,
   PlatformProvider,
+  Preset,
   Tier,
 } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatDateTime, formatNumber } from '../../lib/format'
 import { Button } from '../ui/Button'
-import { AlertIcon, KeyIcon, PencilIcon, RefreshIcon, SearchIcon, SettingsIcon } from '../ui/Icons'
+import { AlertIcon, BookIcon, KeyIcon, PencilIcon, RefreshIcon, SearchIcon, SettingsIcon } from '../ui/Icons'
 import { controlClassName, Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { ResetPasswordDialog } from '../diagnostics/ResetPasswordDialog'
@@ -145,10 +146,11 @@ interface RowActionsProps {
   user: AdminUser
   onEdit: (user: AdminUser) => void
   onQuota: (user: AdminUser) => void
+  onPreset: (user: AdminUser) => void
   onReset: (user: AdminUser) => void
 }
 
-function RowActions({ user, onEdit, onQuota, onReset }: RowActionsProps): JSX.Element {
+function RowActions({ user, onEdit, onQuota, onPreset, onReset }: RowActionsProps): JSX.Element {
   const { t } = useTranslation()
   return (
     <div className="flex items-center gap-0.5" role="group" aria-label={t('admin.users.actionsLabel')}>
@@ -167,6 +169,14 @@ function RowActions({ user, onEdit, onQuota, onReset }: RowActionsProps): JSX.El
         aria-label={t('admin.users.quotaAria', { email: user.email })}
       >
         <SettingsIcon className="h-4 w-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={() => onPreset(user)}
+        aria-label={t('admin.users.presetAria', { email: user.email })}
+      >
+        <BookIcon className="h-4 w-4" />
       </Button>
       <Button
         variant="ghost"
@@ -196,6 +206,7 @@ export function AdminUsersView(): JSX.Element {
   const [filter, setFilter] = useState<Filter>('all')
   const [editTarget, setEditTarget] = useState<AdminUser | null>(null)
   const [quotaTarget, setQuotaTarget] = useState<AdminUser | null>(null)
+  const [presetTarget, setPresetTarget] = useState<AdminUser | null>(null)
   const [resetTarget, setResetTarget] = useState<AdminUser | null>(null)
 
   function load(quiet = false): void {
@@ -347,7 +358,7 @@ export function AdminUsersView(): JSX.Element {
                         {user.last_activity ? formatDateTime(user.last_activity) : t('admin.users.noActivity')}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <RowActions user={user} onEdit={setEditTarget} onQuota={setQuotaTarget} onReset={setResetTarget} />
+                        <RowActions user={user} onEdit={setEditTarget} onQuota={setQuotaTarget} onPreset={setPresetTarget} onReset={setResetTarget} />
                       </td>
                     </tr>
                   ))}
@@ -370,7 +381,7 @@ export function AdminUsersView(): JSX.Element {
                         </span>
                       </div>
                     </div>
-                    <RowActions user={user} onEdit={setEditTarget} onQuota={setQuotaTarget} onReset={setResetTarget} />
+                    <RowActions user={user} onEdit={setEditTarget} onQuota={setQuotaTarget} onPreset={setPresetTarget} onReset={setResetTarget} />
                   </div>
                   <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                     <div>
@@ -414,6 +425,10 @@ export function AdminUsersView(): JSX.Element {
           onClose={() => setQuotaTarget(null)}
           onSaved={() => load(true)}
         />
+      ) : null}
+
+      {presetTarget ? (
+        <PresetAccessDialog user={presetTarget} onClose={() => setPresetTarget(null)} />
       ) : null}
 
       {resetTarget ? (
@@ -704,6 +719,191 @@ function QuotaDialog({ user, onClose, onSaved }: QuotaDialogProps): JSX.Element 
           </p>
         ) : null}
       </form>
+    </Modal>
+  )
+}
+
+interface PresetAccessDialogProps {
+  user: AdminUser
+  onClose: () => void
+}
+
+/**
+ * Per-user preset access (Step A4): the owner restricts a user to a chosen set
+ * of presets, or leaves access unrestricted (all presets). When the toggle is
+ * off the saved list is empty (unrestricted); when on, the user picks exactly
+ * which presets stay available.
+ */
+function PresetAccessDialog({ user, onClose }: PresetAccessDialogProps): JSX.Element {
+  const { t } = useTranslation()
+  const [presets, setPresets] = useState<Preset[] | null>(null)
+  const [restrict, setRestrict] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    Promise.all([catalogApi.presets(), adminApi.users.getPresetAccess(user.id)])
+      .then(([presetResult, access]) => {
+        if (!active) {
+          return
+        }
+        setPresets(presetResult.items)
+        setRestrict(access.preset_keys.length > 0)
+        setSelected(new Set(access.preset_keys))
+        setLoadError(null)
+      })
+      .catch((reason: unknown) => {
+        if (active) {
+          setLoadError(toUserMessage(reason))
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [user.id])
+
+  function togglePreset(key: string): void {
+    setSelected((current) => {
+      const next = new Set(current)
+      if (next.has(key)) {
+        next.delete(key)
+      } else {
+        next.add(key)
+      }
+      return next
+    })
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    if (saving) {
+      return
+    }
+    setError(null)
+    if (restrict && selected.size === 0) {
+      // Restricting to an empty set would mean "unrestricted" — ambiguous, so
+      // block and ask the owner to pick at least one preset instead.
+      setError(t('admin.users.preset.empty'))
+      return
+    }
+    setSaving(true)
+    try {
+      await adminApi.users.setPresetAccess(user.id, restrict ? Array.from(selected) : [])
+      onClose()
+    } catch (caught) {
+      setError(toUserMessage(caught))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={() => {
+        if (!saving) {
+          onClose()
+        }
+      }}
+      title={t('admin.users.preset.title')}
+      description={t('admin.users.preset.description', { email: user.email })}
+      size="lg"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={saving}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" form="admin-users-preset-form" variant="primary" loading={saving}>
+            {t('admin.users.preset.save')}
+          </Button>
+        </>
+      }
+    >
+      {loadError ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-2xl border border-red-500/20 bg-red-500/5 px-4 py-3 text-sm text-red-200"
+        >
+          <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{loadError}</span>
+        </div>
+      ) : presets == null ? (
+        <p className="py-8 text-center text-sm text-content-muted" aria-live="polite">
+          {t('admin.users.preset.loading')}
+        </p>
+      ) : (
+        <form
+          id="admin-users-preset-form"
+          className="flex flex-col gap-4"
+          onSubmit={(event) => void handleSubmit(event)}
+          noValidate
+        >
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-app/40 px-3 py-2.5">
+            <input
+              type="checkbox"
+              checked={restrict}
+              onChange={(event) => setRestrict(event.target.checked)}
+              aria-label={t('admin.users.preset.restrictLabel')}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-line bg-surface accent-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm text-content">{t('admin.users.preset.restrictLabel')}</span>
+              <span className="mt-0.5 block text-xs leading-5 text-content-muted">
+                {t('admin.users.preset.restrictHint')}
+              </span>
+            </span>
+          </label>
+
+          {restrict ? (
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-content">{t('admin.users.preset.pickLabel')}</p>
+              {presets.length === 0 ? (
+                <p className="text-sm text-content-muted">{t('admin.users.preset.noPresets')}</p>
+              ) : (
+                <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-xl border border-line bg-app/40 p-2.5">
+                  {presets.map((preset) => {
+                    const checked = selected.has(preset.key)
+                    return (
+                      <label
+                        key={preset.key}
+                        className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 hover:bg-elevated/[0.06]"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => togglePreset(preset.key)}
+                          className="mt-0.5 h-4 w-4 shrink-0 rounded border-line bg-surface accent-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-sm text-content">{preset.name}</span>
+                          <span className="block truncate text-xs text-content-muted" title={preset.key}>
+                            {preset.key}
+                          </span>
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-sm leading-5 text-content-muted">{t('admin.users.preset.unrestrictedHint')}</p>
+          )}
+
+          {error ? (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+            >
+              <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </p>
+          ) : null}
+        </form>
+      )}
     </Modal>
   )
 }

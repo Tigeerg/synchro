@@ -28,13 +28,21 @@ from app.services.projects import (
     preset_to_read,
     update_project,
 )
+from app.services.user_preset_access import allowed_preset_keys
 
 router = APIRouter(tags=["projects"])
 
 
 @router.get("/presets", response_model=PresetList)
-async def get_presets(user: User = Depends(get_current_user)) -> PresetList:
-    return PresetList(items=[preset_to_read(preset) for preset in load_presets()])
+async def get_presets(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> PresetList:
+    allowed = await allowed_preset_keys(session, user)
+    presets = load_presets()
+    if allowed is not None:
+        presets = tuple(preset for preset in presets if preset.key in allowed)
+    return PresetList(items=[preset_to_read(preset) for preset in presets])
 
 
 @router.get("/agents", response_model=AgentList)

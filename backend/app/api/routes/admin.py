@@ -23,6 +23,7 @@ from app.schemas.platform_providers import (
     PlatformProviderRead,
     PlatformProviderUpdate,
 )
+from app.schemas.preset_access import PresetAccessRead, PresetAccessUpdate
 from app.schemas.quota import QuotaList, QuotaRead, QuotaUpdate
 from app.services.admin_users import list_admin_users, update_admin_user_access
 from app.services.analytics import get_analytics
@@ -42,6 +43,7 @@ from app.services.platform_providers import (
     update_platform_provider,
 )
 from app.services.quotas import list_quotas, update_quota
+from app.services.user_preset_access import list_preset_access, replace_preset_access
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -130,6 +132,30 @@ async def patch_user_quotas(
     session: AsyncSession = Depends(get_session),
 ) -> QuotaRead:
     return await update_quota(session, user_id, payload)
+
+
+@router.get("/users/{user_id}/preset-access", response_model=PresetAccessRead)
+async def get_admin_user_preset_access(
+    user_id: uuid.UUID,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> PresetAccessRead:
+    target = await session.get(User, user_id)
+    if target is None:
+        raise NotFoundError("user not found")
+    keys = await list_preset_access(session, user_id)
+    return PresetAccessRead(user_id=user_id, preset_keys=keys)
+
+
+@router.put("/users/{user_id}/preset-access", response_model=PresetAccessRead)
+async def put_admin_user_preset_access(
+    user_id: uuid.UUID,
+    payload: PresetAccessUpdate,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> PresetAccessRead:
+    keys = await replace_preset_access(session, user_id, payload.preset_keys, user.id)
+    return PresetAccessRead(user_id=user_id, preset_keys=keys)
 
 
 @router.get("/analytics", response_model=AnalyticsResponse)

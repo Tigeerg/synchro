@@ -23,6 +23,7 @@ from app.models.tool_run import ToolRun
 from app.models.tts_usage import TTSUsage
 from app.models.user import DeviceKey, RefreshSession, User
 from app.models.user_preset import UserPreset, UserPresetRole, UserRole
+from app.models.user_preset_access import UserPresetAccess
 from app.models.workspace import WorkspaceFile
 
 __all__ = [
@@ -50,6 +51,7 @@ __all__ = [
     "User",
     "UserOAuthAccount",
     "UserPreset",
+    "UserPresetAccess",
     "UserPresetRole",
     "UserRole",
     "WorkspaceFile",

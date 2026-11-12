@@ -50,6 +50,7 @@ import type {
   PlatformProviderCreate,
   PlatformProviderList,
   PlatformProviderUpdate,
+  PresetAccess,
   PresetList,
   ProjectCreate,
   ProjectDetail,
@@ -908,6 +909,22 @@ export const adminApi = {
       return request<AdminPasswordResetResponse>(
         `/admin/users/${encodeURIComponent(userId)}/password`,
         { method: 'POST', body: JSON.stringify(payload) },
+      )
+    },
+
+    /** Read a user's allowed presets; an empty `preset_keys` list means all presets (Step A4). */
+    getPresetAccess(userId: string, signal?: AbortSignal): Promise<PresetAccess> {
+      return request<PresetAccess>(
+        `/admin/users/${encodeURIComponent(userId)}/preset-access`,
+        signalInit(signal),
+      )
+    },
+
+    /** Replace a user's allowed presets; an empty list restores access to all presets (Step A4). */
+    setPresetAccess(userId: string, presetKeys: string[]): Promise<PresetAccess> {
+      return request<PresetAccess>(
+        `/admin/users/${encodeURIComponent(userId)}/preset-access`,
+        { method: 'PUT', body: JSON.stringify({ preset_keys: presetKeys }) },
       )
     },
   },

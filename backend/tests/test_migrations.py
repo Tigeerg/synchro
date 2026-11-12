@@ -1347,3 +1347,84 @@ def test_0045_platform_providers_upgrade_and_downgrade(tmp_path, monkeypatch) ->
         assert "platform_providers" not in tables
     finally:
         get_settings.cache_clear()
+
+
+def test_0047_user_preset_access_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "user_preset_access.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    user_id = "b" * 32
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0046_user_platform_access")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute(
+                "INSERT INTO users "
+                "(id, email, password_hash, display_name, is_active, is_owner, "
+                "refresh_version, locale) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (user_id, "access@example.com", "hash", "Owner", 1, 1, 0, "ru"),
+            )
+            connection.commit()
+
+        # Revision id must stay within Postgres' identifier limit; the project
+        # convention caps revisions at 32 chars.
+        from alembic.script import ScriptDirectory
+
+        script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
+        heads = script.get_heads()
+        assert len(heads) == 1
+        assert len(heads[0]) <= 32
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("PRAGMA foreign_keys=ON")
+            tables = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(user_preset_access)")
+            }
+            indexes = {
+                row[1] for row in connection.execute("PRAGMA index_list(user_preset_access)")
+            }
+            connection.execute(
+                "INSERT INTO user_preset_access "
+                "(id, user_id, preset_key, granted_by, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                ("0" * 32, user_id, "legal", user_id),
+            )
+            connection.commit()
+            row = connection.execute(
+                "SELECT preset_key, granted_by FROM user_preset_access"
+            ).fetchone()
+            unique_names = {
+                row[1] for row in connection.execute("PRAGMA index_list(user_preset_access)")
+            }
+
+        assert "user_preset_access" in tables
+        assert {"id", "user_id", "preset_key", "granted_by"} <= columns
+        assert "ix_user_preset_access_user_id" in indexes
+        assert row == ("legal", user_id)
+        # Unique constraint on (user_id, preset_key) is captured by SQLite's
+        # auto index (name is table-derived); PostgreSQL keeps the explicit name.
+        assert "uq_user_preset_access_user_key" in unique_names or any(
+            name.startswith("sqlite_autoindex_user_preset_access") for name in unique_names
+        )
+
+        command.downgrade(config, "0046_user_platform_access")
+
+        with sqlite3.connect(database_path) as connection:
+            tables = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+
+        assert "user_preset_access" not in tables
+    finally:
+        get_settings.cache_clear()

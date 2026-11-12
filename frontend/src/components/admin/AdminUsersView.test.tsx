@@ -3,21 +3,29 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import { AdminUsersView } from './AdminUsersView'
-import type { AdminUser, PlatformProvider } from '../../api/types'
+import type { AdminUser, PlatformProvider, Preset } from '../../api/types'
 
 const usersListMock = vi.fn()
 const updateAccessMock = vi.fn()
 const updateQuotasMock = vi.fn()
 const resetMock = vi.fn()
 const providersListMock = vi.fn()
+const getPresetAccessMock = vi.fn()
+const setPresetAccessMock = vi.fn()
+const presetsListMock = vi.fn()
 
 vi.mock('../../api/endpoints', () => ({
+  catalogApi: {
+    presets: (...args: unknown[]) => presetsListMock(...args),
+  },
   adminApi: {
     users: {
       list: (...args: unknown[]) => usersListMock(...args),
       updateAccess: (...args: unknown[]) => updateAccessMock(...args),
       updateQuotas: (...args: unknown[]) => updateQuotasMock(...args),
       resetPassword: (...args: unknown[]) => resetMock(...args),
+      getPresetAccess: (...args: unknown[]) => getPresetAccessMock(...args),
+      setPresetAccess: (...args: unknown[]) => setPresetAccessMock(...args),
     },
     platformProviders: {
       list: (...args: unknown[]) => providersListMock(...args),
@@ -95,6 +103,11 @@ const users: AdminUser[] = [
   },
 ]
 
+const presets: Preset[] = [
+  { key: 'analyst', name: 'Analyst', description: 'Data analysis', default_agent_keys: ['agent-x'] },
+  { key: 'writer', name: 'Writer', description: 'Writing', default_agent_keys: ['agent-y'] },
+]
+
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   usersListMock.mockReset()
@@ -102,8 +115,12 @@ beforeEach(async () => {
   updateQuotasMock.mockReset()
   resetMock.mockReset()
   providersListMock.mockReset()
+  getPresetAccessMock.mockReset()
+  setPresetAccessMock.mockReset()
+  presetsListMock.mockReset()
   usersListMock.mockResolvedValue({ items: users })
   providersListMock.mockResolvedValue({ items: [provider] })
+  presetsListMock.mockResolvedValue({ items: presets })
 })
 
 async function renderLoaded(): Promise<HTMLElement> {
@@ -258,5 +275,72 @@ describe('AdminUsersView', () => {
 
     await waitFor(() => expect(resetMock).toHaveBeenCalled())
     expect(resetMock).toHaveBeenCalledWith('u1', {})
+  })
+
+  it('loads presets and the current access when the preset dialog opens', async () => {
+    getPresetAccessMock.mockResolvedValue({ user_id: 'u1', preset_keys: ['writer'] })
+    const table = await renderLoaded()
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Preset access for alice@test.dev' }))
+
+    expect(await screen.findByText('Preset access')).toBeTruthy()
+    await waitFor(() => expect(getPresetAccessMock).toHaveBeenCalledWith('u1'))
+    expect(presetsListMock).toHaveBeenCalled()
+    // The dialog renders the toggle and the preset checkboxes.
+    expect(screen.getByRole('checkbox', { name: 'Restrict the set of presets' })).toBeTruthy()
+    expect(screen.getByText('Analyst')).toBeTruthy()
+    expect(screen.getByText('Writer')).toBeTruthy()
+  })
+
+  it('sends the picked keys as a restricted set via PUT', async () => {
+    getPresetAccessMock.mockResolvedValue({ user_id: 'u1', preset_keys: [] })
+    const table = await renderLoaded()
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Preset access for alice@test.dev' }))
+
+    const restrict = await screen.findByRole('checkbox', { name: 'Restrict the set of presets' })
+    fireEvent.click(restrict)
+
+    const writerCheckbox = screen.getByRole('checkbox', { name: /Writer/ })
+    fireEvent.click(writerCheckbox)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(setPresetAccessMock).toHaveBeenCalledWith('u1', ['writer']),
+    )
+  })
+
+  it('sends an empty list when left unrestricted', async () => {
+    getPresetAccessMock.mockResolvedValue({ user_id: 'u1', preset_keys: ['analyst'] })
+    const table = await renderLoaded()
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Preset access for alice@test.dev' }))
+
+    const restrict = await screen.findByRole('checkbox', { name: 'Restrict the set of presets' })
+    // It starts checked because the user currently has one preset; turn it off.
+    expect((restrict as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(restrict)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(setPresetAccessMock).toHaveBeenCalledWith('u1', []))
+  })
+
+  it('blocks saving when restriction is on but nothing is selected', async () => {
+    getPresetAccessMock.mockResolvedValue({ user_id: 'u1', preset_keys: [] })
+    const table = await renderLoaded()
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Preset access for alice@test.dev' }))
+
+    const restrict = await screen.findByRole('checkbox', { name: 'Restrict the set of presets' })
+    fireEvent.click(restrict)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(
+      await screen.findByText('Select at least one preset, or turn the restriction off.'),
+    ).toBeTruthy()
+    expect(setPresetAccessMock).not.toHaveBeenCalled()
   })
 })

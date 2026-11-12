@@ -993,6 +993,15 @@ export interface AdminUserAccessUpdate {
   is_active?: boolean
 }
 
+/**
+ * Per-user preset access (Step A4). An empty `preset_keys` list means the user
+ * can use every preset (unrestricted); any keys means only those presets.
+ */
+export interface PresetAccess {
+  user_id: string
+  preset_keys: string[]
+}
+
 export type DiagnosticsLogService = 'backend' | 'web' | 'caddy'
 
 export interface DiagnosticsMemoryStats {
