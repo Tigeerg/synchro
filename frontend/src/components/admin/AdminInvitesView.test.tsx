@@ -8,6 +8,7 @@ import type { InviteCreated, InviteRead } from '../../api/types'
 const listMock = vi.fn()
 const createMock = vi.fn()
 const revokeMock = vi.fn()
+const removeMock = vi.fn()
 
 vi.mock('../../api/endpoints', () => ({
   adminApi: {
@@ -15,11 +16,12 @@ vi.mock('../../api/endpoints', () => ({
       list: (...args: unknown[]) => listMock(...args),
       create: (...args: unknown[]) => createMock(...args),
       revoke: (...args: unknown[]) => revokeMock(...args),
+      remove: (...args: unknown[]) => removeMock(...args),
     },
   },
 }))
 
-const invite: InviteRead = {
+const baseInvite: Omit<InviteRead, 'code' | 'link'> = {
   id: 'inv-1',
   code_hint: '••••-4F2K',
   tier: 'byok',
@@ -32,8 +34,18 @@ const invite: InviteRead = {
   status: 'active',
 }
 
+/** A listed invite where the owner cannot see the plaintext code. */
+const invite: InviteRead = { ...baseInvite, code: null, link: null }
+
+/** A listed invite where the owner can copy the code. */
+const inviteWithCode: InviteRead = {
+  ...baseInvite,
+  code: '7K2M-4F2K',
+  link: 'https://synchro.example/register?invite=7K2M-4F2K',
+}
+
 const created: InviteCreated = {
-  ...invite,
+  ...baseInvite,
   code: '7K2M-4F2K',
   link: 'https://synchro.example/register?invite=7K2M-4F2K',
 }
@@ -43,24 +55,40 @@ beforeEach(async () => {
   listMock.mockReset()
   createMock.mockReset()
   revokeMock.mockReset()
+  removeMock.mockReset()
   listMock.mockResolvedValue({ items: [invite] })
 })
 
 describe('AdminInvitesView', () => {
-  it('renders the invite list with code hint, tier, uses and status', async () => {
+  it('renders the list with one status badge and no tier, hiding the code when absent', async () => {
     render(<AdminInvitesView />)
 
-    expect(await screen.findByText('••••-4F2K')).toBeTruthy()
-    expect(screen.getByText('Bring your key')).toBeTruthy()
+    expect(await screen.findAllByText('••••-4F2K')).toBeTruthy()
     expect(screen.getByText('Active')).toBeTruthy()
+    expect(screen.queryByText('Bring your key')).toBeNull()
     expect(screen.getByText('2 / ' + '∞')).toBeTruthy()
+    expect(screen.getByText((content) => content.includes('The code is no longer shown'))).toBeTruthy()
     expect(screen.getByText('pilot')).toBeTruthy()
   })
 
-  it('creates an invite and shows the one-time code and link', async () => {
+  it('shows the code with copy buttons when present', async () => {
+    listMock.mockResolvedValue({ items: [inviteWithCode] })
+    render(<AdminInvitesView />)
+
+    expect(await screen.findByText('7K2M-4F2K')).toBeTruthy()
+    expect(
+      screen.getByText('https://synchro.example/register?invite=7K2M-4F2K'),
+    ).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Copy code' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: 'Copy link' }).length).toBeGreaterThan(0)
+    // The tier badge is gone: only the status badge remains.
+    expect(screen.queryByText('Bring your key')).toBeNull()
+  })
+
+  it('creates an invite without a tier and shows the one-time code and link', async () => {
     createMock.mockResolvedValue(created)
     render(<AdminInvitesView />)
-    await screen.findByText('••••-4F2K')
+    await screen.findAllByText('••••-4F2K')
 
     fireEvent.click(screen.getByRole('button', { name: 'Create invite' }))
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
@@ -70,11 +98,8 @@ describe('AdminInvitesView', () => {
       screen.getByText('https://synchro.example/register?invite=7K2M-4F2K'),
     ).toBeTruthy()
     expect(createMock).toHaveBeenCalledWith({
-      tier: 'byok',
       max_uses: 0,
       expires_at: null,
-      default_token_limit: null,
-      default_cost_limit: null,
       note: null,
     })
     expect(screen.getByRole('button', { name: 'Copy code' })).toBeTruthy()
@@ -82,13 +107,25 @@ describe('AdminInvitesView', () => {
   })
 
   it('revokes an invite after confirmation', async () => {
-    revokeMock.mockResolvedValue({ ...invite, revoked: true, status: 'revoked' })
+    revokeMock.mockResolvedValue({ ...inviteWithCode, revoked: true, status: 'revoked' })
     render(<AdminInvitesView />)
-    await screen.findByText('••••-4F2K')
+    await screen.findAllByText('••••-4F2K')
 
     fireEvent.click(screen.getByRole('button', { name: 'Revoke invite' }))
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }))
 
     await waitFor(() => expect(revokeMock).toHaveBeenCalledWith('inv-1'))
+  })
+
+  it('deletes an invite after confirmation and removes it from the list', async () => {
+    removeMock.mockResolvedValue(undefined)
+    render(<AdminInvitesView />)
+    await screen.findAllByText('••••-4F2K')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete invite' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(removeMock).toHaveBeenCalledWith('inv-1'))
+    expect(await screen.findByText('No invites yet. Create the first one.')).toBeTruthy()
   })
 })

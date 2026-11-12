@@ -197,7 +197,15 @@ export interface PlatformProvider {
   kind: PlatformProviderKind
   base_url: string | null
   models: string[]
+  /** Category-specific model pools (mirrors ProviderProfile, Step 2.6.12). */
+  image_models: string[]
+  video_models: string[]
+  speech_models: string[]
   default_model: string
+  /** Default model of each category, picked from that category's chosen pool. */
+  default_image_model: string | null
+  default_video_model: string | null
+  default_audio_model: string | null
   prices: Record<string, [number, number]> | null
   enabled: boolean
   has_key: boolean
@@ -215,7 +223,13 @@ export interface PlatformProviderCreate {
   kind: PlatformProviderKind
   base_url?: string | null
   models?: string[]
+  image_models?: string[]
+  video_models?: string[]
+  speech_models?: string[]
   default_model?: string
+  default_image_model?: string | null
+  default_video_model?: string | null
+  default_audio_model?: string | null
   prices?: Record<string, [number, number]> | null
   enabled?: boolean
   api_key: string
@@ -900,11 +914,22 @@ export type InviteTier = 'byok' | 'managed'
 /** Lifecycle state of an invite, derived by the backend from use/expiry/revocation. */
 export type InviteStatus = 'active' | 'used_up' | 'expired' | 'revoked'
 
-/** Read model of an invite. The plaintext code is deliberately NOT returned. */
+/** Read model of an invite. */
 export interface InviteRead {
   id: string
   /** Masked code, e.g. `••••-4F2K`. */
   code_hint: string
+  /**
+   * Decrypted plaintext code. Returned by the owner-only list when the owner
+   * may see it; `null` otherwise (show `code_hint` instead).
+   */
+  code: string | null
+  /**
+   * Registration link for the code, e.g. `/register?invite=<code>`.
+   * `null` when no code is available.
+   */
+  link: string | null
+  /** Account tier (always `byok` for now; kept informational). */
   tier: InviteTier
   /** Maximum uses; 0 means unlimited. */
   max_uses: number
@@ -918,14 +943,10 @@ export interface InviteRead {
 
 /** Payload to create an invite (owner-only). */
 export interface InviteCreate {
-  tier: InviteTier
+  /** Maximum uses; 0 means unlimited (until expiry). */
   max_uses: number
   /** ISO timestamp; null/absent means no expiry. */
   expires_at?: string | null
-  /** Default monthly token limit for `managed` accounts; null means unlimited. */
-  default_token_limit?: number | null
-  /** Default monthly cost limit (RUB) for `managed` accounts; null means unlimited. */
-  default_cost_limit?: number | null
   /** Optional human note shown in the invitation. */
   note?: string | null
 }
@@ -938,6 +959,49 @@ export interface InviteCreated extends InviteRead {
 
 export interface InviteList {
   items: InviteRead[]
+}
+
+/** Payload for `POST /admin/provider-billing/refresh`. */
+export interface ProviderBillingRefreshRequest {
+  /** AITunnel usage period, e.g. `30d`. Mutually exclusive with `from`/`to`. */
+  period?: string
+  from?: string | null
+  to?: string | null
+  timezone?: string
+  /** One or two comma-joined dims, e.g. `day,model`. */
+  group_by?: string
+}
+
+/**
+ * A stored usage snapshot pulled from the owner's AITunnel provider.
+ * `cost_rub` is the provider's ACTUAL billable spend (facts), distinct from our
+ * internal estimate of model cost.
+ */
+export interface ProviderBillingSnapshot {
+  id: string
+  provider_profile_id: string | null
+  period_preset: string | null
+  group_by: string
+  timezone: string
+  from_date: string | null
+  to_date: string | null
+  requests: number
+  cost_rub: number
+  tool_cost_rub: number
+  log_cost_rub: number
+  cache_savings_rub: number
+  discount_savings_rub: number
+  prompt_tokens: number
+  completion_tokens: number
+  cached_tokens: number
+  reasoning_tokens: number
+  /** Raw usage rows (e.g. per day+model). Shape depends on `group_by`. */
+  data: Array<Record<string, unknown>> | null
+  created_at: string
+}
+
+export interface ProviderBillingList {
+  items: ProviderBillingSnapshot[]
 }
 
 /** Fields that can be updated for a user's quotas. Absent or null values remove the limit. */

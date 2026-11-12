@@ -26,6 +26,20 @@ class PlatformProvider(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     api_key_hint: Mapped[str | None] = mapped_column(String(8), nullable=True)
     models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    # Per-category selected model ids, mirroring ``ProviderProfile`` (Step 2.6.12).
+    # ``models`` holds the text models; ``image_models``/``video_models``/
+    # ``speech_models`` hold the ids per task category used by managed/trial
+    # users served on this platform key.
+    image_models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    video_models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    speech_models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     default_model: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    # Per-category DEFAULT models (Step 2.6.12), mirroring ``ProviderProfile``.
+    # Each is a single model id chosen from the corresponding category pool
+    # (``image_models``/``video_models``/``speech_models``) or null when the
+    # category has no usable default.
+    default_image_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    default_video_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    default_audio_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     prices: Mapped[dict[str, list[float]]] = mapped_column(JSON, nullable=False, default=dict)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.main import create_app
@@ -18,6 +19,7 @@ async def app(tmp_path) -> AsyncIterator:
         environment="test",
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
         jwt_secret=TEST_SECRET,
+        secrets_key=SecretStr(TEST_SECRET),
         allow_registration=True,
         ai_provider="mock",
         default_model="test-model",

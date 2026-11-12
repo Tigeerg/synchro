@@ -58,6 +58,9 @@ import type {
   ProjectUpdate,
   ProjectUsage,
   PromoteRequest,
+  ProviderBillingList,
+  ProviderBillingRefreshRequest,
+  ProviderBillingSnapshot,
   ProviderProfile,
   ProviderProfileCreate,
   ProviderProfileList,
@@ -941,6 +944,28 @@ export const adminApi = {
       return request<InviteRead>(
         `/admin/invites/${encodeURIComponent(id)}/revoke`,
         { method: 'POST' },
+      )
+    },
+
+    /** Permanently delete an invite (distinct from revoke). Returns 204. */
+    remove(id: string): Promise<void> {
+      return request<void>(
+        `/admin/invites/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+      )
+    },
+  },
+
+  /** Owner's AITunnel provider-billing snapshots: actual provider spend (facts). */
+  providerBilling: {
+    list(signal?: AbortSignal): Promise<ProviderBillingList> {
+      return request<ProviderBillingList>('/admin/provider-billing', signalInit(signal))
+    },
+
+    refresh(payload: ProviderBillingRefreshRequest): Promise<ProviderBillingSnapshot> {
+      return request<ProviderBillingSnapshot>(
+        '/admin/provider-billing/refresh',
+        jsonBody(payload),
       )
     },
   },

@@ -104,6 +104,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # the default network transport; tests inject httpx.MockTransport here.
     app.state.oauth_transport = None
 
+    # Optional injectable httpx transport for the AITunnel billing fetch. None
+    # means the default network transport; tests inject httpx.MockTransport.
+    app.state.provider_billing_transport = None
+
     # Live agent WebSocket connections keyed by str(device_id) -> set.
     app.state.agent_connections: dict[str, set] = {}
 

@@ -7,6 +7,13 @@ from datetime import UTC, datetime
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
+from app.core.secrets import (
+    SecretDecryptionError,
+    SecretsNotConfigured,
+    decrypt_secret,
+    encrypt_secret,
+)
 from app.models.invite import Invite
 from app.models.user import User
 from app.schemas.invite import InviteCreate, InviteStatus
@@ -55,23 +62,36 @@ def invite_status(invite: Invite, now: datetime | None = None) -> InviteStatus:
 
 
 async def create_invite(
-    session: AsyncSession, owner: User, payload: InviteCreate
+    session: AsyncSession, owner: User, payload: InviteCreate, settings: Settings
 ) -> tuple[Invite, str]:
-    """Persist a new invite (code stored only as a hash) and return (row, code).
+    """Persist a new invite and return (row, code).
 
-    The plaintext ``code`` is returned to the caller exactly once.
+    The account tier is no longer chosen at creation: every invite is ``byok``
+    with no default quota (the tier is set in the user's settings; public
+    registration will bind tariffs automatically later). The plaintext ``code``
+    is returned once and, when a master key is configured, also stored
+    encrypted in ``code_encrypted`` so it can be copied again later; the
+    ``code_hash`` remains the lookup key at redemption.
     """
     code = generate_code()
+    encrypted = None
+    try:
+        encrypted = encrypt_secret(code, settings.secrets_key)
+    except SecretsNotConfigured:
+        # No master key configured: the code is shown once only and cannot be
+        # recovered later (''code_encrypted'' stays NULL).
+        encrypted = None
     invite = Invite(
         code_hash=hash_code(code),
         code_hint=code_hint(code),
+        code_encrypted=encrypted,
         created_by=owner.id,
-        tier=payload.tier,
+        tier="byok",
         max_uses=payload.max_uses,
         used_count=0,
         revoked=False,
-        default_token_limit=payload.default_token_limit,
-        default_cost_limit=payload.default_cost_limit,
+        default_token_limit=None,
+        default_cost_limit=None,
         expires_at=payload.expires_at,
         note=payload.note,
     )
@@ -79,6 +99,21 @@ async def create_invite(
     await session.commit()
     await session.refresh(invite)
     return invite, code
+
+
+def decrypt_invite_code(invite: Invite, settings: Settings) -> str | None:
+    """Recover the plaintext code for an owner-facing read, or ``None``.
+
+    Returns ``None`` when no encrypted copy is stored (no master key at
+    creation) or when it cannot be decrypted with the current master key —
+    the hint stays available either way. Owner-only callers.
+    """
+    if not invite.code_encrypted:
+        return None
+    try:
+        return decrypt_secret(invite.code_encrypted, settings.secrets_key)
+    except (SecretsNotConfigured, SecretDecryptionError):
+        return None
 
 
 async def list_invites(session: AsyncSession) -> list[Invite]:
@@ -96,6 +131,15 @@ async def revoke_invite(session: AsyncSession, invite_id) -> Invite:
     await session.commit()
     await session.refresh(invite)
     return invite
+
+
+async def delete_invite(session: AsyncSession, invite_id) -> None:
+    """Permanently remove an invite row. 404 when unknown."""
+    invite = await session.get(Invite, invite_id)
+    if invite is None:
+        raise NotFoundError("invite not found")
+    await session.delete(invite)
+    await session.commit()
 
 
 async def validate_and_consume(session: AsyncSession, code: str) -> Invite | None:

@@ -183,3 +183,82 @@ async def test_all_endpoints_require_owner(
     other = await register_second_user(client)
     response = await getattr(client, method)(path, headers=other["headers"])
     assert response.status_code == 403
+
+
+async def test_category_models_roundtrip_dedup_and_defaults(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    enable_secrets(app)
+
+    # Create dedups/trims the per-category lists and persists the defaults.
+    created = await create_provider(
+        client,
+        owner["headers"],
+        image_models=["img-a", "img-a", " img-a ", "", "img-b"],
+        video_models=["vid-a", "vid-b"],
+        speech_models=["sp-a"],
+        default_image_model="img-b",
+        default_video_model="vid-b",
+        default_audio_model=None,
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["image_models"] == ["img-a", "img-b"]
+    assert body["video_models"] == ["vid-a", "vid-b"]
+    assert body["speech_models"] == ["sp-a"]
+    assert body["default_image_model"] == "img-b"
+    assert body["default_video_model"] == "vid-b"
+    assert body["default_audio_model"] is None
+
+    pid = body["id"]
+
+    # Reading back (list + get) returns the same category fields.
+    listed = await client.get(BASE, headers=owner["headers"])
+    item = [i for i in listed.json()["items"] if i["id"] == pid][0]
+    assert item["image_models"] == ["img-a", "img-b"]
+    assert item["video_models"] == ["vid-a", "vid-b"]
+    assert item["speech_models"] == ["sp-a"]
+    assert item["default_image_model"] == "img-b"
+
+    # Update of a subset leaves the omitted category fields unchanged.
+    patched = await client.patch(
+        f"{BASE}/{pid}",
+        json={"default_image_model": "img-a"},
+        headers=owner["headers"],
+    )
+    assert patched.status_code == 200, patched.text
+    pbody = patched.json()
+    assert pbody["image_models"] == ["img-a", "img-b"]
+    assert pbody["default_image_model"] == "img-a"
+    # Omitted categories keep their prior values.
+    assert pbody["video_models"] == ["vid-a", "vid-b"]
+    assert pbody["speech_models"] == ["sp-a"]
+    assert pbody["default_video_model"] == "vid-b"
+
+    # Updating a category list retroactively validates its default.
+    bad = await client.patch(
+        f"{BASE}/{pid}",
+        json={"image_models": ["img-x"], "default_image_model": "img-a"},
+        headers=owner["headers"],
+    )
+    assert bad.status_code == 422, bad.text
+
+    # A default not in its pool is rejected on create.
+    rejected = await create_provider(
+        client,
+        owner["headers"],
+        image_models=["img-a"],
+        default_image_model="img-nope",
+    )
+    assert rejected.status_code == 422, rejected.text
+
+    # Omitting category fields when creating defaults them to empty/None.
+    plain = await create_provider(client, owner["headers"])
+    assert plain.status_code == 201, plain.text
+    pbody = plain.json()
+    assert pbody["image_models"] == []
+    assert pbody["video_models"] == []
+    assert pbody["speech_models"] == []
+    assert pbody["default_image_model"] is None
+    assert pbody["default_video_model"] is None
+    assert pbody["default_audio_model"] is None

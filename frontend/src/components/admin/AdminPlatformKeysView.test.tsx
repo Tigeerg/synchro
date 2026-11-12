@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import { AdminPlatformKeysView } from './AdminPlatformKeysView'
-import type { PlatformProvider } from '../../api/types'
+import type { DiscoveredModel, PlatformProvider } from '../../api/types'
 
 const listMock = vi.fn()
 const createMock = vi.fn()
@@ -31,7 +31,13 @@ const provider: PlatformProvider = {
   kind: 'openai_compatible',
   base_url: 'https://api.example.com/v1',
   models: ['model-a', 'model-b'],
+  image_models: [],
+  video_models: [],
+  speech_models: [],
   default_model: 'model-a',
+  default_image_model: null,
+  default_video_model: null,
+  default_audio_model: null,
   prices: null,
   enabled: true,
   has_key: true,
@@ -40,40 +46,62 @@ const provider: PlatformProvider = {
   updated_at: '2026-01-01T10:00:00Z',
 }
 
-const discovered = {
+function model(
+  id: string,
+  category: string,
+  overrides: Partial<DiscoveredModel> = {},
+): DiscoveredModel {
+  return {
+    id,
+    category,
+    provider: null,
+    input_price: null,
+    output_price: null,
+    price_from: null,
+    price_to: null,
+    selectable: true,
+    ...overrides,
+  }
+}
+
+const textDiscovered = {
   models: ['m-a', 'm-b', 'm-c'],
   items: [
-    {
-      id: 'm-a',
-      category: 'chat',
-      provider: null,
-      input_price: 1,
-      output_price: 2,
-      price_unit: 'tokens' as const,
-      price_from: null,
-      price_to: null,
-    },
-    {
-      id: 'm-b',
-      category: 'text',
-      provider: 'x',
-      input_price: null,
-      output_price: null,
-      price_unit: null,
-      price_from: null,
-      price_to: null,
-    },
-    {
-      id: 'm-c',
-      category: 'text',
-      provider: null,
-      input_price: null,
-      output_price: null,
-      price_unit: null,
-      price_from: null,
-      price_to: null,
-    },
+    model('m-a', 'chat', { input_price: 1, output_price: 2, price_unit: 'tokens' }),
+    model('m-b', 'text', { provider: 'x' }),
+    model('m-c', 'text'),
   ],
+}
+
+/** Covers all four togglable categories so the dialog groups and routes each. */
+const richDiscovered = {
+  models: ['m-a', 'img-1', 'vid-1', 'aud-1'],
+  items: [
+    model('m-a', 'chat', { input_price: 1, output_price: 2, price_unit: 'tokens' }),
+    model('img-1', 'images', { price_unit: 'image', price_from: 5, price_to: 5 }),
+    model('vid-1', 'videos', { price_unit: 'request', price_from: 10, price_to: 10 }),
+    model('aud-1', 'audio', { price_unit: 'second', price_from: 0.5, price_to: 0.5 }),
+  ],
+}
+
+const editDiscovered = {
+  models: ['model-a', 'model-b'],
+  items: [model('model-a', 'chat'), model('model-b', 'text')],
+}
+
+async function openCreate(): Promise<void> {
+  render(<AdminPlatformKeysView />)
+  await screen.findByText('AITunnel main')
+  fireEvent.click(screen.getByRole('button', { name: 'Add platform key' }))
+}
+
+async function fillAndLoadModels(): Promise<void> {
+  fireEvent.change(screen.getByLabelText('Base URL'), {
+    target: { value: 'https://api.test/v1' },
+  })
+  fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-test-1234' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Load model list' }))
+  await waitFor(() => expect(discoverMock).toHaveBeenCalled())
 }
 
 beforeEach(async () => {
@@ -84,7 +112,7 @@ beforeEach(async () => {
   removeMock.mockReset()
   discoverMock.mockReset()
   listMock.mockResolvedValue({ items: [provider] })
-  discoverMock.mockResolvedValue(discovered)
+  discoverMock.mockResolvedValue(textDiscovered)
 })
 
 describe('AdminPlatformKeysView', () => {
@@ -99,48 +127,47 @@ describe('AdminPlatformKeysView', () => {
     expect(screen.getByText('enabled')).toBeTruthy()
   })
 
-  it('shows model checkboxes after loading the list', async () => {
-    render(<AdminPlatformKeysView />)
-    await screen.findByText('AITunnel main')
+  it('shows the ModelDiscovery picker: categories, filter, sort and prices', async () => {
+    discoverMock.mockResolvedValue(richDiscovered)
+    await openCreate()
+    await fillAndLoadModels()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add platform key' }))
-    fireEvent.change(screen.getByLabelText('Base URL'), {
-      target: { value: 'https://api.test/v1' },
-    })
-    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-test-1234' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Load models' }))
+    // Categories (used as group headers and filter buttons).
+    await screen.findByRole('checkbox', { name: /m-a/ })
+    expect(screen.getAllByText('Images').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Video').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Sound').length).toBeGreaterThan(0)
 
-    await waitFor(() => expect(discoverMock).toHaveBeenCalled())
+    // Filter and sort controls.
+    expect(screen.getByLabelText('Filter by name')).toBeTruthy()
+    expect(screen.getByLabelText('Sort')).toBeTruthy()
 
-    const m1 = await screen.findByLabelText('m-a')
-    expect(m1).toBeTruthy()
-    expect(screen.getByLabelText('m-b')).toBeTruthy()
-    expect(screen.getByLabelText('m-c')).toBeTruthy()
-    expect(discoverMock).toHaveBeenCalledWith({
-      base_url: 'https://api.test/v1',
-      api_key: 'sk-test-1234',
-    })
+    // Prices per category (token, image, request, second).
+    expect(screen.getAllByText('1 / 2 ₽ per 1M').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('5 ₽ per image').length).toBeGreaterThan(0)
   })
 
-  it('creates a key sending api_key, models and a default that is within the selection', async () => {
-    render(<AdminPlatformKeysView />)
-    await screen.findByText('AITunnel main')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Add platform key' }))
+  it('creates a key sending category models and per-category defaults', async () => {
+    discoverMock.mockResolvedValue(richDiscovered)
+    await openCreate()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Test key' } })
-    fireEvent.change(screen.getByLabelText('Base URL'), {
-      target: { value: 'https://api.test/v1' },
-    })
-    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-test-1234' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Load models' }))
+    await fillAndLoadModels()
+    await screen.findByRole('checkbox', { name: /m-a/ })
 
-    fireEvent.click(await screen.findByLabelText('m-a'))
-    fireEvent.click(screen.getByLabelText('m-b'))
+    fireEvent.click(screen.getByRole('checkbox', { name: /m-a/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /img-1/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /vid-1/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /aud-1/ }))
 
-    // Default select offers only the selected models.
+    // Text default offers only the selected text models.
     const defaultSelect = screen.getByLabelText('Default model') as HTMLSelectElement
-    expect([...defaultSelect.options].map((option) => option.value)).toEqual(['m-a', 'm-b'])
-    fireEvent.change(defaultSelect, { target: { value: 'm-b' } })
+    expect([...defaultSelect.options].map((option) => option.value)).toEqual(['m-a'])
+    fireEvent.change(defaultSelect, { target: { value: 'm-a' } })
+
+    // Per-category defaults come from their own selected lists.
+    fireEvent.change(screen.getByLabelText('Default image model'), { target: { value: 'img-1' } })
+    fireEvent.change(screen.getByLabelText('Default video model'), { target: { value: 'vid-1' } })
+    fireEvent.change(screen.getByLabelText('Default audio model'), { target: { value: 'aud-1' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Add key' }))
 
@@ -150,8 +177,14 @@ describe('AdminPlatformKeysView', () => {
           name: 'Test key',
           kind: 'openai_compatible',
           base_url: 'https://api.test/v1',
-          models: ['m-a', 'm-b'],
-          default_model: 'm-b',
+          models: ['m-a'],
+          image_models: ['img-1'],
+          video_models: ['vid-1'],
+          speech_models: ['aud-1'],
+          default_model: 'm-a',
+          default_image_model: 'img-1',
+          default_video_model: 'vid-1',
+          default_audio_model: 'aud-1',
           api_key: 'sk-test-1234',
           enabled: true,
         }),
@@ -159,19 +192,33 @@ describe('AdminPlatformKeysView', () => {
     )
   })
 
-  it('default model select lists only selected models', async () => {
-    render(<AdminPlatformKeysView />)
-    await screen.findByText('AITunnel main')
+  it('Select all / Clear all pick and clear across text + image + video + speech', async () => {
+    discoverMock.mockResolvedValue(richDiscovered)
+    await openCreate()
+    await fillAndLoadModels()
+    await screen.findByRole('checkbox', { name: /m-a/ })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add platform key' }))
-    fireEvent.change(screen.getByLabelText('Base URL'), {
-      target: { value: 'https://api.test/v1' },
-    })
-    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-test-1234' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Load models' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
 
-    fireEvent.click(await screen.findByLabelText('m-a'))
-    fireEvent.click(screen.getByLabelText('m-c'))
+    expect((screen.getByRole('checkbox', { name: /m-a/ }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('checkbox', { name: /img-1/ }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('checkbox', { name: /vid-1/ }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('checkbox', { name: /aud-1/ }) as HTMLInputElement).checked).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+
+    expect((screen.getByRole('checkbox', { name: /m-a/ }) as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByRole('checkbox', { name: /img-1/ }) as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByRole('checkbox', { name: /vid-1/ }) as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByRole('checkbox', { name: /aud-1/ }) as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('default model select lists only selected text models', async () => {
+    await openCreate()
+    await fillAndLoadModels()
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: /m-a/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /m-c/ }))
 
     const defaultSelect = screen.getByLabelText('Default model') as HTMLSelectElement
     expect([...defaultSelect.options].map((option) => option.value)).toEqual(['m-a', 'm-c'])
@@ -179,16 +226,29 @@ describe('AdminPlatformKeysView', () => {
     expect(defaultSelect.value).toBe('m-a')
   })
 
-  it('edit initialises checkboxes and default from the saved models and keeps the key', async () => {
+  it('edit initialises from the provider and loads models without re-typing the key (has_saved_key)', async () => {
+    discoverMock.mockResolvedValue(editDiscovered)
     updateMock.mockResolvedValue(provider)
     render(<AdminPlatformKeysView />)
     await screen.findByText('AITunnel main')
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit the platform key “AITunnel main”' }))
 
-    // Existing models shown as checked checkboxes, default within them.
-    expect((screen.getByLabelText('model-a') as HTMLInputElement).checked).toBe(true)
-    expect((screen.getByLabelText('model-b') as HTMLInputElement).checked).toBe(true)
+    // Base URL is prefilled and no API key is typed, yet models can be loaded
+    // because the key is already saved server-side.
+    fireEvent.click(screen.getByRole('button', { name: 'Load model list' }))
+    await waitFor(() =>
+      expect(discoverMock).toHaveBeenCalledWith({
+        base_url: 'https://api.example.com/v1',
+        api_key: undefined,
+        profile_id: undefined,
+      }),
+    )
+
+    const modelA = await screen.findByRole('checkbox', { name: /model-a/ })
+    expect((modelA as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('checkbox', { name: /model-b/ }) as HTMLInputElement).checked).toBe(true)
+
     const defaultSelect = screen.getByLabelText('Default model') as HTMLSelectElement
     expect([...defaultSelect.options].map((option) => option.value)).toEqual(['model-a', 'model-b'])
     expect(defaultSelect.value).toBe('model-a')
@@ -201,12 +261,56 @@ describe('AdminPlatformKeysView', () => {
         expect.objectContaining({
           name: 'AITunnel main',
           models: ['model-a', 'model-b'],
+          image_models: [],
+          video_models: [],
+          speech_models: [],
           default_model: 'model-a',
+          default_image_model: null,
+          default_video_model: null,
+          default_audio_model: null,
           enabled: true,
         }),
       ),
     )
     expect(updateMock.mock.calls[0][1].api_key).toBeUndefined()
+  })
+
+  it('does not show the generic validation error for valid input, and clears it on change', async () => {
+    await openCreate()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Test key' } })
+    await fillAndLoadModels()
+    await screen.findByRole('checkbox', { name: /m-a/ })
+    fireEvent.click(screen.getByRole('checkbox', { name: /m-a/ }))
+
+    // Fields are filled and a model is selected → save must NOT show the error.
+    fireEvent.click(screen.getByRole('button', { name: 'Add key' }))
+    await waitFor(() =>
+      expect(createMock).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Test key', models: ['m-a'] }),
+      ),
+    )
+    expect(
+      screen.queryByText('Fill in the name, set the API details and allow at least one model.'),
+    ).toBeNull()
+  })
+
+  it('shows the generic validation error on an invalid save and clears it on change', async () => {
+    await openCreate()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Test key' } })
+    await fillAndLoadModels()
+    await screen.findByRole('checkbox', { name: /m-a/ })
+
+    // No model selected → save is invalid and must surface the generic error.
+    fireEvent.click(screen.getByRole('button', { name: 'Add key' }))
+    expect(
+      screen.getByText('Fill in the name, set the API details and allow at least one model.'),
+    ).toBeTruthy()
+
+    // Selecting a model clears the generic error.
+    fireEvent.click(screen.getByRole('checkbox', { name: /m-a/ }))
+    expect(
+      screen.queryByText('Fill in the name, set the API details and allow at least one model.'),
+    ).toBeNull()
   })
 
   it('deletes a key after confirmation', async () => {

@@ -5,7 +5,6 @@ import { toUserMessage } from '../../api/errors'
 import type {
   InviteCreated,
   InviteRead,
-  InviteTier,
 } from '../../api/types'
 import { formatDateTime, formatNumber } from '../../lib/format'
 import { cn } from '../../lib/cn'
@@ -13,23 +12,14 @@ import { Button } from '../ui/Button'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { CopyButton } from '../ui/CopyButton'
 import { Modal } from '../ui/Modal'
-import { controlClassName, Input } from '../ui/Input'
+import { Input } from '../ui/Input'
 import { AlertIcon, KeyIcon, PlusIcon, RefreshIcon, TrashIcon } from '../ui/Icons'
-
-const TIER_CLASSES: Record<InviteTier, string> = {
-  byok: 'border-accent/30 bg-accent/10 text-accent-soft',
-  managed: 'border-mint/30 bg-mint/10 text-mint',
-}
 
 const STATUS_CLASSES: Record<string, string> = {
   active: 'border-mint/30 bg-mint/10 text-mint',
   used_up: 'border-warning/30 bg-warning/10 text-warning',
   expired: 'border-line bg-elevated/[0.06] text-content-muted',
   revoked: 'border-red-500/30 bg-red-500/10 text-red-200',
-}
-
-function tierLabelKey(tier: InviteTier): string {
-  return tier === 'byok' ? 'admin.invites.tier.byok' : 'admin.invites.tier.managed'
 }
 
 function statusLabelKey(status: string): string {
@@ -52,7 +42,7 @@ function Stat({ label, value }: StatProps): JSX.Element {
 
 /**
  * Admin tab «Инвайты» (Step 2.10.1): list, create (with one-time code/link
- * reveal) and revoke of invite keys for closed registration.
+ * reveal), copy, revoke and delete of invite keys for closed registration.
  */
 export function AdminInvitesView(): JSX.Element {
   const { t } = useTranslation()
@@ -63,6 +53,8 @@ export function AdminInvitesView(): JSX.Element {
   const [created, setCreated] = useState<InviteCreated | null>(null)
   const [revokeTarget, setRevokeTarget] = useState<InviteRead | null>(null)
   const [revokeLoading, setRevokeLoading] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<InviteRead | null>(null)
+  const [deleteLoading, setDeleteLoading] = useState(false)
 
   function load(quiet = false): void {
     if (!quiet) {
@@ -104,6 +96,22 @@ export function AdminInvitesView(): JSX.Element {
     } catch (reason: unknown) {
       setError(toUserMessage(reason))
       setRevokeLoading(false)
+    }
+  }
+
+  async function handleDelete(): Promise<void> {
+    if (!deleteTarget) {
+      return
+    }
+    setDeleteLoading(true)
+    try {
+      await adminApi.invites.remove(deleteTarget.id)
+      const id = deleteTarget.id
+      setDeleteTarget(null)
+      setItems((current) => (current ? current.filter((item) => item.id !== id) : current))
+    } catch (reason: unknown) {
+      setError(toUserMessage(reason))
+      setDeleteLoading(false)
     }
   }
 
@@ -151,29 +159,51 @@ export function AdminInvitesView(): JSX.Element {
                 key={invite.id}
                 className="rounded-2xl border border-line bg-elevated/[0.05] p-4"
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="font-mono text-sm font-semibold text-content">{invite.code_hint}</span>
-                    <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', TIER_CLASSES[invite.tier])}>
-                      {t(tierLabelKey(invite.tier))}
-                    </span>
                     <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', STATUS_CLASSES[invite.status] ?? STATUS_CLASSES.expired)}>
                       {t(statusLabelKey(invite.status))}
                     </span>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setRevokeTarget(invite)}
-                    aria-label={t('admin.invites.revokeAria')}
-                    disabled={invite.status === 'revoked'}
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </Button>
+                  {invite.code ? (
+                    <div className="flex items-center gap-1.5">
+                      <CopyButton text={invite.code} label={t('admin.invites.copyCode')} />
+                      {invite.link ? (
+                        <CopyButton text={invite.link} label={t('admin.invites.copyLink')} />
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
 
                 {invite.note ? (
                   <p className="mt-2 text-sm text-content-muted">{invite.note}</p>
+                ) : null}
+
+                {!invite.code ? (
+                  <p className="mt-3 rounded-xl border border-line bg-elevated/[0.06] px-3 py-2 text-sm text-content-muted">
+                    {t('admin.invites.codeHiddenNote')}:{' '}
+                    <code className="font-mono text-content">{invite.code_hint}</code>
+                  </p>
+                ) : null}
+
+                {invite.code ? (
+                  <div className="mt-3 rounded-xl border border-line bg-elevated/[0.06] px-3 py-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <code className="min-w-0 flex-1 truncate font-mono text-sm text-content">
+                        {invite.code}
+                      </code>
+                      <CopyButton text={invite.code} label={t('admin.invites.copyCode')} showLabel />
+                    </div>
+                    {invite.link ? (
+                      <div className="mt-1.5 flex min-w-0 items-center gap-2 border-t border-line pt-1.5">
+                        <code className="min-w-0 flex-1 truncate font-mono text-xs text-content-muted">
+                          {invite.link}
+                        </code>
+                        <CopyButton text={invite.link} label={t('admin.invites.copyLink')} showLabel />
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
 
                 <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
@@ -189,6 +219,28 @@ export function AdminInvitesView(): JSX.Element {
                     label={t('admin.invites.colCreated')}
                     value={formatDateTime(invite.created_at)}
                   />
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+                  <Button
+                    variant="subtle"
+                    size="sm"
+                    onClick={() => setRevokeTarget(invite)}
+                    disabled={invite.status === 'revoked'}
+                    aria-label={t('admin.invites.revokeAria')}
+                  >
+                    {t('admin.invites.revokeLabel')}
+                  </Button>
+                  <Button
+                    variant="subtle"
+                    size="sm"
+                    onClick={() => setDeleteTarget(invite)}
+                    className="hover:bg-red-500/15 hover:text-red-200"
+                    aria-label={t('admin.invites.deleteAria')}
+                  >
+                    <TrashIcon className="h-4 w-4" />
+                    {t('admin.invites.deleteLabel')}
+                  </Button>
                 </div>
               </li>
             ))}
@@ -217,6 +269,17 @@ export function AdminInvitesView(): JSX.Element {
         onConfirm={() => void handleRevoke()}
         onClose={() => setRevokeTarget(null)}
       />
+
+      <ConfirmDialog
+        open={deleteTarget != null}
+        title={t('admin.invites.deleteTitle')}
+        description={t('admin.invites.deleteDescription', { code: deleteTarget ? deleteTarget.code_hint : '' })}
+        confirmLabel={t('admin.invites.deleteConfirm')}
+        danger
+        loading={deleteLoading}
+        onConfirm={() => void handleDelete()}
+        onClose={() => setDeleteTarget(null)}
+      />
     </div>
   )
 }
@@ -229,11 +292,8 @@ interface CreateInviteModalProps {
 
 function CreateInviteModal({ open, onClose, onCreated }: CreateInviteModalProps): JSX.Element {
   const { t } = useTranslation()
-  const [tier, setTier] = useState<InviteTier>('byok')
   const [maxUses, setMaxUses] = useState('0')
   const [expires, setExpires] = useState('')
-  const [tokenLimit, setTokenLimit] = useState('')
-  const [costLimit, setCostLimit] = useState('')
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -249,17 +309,12 @@ function CreateInviteModal({ open, onClose, onCreated }: CreateInviteModalProps)
     setLoading(true)
     try {
       const result = await adminApi.invites.create({
-        tier,
         max_uses: maxUsesValue,
         expires_at: expires ? new Date(expires).toISOString() : null,
-        default_token_limit: tokenLimit.trim() ? Number(tokenLimit.trim()) : null,
-        default_cost_limit: costLimit.trim() ? Number(costLimit.trim()) : null,
         note: note.trim() || null,
       })
       setMaxUses('0')
       setExpires('')
-      setTokenLimit('')
-      setCostLimit('')
       setNote('')
       onCreated(result)
     } catch (caught) {
@@ -296,22 +351,6 @@ function CreateInviteModal({ open, onClose, onCreated }: CreateInviteModalProps)
           </div>
         ) : null}
 
-        <div className="space-y-1.5">
-          <label htmlFor="invite-tier" className="block text-sm font-medium text-content">
-            {t('admin.invites.form.tierLabel')}
-          </label>
-          <select
-            id="invite-tier"
-            className={controlClassName}
-            value={tier}
-            onChange={(event) => setTier(event.target.value as InviteTier)}
-          >
-            <option value="byok">{t('admin.invites.tier.byok')}</option>
-            <option value="managed">{t('admin.invites.tier.managed')}</option>
-          </select>
-          <p className="text-xs text-content-muted">{t('admin.invites.form.tierHint')}</p>
-        </div>
-
         <Input
           label={t('admin.invites.form.maxUsesLabel')}
           type="number"
@@ -329,27 +368,6 @@ function CreateInviteModal({ open, onClose, onCreated }: CreateInviteModalProps)
           onChange={(event) => setExpires(event.target.value)}
           hint={t('admin.invites.form.expiresHint')}
         />
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input
-            label={t('admin.invites.form.tokenLimitLabel')}
-            type="number"
-            min={0}
-            inputMode="numeric"
-            value={tokenLimit}
-            onChange={(event) => setTokenLimit(event.target.value)}
-            hint={t('admin.invites.form.optionalHint')}
-          />
-          <Input
-            label={t('admin.invites.form.costLimitLabel')}
-            type="number"
-            min={0}
-            inputMode="numeric"
-            value={costLimit}
-            onChange={(event) => setCostLimit(event.target.value)}
-            hint={t('admin.invites.form.optionalHint')}
-          />
-        </div>
 
         <Input
           label={t('admin.invites.form.noteLabel')}

@@ -376,20 +376,30 @@ async def generate_image_for_conversation(
     profile = (
         await resolve_conversation_profile(session, conversation) if session is not None else None
     )
+    # Resolve the channel owner once: the account-level default image model
+    # applies whether or not the user has an own profile. The platform provider
+    # (managed/trial, no own profile) is only resolved in that profile-less case.
+    owner = None
+    if session is not None:
+        user_id = getattr(conversation, "user_id", None)
+        owner = await session.get(User, user_id) if user_id is not None else None
+    platform_provider = None
+    if profile is None and owner is not None:
+        platform_provider = await resolve_platform_provider_for_user(session, owner)
 
     # Model resolution priority:
     #   explicit `model` arg -> conversation.image_model
     #   -> resolved provider profile's default_image_model
-    #   -> account (user) default_image_model -> settings.default_image_model.
+    #   -> account (user) default_image_model
+    #   -> platform provider's default_image_model (managed/trial, no profile)
+    #   -> settings.default_image_model.
     target_model = model or conversation.image_model
     if not target_model and profile is not None:
         target_model = getattr(profile, "default_image_model", None)
-    if not target_model and session is not None:
-        user_id = getattr(conversation, "user_id", None)
-        if user_id is not None:
-            owner = await session.get(User, user_id)
-            if owner is not None:
-                target_model = getattr(owner, "default_image_model", None)
+    if not target_model and owner is not None:
+        target_model = getattr(owner, "default_image_model", None)
+    if not target_model and platform_provider is not None:
+        target_model = platform_provider.default_image_model
     target_model = target_model or settings.default_image_model
     if not target_model:
         raise ImageGenerationError(
@@ -397,26 +407,20 @@ async def generate_image_for_conversation(
             "default_image_model профиля/аккаунта или SYNCHRO_DEFAULT_IMAGE_MODEL"
         )
     base_url, api_key = image_profile_base(settings, profile)
-    # A managed/trial user without an own profile runs image generation on the
-    # assigned platform provider (Step 2.10.2): use its base URL and key rather
-    # than the global provider.
+    # Use the assigned platform provider's base URL and key rather than the
+    # global provider for a managed/trial user without an own profile.
     platform_used = False
-    if profile is None and session is not None:
-        user_id = getattr(conversation, "user_id", None)
-        owner = await session.get(User, user_id) if user_id is not None else None
-        if owner is not None:
-            platform_provider = await resolve_platform_provider_for_user(session, owner)
-            if platform_provider is not None:
-                platform_config = provider_config_from_platform(settings, platform_provider)
-                if platform_config.base_url:
-                    base_url = platform_config.base_url
-                    api_key = platform_config.api_key or ""
-                    platform_used = True
-        # A non-owner with neither an own profile nor a platform provider must
-        # not silently fall back to the global `.env` provider (only the owner
-        # may). Surface a clear error instead of using the shared global key.
-        if owner is not None and not owner.is_owner and not platform_used:
-            raise ImageGenerationError(NO_PROVIDER_CONFIGURED_MESSAGE)
+    if platform_provider is not None:
+        platform_config = provider_config_from_platform(settings, platform_provider)
+        if platform_config.base_url:
+            base_url = platform_config.base_url
+            api_key = platform_config.api_key or ""
+            platform_used = True
+    # A non-owner with neither an own profile nor a platform provider must not
+    # silently fall back to the global `.env` provider (only the owner may).
+    # Surface a clear error instead of using the shared global key.
+    if profile is None and owner is not None and not owner.is_owner and not platform_used:
+        raise ImageGenerationError(NO_PROVIDER_CONFIGURED_MESSAGE)
     if not base_url:
         raise ImageGenerationError("генерация изображений не настроена: нет base URL провайдера")
     client = ImageClient(

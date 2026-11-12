@@ -1176,6 +1176,43 @@ def test_0044_invites_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
         get_settings.cache_clear()
 
 
+def test_0050_invite_code_encrypted_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "invite_code_encrypted.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0049_provider_billing")
+
+        # Revision id must stay within Postgres' identifier limit; the project
+        # convention caps revisions at 32 chars. The single head is now
+        # ``0050_invite_code_encrypted``.
+        from alembic.script import ScriptDirectory
+
+        script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
+        heads = script.get_heads()
+        assert len(heads) == 1
+        assert len(heads[0]) <= 32
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(invites)")}
+
+        assert "code_encrypted" in columns
+
+        command.downgrade(config, "0049_provider_billing")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(invites)")}
+
+        assert "code_encrypted" not in columns
+    finally:
+        get_settings.cache_clear()
+
+
 def test_0041_profile_category_defaults_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
     database_path = tmp_path / "profile_category_defaults.db"
     monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
@@ -1426,5 +1463,97 @@ def test_0047_user_preset_access_upgrade_and_downgrade(tmp_path, monkeypatch) ->
             }
 
         assert "user_preset_access" not in tables
+    finally:
+        get_settings.cache_clear()
+
+
+def test_0048_platform_provider_categories_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "platform_provider_categories.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0047_user_preset_access")
+
+        with sqlite3.connect(database_path) as connection:
+            connection.execute(
+                "INSERT INTO platform_providers "
+                "(id, name, kind, base_url, api_key_encrypted, api_key_hint, models, "
+                "default_model, prices, enabled, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                (
+                    "0" * 32,
+                    "Platform",
+                    "openai_compatible",
+                    "https://api.aitunnel.ru/v1",
+                    None,
+                    None,
+                    '["gpt-4o"]',
+                    "gpt-4o",
+                    '{"gpt-4o": [10, 20]}',
+                    1,
+                ),
+            )
+            connection.commit()
+
+        # Revision id must stay within Postgres' identifier limit; the project
+        # convention caps revisions at 32 chars. The single head is
+        # ``0049_provider_billing``, which the parallel billing task chains
+        # after this migration (0048). Upgrading to ``head`` therefore runs
+        # this migration too, exercising the columns below.
+        from alembic.script import ScriptDirectory
+
+        script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
+        heads = script.get_heads()
+        assert len(heads) == 1
+        assert len(heads[0]) <= 32
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(platform_providers)")
+            }
+            row = connection.execute(
+                "SELECT image_models, video_models, speech_models, "
+                "default_image_model, default_video_model, default_audio_model "
+                "FROM platform_providers"
+            ).fetchone()
+
+        assert {
+            "image_models",
+            "video_models",
+            "speech_models",
+            "default_image_model",
+            "default_video_model",
+            "default_audio_model",
+        } <= columns
+        # Pre-migration rows read back as empty lists / NULL defaults.
+        assert row == ("[]", "[]", "[]", None, None, None)
+
+        command.downgrade(config, "0047_user_preset_access")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(platform_providers)")
+            }
+
+        assert not (
+            {
+                "image_models",
+                "video_models",
+                "speech_models",
+                "default_image_model",
+                "default_video_model",
+                "default_audio_model",
+            }
+            & columns
+        )
+        # The provider row itself survives the downgrade.
+        with sqlite3.connect(database_path) as connection:
+            count = connection.execute("SELECT COUNT(*) FROM platform_providers").fetchone()[0]
+        assert count == 1
     finally:
         get_settings.cache_clear()

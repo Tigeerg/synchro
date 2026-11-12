@@ -35,6 +35,12 @@ interface ModelDiscoveryProps {
   baseUrl: string
   apiKey: string
   profile: ProviderProfile | null
+  /**
+   * When the caller already saved a key server-side (e.g. the platform key
+   * editor), loading models is allowed without re-typing it. Used in addition
+   * to `profile?.has_key`.
+   */
+  hasSavedKey?: boolean
   selectedModels: string[]
   onChange: (models: string[], meta: ModelSelectionMeta) => void
   /** Category-specific selections (Step 2.6.12), routed by discovery category. */
@@ -79,6 +85,7 @@ export function ModelDiscovery({
   baseUrl,
   apiKey,
   profile,
+  hasSavedKey,
   selectedModels,
   onChange,
   selectedImageModels = [],
@@ -102,7 +109,7 @@ export function ModelDiscovery({
   const canLoad =
     kind === 'openai_compatible' &&
     Boolean(trimmedBase) &&
-    (Boolean(apiKey.trim()) || Boolean(profile?.has_key))
+    (Boolean(apiKey.trim()) || Boolean(profile?.has_key) || Boolean(hasSavedKey))
 
   useEffect(() => {
     setItems([])

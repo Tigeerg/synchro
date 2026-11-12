@@ -23,7 +23,13 @@ class PlatformProviderRead(BaseModel):
     has_key: bool
     api_key_hint: str | None
     models: list[str]
+    image_models: list[str] = Field(default_factory=list)
+    video_models: list[str] = Field(default_factory=list)
+    speech_models: list[str] = Field(default_factory=list)
     default_model: str
+    default_image_model: str | None = None
+    default_video_model: str | None = None
+    default_audio_model: str | None = None
     prices: dict[str, list[float]]
     enabled: bool
     created_at: datetime
@@ -36,7 +42,13 @@ class PlatformProviderCreate(BaseModel):
     base_url: str | None = Field(default=None, max_length=500)
     api_key: str = Field(min_length=1, max_length=4096)
     models: list[str] = Field(default_factory=list)
+    image_models: list[str] = Field(default_factory=list)
+    video_models: list[str] = Field(default_factory=list)
+    speech_models: list[str] = Field(default_factory=list)
     default_model: str = Field(default="", max_length=120)
+    default_image_model: str | None = Field(default=None, max_length=120)
+    default_video_model: str | None = Field(default=None, max_length=120)
+    default_audio_model: str | None = Field(default=None, max_length=120)
     prices: dict[str, list[float]] = Field(default_factory=dict)
     enabled: bool = True
 
@@ -64,7 +76,13 @@ class PlatformProviderUpdate(BaseModel):
     # Empty/omitted api_key keeps the previously stored (still-encrypted) key.
     api_key: str | None = Field(default=None, max_length=4096)
     models: list[str] | None = None
+    image_models: list[str] | None = None
+    video_models: list[str] | None = None
+    speech_models: list[str] | None = None
     default_model: str | None = Field(default=None, max_length=120)
+    default_image_model: str | None = Field(default=None, max_length=120)
+    default_video_model: str | None = Field(default=None, max_length=120)
+    default_audio_model: str | None = Field(default=None, max_length=120)
     prices: dict[str, list[float]] | None = None
     enabled: bool | None = None
 

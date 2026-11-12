@@ -5,9 +5,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
+from pydantic import SecretStr
 from sqlalchemy import select, text
 
 from app.core.config import Settings
+from app.core.secrets import decrypt_secret
 from app.main import create_app
 from app.models.invite import Invite
 from app.models.user import User
@@ -26,6 +28,7 @@ def _app(tmp_path, *, invite_only: bool = True, **extra) -> object:
         environment="test",
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'invites.db'}",
         jwt_secret=TEST_SECRET,
+        secrets_key=SecretStr(TEST_SECRET),
         allow_registration=True,
         invite_only=invite_only,
         ai_provider="mock",
@@ -207,23 +210,21 @@ async def test_invite_off_mode_ignores_code_and_missing(tmp_path) -> None:
 # --- admin invite management ------------------------------------------------
 
 
-async def test_admin_create_returns_code_once_and_stores_only_hash(
+async def test_admin_create_is_byok_and_stores_encrypted_code(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
     response = await _create_invite(
         client,
         owner["headers"],
-        tier="managed",
         max_uses=3,
-        default_token_limit=1000,
-        default_cost_limit=5.0,
         note="beta tester",
     )
     assert response.status_code == 201, response.text
     body = response.json()
     assert "code" in body
     code = body["code"]
-    assert body["tier"] == "managed"
+    # No tier chosen at creation anymore: every invite is byok.
+    assert body["tier"] == "byok"
     assert body["max_uses"] == 3
     assert body["used_count"] == 0
     assert body["status"] == "active"
@@ -234,26 +235,36 @@ async def test_admin_create_returns_code_once_and_stores_only_hash(
     async with app.state.db.session_factory() as session:
         invite = await session.get(Invite, uuid.UUID(body["id"]))
         assert invite is not None
+        # The hash is still what matches at redemption...
         assert invite.code_hash == hash_code(code)
-        assert code not in invite.code_hash
+        # ...and the plaintext is recoverable from the encrypted copy.
+        assert invite.code_encrypted is not None
+        assert decrypt_secret(invite.code_encrypted, TEST_SECRET) == code
+        assert invite.tier == "byok"
+        assert invite.default_token_limit is None
+        assert invite.default_cost_limit is None
         assert invite.used_count == 0
 
 
-async def test_admin_list_returns_hint_not_code(client: httpx.AsyncClient, owner: dict) -> None:
-    created = await _create_invite(client, owner["headers"], tier="byok", max_uses=2)
+async def test_admin_list_returns_decrypted_code_and_link(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    created = await _create_invite(client, owner["headers"], max_uses=2)
     code = created.json()["code"]
 
     listing = await client.get("/api/v1/admin/invites", headers=owner["headers"])
     assert listing.status_code == 200
     items = listing.json()["items"]
     assert any(item["id"] == created.json()["id"] for item in items)
-    assert all("code" not in item for item in items)
     match = next(item for item in items if item["id"] == created.json()["id"])
+    # The plaintext code is recoverable (owner-only list) for later copying.
+    assert match["code"] == code
+    assert match["link"] == f"/register?invite={code}"
     assert match["code_hint"] == code[-4:]
 
 
 async def test_admin_revoke(client: httpx.AsyncClient, owner: dict, app) -> None:
-    created = await _create_invite(client, owner["headers"], tier="byok", max_uses=5)
+    created = await _create_invite(client, owner["headers"], max_uses=5)
     invite_id = created.json()["id"]
     code = created.json()["code"]
 
@@ -288,17 +299,48 @@ async def test_admin_invites_require_owner(client: httpx.AsyncClient, owner: dic
 
     listing = await client.get("/api/v1/admin/invites", headers=headers)
     assert listing.status_code == 403
-    create = await _create_invite(client, headers, tier="byok")
+    create = await _create_invite(client, headers, max_uses=1)
     assert create.status_code == 403
     revoke = await client.post(
         "/api/v1/admin/invites/00000000-0000-0000-0000-000000000000/revoke",
         headers=headers,
     )
     assert revoke.status_code == 403
+    delete = await client.delete(
+        "/api/v1/admin/invites/00000000-0000-0000-0000-000000000000",
+        headers=headers,
+    )
+    assert delete.status_code == 403
+
+
+async def test_admin_delete_removes_invite(client: httpx.AsyncClient, owner: dict, app) -> None:
+    created = await _create_invite(client, owner["headers"], max_uses=5)
+    invite_id = created.json()["id"]
+    code = created.json()["code"]
+
+    deleted = await client.delete(f"/api/v1/admin/invites/{invite_id}", headers=owner["headers"])
+    assert deleted.status_code == 204
+
+    # The row is gone and the code can no longer be redeemed.
+    async with app.state.db.session_factory() as session:
+        assert await session.get(Invite, uuid.UUID(invite_id)) is None
+        assert await validate_and_consume(session, code) is None
+
+    # Removing again is a 404.
+    again = await client.delete(f"/api/v1/admin/invites/{invite_id}", headers=owner["headers"])
+    assert again.status_code == 404
+
+
+async def test_admin_delete_unknown_returns_404(client: httpx.AsyncClient, owner: dict) -> None:
+    response = await client.delete(
+        "/api/v1/admin/invites/00000000-0000-0000-0000-000000000000",
+        headers=owner["headers"],
+    )
+    assert response.status_code == 404
 
 
 async def test_max_uses_zero_is_unlimited(client: httpx.AsyncClient, owner: dict) -> None:
-    created = await _create_invite(client, owner["headers"], tier="byok", max_uses=0)
+    created = await _create_invite(client, owner["headers"], max_uses=0)
     code = created.json()["code"]
 
     for i in range(3):

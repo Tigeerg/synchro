@@ -17,6 +17,7 @@ from app.models.invite import Invite
 from app.models.oauth_account import UserOAuthAccount
 from app.models.platform_provider import PlatformProvider
 from app.models.project import Project
+from app.models.provider_billing import ProviderBilling
 from app.models.provider_profile import ProviderProfile
 from app.models.stt_task import SttTask
 from app.models.tool_run import ToolRun
@@ -42,6 +43,7 @@ __all__ = [
     "MessageRole",
     "PlatformProvider",
     "Project",
+    "ProviderBilling",
     "ProviderProfile",
     "RefreshSession",
     "SttTask",

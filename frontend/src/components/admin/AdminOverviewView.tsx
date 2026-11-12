@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { adminApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import type { AnalyticsResponse, DiagnosticsSnapshot } from '../../api/types'
+import { AdminProviderBillingCard } from './AdminProviderBillingCard'
 import { Button } from '../ui/Button'
 import { ActivityIcon, ChartIcon, RefreshIcon, UserIcon } from '../ui/Icons'
 import {
@@ -216,6 +217,8 @@ export function AdminOverviewView(): JSX.Element {
                 <p className="mt-3 text-sm text-content-muted">{t('admin.panel.overview.containersEmpty')}</p>
               )}
             </section>
+
+            <AdminProviderBillingCard />
 
             <div className="grid gap-3 sm:grid-cols-2">
               <section aria-labelledby="overview-top-models" className="rounded-2xl border border-line bg-elevated/[0.05]">

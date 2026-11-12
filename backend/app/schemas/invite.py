@@ -15,15 +15,17 @@ class ORMModel(BaseModel):
 
 
 class InviteCreate(BaseModel):
-    """Owner-side payload for creating a new invite key."""
+    """Owner-side payload for creating a new invite key.
 
-    tier: Tier = "byok"
+    The account tier is no longer chosen here: every invite is ``byok`` with no
+    default quota (the tier is set in the user's settings; public registration
+    will bind tariffs automatically later).
+    """
+
     # Number of times the code may be redeemed. 0 = unlimited (until expiry).
     max_uses: int = Field(default=1, ge=0)
     # No expiry when None.
     expires_at: datetime | None = None
-    default_token_limit: int | None = Field(default=None, ge=0)
-    default_cost_limit: float | None = Field(default=None, ge=0)
     note: str | None = Field(default=None, max_length=255)
 
     @field_validator("note")
@@ -36,11 +38,19 @@ class InviteCreate(BaseModel):
 
 
 class InviteRead(ORMModel):
-    """A stored invite without the plaintext code (only the hint)."""
+    """A stored invite with metadata; ``code``/``link`` are owner-only.
+
+    ``code`` is the decrypted plaintext (Fernet-recovered for later copying) and
+    ``link`` is the registration link built from it; both are ``None`` when the
+    encrypted copy is unavailable. The account ``tier`` is informational and is
+    always ``byok`` for invites.
+    """
 
     id: uuid.UUID
     code_hint: str
     tier: Tier
+    code: str | None = None
+    link: str | None = None
     max_uses: int
     used_count: int
     revoked: bool
@@ -54,14 +64,6 @@ class InviteRead(ORMModel):
     def coerce_tier(cls, value: object) -> Tier:
         # The DB stores a plain string; keep the literal type on the boundary.
         return "byok" if value == "byok" else "managed"
-
-
-class InviteCreated(InviteRead):
-    """The create response: adds the plaintext ``code`` (returned once) and the
-    ``link`` a registrant can open. Never persisted and never returned by LIST."""
-
-    code: str
-    link: str
 
 
 class InviteList(BaseModel):

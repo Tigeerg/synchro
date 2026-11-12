@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings, get_owner_user, get_session
@@ -16,7 +16,7 @@ from app.schemas.diagnostics import (
     DiagnosticsLogs,
     DiagnosticsSnapshot,
 )
-from app.schemas.invite import InviteCreate, InviteCreated, InviteList, InviteRead
+from app.schemas.invite import InviteCreate, InviteList, InviteRead
 from app.schemas.platform_providers import (
     PlatformProviderCreate,
     PlatformProviderList,
@@ -24,6 +24,11 @@ from app.schemas.platform_providers import (
     PlatformProviderUpdate,
 )
 from app.schemas.preset_access import PresetAccessRead, PresetAccessUpdate
+from app.schemas.provider_billing import (
+    ProviderBillingList,
+    ProviderBillingRefreshRequest,
+    ProviderBillingSnapshotRead,
+)
 from app.schemas.quota import QuotaList, QuotaRead, QuotaUpdate
 from app.services.admin_users import list_admin_users, update_admin_user_access
 from app.services.analytics import get_analytics
@@ -32,6 +37,8 @@ from app.services.diagnostics import build_bundle, build_history, build_snapshot
 from app.services.errors import NotFoundError
 from app.services.invites import (
     create_invite,
+    decrypt_invite_code,
+    delete_invite,
     invite_status,
     list_invites,
     revoke_invite,
@@ -42,35 +49,53 @@ from app.services.platform_providers import (
     list_platform_providers,
     update_platform_provider,
 )
+from app.services.provider_billing import (
+    list_billing_snapshots,
+    refresh_billing_snapshot,
+)
 from app.services.quotas import list_quotas, update_quota
 from app.services.user_preset_access import list_preset_access, replace_preset_access
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
-def _invite_to_read(invite) -> InviteRead:
-    """Serialize an invite row with its computed status (never the code)."""
-    return InviteRead.model_validate({**invite.__dict__, "status": invite_status(invite)})
+def _invite_to_read(invite, settings: Settings) -> InviteRead:
+    """Serialize an invite row with its status and (owner-only) recoverable code.
+
+    ``code``/``link`` are filled from the Fernet-encrypted copy when available,
+    else ``None``. All invite routes sit behind ``get_owner_user``, so exposing
+    the plaintext here is safe.
+    """
+    code = decrypt_invite_code(invite, settings)
+    return InviteRead.model_validate(
+        {
+            **invite.__dict__,
+            "status": invite_status(invite),
+            "code": code,
+            "link": f"/register?invite={code}" if code else None,
+        }
+    )
 
 
 @router.get("/invites", response_model=InviteList)
 async def get_admin_invites(
     _: User = Depends(get_owner_user),
     session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
 ) -> InviteList:
     invites = await list_invites(session)
-    return InviteList(items=[_invite_to_read(i) for i in invites])
+    return InviteList(items=[_invite_to_read(i, settings) for i in invites])
 
 
-@router.post("/invites", response_model=InviteCreated, status_code=201)
+@router.post("/invites", response_model=InviteRead, status_code=201)
 async def post_admin_invites(
     payload: InviteCreate,
     user: User = Depends(get_owner_user),
     session: AsyncSession = Depends(get_session),
-) -> InviteCreated:
-    invite, code = await create_invite(session, user, payload)
-    read = _invite_to_read(invite)
-    return InviteCreated(**read.model_dump(), code=code, link=f"/register?invite={code}")
+    settings: Settings = Depends(get_app_settings),
+) -> InviteRead:
+    invite, _ = await create_invite(session, user, payload, settings)
+    return _invite_to_read(invite, settings)
 
 
 @router.post("/invites/{invite_id}/revoke", response_model=InviteRead)
@@ -78,9 +103,20 @@ async def post_admin_invites_revoke(
     invite_id: uuid.UUID,
     user: User = Depends(get_owner_user),
     session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
 ) -> InviteRead:
     invite = await revoke_invite(session, invite_id)
-    return _invite_to_read(invite)
+    return _invite_to_read(invite, settings)
+
+
+@router.delete("/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_admin_invite(
+    invite_id: uuid.UUID,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    await delete_invite(session, invite_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/quotas", response_model=QuotaList)
@@ -166,6 +202,33 @@ async def get_admin_analytics(
     session: AsyncSession = Depends(get_session),
 ) -> AnalyticsResponse:
     return await get_analytics(session, days, hours)
+
+
+@router.get("/provider-billing", response_model=ProviderBillingList)
+async def get_admin_provider_billing(
+    limit: int = Query(20, ge=1, le=100),
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> ProviderBillingList:
+    rows = await list_billing_snapshots(session, user.id, limit=limit)
+    return ProviderBillingList(items=[ProviderBillingSnapshotRead.model_validate(r) for r in rows])
+
+
+@router.post(
+    "/provider-billing/refresh",
+    response_model=ProviderBillingSnapshotRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def post_admin_provider_billing_refresh(
+    payload: ProviderBillingRefreshRequest,
+    request: Request,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> ProviderBillingSnapshotRead:
+    transport = getattr(request.app.state, "provider_billing_transport", None)
+    snapshot = await refresh_billing_snapshot(session, settings, user, payload, transport=transport)
+    return ProviderBillingSnapshotRead.model_validate(snapshot)
 
 
 @router.get("/diagnostics", response_model=DiagnosticsSnapshot)

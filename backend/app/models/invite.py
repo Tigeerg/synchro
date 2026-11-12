@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -13,16 +13,23 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """A closed-beta invitation key created by the owner (Step 2.10.1).
 
-    Only the SHA-256 ``code_hash`` and the last four characters (``code_hint``)
-    are stored; the plaintext code is shown to the owner exactly once when the
-    invite is created. The invite is multi-use until ``expires_at`` (None means
-    no expiry) or until ``max_uses`` is reached (``0`` means unlimited).
+    The SHA-256 ``code_hash`` is what actually gets matched at redemption, and
+    the last four characters (``code_hint``) let the owner tell invites apart.
+    The plaintext code is additionally stored Fernet-encrypted in
+    ``code_encrypted`` (when a master key is configured) so it can be recovered
+    and copied again later; if no master key is available the field is left
+    ``None`` and the code is only shown once. The invite is multi-use until
+    ``expires_at`` (None means no expiry) or until ``max_uses`` is reached
+    (``0`` means unlimited).
     """
 
     __tablename__ = "invites"
 
     code_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     code_hint: Mapped[str] = mapped_column(String(8), nullable=False)
+    # Fernet(SHA-256(master_key))-encrypted plaintext code, recoverable for
+    # later copying. None when no master key is configured at creation time.
+    code_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )

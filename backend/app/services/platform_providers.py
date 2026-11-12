@@ -36,7 +36,13 @@ def platform_provider_to_read(provider: PlatformProvider) -> PlatformProviderRea
         has_key=bool(provider.api_key_encrypted),
         api_key_hint=provider.api_key_hint,
         models=list(provider.models),
+        image_models=list(provider.image_models or []),
+        video_models=list(provider.video_models or []),
+        speech_models=list(provider.speech_models or []),
         default_model=provider.default_model or "",
+        default_image_model=provider.default_image_model,
+        default_video_model=provider.default_video_model,
+        default_audio_model=provider.default_audio_model,
         prices={
             model: [float(pair[0]), float(pair[1])]
             for model, pair in (provider.prices or {}).items()
@@ -63,6 +69,38 @@ def _clean_default_model(default_model: str, models: list[str]) -> str:
     if models and value not in models:
         raise ValidationError(f"default_model must be one of the configured models: {value}")
     return value
+
+
+def _clean_category_models(raw: list[str] | None) -> list[str]:
+    """Dedup and trim a per-category model id list (mirrors provider profiles).
+
+    An empty list is valid: the category selection is optional and falls back
+    to the catalog when unset.
+    """
+    cleaned: list[str] = []
+    for value in raw or []:
+        item = str(value).strip()
+        if item and item not in cleaned:
+            cleaned.append(item)
+    return cleaned
+
+
+def _clean_category_default(value: str | None, pool: list[str], category: str) -> str | None:
+    """Trim and validate an optional per-category default model id.
+
+    Mirrors the provider-profile rule: ``None`` clears the default and any
+    non-null value must belong to the provider's pool for that category.
+    """
+    if value is None:
+        return None
+    item = str(value).strip()
+    if not item:
+        raise ValidationError(f"default_{category}_model cannot be empty")
+    if item not in pool:
+        raise ValidationError(
+            f"default_{category}_model must be one of the configured {category} models: {item}"
+        )
+    return item
 
 
 def _clean_prices(prices: dict[str, list[float]]) -> dict[str, list[float]]:
@@ -121,6 +159,18 @@ async def create_platform_provider(
     base_url = normalize_base_url(kind, payload.base_url)
     models = _clean_models(payload.models)
     default_model = _clean_default_model(payload.default_model, models)
+    image_models = _clean_category_models(payload.image_models)
+    video_models = _clean_category_models(payload.video_models)
+    speech_models = _clean_category_models(payload.speech_models)
+    default_image_model = _clean_category_default(
+        payload.default_image_model, image_models, "image"
+    )
+    default_video_model = _clean_category_default(
+        payload.default_video_model, video_models, "video"
+    )
+    default_audio_model = _clean_category_default(
+        payload.default_audio_model, speech_models, "audio"
+    )
     prices = _clean_prices(payload.prices)
 
     api_key = payload.api_key
@@ -135,6 +185,12 @@ async def create_platform_provider(
         api_key_hint=hint,
         models=models,
         default_model=default_model,
+        image_models=image_models,
+        video_models=video_models,
+        speech_models=speech_models,
+        default_image_model=default_image_model,
+        default_video_model=default_video_model,
+        default_audio_model=default_audio_model,
         prices=prices,
         enabled=payload.enabled,
     )
@@ -178,6 +234,47 @@ async def update_platform_provider(
         provider.default_model = _clean_default_model(data["default_model"], models)
     else:
         provider.default_model = _clean_default_model(provider.default_model, models)
+
+    if "image_models" in data:
+        if data["image_models"] is None:
+            raise ValidationError("image_models cannot be null")
+        provider.image_models = _clean_category_models(data["image_models"])
+    image_models = list(provider.image_models or [])
+    if "video_models" in data:
+        if data["video_models"] is None:
+            raise ValidationError("video_models cannot be null")
+        provider.video_models = _clean_category_models(data["video_models"])
+    video_models = list(provider.video_models or [])
+    if "speech_models" in data:
+        if data["speech_models"] is None:
+            raise ValidationError("speech_models cannot be null")
+        provider.speech_models = _clean_category_models(data["speech_models"])
+    speech_models = list(provider.speech_models or [])
+
+    if "default_image_model" in data:
+        provider.default_image_model = _clean_category_default(
+            data["default_image_model"], image_models, "image"
+        )
+    else:
+        provider.default_image_model = _clean_category_default(
+            provider.default_image_model, image_models, "image"
+        )
+    if "default_video_model" in data:
+        provider.default_video_model = _clean_category_default(
+            data["default_video_model"], video_models, "video"
+        )
+    else:
+        provider.default_video_model = _clean_category_default(
+            provider.default_video_model, video_models, "video"
+        )
+    if "default_audio_model" in data:
+        provider.default_audio_model = _clean_category_default(
+            data["default_audio_model"], speech_models, "audio"
+        )
+    else:
+        provider.default_audio_model = _clean_category_default(
+            provider.default_audio_model, speech_models, "audio"
+        )
 
     if "prices" in data:
         provider.prices = _clean_prices(data["prices"] or {})
