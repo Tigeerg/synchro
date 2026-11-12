@@ -23,6 +23,7 @@ from app.schemas.chat import (
 from app.schemas.user_presets import USER_PRESET_PREFIX
 from app.services.errors import ConflictError, NotFoundError, ValidationError
 from app.services.like import contains_pattern
+from app.services.platform_providers import resolve_platform_provider_for_user
 from app.services.projects import get_owned_project
 from app.services.provider_models import _is_aitunnel, fetch_aitunnel_image_prices
 from app.services.provider_profiles import find_profile
@@ -215,8 +216,29 @@ async def create_conversation(
             session, user.id, user.default_provider_profile_id, enabled_only=True
         )
 
-    default_model = profile.default_model if profile is not None else settings.default_model
-    allowed_models = list(profile.models) if profile is not None else None
+    # A managed/trial user without an own profile is served on the assigned
+    # platform key (Step 2.10.2): its models become the allowed set and its
+    # default the chat's default, instead of the global environment.
+    platform_provider = None
+    if profile is None:
+        platform_provider = await resolve_platform_provider_for_user(session, user)
+
+    default_model = (
+        profile.default_model
+        if profile is not None
+        else (
+            platform_provider.default_model
+            if platform_provider is not None
+            else settings.default_model
+        )
+    )
+    allowed_models = (
+        list(profile.models)
+        if profile is not None
+        else list(platform_provider.models)
+        if platform_provider is not None
+        else None
+    )
     if payload.model:
         model = validate_model(settings, payload.model, allowed_models)
     else:
@@ -453,9 +475,19 @@ async def update_conversation(
     if "model" in data and data["model"] is not None:
         if project_changed or provider_changed:
             allowed_models = list(new_profile.models) if new_profile is not None else None
+            if allowed_models is None:
+                platform_provider = await resolve_platform_provider_for_user(session, user)
+                if platform_provider is not None:
+                    allowed_models = list(platform_provider.models)
         else:
             profile = await resolve_conversation_profile(session, conversation)
-            allowed_models = list(profile.models) if profile is not None else None
+            if profile is not None:
+                allowed_models = list(profile.models)
+            else:
+                platform_provider = await resolve_platform_provider_for_user(session, user)
+                allowed_models = (
+                    list(platform_provider.models) if platform_provider is not None else None
+                )
         data["model"] = validate_model(settings, data["model"], allowed_models)
     if "image_model" in data and data["image_model"] is not None:
         # The per-chat image model must come from the catalog the selector offers

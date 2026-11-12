@@ -14,6 +14,10 @@ from app.models.chat import Conversation
 from app.models.image_usage import ImageUsage
 from app.models.user import User
 from app.services.ai.http_errors import provider_http_error
+from app.services.platform_providers import (
+    provider_config_from_platform,
+    resolve_platform_provider_for_user,
+)
 from app.services.provider_models import _is_aitunnel, fetch_aitunnel_image_prices
 from app.services.provider_resolution import _decrypted_api_key, resolve_conversation_profile
 
@@ -389,6 +393,20 @@ async def generate_image_for_conversation(
             "default_image_model профиля/аккаунта или SYNCHRO_DEFAULT_IMAGE_MODEL"
         )
     base_url, api_key = image_profile_base(settings, profile)
+    # A managed/trial user without an own profile runs image generation on the
+    # assigned platform provider (Step 2.10.2): use its base URL and key rather
+    # than the global provider.
+    if profile is None and session is not None:
+        user_id = getattr(conversation, "user_id", None)
+        if user_id is not None:
+            owner = await session.get(User, user_id)
+            if owner is not None:
+                platform_provider = await resolve_platform_provider_for_user(session, owner)
+                if platform_provider is not None:
+                    platform_config = provider_config_from_platform(settings, platform_provider)
+                    if platform_config.base_url:
+                        base_url = platform_config.base_url
+                        api_key = platform_config.api_key or ""
     if not base_url:
         raise ImageGenerationError("генерация изображений не настроена: нет base URL провайдера")
     client = ImageClient(

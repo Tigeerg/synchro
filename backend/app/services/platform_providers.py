@@ -7,13 +7,21 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.secrets import SecretsNotConfigured, encrypt_secret, secret_hint
+from app.core.secrets import (
+    SecretDecryptionError,
+    SecretsNotConfigured,
+    decrypt_secret,
+    encrypt_secret,
+    secret_hint,
+)
 from app.models.platform_provider import PlatformProvider
+from app.models.user import User
 from app.schemas.platform_providers import (
     PlatformProviderCreate,
     PlatformProviderRead,
     PlatformProviderUpdate,
 )
+from app.services.ai.factory import ProviderConfig
 from app.services.errors import NotFoundError, SecretsUnavailableError, ValidationError
 from app.services.provider_profiles import normalize_base_url
 
@@ -192,3 +200,65 @@ async def delete_platform_provider(session: AsyncSession, provider_id: uuid.UUID
     provider = await get_platform_provider(session, provider_id)
     await session.delete(provider)
     await session.commit()
+
+
+async def resolve_platform_provider_for_user(
+    session: AsyncSession, user: User
+) -> PlatformProvider | None:
+    """Return the user's assigned, enabled platform provider, or ``None``.
+
+    Only ``managed`` and ``trial`` accounts are served on a platform key (Step
+    -2.10.2 §3). A missing assignment, a deleted provider or a disabled provider
+    all return ``None`` so the caller falls back to the global environment. The
+    plaintext key is never returned here — only the encrypted row.
+    """
+    if user.tier not in {"managed", "trial"} or user.platform_provider_id is None:
+        return None
+    provider = await session.get(PlatformProvider, user.platform_provider_id)
+    if provider is None or not provider.enabled:
+        return None
+    return provider
+
+
+def _decrypted_platform_api_key(settings: Settings, provider: PlatformProvider) -> str:
+    """Decrypt a platform provider's key, mirroring profile decryption.
+
+    A ``mock`` platform provider works without the master key. Failure to decrypt
+    a real key raises instead of silently falling back, because using another
+    provider would hide a broken master key (same rule as user profiles).
+    """
+    if not provider.api_key_encrypted:
+        return ""
+    try:
+        return decrypt_secret(provider.api_key_encrypted, settings.secrets_key)
+    except SecretsNotConfigured as exc:
+        # Local import to avoid a `provider_resolution -> platform_providers`
+        # import cycle on the error path only.
+        from app.services.provider_resolution import ProviderConfigurationError
+
+        raise ProviderConfigurationError(
+            "SYNCHRO_SECRETS_KEY is not configured; cannot decrypt the platform provider API key"
+        ) from exc
+    except SecretDecryptionError as exc:
+        from app.services.provider_resolution import ProviderConfigurationError
+
+        raise ProviderConfigurationError(
+            "stored platform provider API key cannot be decrypted; check SYNCHRO_SECRETS_KEY"
+        ) from exc
+
+
+def provider_config_from_platform(settings: Settings, provider: PlatformProvider) -> ProviderConfig:
+    """Build a :class:`ProviderConfig` from a platform provider, mirroring
+    ``provider_config_from_profile`` so managed/trial users run on the platform
+    key with the platform's models and defaults."""
+    return ProviderConfig(
+        kind=provider.kind,
+        base_url=provider.base_url,
+        # A mock platform provider needs no key even if one was saved earlier.
+        api_key=(
+            "" if provider.kind == "mock" else _decrypted_platform_api_key(settings, provider)
+        ),
+        models=list(provider.models),
+        default_model=provider.default_model,
+        prices=dict(provider.prices or {}),
+    )

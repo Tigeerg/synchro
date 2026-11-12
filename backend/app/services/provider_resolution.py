@@ -153,6 +153,9 @@ async def resolve_user_provider(
         )
         if profile is not None:
             return resolve_profile_provider(settings, profile)
+    platform_provider = await _platform_provider_for_user(session, owner)
+    if platform_provider is not None:
+        return _platform_resolved_provider(settings, platform_provider)
     if settings.ai_provider != "mock":
         provider = default_provider if default_provider is not None else create_provider(settings)
         return ResolvedProvider(provider=provider, config=None, profile=None)
@@ -167,13 +170,41 @@ async def resolve_conversation_provider(
 ) -> ResolvedProvider:
     """Resolve the provider for one chat request.
 
-    Order: conversation snapshot -> project profile -> global environment.
+    Order: conversation snapshot -> project profile -> user default profile
+    -> assigned platform provider (managed/trial) -> global environment.
     A configured profile that cannot be decrypted raises instead of falling back,
-    because silently using another provider would hide a broken master key.
+    because silently using another provider would hide a broken master key. A
+    disabled platform provider is skipped and falls back to the global provider.
     """
     profile = await resolve_conversation_profile(session, conversation)
     if profile is not None:
         return resolve_profile_provider(settings, profile)
 
+    owner = await session.get(User, conversation.user_id)
+    platform_provider = await _platform_provider_for_user(session, owner)
+    if platform_provider is not None:
+        return _platform_resolved_provider(settings, platform_provider)
+
     provider = default_provider if default_provider is not None else create_provider(settings)
     return ResolvedProvider(provider=provider, config=None, profile=None)
+
+
+async def _platform_provider_for_user(session: AsyncSession, owner: User | None):
+    """Resolve the owner's assigned enabled platform provider (managed/trial)."""
+    if owner is None:
+        return None
+    from app.services.platform_providers import resolve_platform_provider_for_user
+
+    return await resolve_platform_provider_for_user(session, owner)
+
+
+def _platform_resolved_provider(settings: Settings, platform_provider) -> ResolvedProvider:
+    """Build a resolved provider that runs on the platform key (no user profile)."""
+    from app.services.platform_providers import provider_config_from_platform
+
+    config = provider_config_from_platform(settings, platform_provider)
+    return ResolvedProvider(
+        provider=create_provider(settings, config),
+        config=config,
+        profile=None,
+    )
