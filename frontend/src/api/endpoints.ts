@@ -43,6 +43,10 @@ import type {
   OAuthProviderId,
   OAuthProviderList,
   PasswordChangeRequest,
+  PlatformProvider,
+  PlatformProviderCreate,
+  PlatformProviderList,
+  PlatformProviderUpdate,
   PresetList,
   ProjectCreate,
   ProjectDetail,
@@ -887,6 +891,31 @@ export const adminApi = {
       return request<InviteRead>(
         `/admin/invites/${encodeURIComponent(id)}/revoke`,
         { method: 'POST' },
+      )
+    },
+  },
+
+  /** Platform (owner-scoped) API keys for managed/trial users (Step 2.10.2, A2.1). */
+  platformProviders: {
+    list(signal?: AbortSignal): Promise<PlatformProviderList> {
+      return request<PlatformProviderList>('/admin/platform-providers', signalInit(signal))
+    },
+
+    create(payload: PlatformProviderCreate): Promise<PlatformProvider> {
+      return request<PlatformProvider>('/admin/platform-providers', jsonBody(payload))
+    },
+
+    update(id: string, payload: PlatformProviderUpdate): Promise<PlatformProvider> {
+      return request<PlatformProvider>(
+        `/admin/platform-providers/${encodeURIComponent(id)}`,
+        { method: 'PATCH', body: JSON.stringify(payload) },
+      )
+    },
+
+    remove(id: string): Promise<void> {
+      return request<void>(
+        `/admin/platform-providers/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
       )
     },
   },

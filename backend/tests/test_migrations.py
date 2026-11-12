@@ -1248,3 +1248,102 @@ def test_0041_profile_category_defaults_upgrade_and_downgrade(tmp_path, monkeypa
         assert remaining == (profile_id, "defaults-profile")
     finally:
         get_settings.cache_clear()
+
+
+def test_0045_platform_providers_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "platform_providers.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    # Revision id must stay within Postgres' identifier limit; the project
+    # convention caps revisions at 32 chars.
+    from alembic.script import ScriptDirectory
+
+    try:
+        config = _config(database_path)
+        script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
+        heads = script.get_heads()
+        assert len(heads) == 1
+        assert len(heads[0]) <= 32
+
+        command.upgrade(config, "0044_invites")
+
+        with sqlite3.connect(database_path) as connection:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
+            assert "tier" in columns  # 0044 baseline present
+
+        command.upgrade(config, "head")
+
+        with sqlite3.connect(database_path) as connection:
+            tables = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(platform_providers)")
+            }
+            indexes = {
+                row[1] for row in connection.execute("PRAGMA index_list(platform_providers)")
+            }
+            connection.execute(
+                "INSERT INTO platform_providers "
+                "(id, name, kind, base_url, api_key_encrypted, api_key_hint, models, "
+                "default_model, prices, enabled, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                (
+                    "0" * 32,
+                    "Platform",
+                    "openai_compatible",
+                    "https://api.aitunnel.ru/v1",
+                    "cipher-here",
+                    "1234",
+                    '["gpt-4o"]',
+                    "gpt-4o",
+                    '{"gpt-4o": [10, 20]}',
+                    1,
+                ),
+            )
+            connection.commit()
+            row = connection.execute(
+                "SELECT name, kind, base_url, api_key_encrypted, api_key_hint, "
+                "default_model, enabled FROM platform_providers"
+            ).fetchone()
+
+        assert "platform_providers" in tables
+        assert {
+            "id",
+            "name",
+            "kind",
+            "base_url",
+            "api_key_encrypted",
+            "api_key_hint",
+            "models",
+            "default_model",
+            "prices",
+            "enabled",
+            "created_at",
+            "updated_at",
+        } <= columns
+        assert "ix_platform_providers_created_at" in indexes
+        assert row == (
+            "Platform",
+            "openai_compatible",
+            "https://api.aitunnel.ru/v1",
+            "cipher-here",
+            "1234",
+            "gpt-4o",
+            1,
+        )
+
+        command.downgrade(config, "0044_invites")
+
+        with sqlite3.connect(database_path) as connection:
+            tables = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+
+        assert "platform_providers" not in tables
+    finally:
+        get_settings.cache_clear()

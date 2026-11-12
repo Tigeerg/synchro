@@ -188,6 +188,43 @@ export interface ProviderProfileCreate {
 
 export type ProviderProfileUpdate = Partial<ProviderProfileCreate>
 
+export type PlatformProviderKind = ProviderKind
+
+/** One platform (owner-scoped) API key for managed/trial users (Step 2.10.2, A2.1). */
+export interface PlatformProvider {
+  id: string
+  name: string
+  kind: PlatformProviderKind
+  base_url: string | null
+  models: string[]
+  default_model: string
+  prices: Record<string, [number, number]> | null
+  enabled: boolean
+  has_key: boolean
+  api_key_hint: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface PlatformProviderList {
+  items: PlatformProvider[]
+}
+
+export interface PlatformProviderCreate {
+  name: string
+  kind: PlatformProviderKind
+  base_url?: string | null
+  models?: string[]
+  default_model?: string
+  prices?: Record<string, [number, number]> | null
+  enabled?: boolean
+  api_key: string
+}
+
+export type PlatformProviderUpdate = Partial<
+  Omit<PlatformProviderCreate, 'api_key'> & { api_key?: string }
+>
+
 export interface ModelDiscoveryRequest {
   base_url?: string | null
   api_key?: string

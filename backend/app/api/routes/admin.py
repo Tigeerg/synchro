@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings, get_owner_user, get_session
@@ -17,6 +16,12 @@ from app.schemas.diagnostics import (
     DiagnosticsSnapshot,
 )
 from app.schemas.invite import InviteCreate, InviteCreated, InviteList, InviteRead
+from app.schemas.platform_providers import (
+    PlatformProviderCreate,
+    PlatformProviderList,
+    PlatformProviderRead,
+    PlatformProviderUpdate,
+)
 from app.schemas.quota import QuotaList, QuotaRead, QuotaUpdate
 from app.services.analytics import get_analytics
 from app.services.auth import reset_user_password
@@ -27,6 +32,12 @@ from app.services.invites import (
     invite_status,
     list_invites,
     revoke_invite,
+)
+from app.services.platform_providers import (
+    create_platform_provider,
+    delete_platform_provider,
+    list_platform_providers,
+    update_platform_provider,
 )
 from app.services.quotas import list_quotas, update_quota
 
@@ -151,3 +162,46 @@ async def get_admin_diagnostics_bundle(
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/platform-providers", response_model=PlatformProviderList)
+async def get_admin_platform_providers(
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> PlatformProviderList:
+    return PlatformProviderList(items=await list_platform_providers(session))
+
+
+@router.post(
+    "/platform-providers",
+    response_model=PlatformProviderRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def post_admin_platform_provider(
+    payload: PlatformProviderCreate,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> PlatformProviderRead:
+    return await create_platform_provider(session, settings, payload)
+
+
+@router.patch("/platform-providers/{provider_id}", response_model=PlatformProviderRead)
+async def patch_admin_platform_provider(
+    provider_id: uuid.UUID,
+    payload: PlatformProviderUpdate,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> PlatformProviderRead:
+    return await update_platform_provider(session, settings, provider_id, payload)
+
+
+@router.delete("/platform-providers/{provider_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_admin_platform_provider(
+    provider_id: uuid.UUID,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    await delete_platform_provider(session, provider_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

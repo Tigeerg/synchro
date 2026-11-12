@@ -32,6 +32,9 @@ vi.mock('../components/admin/AdminDiagnosticsView', () => ({
 vi.mock('../components/admin/AdminInvitesView', () => ({
   AdminInvitesView: () => <div>INVITES-VIEW</div>,
 }))
+vi.mock('../components/admin/AdminPlatformKeysView', () => ({
+  AdminPlatformKeysView: () => <div>KEYS-VIEW</div>,
+}))
 
 const TAB_LABELS = ['Overview', 'Analytics', 'Server', 'Users', 'Platform keys', 'Invites', 'Settings', 'Audit']
 
@@ -98,6 +101,12 @@ describe('AdminPanelPage', () => {
     render(<Harness entry="/admin?tab=invites" />)
     expect(screen.getByRole('tab', { name: 'Invites' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByText('INVITES-VIEW')).toBeTruthy()
+  })
+
+  it('renders the platform keys view for the keys tab', () => {
+    render(<Harness entry="/admin?tab=keys" />)
+    expect(screen.getByRole('tab', { name: 'Platform keys' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('KEYS-VIEW')).toBeTruthy()
   })
 
   it('hides the panel for non-owners', () => {

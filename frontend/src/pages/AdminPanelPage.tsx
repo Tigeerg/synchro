@@ -6,6 +6,7 @@ import { AdminAnalyticsView } from '../components/admin/AdminAnalyticsView'
 import { AdminDiagnosticsView } from '../components/admin/AdminDiagnosticsView'
 import { AdminInvitesView } from '../components/admin/AdminInvitesView'
 import { AdminOverviewView } from '../components/admin/AdminOverviewView'
+import { AdminPlatformKeysView } from '../components/admin/AdminPlatformKeysView'
 import { Button } from '../components/ui/Button'
 import { AlertIcon, ChevronLeftIcon, MenuIcon, SettingsIcon } from '../components/ui/Icons'
 import { Tabs } from '../components/ui/Tabs'
@@ -114,6 +115,8 @@ export function AdminPanelPage(): JSX.Element {
           <AdminDiagnosticsView />
         ) : tab === 'invites' ? (
           <AdminInvitesView />
+        ) : tab === 'keys' ? (
+          <AdminPlatformKeysView />
         ) : (
           <SoonPlaceholder />
         )}

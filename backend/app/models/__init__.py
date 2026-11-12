@@ -15,6 +15,7 @@ from app.models.chat import (
 from app.models.image_usage import ImageUsage
 from app.models.invite import Invite
 from app.models.oauth_account import UserOAuthAccount
+from app.models.platform_provider import PlatformProvider
 from app.models.project import Project
 from app.models.provider_profile import ProviderProfile
 from app.models.stt_task import SttTask
@@ -38,6 +39,7 @@ __all__ = [
     "Invite",
     "Message",
     "MessageRole",
+    "PlatformProvider",
     "Project",
     "ProviderProfile",
     "RefreshSession",
