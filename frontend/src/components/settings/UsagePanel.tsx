@@ -13,6 +13,8 @@ interface UsageCards {
   cost: string
   messages: string
   imageGeneration: string
+  tts: string | null
+  stt: string | null
 }
 
 export function UsagePanel(): JSX.Element {
@@ -50,6 +52,28 @@ export function UsagePanel(): JSX.Element {
     imageGeneration: usage
       ? `${formatNumber(usage.image_count)} · ${formatRub(usage.image_cost_rub)}`
       : '—',
+    tts:
+      usage && (usage.tts_characters ?? 0) > 0
+        ? t('usage.ttsValue', {
+            count: formatNumber(usage.tts_characters ?? 0),
+            cost: formatRub(usage.tts_cost_rub ?? 0),
+          })
+        : null,
+    stt:
+      usage && (usage.stt_seconds ?? 0) > 0
+        ? t('usage.sttValue', {
+            count: formatNumber(usage.stt_seconds ?? 0),
+            cost: formatRub(usage.stt_cost_rub ?? 0),
+          })
+        : null,
+  }
+
+  const speechCards: { label: string; value: string }[] = []
+  if (cards.tts != null) {
+    speechCards.push({ label: t('usage.tts'), value: cards.tts })
+  }
+  if (cards.stt != null) {
+    speechCards.push({ label: t('usage.stt'), value: cards.stt })
   }
 
   return (
@@ -102,6 +126,17 @@ export function UsagePanel(): JSX.Element {
           </div>
         ))}
       </div>
+
+      {speechCards.length > 0 ? (
+        <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {speechCards.map((card) => (
+            <div key={card.label} className="rounded-xl border border-line bg-app/40 p-3">
+              <p className="text-[11px] leading-4 text-content-muted">{card.label}</p>
+              <p className="mt-1.5 text-lg font-semibold tabular-nums text-content">{card.value}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </section>
   )
 }

@@ -969,6 +969,10 @@ export const en: TranslationCatalog = {
     cost: 'Cost',
     messages: 'Messages',
     imageGeneration: 'Image generation',
+    tts: 'Speech synthesis (TTS)',
+    ttsValue: '{{count}} chars · {{cost}}',
+    stt: 'Speech recognition (STT)',
+    sttValue: '{{count}} sec · {{cost}}',
     allTime: 'All time',
   },
   analytics: {
@@ -1028,6 +1032,9 @@ export const en: TranslationCatalog = {
     providerUnavailable: 'actual unavailable',
     providerRefresh: 'Refresh',
     providerFallback: 'estimate: {{value}}',
+    byTierHint: 'Key split (approximate, by current account tier):',
+    platformKeysCost: 'Platform keys: {{value}}',
+    byokKeysCost: 'User keys: {{value}}',
   },
   admin: {
     panel: {

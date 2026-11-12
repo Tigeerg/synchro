@@ -609,6 +609,14 @@ export interface UsageSummary {
   image_count: number
   /** Cost of generated images in rubles. */
   image_cost_rub: number
+  /** Characters synthesized by server TTS (optional for backward-compatible fixtures). */
+  tts_characters?: number
+  /** Cost of server TTS synthesis in rubles (optional for backward-compatible fixtures). */
+  tts_cost_rub?: number
+  /** Whole seconds of audio recognized by server STT (optional for backward-compatible fixtures). */
+  stt_seconds?: number
+  /** Cost of server STT recognition in rubles (optional for backward-compatible fixtures). */
+  stt_cost_rub?: number
 }
 
 export interface ConversationUsage {
@@ -826,6 +834,14 @@ export interface AnalyticsPeriod {
   to: string
 }
 
+/** Approximate cost split by the users' current account tier (Step 2.14). */
+export interface AnalyticsTierSplit {
+  /** Spend attributed to `managed`/`trial` accounts (platform keys + quotas). */
+  platform_cost_rub: number
+  /** Spend attributed to bring-your-own-key (`byok`) accounts. */
+  byok_cost_rub: number
+}
+
 export interface AnalyticsTotals {
   users: number
   conversations: number
@@ -833,6 +849,12 @@ export interface AnalyticsTotals {
   input_tokens: number
   output_tokens: number
   cost_rub: number
+  /**
+   * Approximate split of `cost_rub` by the users' CURRENT account tier
+   * (managed/trial → platform keys, else byok). Optional for backward
+   * compatibility with older snapshots and fixtures.
+   */
+  by_tier?: AnalyticsTierSplit
 }
 
 export interface AnalyticsUser {

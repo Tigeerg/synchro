@@ -3,7 +3,12 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { adminApi } from '../../api/endpoints'
 import { normalizeError, toUserMessage } from '../../api/errors'
-import type { AnalyticsDaily, AnalyticsResponse, ProviderBillingSnapshot } from '../../api/types'
+import type {
+  AnalyticsDaily,
+  AnalyticsResponse,
+  AnalyticsTierSplit,
+  ProviderBillingSnapshot,
+} from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { ActivityIcon, AlertIcon, ChartIcon, RefreshIcon } from '../ui/Icons'
 import { Button } from '../ui/Button'
@@ -160,6 +165,24 @@ function ProviderSpendBanner({
         {t('analytics.providerDelta', { delta: deltaLabel })}
       </p>
     </div>
+  )
+}
+
+/**
+ * Quiet, compact split of estimated spend by the users' account tier (platform
+ * keys vs bring-your-own-key). It is an approximation: a user's whole-period
+ * cost is attributed to their current tier, not the tier at spend time.
+ */
+function ByTierBreakdown({ split }: { split: AnalyticsTierSplit }): JSX.Element {
+  const { t } = useTranslation()
+  return (
+    <p className="mt-1.5 text-[11px] text-content-muted">
+      {t('analytics.byTierHint')}
+      <span className="mx-1.5 text-content-muted/50">·</span>
+      {t('analytics.platformKeysCost', { value: formatRub(split.platform_cost_rub) })}
+      <span className="mx-1.5 text-content-muted/50">·</span>
+      {t('analytics.byokKeysCost', { value: formatRub(split.byok_cost_rub) })}
+    </p>
   )
 }
 
@@ -348,6 +371,7 @@ export function AdminAnalyticsView(): JSX.Element {
                   unavailable={billingUnavailable}
                   onRefresh={() => void retryBilling()}
                 />
+                {totals.by_tier ? <ByTierBreakdown split={totals.by_tier} /> : null}
               </div>
               <div
                 role="tabpanel"

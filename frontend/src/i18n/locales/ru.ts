@@ -968,6 +968,10 @@ export const ru = {
     cost: 'Стоимость',
     messages: 'Сообщений',
     imageGeneration: 'Генерация изображений',
+    tts: 'Синтез речи (TTS)',
+    ttsValue: '{{count}} символов · {{cost}}',
+    stt: 'Распознавание речи (STT)',
+    sttValue: '{{count}} сек · {{cost}}',
     allTime: 'Всё время',
   },
   analytics: {
@@ -1027,6 +1031,9 @@ export const ru = {
     providerUnavailable: 'факт недоступен',
     providerRefresh: 'Обновить',
     providerFallback: 'оценка: {{value}}',
+    byTierHint: 'Оценка по ключам (приблизительно по текущему тиру аккаунта):',
+    platformKeysCost: 'Ключи платформы: {{value}}',
+    byokKeysCost: 'Ключи пользователей: {{value}}',
   },
   admin: {
     panel: {

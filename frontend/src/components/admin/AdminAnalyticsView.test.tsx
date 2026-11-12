@@ -32,6 +32,7 @@ const analytics30: AnalyticsResponse = {
     input_tokens: 100,
     output_tokens: 50,
     cost_rub: 28.68,
+    by_tier: { platform_cost_rub: 20.4, byok_cost_rub: 8.28 },
   },
   users: [],
   projects: [],
@@ -143,5 +144,19 @@ describe('AdminAnalyticsView', () => {
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy()
     // The estimate table still renders.
     expect(screen.getByText('Input tokens')).toBeTruthy()
+  })
+
+  it('shows the approximate platform vs user key split from totals.by_tier', async () => {
+    analyticsMock.mockResolvedValue(analytics30)
+    billingRefreshMock.mockResolvedValue(snapshot)
+    render(
+      <MemoryRouter>
+        <AdminAnalyticsView />
+      </MemoryRouter>,
+    )
+
+    // formatRub: 20.4 → "RUB 20.4", 8.28 → "RUB 8.28".
+    expect(await screen.findByText(/Platform keys: RUB 20\.4/)).toBeTruthy()
+    expect(screen.getByText(/User keys: RUB 8\.28/)).toBeTruthy()
   })
 })

@@ -49,6 +49,27 @@ describe('UsagePanel', () => {
     expect(screen.getByText(/4 · RUB/)).toBeDefined()
   })
 
+  it('renders TTS and STT cards with their values when present', async () => {
+    summaryMock.mockResolvedValue(
+      usage({ tts_characters: 1500, tts_cost_rub: 3.2, stt_seconds: 42, stt_cost_rub: 1.1 }),
+    )
+    render(<UsagePanel />)
+    expect(await screen.findByText('Speech synthesis (TTS)')).toBeDefined()
+    expect(screen.getByText('Speech recognition (STT)')).toBeDefined()
+    // TTS: "1,500 chars · RUB 3.2"
+    expect(screen.getByText(/1,500 chars · RUB 3\.2/)).toBeDefined()
+    // STT: "42 sec · RUB 1.1"
+    expect(screen.getByText(/42 sec · RUB 1\.1/)).toBeDefined()
+  })
+
+  it('hides the TTS and STT cards when usage is zero', async () => {
+    summaryMock.mockResolvedValue(usage())
+    render(<UsagePanel />)
+    expect(await screen.findByText('Image generation')).toBeDefined()
+    expect(screen.queryByText('Speech synthesis (TTS)')).toBeNull()
+    expect(screen.queryByText('Speech recognition (STT)')).toBeNull()
+  })
+
   it('shows a skeleton while the summary has not loaded', async () => {
     summaryMock.mockResolvedValue(new Promise(() => {}))
     const { container } = render(<UsagePanel />)
