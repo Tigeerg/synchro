@@ -957,6 +957,42 @@ export interface AdminPasswordResetResponse {
   password: string
 }
 
+/** Account access tier for the platform owner (Step 2.10.2, A2.3). */
+export type Tier = 'byok' | 'managed' | 'trial'
+
+/** One user row in the owner-only «Users» admin tab (Step 2.10.2, A2.3). */
+export interface AdminUser {
+  id: string
+  email: string
+  display_name: string
+  tier: Tier
+  is_owner: boolean
+  is_active: boolean
+  /** Assigned platform key (managed/trial), if any. */
+  platform_provider_id: string | null
+  platform_provider_name: string | null
+  /** ISO timestamp when the trial ends; null when not on a trial. */
+  trial_until: string | null
+  monthly_token_limit: number | null
+  monthly_cost_limit: number | null
+  used_tokens: number
+  used_cost_rub: number
+  created_at: string
+  last_activity: string | null
+}
+
+export interface AdminUserList {
+  items: AdminUser[]
+}
+
+/** Partial fields accepted by `PATCH /admin/users/{id}/access`. */
+export interface AdminUserAccessUpdate {
+  tier?: Tier
+  platform_provider_id?: string | null
+  trial_until?: string | null
+  is_active?: boolean
+}
+
 export type DiagnosticsLogService = 'backend' | 'web' | 'caddy'
 
 export interface DiagnosticsMemoryStats {

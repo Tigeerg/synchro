@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_app_settings, get_owner_user, get_session
 from app.core.config import Settings
 from app.models.user import User
+from app.schemas.admin_users import AdminUserAccessUpdate, AdminUserList, AdminUserRead
 from app.schemas.analytics import AnalyticsResponse
 from app.schemas.auth import AdminPasswordResetRequest, AdminPasswordResetResponse
 from app.schemas.diagnostics import (
@@ -23,6 +24,7 @@ from app.schemas.platform_providers import (
     PlatformProviderUpdate,
 )
 from app.schemas.quota import QuotaList, QuotaRead, QuotaUpdate
+from app.services.admin_users import list_admin_users, update_admin_user_access
 from app.services.analytics import get_analytics
 from app.services.auth import reset_user_password
 from app.services.diagnostics import build_bundle, build_history, build_snapshot, load_service_log
@@ -100,6 +102,24 @@ async def post_user_password_reset(
         raise NotFoundError("user not found")
     email, password = await reset_user_password(session, target, payload.new_password)
     return AdminPasswordResetResponse(email=email, password=password)
+
+
+@router.get("/users", response_model=AdminUserList)
+async def get_admin_users(
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> AdminUserList:
+    return AdminUserList(items=await list_admin_users(session))
+
+
+@router.patch("/users/{user_id}/access", response_model=AdminUserRead)
+async def patch_admin_user_access(
+    user_id: uuid.UUID,
+    payload: AdminUserAccessUpdate,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> AdminUserRead:
+    return await update_admin_user_access(session, user_id, payload)
 
 
 @router.patch("/users/{user_id}/quotas", response_model=QuotaRead)

@@ -35,6 +35,9 @@ vi.mock('../components/admin/AdminInvitesView', () => ({
 vi.mock('../components/admin/AdminPlatformKeysView', () => ({
   AdminPlatformKeysView: () => <div>KEYS-VIEW</div>,
 }))
+vi.mock('../components/admin/AdminUsersView', () => ({
+  AdminUsersView: () => <div>USERS-VIEW</div>,
+}))
 
 const TAB_LABELS = ['Overview', 'Analytics', 'Server', 'Users', 'Platform keys', 'Invites', 'Settings', 'Audit']
 
@@ -92,7 +95,7 @@ describe('AdminPanelPage', () => {
 
   it('shows a "coming soon" placeholder for not-yet-built tabs', () => {
     render(<Harness />)
-    fireEvent.click(screen.getByRole('tab', { name: 'Users' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }))
     expect(screen.getByRole('heading', { name: 'Coming soon' })).toBeTruthy()
     expect(screen.queryByText('OVERVIEW-VIEW')).toBeNull()
   })
@@ -107,6 +110,12 @@ describe('AdminPanelPage', () => {
     render(<Harness entry="/admin?tab=keys" />)
     expect(screen.getByRole('tab', { name: 'Platform keys' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByText('KEYS-VIEW')).toBeTruthy()
+  })
+
+  it('renders the users view for the users tab', () => {
+    render(<Harness entry="/admin?tab=users" />)
+    expect(screen.getByRole('tab', { name: 'Users' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('USERS-VIEW')).toBeTruthy()
   })
 
   it('hides the panel for non-owners', () => {

@@ -3,6 +3,9 @@ import { errorFromResponse } from './errors'
 import type {
   AdminPasswordResetRequest,
   AdminPasswordResetResponse,
+  AdminUser,
+  AdminUserAccessUpdate,
+  AdminUserList,
   AgentList,
   AgentTask,
   AgentTaskList,
@@ -878,11 +881,41 @@ export const adminApi = {
     )
   },
 
+  /** Users tab (Step 2.10.2, A2.3): list, change access, quotas, reset password. */
+  users: {
+    list(signal?: AbortSignal): Promise<AdminUserList> {
+      return request<AdminUserList>('/admin/users', signalInit(signal))
+    },
+
+    updateAccess(id: string, payload: AdminUserAccessUpdate): Promise<AdminUser> {
+      return request<AdminUser>(
+        `/admin/users/${encodeURIComponent(id)}/access`,
+        { method: 'PATCH', body: JSON.stringify(payload) },
+      )
+    },
+
+    updateQuotas(userId: string, payload: QuotaUpdate): Promise<QuotaRead> {
+      return request<QuotaRead>(
+        `/admin/users/${encodeURIComponent(userId)}/quotas`,
+        { method: 'PATCH', body: JSON.stringify(payload) },
+      )
+    },
+
+    resetPassword(
+      userId: string,
+      payload: AdminPasswordResetRequest = {},
+    ): Promise<AdminPasswordResetResponse> {
+      return request<AdminPasswordResetResponse>(
+        `/admin/users/${encodeURIComponent(userId)}/password`,
+        { method: 'POST', body: JSON.stringify(payload) },
+      )
+    },
+  },
+
   invites: {
     list(signal?: AbortSignal): Promise<InviteList> {
       return request<InviteList>('/admin/invites', signalInit(signal))
     },
-
     create(payload: InviteCreate): Promise<InviteCreated> {
       return request<InviteCreated>('/admin/invites', jsonBody(payload))
     },

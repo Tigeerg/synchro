@@ -46,6 +46,16 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     tier: Mapped[str] = mapped_column(
         String(16), nullable=False, default="byok", server_default="byok"
     )
+    # Step 2.10.2: the platform provider key assigned to this user (used for
+    # managed/trial accounts). NULL keeps the global .env provider; SET NULL if
+    # the provider is ever removed so the account falls back gracefully.
+    platform_provider_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("platform_providers.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    # End of the trial window for a "trial" account. NULL means no trial period.
+    trial_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The invite (if any) via which this account was created; SET NULL if the
     # invite is ever removed so the account history is not orphaned.
     invite_id: Mapped[uuid.UUID | None] = mapped_column(
