@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createPortal } from 'react-dom'
+import { renderAsync } from 'docx-preview'
 import type { AttachmentRead, ExtractedText } from '../../api/types'
 import type { DocumentPreview } from '../../lib/documentPreview'
 import { formatFileSize } from '../../lib/workspaceFiles'
@@ -28,6 +29,38 @@ const DOC_STYLES =
   '[&_table]:border-collapse [&_th]:border [&_th]:border-slate-300 [&_th]:bg-slate-100 [&_th]:p-1.5 ' +
   '[&_th]:text-left [&_td]:border [&_td]:border-slate-300 [&_td]:p-1.5 [&_strong]:font-semibold ' +
   '[&_a]:text-cyan-700 [&_a]:underline'
+
+/**
+ * Faithful DOCX preview: docx-preview renders the document with its own fonts,
+ * sizes, indents, tab stops and tables (no lossy HTML conversion).
+ */
+function DocxPreview({ data }: { data: ArrayBuffer }): JSX.Element {
+  const container = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const node = container.current
+    if (!node) {
+      return undefined
+    }
+    node.innerHTML = ''
+    renderAsync(data, node, node, {
+      className: 'docx',
+      inWrapper: true,
+      ignoreWidth: false,
+      ignoreHeight: false,
+      breakPages: true,
+    }).catch(() => {
+      // Keep the dialog usable; the download button still works.
+    })
+    return () => {
+      node.innerHTML = ''
+    }
+  }, [data])
+  return (
+    <div className="mx-auto max-h-[80vh] w-full max-w-4xl overflow-auto rounded-lg bg-white shadow-2xl">
+      <div ref={container} className="docx-preview" />
+    </div>
+  )
+}
 
 /**
  * Lightweight attachment lightbox: a compact pill (name, size, download, close)
@@ -173,6 +206,8 @@ export function AttachmentViewerDialog({
             ) : (
               <p className="text-sm text-white/70">{t('attach.viewerPreviewUnavailable')}</p>
             )
+          ) : preview.kind === 'docx' ? (
+            <DocxPreview data={preview.data} />
           ) : preview.kind === 'pdf' ? (
             <iframe
               title={attachment.name}

@@ -60,6 +60,11 @@ describe('documentPreview', () => {
     expect(svg).toContain('<line')
   })
 
+  it('returns raw data for docx (rendered by docx-preview)', async () => {
+    const preview = await buildDocumentPreview(new Blob(['x']), 'doc.docx')
+    expect(preview.kind).toBe('docx')
+  })
+
   it('returns a pdf object URL and revokes it', async () => {
     const preview = await buildDocumentPreview(
       new Blob(['%PDF-1.4'], { type: 'application/pdf' }),

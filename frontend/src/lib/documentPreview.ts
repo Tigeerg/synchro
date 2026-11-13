@@ -1,5 +1,4 @@
 import DOMPurify from 'dompurify'
-import * as mammoth from 'mammoth/mammoth.browser'
 import * as XLSX from 'xlsx'
 
 /** What the in-window document tab can render for a file. */
@@ -7,6 +6,7 @@ export type DocumentPreview =
   | { kind: 'pdf'; url: string }
   | { kind: 'image'; url: string }
   | { kind: 'html'; html: string }
+  | { kind: 'docx'; data: ArrayBuffer }
   | { kind: 'none' }
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'])
@@ -225,10 +225,8 @@ export async function buildDocumentPreview(blob: Blob, name: string): Promise<Do
   }
   if (ext === 'docx') {
     try {
-      const arrayBuffer = await blob.arrayBuffer()
-      const result = await mammoth.convertToHtml({ arrayBuffer })
-      // mammoth output is local, but sanitize defensively before injecting HTML.
-      return { kind: 'html', html: DOMPurify.sanitize(result.value) }
+      // Rendered faithfully by docx-preview in the dialog (its own styles).
+      return { kind: 'docx', data: await blob.arrayBuffer() }
     } catch {
       return { kind: 'none' }
     }

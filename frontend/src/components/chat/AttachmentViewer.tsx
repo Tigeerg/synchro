@@ -73,8 +73,7 @@ export function AttachmentViewer({
     setPreview(null)
 
     const load = async (): Promise<DocumentPreview> => {
-      // Legacy .doc has no browser parser: the backend converts it to HTML
-      // with wvHtml (tables/layout preserved). Fall back to the blob preview.
+      // Legacy .doc: server renders it to HTML with wvHtml (tables retained).
       if (ext === 'doc') {
         const html = await attachmentsApi.previewHtml(conversationId, current.id)
         if (html) {
