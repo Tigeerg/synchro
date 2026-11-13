@@ -28,14 +28,14 @@ export interface DarkThemeToken {
  * the `bg` background. Keep this in sync with tailwind.config.ts / index.css.
  */
 export const DARK_THEME: DarkThemeToken = {
-  bg: '#06090d',
-  surface: '#111821',
-  surfaceMuted: '#1a232e',
+  bg: '#0c1014',
+  surface: '#1d2630',
+  surfaceMuted: '#2b3540',
   text: '#eaf0f7',
   textMuted: '#a5b2bf',
   accent: '#2dd4f0',
   danger: '#f87171',
-  border: '#4a5460',
+  border: '#414c58',
 }
 
 export interface LightThemeToken {

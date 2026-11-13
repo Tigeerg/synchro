@@ -926,7 +926,7 @@ export function ChatPage(): JSX.Element {
           onPatch={actions.patchConversation}
           onExport={() => void handleExportChat()}
           onRequestDelete={actions.requestDelete}
-          onOpenSplit={splitPane.openSplit}
+          onOpenSplit={() => (splitPane.open ? splitPane.closeSplit() : splitPane.openSplit())}
           canSplit={splitPane.available.length > 0}
           splitOpen={splitPane.open}
           filesOpen={filesPanel.open}

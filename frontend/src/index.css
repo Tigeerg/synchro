@@ -7,11 +7,11 @@
    * RGB triples so Tailwind can emit `rgb(var(--token) / <alpha-value>)`. */
   :root {
     color-scheme: dark;
-    --bg: 6 9 13;
-    --surface: 17 24 33;
-    --surface-muted: 26 35 46;
+    --bg: 12 16 20;
+    --surface: 29 38 48;
+    --surface-muted: 43 53 64;
     --elevated: 255 255 255;
-    --line: 74 84 96;
+    --line: 65 76 88;
     --content: 234 240 247;
     --content-muted: 165 178 191;
     --content-strong: 250 251 253;
@@ -104,6 +104,20 @@
   :focus-visible {
     outline: 2px solid rgb(var(--accent));
     outline-offset: 2px;
+  }
+
+  /* Native <select> dropdowns: option/optgroup popups are drawn by the OS and
+   * ignore the control's classes. Without these rules the popup keeps a white
+   * background while inheriting the light text color — unreadable in dark theme.
+   * `color-scheme: inherit` makes the OS render the popup in the active theme. */
+  select {
+    color-scheme: inherit;
+  }
+
+  select option,
+  select optgroup {
+    background-color: rgb(var(--surface-muted));
+    color: rgb(var(--content));
   }
 
   ::selection {

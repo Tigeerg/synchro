@@ -135,6 +135,67 @@ const TOKENS: Array<{ name: string; varName: string; sample: string }> = [
 ]
 
 /**
+ * Experimental dark-theme surface hierarchies. Each raises the separation
+ * between bg → surface → surface-muted and the border so panels stop blending
+ * into the background. Values are CSS rgb-triples (like index.css).
+ */
+type DarkVariantKey = 'current' | 'A' | 'B' | 'C' | 'D'
+
+interface DarkVariant {
+  label: string
+  hint: string
+  bg: string
+  surface: string
+  surfaceMuted: string
+  line: string
+}
+
+const DARK_VARIANTS: Record<DarkVariantKey, DarkVariant> = {
+  current: {
+    label: 'Сейчас',
+    hint: 'текущая (1.25 / 1.23)',
+    bg: '12 16 20',
+    surface: '29 38 48',
+    surfaceMuted: '43 53 64',
+    line: '65 76 88',
+  },
+  A: {
+    label: 'A · сильная',
+    hint: '1.26 / 1.24',
+    bg: '8 11 15',
+    surface: '27 36 48',
+    surfaceMuted: '41 52 63',
+    line: '60 71 83',
+  },
+  B: {
+    label: 'B · синяя',
+    hint: '1.21 / 1.23',
+    bg: '10 14 21',
+    surface: '24 34 49',
+    surfaceMuted: '38 50 63',
+    line: '58 74 94',
+  },
+  C: {
+    label: 'C · мягкая',
+    hint: '1.25 / 1.23',
+    bg: '12 16 20',
+    surface: '29 38 48',
+    surfaceMuted: '43 53 64',
+    line: '65 76 88',
+  },
+  D: {
+    label: 'D · максимум',
+    hint: '1.37 / 1.28',
+    bg: '7 10 14',
+    surface: '32 42 54',
+    surfaceMuted: '48 59 72',
+    line: '69 82 95',
+  },
+}
+
+const DARK_VARIANT_KEYS: DarkVariantKey[] = ['current', 'A', 'B', 'C', 'D']
+
+/**
  * Playground for UI experiments. A throwaway dev scene (not the main layout): it
  * re-uses real presentational components (Markdown, ConversationItem,
  * EmptyState) and the real theme tokens on mock data, so color/contrast/palette
@@ -146,6 +207,8 @@ export function PlaygroundPage(): JSX.Element {
   const [tab, setTab] = useState<'chat' | 'files' | 'chats' | 'presets' | 'tokens'>('chat')
   const [filesFilter, setFilesFilter] = useState('')
   const [trial, setTrial] = useState(true)
+  const [darkVariant, setDarkVariant] = useState<DarkVariantKey>('C')
+  const variant = DARK_VARIANTS[darkVariant]
 
   const tabs: Array<{ id: typeof tab; label: string }> = [
     { id: 'chat', label: 'Чат' },
@@ -166,13 +229,12 @@ export function PlaygroundPage(): JSX.Element {
           for this scene (theme selectors scope it to the active theme) and is
           otherwise identical to index.css. Prod is untouched until approved. */}
       <style>{`
-        :root[data-theme='dark'] .playground-trial,
-        :root[data-theme='light'] .playground-trial {
-          --bg: 6 9 13;
-          --surface: 17 24 33;
-          --surface-muted: 26 35 46;
+        :root[data-theme='dark'] .playground-trial {
+          --bg: ${variant.bg};
+          --surface: ${variant.surface};
+          --surface-muted: ${variant.surfaceMuted};
           --elevated: 255 255 255;
-          --line: 74 84 96;
+          --line: ${variant.line};
           --content: 234 240 247;
           --content-muted: 165 178 191;
           --content-strong: 250 251 253;
@@ -191,9 +253,7 @@ export function PlaygroundPage(): JSX.Element {
           --content-muted: 82 94 106;
           --content-strong: 15 22 30;
           --accent: 6 116 145;
-          /* Icons keep their own readable color; links/code get a separate
-             deeper tone below so icons are not restyled. */
-          --accent-soft: 34 211 238;
+          --accent-soft: 8 145 178;
           --mint: 4 116 84;
           --mint-soft: 4 128 94;
         }
@@ -249,6 +309,32 @@ export function PlaygroundPage(): JSX.Element {
                 {value}
               </button>
             ))}
+          </div>
+          <div className="mt-3">
+            <p className="mb-1.5 text-[11px] uppercase tracking-[0.16em] text-content-muted">
+              Тёмная палитра
+            </p>
+            <div className="space-y-1">
+              {DARK_VARIANT_KEYS.map((key) => {
+                const item = DARK_VARIANTS[key]
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setDarkVariant(key)}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1 text-xs transition-colors',
+                      darkVariant === key
+                        ? 'border-accent/40 bg-accent/15 text-accent-soft'
+                        : 'border-line bg-elevated/[0.04] text-content-muted hover:text-content',
+                    )}
+                  >
+                    <span className="min-w-0 truncate">{item.label}</span>
+                    <span className="shrink-0 text-[10px] opacity-70">{item.hint}</span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
           <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-line bg-elevated/[0.04] px-2 py-1.5">
             <span className="text-xs text-content-muted">Пробная палитра</span>
@@ -559,13 +645,50 @@ function Chevron(): JSX.Element {
 }
 
 function TokensScene(): JSX.Element {
+  const { theme } = useTheme()
   return (
     <div className="mx-auto max-w-2xl space-y-6 px-4 py-8">
-      <PanelShell title="Текущие токены" icon={<SparklesIcon className="h-4 w-4 text-accent-soft" />}>
+      <PanelShell title="Слои поверхностей" icon={<SparklesIcon className="h-4 w-4 text-accent-soft" />}>
         <p className="mb-4 max-w-prose text-sm leading-6 text-content-muted">
-          Эти пары выглядят как сейчас. Здесь же будем пробовать предложенную палитру
-          (очевидная тёмная и светлая) до переноса в прод.
+          Наглядная иерархия: фон → панель → вложенный блок. В тёмной теме смотри,
+          насколько различимы ступени и границы.
         </p>
+        {/* Nested layers to judge bg / surface / surface-muted separation. */}
+        <div className="rounded-2xl border border-line bg-surface p-4">
+          <p className="mb-2 text-xs font-medium text-content">Панель (surface)</p>
+          <div className="rounded-xl border border-line bg-surface-muted p-4">
+            <p className="mb-2 text-xs font-medium text-content">Вложенный блок (surface-muted)</p>
+            <div className="flex items-center gap-2">
+              <span className="rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-content">
+                Карточка (surface)
+              </span>
+              <span className="rounded-lg bg-accent/15 px-3 py-1.5 text-xs text-accent-soft">
+                акцент-плашка
+              </span>
+            </div>
+            <p className="mt-3 text-xs text-content-muted">
+              Вторичный текст (content-muted) — так он читается на surface-muted.
+            </p>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button className="rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-ink-950">
+              primary
+            </button>
+            <button className="rounded-xl border border-line bg-elevated/[0.08] px-3 py-1.5 text-xs text-content">
+              secondary
+            </button>
+            <button className="rounded-xl border border-line bg-elevated/[0.06] px-3 py-1.5 text-xs text-content">
+              subtle
+            </button>
+          </div>
+        </div>
+        <p className="mt-4 text-xs text-content-muted">
+          Активная тема: <strong className="text-content">{theme}</strong>. Вариант тёмной
+          палитры переключается слева («Тёмная палитра»).
+        </p>
+      </PanelShell>
+
+      <PanelShell title="Текущие токены" icon={<SparklesIcon className="h-4 w-4 text-accent-soft" />}>
         <ul className="space-y-2">
           {TOKENS.map((token) => (
             <li key={token.name} className="flex items-center gap-3">
@@ -575,10 +698,6 @@ function TokensScene(): JSX.Element {
             </li>
           ))}
         </ul>
-        <p className="mt-4 text-xs text-content-muted">
-          Палитра читается из {`<style>`} оверрайда — сцена на настоящих токенах
-          (Markdown, ConversationItem) перерисуется сразу.
-        </p>
       </PanelShell>
     </div>
   )

@@ -4,6 +4,7 @@ import type { ConversationCacheApi } from '../../hooks/useConversationCache'
 import { useMessages } from '../../hooks/useMessages'
 import type { ChatTab } from '../../lib/chatTabs'
 import { CloseIcon } from '../ui/Icons'
+import { Dropdown, type DropdownOption } from '../ui/Dropdown'
 import { MessageList } from './MessageList'
 
 interface SplitPaneProps {
@@ -44,26 +45,21 @@ export function SplitPane({
       className="hidden min-w-0 flex-1 flex-col border-l border-line bg-surface/30 xl:flex"
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
-        <label
-          htmlFor="split-chat-select"
-          className="shrink-0 text-xs font-medium text-content-muted"
-        >
+        <span className="shrink-0 text-xs font-medium text-content-muted">
           {t('chat.splitSelect')}
-        </label>
-        <select
-          id="split-chat-select"
+        </span>
+        <Dropdown
           value={secondId ?? ''}
-          onChange={(event) => onSelect(event.target.value)}
-          aria-label={t('chat.splitSelect')}
-          className="min-w-0 flex-1 truncate rounded-lg border border-line bg-elevated/[0.06] px-2 py-1.5 text-xs text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
-        >
-          {secondId === null ? <option value="">{t('chat.splitEmpty')}</option> : null}
-          {available.map((tab) => (
-            <option key={tab.id} value={tab.id}>
-              {tabLabel(tab, t)}
-            </option>
-          ))}
-        </select>
+          onChange={onSelect}
+          ariaLabel={t('chat.splitSelect')}
+          className="min-w-0 flex-1"
+          options={[
+            ...(secondId === null
+              ? [{ value: '', label: t('chat.splitEmpty') }]
+              : []),
+            ...available.map((tab) => ({ value: tab.id, label: tabLabel(tab, t) })),
+          ] as DropdownOption[]}
+        />
         <button
           type="button"
           onClick={onClose}

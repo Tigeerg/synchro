@@ -75,15 +75,16 @@ export function ChatHeader({
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {canSplit && onOpenSplit ? (
             <Button
-              variant="ghost"
+              variant={splitOpen ? 'secondary' : 'ghost'}
               size="sm"
               onClick={onOpenSplit}
               aria-expanded={splitOpen}
-              aria-label={t('chat.splitOpen')}
-              title={t('chat.splitOpen')}
+              aria-pressed={splitOpen}
+              aria-label={splitOpen ? t('chat.splitClose') : t('chat.splitOpen')}
+              title={splitOpen ? t('chat.splitClose') : t('chat.splitOpen')}
               className="hidden h-9 shrink-0 px-2.5 text-xs xl:inline-flex"
             >
-              {t('chat.splitOpen')}
+              {splitOpen ? t('chat.splitClose') : t('chat.splitOpen')}
             </Button>
           ) : null}
           {onToggleFiles ? (

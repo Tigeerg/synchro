@@ -57,10 +57,10 @@
 
 | Токен | Значение |
 |---|---|
-| `bg` | `#06090d` |
-| `surface` | `#111821` |
-| `surface-muted` | `#1a232e` |
-| `line` | `#4a5460` |
+| `bg` | `#0c1014` |
+| `surface` | `#1d2630` |
+| `surface-muted` | `#2b3540` |
+| `line` | `#414c58` |
 | `content` | `#eaf0f7` |
 | `content-muted` | `#a5b2bf` |
 | `content-strong` | `#fafbfd` |
@@ -69,8 +69,10 @@
 | `mint` | `#3cd8a0` |
 | `danger` | `#f87171` |
 
-Измеренные пары (`lib/themeContrast.test.ts`): `content/bg` ≈ 17.4, `content-muted/surface`
-≈ 8.3, `accent/bg` ≈ 11.2, `line/bg` ≈ 2.59 — панели и границы читаются.
+Измеренные пары (`lib/themeContrast.test.ts`): `content/bg` ≈ 16.6, `content-muted/surface`
+≈ 7.1, `accent/bg` ≈ 10.7, `line/bg` ≈ 2.18. Ступени поверхностей подняты до
+`surface/bg` ≈ 1.25 и `surface-muted/surface` ≈ 1.23 — панели и вложенные блоки
+различимы, а не сливаются с фоном.
 
 Минимумы WCAG AA:
 
