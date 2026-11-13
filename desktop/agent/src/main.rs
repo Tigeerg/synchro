@@ -341,6 +341,16 @@ struct AgentFileConfig {
     whisper_bin: Option<String>,
     #[serde(default)]
     whisper_model: Option<String>,
+    /// Qwen3-TTS (llama.cpp `llama-tts`) paths written by the desktop client.
+    /// Forwarded to `synchro-mcp` as `SYNCHRO_QWEN3_TTS_*`.
+    #[serde(default)]
+    qwen3_bin: Option<String>,
+    #[serde(default)]
+    qwen3_model: Option<String>,
+    #[serde(default)]
+    qwen3_mmproj: Option<String>,
+    #[serde(default)]
+    qwen3_speaker_file: Option<String>,
 }
 
 /// The `SYNCHRO_*` env pairs a config's voice paths map to, skipping any empty
@@ -351,6 +361,13 @@ fn voice_env_pairs(cfg: &AgentFileConfig) -> Vec<(&'static str, String)> {
         ("SYNCHRO_PIPER_VOICE", cfg.piper_voice.as_deref()),
         ("SYNCHRO_WHISPER_BIN", cfg.whisper_bin.as_deref()),
         ("SYNCHRO_WHISPER_MODEL", cfg.whisper_model.as_deref()),
+        ("SYNCHRO_QWEN3_TTS_BIN", cfg.qwen3_bin.as_deref()),
+        ("SYNCHRO_QWEN3_TTS_MODEL", cfg.qwen3_model.as_deref()),
+        ("SYNCHRO_QWEN3_TTS_MMPROJ", cfg.qwen3_mmproj.as_deref()),
+        (
+            "SYNCHRO_QWEN3_TTS_SPEAKER_FILE",
+            cfg.qwen3_speaker_file.as_deref(),
+        ),
     ];
     entries
         .into_iter()
@@ -1273,6 +1290,10 @@ mod tests {
             piper_voice: None,
             whisper_bin: Some("C:/Synchro/whisper/Release/whisper-cli.exe".into()),
             whisper_model: Some(String::new()),
+            qwen3_bin: Some("C:/Synchro/qwen3/llama/llama-tts.exe".into()),
+            qwen3_model: Some("C:/Synchro/qwen3/models/m.gguf".into()),
+            qwen3_mmproj: None,
+            qwen3_speaker_file: None,
         };
         let pairs = voice_env_pairs(&cfg);
         let map: std::collections::HashMap<_, _> = pairs.into_iter().collect();
@@ -1287,7 +1308,17 @@ mod tests {
         // Empty and absent values are omitted; PIPER_VOICE and MODEL must be missing.
         assert!(!map.contains_key("SYNCHRO_PIPER_VOICE"));
         assert!(!map.contains_key("SYNCHRO_WHISPER_MODEL"));
-        assert_eq!(map.len(), 2);
+        assert_eq!(
+            map.get("SYNCHRO_QWEN3_TTS_BIN").map(String::as_str),
+            Some("C:/Synchro/qwen3/llama/llama-tts.exe")
+        );
+        assert_eq!(
+            map.get("SYNCHRO_QWEN3_TTS_MODEL").map(String::as_str),
+            Some("C:/Synchro/qwen3/models/m.gguf")
+        );
+        assert!(!map.contains_key("SYNCHRO_QWEN3_TTS_MMPROJ"));
+        assert!(!map.contains_key("SYNCHRO_QWEN3_TTS_SPEAKER_FILE"));
+        assert_eq!(map.len(), 4);
     }
 
     #[test]

@@ -73,6 +73,152 @@ const MOCK_MESSAGES: Message[] = [
     cost_rub: 0,
     created_at: '2026-11-12T09:12:30Z',
   },
+  {
+    id: 'm4',
+    conversation_id: 'c1',
+    sequence: 4,
+    role: 'assistant',
+    content: `Конечно. Ниже — план спринта, пример кода и конфигурация, чтобы сразу увидеть форматирование.
+
+## Сводка по спринту
+
+| Блок | Дни | Ответственный | Статус |
+|---|---|---|---|
+| Планирование | 2 | Анна | готово |
+| Разработка | 8 | Команда | в работе |
+| Релиз | 2 | Игорь | ожидает |
+
+Ключевые шаги:
+
+1. Согласовать объём задач и приоритеты.
+2. Зафиксировать Definition of Done для каждой задачи.
+3. Настроить автоматическую проверку в CI.
+
+Пример подсчёта бюджета на Python:
+
+\`\`\`python
+from dataclasses import dataclass
+
+@dataclass
+class SprintItem:
+    title: str
+    days: float
+    rate_rub: float
+
+    @property
+    def cost(self) -> float:
+        return self.days * self.rate_rub
+
+
+def total_cost(items: list[SprintItem]) -> float:
+    """Суммарная стоимость задач спринта."""
+    return sum(item.cost for item in items)
+
+
+backlog = [
+    SprintItem("Планирование", 2, 4500),
+    SprintItem("Разработка", 8, 5200),
+    SprintItem("Релиз", 2, 4100),
+]
+print(f"Итого: {total_cost(backlog):,.0f} ₽")
+\`\`\`
+
+Тот же расчёт на TypeScript для фронтенда:
+
+\`\`\`ts
+type SprintItem = { title: string; days: number; rateRub: number }
+
+const cost = (item: SprintItem) => item.days * item.rateRub
+
+export function totalCost(items: SprintItem[]): number {
+  return items.reduce((sum, item) => sum + cost(item), 0)
+}
+
+const backlog: SprintItem[] = [
+  { title: 'Планирование', days: 2, rateRub: 4500 },
+  { title: 'Разработка', days: 8, rateRub: 5200 },
+]
+console.log(totalCost(backlog).toFixed(0))
+\`\`\`
+
+Быстрый запуск проверки в терминале:
+
+\`\`\`bash
+npm run typecheck && npm run build
+docker compose up -d --build web
+curl -fsS http://127.0.0.1:8080/health | jq .
+\`\`\`
+
+Конфигурация окружения в JSON:
+
+\`\`\`json
+{
+  "sprint": { "weeks": 2, "teamSize": 4 },
+  "budget": { "currency": "RUB", "limit": 120000 },
+  "notifications": ["email", "push"]
+}
+\`\`\`
+
+Если нужно — могу разложить это по задачам с оценками в часах и зависимостями между ними.`,
+    model: 'gpt-oss-20b',
+    input_tokens: 210,
+    output_tokens: 780,
+    cost_rub: 2.87,
+    created_at: '2026-11-12T09:13:00Z',
+  },
+  {
+    id: 'm5',
+    conversation_id: 'c1',
+    sequence: 5,
+    role: 'user',
+    content: 'Спасибо! А можно ещё пример с обработкой ошибок и таймаутом?',
+    model: null,
+    input_tokens: 0,
+    output_tokens: 0,
+    cost_rub: 0,
+    created_at: '2026-11-12T09:15:00Z',
+  },
+  {
+    id: 'm6',
+    conversation_id: 'c1',
+    sequence: 6,
+    role: 'assistant',
+    content: `Держи пример с таймаутом, повторными попытками и понятной обработкой ошибок.
+
+\`\`\`python
+import asyncio
+import httpx
+
+
+class ServiceUnavailable(Exception):
+    pass
+
+
+async def fetch_with_retry(url: str, attempts: int = 3, timeout: float = 5.0) -> dict:
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.get(url)
+                response.raise_for_status()
+                return response.json()
+        except (httpx.TimeoutException, httpx.HTTPError) as exc:
+            last_error = exc
+            await asyncio.sleep(0.5 * attempt)
+    raise ServiceUnavailable(f"не удалось получить {url}") from last_error
+\`\`\`
+
+Коротко, что здесь важно:
+
+- таймаут задан явно (иначе запрос может «висеть»);
+- повторные попытки с растущей паузой;
+- исходная ошибка сохраняется в \`__cause__\` для диагностики.`,
+    model: 'gpt-oss-20b',
+    input_tokens: 180,
+    output_tokens: 420,
+    cost_rub: 1.61,
+    created_at: '2026-11-12T09:15:20Z',
+  },
 ]
 
 const MOCK_CONVERSATIONS: MockConversation[] = [

@@ -1,8 +1,12 @@
 import { authFetch, publicRequest, request } from './client'
 import { errorFromResponse } from './errors'
 import type {
+  AdminAuditList,
+  AdminAuditQuery,
   AdminPasswordResetRequest,
   AdminPasswordResetResponse,
+  AdminSettings,
+  AdminSettingsPatch,
   AdminUser,
   AdminUserAccessUpdate,
   AdminUserList,
@@ -944,7 +948,6 @@ export const adminApi = {
     create(payload: InviteCreate): Promise<InviteCreated> {
       return request<InviteCreated>('/admin/invites', jsonBody(payload))
     },
-
     /** Edit an invite's label/expiry/cap. Omitted fields stay unchanged. */
     update(id: string, payload: InviteUpdate): Promise<InviteRead> {
       return request<InviteRead>(
@@ -965,6 +968,51 @@ export const adminApi = {
       return request<void>(
         `/admin/invites/${encodeURIComponent(id)}`,
         { method: 'DELETE' },
+      )
+    },
+  },
+
+  /** Server settings tab (Step A5.3): editable defaults + read-only env values. */
+  settings: {
+    get(signal?: AbortSignal): Promise<AdminSettings> {
+      return request<AdminSettings>('/admin/settings', signalInit(signal))
+    },
+
+    /** Patch a subset of editable settings; returns the full settings object. */
+    update(patch: AdminSettingsPatch): Promise<AdminSettings> {
+      return request<AdminSettings>('/admin/settings', {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      })
+    },
+  },
+
+  /** Admin action log (Step A5.3): who did what and when (read-only). */
+  audit: {
+    list(params: AdminAuditQuery = {}, signal?: AbortSignal): Promise<AdminAuditList> {
+      const qs = new URLSearchParams()
+      if (params.action) {
+        qs.set('action', params.action)
+      }
+      if (params.actor_id) {
+        qs.set('actor_id', params.actor_id)
+      }
+      if (params.from) {
+        qs.set('from', params.from)
+      }
+      if (params.to) {
+        qs.set('to', params.to)
+      }
+      if (typeof params.limit === 'number') {
+        qs.set('limit', String(params.limit))
+      }
+      if (typeof params.offset === 'number') {
+        qs.set('offset', String(params.offset))
+      }
+      const suffix = qs.toString()
+      return request<AdminAuditList>(
+        `/admin/audit${suffix ? `?${suffix}` : ''}`,
+        signalInit(signal),
       )
     },
   },

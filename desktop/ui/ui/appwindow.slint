@@ -2,7 +2,7 @@
 // (frontend/src/index.css): bg #05080b, surface #0b1118, line #2c3138,
 // content #e2e8f0, muted #94a3b8, accent #22d3ee, mint #34d399, danger #f87171.
 
-import { ListView, ScrollView, ProgressIndicator } from "std-widgets.slint";
+import { ScrollView, ProgressIndicator } from "std-widgets.slint";
 
 export struct CapabilityRecord {
     id: string,
@@ -12,11 +12,18 @@ export struct CapabilityRecord {
     checked: bool,
 }
 
+export struct VoiceRecord {
+    name: string,
+    path: string,
+    active: bool,
+}
+
 // Backed from Rust: returns the current system clipboard text, or "" when the
 // clipboard is empty or cannot be read. Used by the Ctrl+V handling that the
 // FocusScope capture-phase installs on every text field.
 export global ClipboardText {
     callback read-clipboard() -> string;
+    callback write-clipboard(text: string);
 }
 
 component ActionButton inherits Rectangle {
@@ -69,7 +76,7 @@ component Field inherits Rectangle {
         height: parent.height;
         capture-key-pressed(event) => {
             if (event.modifiers.control && !event.modifiers.alt
-                && (event.text == "v" || event.text == "V")) {
+                && (event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М" || event.text == "\u{16}")) {
                 let pasted = ClipboardText.read-clipboard();
                 if (pasted != "") {
                     root.value = root.value + pasted;
@@ -113,7 +120,7 @@ component PasswordField inherits Rectangle {
         height: parent.height;
         capture-key-pressed(event) => {
             if (event.modifiers.control && !event.modifiers.alt
-                && (event.text == "v" || event.text == "V")) {
+                && (event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М" || event.text == "\u{16}")) {
                 let pasted = ClipboardText.read-clipboard();
                 if (pasted != "") {
                     root.value = root.value + pasted;
@@ -150,55 +157,58 @@ component Label inherits Text {
     font-weight: 600;
 }
 
+// A compact, single-row capability toggle (no own scroll; the outer ScrollView
+// scrolls the whole list together with the rest of the page).
 component CapabilityRow inherits Rectangle {
     in property <string> cap-name: "";
     in property <string> cap-desc: "";
     in property <bool> cap-available: true;
     in-out property <bool> checked: false;
     callback toggled(checked: bool);
-    height: 52px;
+    height: 46px;
     border-radius: 8px;
     background: #0f1720;
     border-width: 1px;
     border-color: #2c3138;
 
     Rectangle {
-        width: 18px;
-        height: 18px;
-        x: 12px;
-        y: (root.height - 18px) / 2;
+        width: 16px;
+        height: 16px;
+        x: 10px;
+        y: (root.height - 16px) / 2;
         border-radius: 4px;
         background: root.checked ? #22d3ee : #0f1720;
         border-width: 1px;
         border-color: root.checked ? #22d3ee : #2c3138;
         if root.checked : Text {
             text: "✓";
-            width: 18px;
-            height: 18px;
+            width: 16px;
+            height: 16px;
             color: #05080b;
-            font-size: 12px;
+            font-size: 11px;
             font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
     }
     VerticalLayout {
-        x: 42px;
-        y: 7px;
-        width: root.width - 54px;
-        height: 38px;
-        spacing: 2px;
+        x: 34px;
+        y: 5px;
+        width: root.width - 44px;
+        height: 36px;
+        spacing: 0px;
         Text {
             text: root.cap-name;
             color: root.cap-available ? #e2e8f0 : #64748b;
-            font-size: 13px;
+            font-size: 12.5px;
             font-weight: 600;
         }
         Text {
             text: root.cap-desc;
             color: #94a3b8;
-            font-size: 11px;
+            font-size: 10.5px;
             wrap: word-wrap;
+            overflow: elide;
         }
     }
     TouchArea {
@@ -210,10 +220,241 @@ component CapabilityRow inherits Rectangle {
     }
 }
 
+// Multi-line text input for the synthesis phrase.
+component TextArea inherits Rectangle {
+    in-out property <string> value: "";
+    in property <string> placeholder: "";
+    height: 72px;
+    border-radius: 10px;
+    background: #0f1720;
+    border-width: 1px;
+    border-color: #2c3138;
+    // Slint's TextInput does not wire the OS clipboard on its own here, so we
+    // intercept Ctrl+V / Ctrl+C in a capture-phase FocusScope (same approach as
+    // the single-line Field) and use the system clipboard via arboard.
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+        capture-key-pressed(event) => {
+            if (event.modifiers.control && !event.modifiers.alt
+                && (event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М" || event.text == "\u{16}")) {
+                let pasted = ClipboardText.read-clipboard();
+                if (pasted != "") {
+                    root.value = root.value + pasted;
+                }
+                accept;
+            }
+            if (event.modifiers.control && !event.modifiers.alt
+                && (event.text == "c" || event.text == "C" || event.text == "с" || event.text == "С" || event.text == "\u{3}")) {
+                ClipboardText.write-clipboard(root.value);
+                accept;
+            }
+            reject;
+        }
+        TextInput {
+            x: 10px;
+            y: 8px;
+            width: parent.width - 20px;
+            height: parent.height - 16px;
+            color: #e2e8f0;
+            font-size: 13px;
+            single-line: false;
+            wrap: word-wrap;
+            text <=> root.value;
+        }
+    }
+    if root.value == "" : Text {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 24px;
+        text: root.placeholder;
+        color: #64748b;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+}
+
+// One selectable reference voice.
+component VoiceRow inherits Rectangle {
+    in property <string> voice-name: "";
+    in property <bool> active: false;
+    callback picked();
+    height: 34px;
+    border-radius: 8px;
+    background: root.active ? #16202b : #0f1720;
+    border-width: 1px;
+    border-color: root.active ? #22d3ee : #2c3138;
+    Rectangle {
+        x: 10px;
+        y: (parent.height - 14px) / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: root.active ? #22d3ee : transparent;
+        border-width: 1px;
+        border-color: root.active ? #22d3ee : #2c3138;
+    }
+    Text {
+        x: 32px;
+        width: parent.width - 42px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.voice-name;
+        color: root.active ? #e2e8f0 : #94a3b8;
+        font-size: 12.5px;
+        overflow: elide;
+    }
+    TouchArea {
+        clicked => {
+            root.picked();
+        }
+    }
+}
+
+// One tab in the settings tab bar.
+component TabButton inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> active: false;
+    callback clicked();
+    height: 34px;
+    border-radius: 8px;
+    background: root.active ? #16202b : transparent;
+    border-width: 1px;
+    border-color: root.active ? #22d3ee : #2c3138;
+
+    Text {
+        text: root.label;
+        color: root.active ? #e2e8f0 : #94a3b8;
+        font-size: 12.5px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width;
+        height: parent.height;
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A single Windows-style caption button drawn with real geometry (not font
+// glyphs, which render inconsistently). `kind`: "min" | "max" | "close".
+component TitleBarButton inherits Rectangle {
+    in property <string> kind: "min";
+    callback activated();
+    width: 46px;
+    height: 36px;
+    in property <color> ink: ta.has-hover ? #ffffff : #cbd5e1;
+    background: ta.has-hover ? (root.kind == "close" ? #e81123 : #16202b) : transparent;
+
+    if root.kind == "min" : Rectangle {
+        width: 11px;
+        height: 1px;
+        x: (parent.width - 11px) / 2;
+        y: parent.height / 2;
+        background: root.ink;
+    }
+    if root.kind == "max" : Rectangle {
+        width: 10px;
+        height: 10px;
+        x: (parent.width - 10px) / 2;
+        y: (parent.height - 10px) / 2;
+        background: transparent;
+        border-width: 1px;
+        border-color: root.ink;
+    }
+    if root.kind == "close" : Path {
+        x: (parent.width - 12px) / 2;
+        y: (parent.height - 12px) / 2;
+        width: 12px;
+        height: 12px;
+        commands: "M 1 1 L 11 11 M 11 1 L 1 11";
+        stroke: root.ink;
+        stroke-width: 1.25px;
+        fill: transparent;
+    }
+    ta := TouchArea {
+        clicked => {
+            root.activated();
+        }
+    }
+}
+
+// Custom frameless title bar: brand mark + "Synchro Node" on the left, and the
+// three caption buttons on the right (Windows placement).
+component TitleBar inherits Rectangle {
+    in property <bool> fullscreen: false;
+    callback drag();
+    callback minimize();
+    callback maximize();
+    callback close();
+
+    height: 36px;
+    background: #070b0f;
+
+    Rectangle {
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: #2c3138;
+    }
+    TouchArea {
+        x: 0px;
+        width: parent.width - 3 * 46px;
+        height: parent.height;
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                root.drag();
+            }
+        }
+    }
+    Image {
+        x: 12px;
+        y: (parent.height - 20px) / 2;
+        width: 20px;
+        height: 20px;
+        source: @image-url("../assets/synchro-mark.png");
+        image-fit: contain;
+    }
+    Text {
+        x: 40px;
+        y: 0px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: "Synchro Node";
+        color: #e2e8f0;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    HorizontalLayout {
+        x: parent.width - 3 * 46px;
+        height: parent.height;
+        spacing: 0px;
+        TitleBarButton { kind: "min"; activated => { root.minimize(); } }
+        TitleBarButton { kind: "max"; activated => { root.maximize(); } }
+        TitleBarButton { kind: "close"; activated => { root.close(); } }
+    }
+}
+
 export component AppWindow inherits Window {
-    title: "Synchro";
+    title: "Synchro Node";
     width: 680px;
     height: 760px;
+
+    // Frameless + our own title bar (set to true on Windows from Rust).
+    in-out property <bool> custom-frame: false;
+    no-frame: root.custom-frame;
+    resize-border-width: 6px;
+    icon: @image-url("../assets/synchro-node.png");
+
+    // Window-chrome callbacks (wired to winit / Slint windowing in Rust).
+    in-out property <bool> is-fullscreen: false;
+    callback window-drag();
+    callback window-minimize();
+    callback window-close();
+    callback toggle-fullscreen();
 
     // --- auth / view control ---
     in-out property <bool> authenticated: false;
@@ -227,6 +468,9 @@ export component AppWindow inherits Window {
     callback launch-agent();
     callback stop-requested();
 
+    // --- settings tabs ---
+    in-out property <int> active-tab: 0;
+
     // --- device settings ---
     in-out property <string> device-key-input: "";
     in-out property <[CapabilityRecord]> capabilities: [];
@@ -238,317 +482,621 @@ export component AppWindow inherits Window {
     callback paste-key();
     callback toggle-capability(idx: int, checked: bool);
 
-    // --- voice setup ---
+    // --- voice setup (Piper + whisper) ---
     in-out property <bool> voice-busy: false;
     in-out property <bool> voice-installed: false;
     in-out property <float> voice-progress: 0.0;
     in-out property <string> voice-status: "";
     callback enable-voice();
 
-    // --- live status (main view) ---
+    // --- Qwen3-TTS package ---
+    in-out property <bool> qwen3-available: false;
+    in-out property <bool> qwen3-busy: false;
+    in-out property <bool> qwen3-installed: false;
+    in-out property <float> qwen3-progress: 0.0;
+    in-out property <string> qwen3-status: "";
+    callback enable-qwen3();
+
+    // --- synthesis test + reference voice ---
+    in-out property <bool> test-busy: false;
+    in-out property <string> test-status: "";
+    in-out property <string> voice-ref-input: "";
+    in-out property <[VoiceRecord]> voices: [];
+    in-out property <[VoiceRecord]> piper-voices: [];
+    in-out property <[VoiceRecord]> silero-voices: [];
+    in-out property <int> test-model: 0;
+    // Silero is disabled by default (non-commercial, slower path); set true to
+    // show the engine again.
+    in-out property <bool> silero-enabled: false;
+    in-out property <string> test-text: "Привет! Это проверка синтеза речи Synchro Node.";
+    in-out property <bool> can-play: false;
+    callback test-tts();
+    callback play-last();
+    callback paste-test-text();
+    callback clear-test-text();
+    callback select-voice(idx: int);
+    callback select-piper-voice(idx: int);
+    callback select-silero-voice(idx: int);
+    callback save-voice-ref(path: string);
+
+    // --- live status ---
     in-out property <string> status: "Агент не запущен";
     in-out property <string> detail: "";
     in-out property <string> device-id: "";
     in-out property <bool> agent-running: false;
-    // Connection indicator severity: 0 = not running, 1 = process up but no
-    // server link, 2 = connected to server. Only 2 shows green/"онлайн".
     in-out property <int> conn-state: 0;
 
     Rectangle {
         background: #05080b;
 
         VerticalLayout {
-            padding: 26px;
-            spacing: 16px;
+            spacing: 0px;
 
-            // Brand header (always visible)
+            if root.custom-frame : TitleBar {
+                fullscreen: root.is-fullscreen;
+                drag => { root.window-drag(); }
+                minimize => { root.window-minimize(); }
+                maximize => { root.toggle-fullscreen(); }
+                close => { root.window-close(); }
+            }
+
             VerticalLayout {
-                spacing: 4px;
-                Text {
-                    text: "Synchro";
-                    color: #22d3ee;
-                    font-size: 26px;
-                    font-weight: 800;
-                }
-                Text {
-                    text: "Настольный клиент и агент задач";
-                    color: #94a3b8;
-                    font-size: 13px;
-                }
-            }
-
-            if !root.authenticated : VerticalLayout {
-                spacing: 10px;
-
-                Text {
-                    text: "Вход в аккаунт";
-                    color: #f8fafc;
-                    font-size: 18px;
-                    font-weight: 700;
-                }
-                Label { text: "Сервер"; }
-                Field {
-                    value <=> root.server-input;
-                    placeholder: "https://synchroai.ru";
-                }
-                Label { text: "Email"; }
-                Field {
-                    value <=> root.email-input;
-                    placeholder: "you@example.com";
-                }
-                Label { text: "Пароль"; }
-                PasswordField {
-                    value <=> root.password-input;
-                    placeholder: "Пароль аккаунта";
-                }
-                if root.login-error != "" : Text {
-                    text: root.login-error;
-                    color: #f87171;
-                    wrap: word-wrap;
-                    font-size: 13px;
-                }
-                HorizontalLayout {
-                    ActionButton {
-                        label: root.login-busy ? "Входим…" : "Войти";
-                        is-enabled: !root.login-busy;
-                        horizontal-stretch: 0;
-                        width: 140px;
-                        clicked => {
-                            root.login-requested(root.server-input, root.email-input, root.password-input);
-                        }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-                Text {
-                    text: "Пароль не сохраняется. Вход через Яндекс — скоро.";
-                    color: #64748b;
-                    font-size: 12px;
-                    wrap: word-wrap;
-                }
-            }
-
-            if root.authenticated : ScrollView {
-                VerticalLayout {
+                padding: 26px;
                 spacing: 14px;
 
-                // Status card
-                Rectangle {
-                    border-radius: 12px;
-                    background: #0b1118;
-                    border-width: 1px;
-                    border-color: #2c3138;
-                    VerticalLayout {
-                        padding: 16px;
+                // Brand header (always visible)
+                VerticalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: "Synchro Node";
+                        color: #22d3ee;
+                        font-size: 24px;
+                        font-weight: 800;
+                    }
+                    Text {
+                        text: "Узел платформы: голос и задачи на этом ПК";
+                        color: #94a3b8;
+                        font-size: 13px;
+                    }
+                }
+
+                if !root.authenticated : VerticalLayout {
+                    spacing: 10px;
+
+                    Text {
+                        text: "Вход в аккаунт";
+                        color: #f8fafc;
+                        font-size: 18px;
+                        font-weight: 700;
+                    }
+                    Label { text: "Сервер"; }
+                    Field {
+                        value <=> root.server-input;
+                        placeholder: "https://synchroai.ru";
+                    }
+                    Label { text: "Email"; }
+                    Field {
+                        value <=> root.email-input;
+                        placeholder: "you@example.com";
+                    }
+                    Label { text: "Пароль"; }
+                    PasswordField {
+                        value <=> root.password-input;
+                        placeholder: "Пароль аккаунта";
+                    }
+                    if root.login-error != "" : Text {
+                        text: root.login-error;
+                        color: #f87171;
+                        wrap: word-wrap;
+                        font-size: 13px;
+                    }
+                    HorizontalLayout {
+                        ActionButton {
+                            label: root.login-busy ? "Входим…" : "Войти";
+                            is-enabled: !root.login-busy;
+                            horizontal-stretch: 0;
+                            width: 140px;
+                            clicked => {
+                                root.login-requested(root.server-input, root.email-input, root.password-input);
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Text {
+                        text: "Пароль не сохраняется. Вход через Яндекс — скоро.";
+                        color: #64748b;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if root.authenticated : VerticalLayout {
+                    spacing: 12px;
+
+                    // Tab bar
+                    HorizontalLayout {
                         spacing: 6px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text {
-                                text: root.status;
-                                color: root.conn-state == 0 ? #f8fafc : (root.conn-state == 1 ? #fbbf24 : #f8fafc);
-                                font-size: 16px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                text: root.conn-state == 2 ? "● онлайн" : (root.conn-state == 1 ? "◐ процесс запущен" : "○ офлайн");
-                                color: root.conn-state == 2 ? #34d399 : (root.conn-state == 1 ? #fbbf24 : #94a3b8);
-                                font-size: 12px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                            }
+                        TabButton {
+                            label: "Статус";
+                            active: root.active-tab == 0;
+                            horizontal-stretch: 1;
+                            clicked => { root.active-tab = 0; }
                         }
-                        Text {
-                            text: root.detail;
-                            color: #94a3b8;
-                            wrap: word-wrap;
-                            font-size: 13px;
+                        TabButton {
+                            label: "Подключение";
+                            active: root.active-tab == 1;
+                            horizontal-stretch: 1;
+                            clicked => { root.active-tab = 1; }
                         }
-                        Text {
-                            text: root.device-id == "" ? "" : "Локальный агент: " + root.device-id;
-                            color: #64748b;
-                            font-size: 12px;
+                        TabButton {
+                            label: "Функции";
+                            active: root.active-tab == 2;
+                            horizontal-stretch: 1;
+                            clicked => { root.active-tab = 2; }
+                        }
+                        TabButton {
+                            label: "Пакеты";
+                            active: root.active-tab == 3;
+                            horizontal-stretch: 1;
+                            clicked => { root.active-tab = 3; }
                         }
                     }
-                }
 
-                Text {
-                    text: "Здесь настраивается локальный помощник на этом ПК (агент и инструменты MCP). Чаты, задачи и управление устройствами — в веб-версии synchroai.ru.";
-                    color: #64748b;
-                    font-size: 12px;
-                    wrap: word-wrap;
-                }
+                    ScrollView {
+                        VerticalLayout {
+                            spacing: 14px;
+                            vertical-stretch: 0;
+                            alignment: start;
 
-                // Device settings: connection key + capability picker.
-                HorizontalLayout {
-                    spacing: 8px;
-                    Label {
-                        text: "Настройки устройства";
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    ActionButton {
-                        label: "Обновить каталог";
-                        fill: #111a23;
-                        ink: #e2e8f0;
-                        width: 150px;
-                        height: 30px;
-                        clicked => {
-                            root.refresh-capabilities();
-                        }
-                    }
-                }
-                Rectangle {
-                    border-radius: 12px;
-                    background: #0b1118;
-                    border-width: 1px;
-                    border-color: #2c3138;
-                    VerticalLayout {
-                        padding: 16px;
-                        spacing: 10px;
-                        Label { text: "Ключ подключения"; }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Field {
-                                value <=> root.device-key-input;
-                                placeholder: "sk_agent_...";
-                                horizontal-stretch: 1;
-                            }
-                            ActionButton {
-                                label: "Вставить";
-                                fill: #111a23;
-                                ink: #e2e8f0;
-                                width: 90px;
-                                height: 42px;
-                                clicked => {
-                                    root.paste-key();
+                            // ============================ Tab 0: status
+                            if root.active-tab == 0 : VerticalLayout {
+                                spacing: 14px;
+                                vertical-stretch: 0;
+                                alignment: start;
+                                Rectangle {
+                                    border-radius: 12px;
+                                    background: #0b1118;
+                                    border-width: 1px;
+                                    border-color: #2c3138;
+                                    vertical-stretch: 0;
+                                    VerticalLayout {
+                                        padding: 16px;
+                                        spacing: 6px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text {
+                                                text: root.status;
+                                                color: root.conn-state == 0 ? #f8fafc : (root.conn-state == 1 ? #fbbf24 : #f8fafc);
+                                                font-size: 16px;
+                                                font-weight: 700;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: root.conn-state == 2 ? "● онлайн" : (root.conn-state == 1 ? "◐ процесс запущен" : "○ офлайн");
+                                                color: root.conn-state == 2 ? #34d399 : (root.conn-state == 1 ? #fbbf24 : #94a3b8);
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+                                        }
+                                        Text {
+                                            text: root.detail;
+                                            color: #94a3b8;
+                                            wrap: word-wrap;
+                                            font-size: 13px;
+                                        }
+                                        Text {
+                                            text: root.device-id == "" ? "" : "Локальный агент: " + root.device-id;
+                                            color: #64748b;
+                                            font-size: 12px;
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    ActionButton {
+                                        label: root.agent-running ? "Агент запущен" : "Запустить агент";
+                                        is-enabled: !root.agent-running;
+                                        horizontal-stretch: 1;
+                                        clicked => { root.launch-agent(); }
+                                    }
+                                    ActionButton {
+                                        label: "Стоп-кран";
+                                        is-enabled: root.agent-running;
+                                        fill: #f87171;
+                                        ink: #05080b;
+                                        horizontal-stretch: 1;
+                                        clicked => { root.stop-requested(); }
+                                    }
+                                }
+                                Text {
+                                    text: "Здесь настраивается локальный помощник на этом ПК (агент и инструменты MCP). Чаты, задачи и управление устройствами — в веб-версии synchroai.ru.";
+                                    color: #64748b;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
                                 }
                             }
-                            ActionButton {
-                                label: "Подключить";
-                                width: 130px;
-                                height: 42px;
-                                clicked => {
-                                    root.connect-device(root.device-key-input);
-                                }
-                            }
-                        }
-                        Text {
-                            text: "Вставьте ключ устройства либо выпустите новый — он сохранится локально и агент применит его при запуске.";
-                            color: #64748b;
-                            font-size: 12px;
-                            wrap: word-wrap;
-                        }
-                        HorizontalLayout {
-                            ActionButton {
-                                label: "Выпустить новый ключ";
-                                fill: #111a23;
-                                ink: #e2e8f0;
-                                height: 34px;
-                                clicked => {
-                                    root.issue-key();
-                                }
-                            }
-                            Text {
-                                text: root.device-msg;
-                                color: #34d399;
-                                font-size: 12px;
-                                wrap: word-wrap;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                            }
-                        }
-                        Label { text: "Функции этого ПК"; }
-                        Rectangle {
-                            height: 168px;
-                            border-radius: 10px;
-                            background: #0f1720;
-                            border-width: 1px;
-                            border-color: #2c3138;
-                            ListView {
-                                for c[idx] in root.capabilities : CapabilityRow {
-                                    cap-name: c.name;
-                                    cap-desc: c.description;
-                                    cap-available: c.available;
-                                    checked: c.checked;
-                                    toggled(cb) => {
-                                        root.toggle-capability(idx, cb);
+
+                            // ============================ Tab 1: connection
+                            if root.active-tab == 1 : VerticalLayout {
+                                spacing: 12px;
+                                vertical-stretch: 0;
+                                alignment: start;
+                                Rectangle {
+                                    border-radius: 12px;
+                                    background: #0b1118;
+                                    border-width: 1px;
+                                    border-color: #2c3138;
+                                    vertical-stretch: 0;
+                                    VerticalLayout {
+                                        padding: 16px;
+                                        spacing: 10px;
+                                        Label { text: "Ключ подключения"; }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Field {
+                                                value <=> root.device-key-input;
+                                                placeholder: "sk_agent_...";
+                                                horizontal-stretch: 1;
+                                            }
+                                            ActionButton {
+                                                label: "Вставить";
+                                                fill: #111a23;
+                                                ink: #e2e8f0;
+                                                width: 90px;
+                                                height: 42px;
+                                                clicked => { root.paste-key(); }
+                                            }
+                                            ActionButton {
+                                                label: "Подключить";
+                                                width: 130px;
+                                                height: 42px;
+                                                clicked => { root.connect-device(root.device-key-input); }
+                                            }
+                                        }
+                                        Text {
+                                            text: "Вставьте ключ устройства либо выпустите новый — он сохранится локально и агент применит его при запуске.";
+                                            color: #64748b;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            ActionButton {
+                                                label: "Выпустить новый ключ";
+                                                fill: #111a23;
+                                                ink: #e2e8f0;
+                                                height: 34px;
+                                                clicked => { root.issue-key(); }
+                                            }
+                                            Text {
+                                                text: root.device-msg;
+                                                color: #34d399;
+                                                font-size: 12px;
+                                                wrap: word-wrap;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
-                        Text {
-                            text: root.capabilities-text;
-                            color: #94a3b8;
-                            font-size: 12px;
-                            wrap: word-wrap;
-                        }
-                        Label { text: "Голос (локально)"; }
-                        Rectangle {
-                            border-radius: 12px;
-                            background: #0b1118;
-                            border-width: 1px;
-                            border-color: #2c3138;
-                            VerticalLayout {
-                                padding: 14px;
-                                spacing: 8px;
+
+                            // ============================ Tab 2: functions
+                            if root.active-tab == 2 : VerticalLayout {
+                                spacing: 10px;
+                                vertical-stretch: 0;
+                                alignment: start;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Label {
+                                        text: "Функции этого ПК";
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    ActionButton {
+                                        label: "Обновить каталог";
+                                        fill: #111a23;
+                                        ink: #e2e8f0;
+                                        width: 150px;
+                                        height: 30px;
+                                        clicked => { root.refresh-capabilities(); }
+                                    }
+                                }
+                                // Plain list (no nested scroll): the page scrolls it.
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    for c[idx] in root.capabilities : CapabilityRow {
+                                        cap-name: c.name;
+                                        cap-desc: c.description;
+                                        cap-available: c.available;
+                                        checked: c.checked;
+                                        toggled(cb) => { root.toggle-capability(idx, cb); }
+                                    }
+                                }
                                 Text {
-                                    text: "Скачайте Piper и whisper один раз — голос на этом ПК заработает автономно (около 100 МБ).";
+                                    text: root.capabilities-text;
                                     color: #94a3b8;
                                     font-size: 12px;
                                     wrap: word-wrap;
                                 }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    ActionButton {
-                                        label: root.voice-busy ? "Устанавливаю…" : (root.voice-installed ? "Голос установлен" : "Включить голос");
-                                        is-enabled: !root.voice-busy && !root.voice-installed;
-                                        fill: root.voice-installed ? #111a23 : #22d3ee;
-                                        width: 190px;
-                                        height: 38px;
-                                        clicked => {
-                                            root.enable-voice();
+                            }
+
+                            // ============================ Tab 3: packages
+                            if root.active-tab == 3 : VerticalLayout {
+                                spacing: 14px;
+                                vertical-stretch: 0;
+                                alignment: start;
+
+                                // Package 1 — local voice (Piper + whisper.cpp).
+                                Rectangle {
+                                    border-radius: 12px;
+                                    background: #0b1118;
+                                    border-width: 1px;
+                                    border-color: #2c3138;
+                                    vertical-stretch: 0;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text {
+                                                text: "Голос на этом ПК";
+                                                color: #e2e8f0;
+                                                font-size: 13px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+                                            Text {
+                                                text: root.voice-installed ? "установлен" : "не установлен";
+                                                color: root.voice-installed ? #34d399 : #94a3b8;
+                                                font-size: 12px;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        Text {
+                                            text: "Piper (синтез) + whisper.cpp (распознавание) — автономно на этом ПК, около 100 МБ.";
+                                            color: #94a3b8;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            ActionButton {
+                                                label: root.voice-busy ? "Устанавливаю…" : (root.voice-installed ? "Установлено" : "Включить голос");
+                                                is-enabled: !root.voice-busy && !root.voice-installed;
+                                                fill: root.voice-installed ? #111a23 : #22d3ee;
+                                                width: 180px;
+                                                height: 38px;
+                                                clicked => { root.enable-voice(); }
+                                            }
+                                            Text {
+                                                text: root.voice-status;
+                                                color: root.voice-installed ? #34d399 : (root.voice-busy ? #94a3b8 : #f8a5a5);
+                                                font-size: 12px;
+                                                wrap: word-wrap;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+                                        }
+                                        if root.voice-busy : ProgressIndicator {
+                                            progress: root.voice-progress;
+                                            height: 8px;
                                         }
                                     }
-                                    Text {
-                                        text: root.voice-status;
-                                        color: root.voice-installed ? #34d399 : (root.voice-busy ? #94a3b8 : #f8a5a5);
-                                        font-size: 12px;
-                                        wrap: word-wrap;
-                                        vertical-alignment: center;
-                                        horizontal-stretch: 1;
+                                }
+
+                                // Package 2 — Qwen3-TTS.
+                                Rectangle {
+                                    border-radius: 12px;
+                                    background: #0b1118;
+                                    border-width: 1px;
+                                    border-color: #2c3138;
+                                    vertical-stretch: 0;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text {
+                                                text: "Синтез высокого качества — Qwen3-TTS";
+                                                color: #e2e8f0;
+                                                font-size: 13px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+                                            Text {
+                                                text: root.qwen3-installed ? "установлено" : (root.qwen3-available ? "нативно" : "недоступно");
+                                                color: (root.qwen3-installed || root.qwen3-available) ? #34d399 : #94a3b8;
+                                                font-size: 12px;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        Text {
+                                            text: "Qwen3-TTS 1.7B (GGUF, llama.cpp): нативно на Windows и Linux, русский голос. Модель ~1.5 ГБ (Q4 + mmproj).";
+                                            color: #94a3b8;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            ActionButton {
+                                                label: root.qwen3-busy ? "Устанавливаю…" : (root.qwen3-installed ? "Установлено" : "Установить Qwen3-TTS");
+                                                is-enabled: !root.qwen3-busy && !root.qwen3-installed;
+                                                fill: root.qwen3-installed ? #111a23 : #22d3ee;
+                                                width: 210px;
+                                                height: 38px;
+                                                clicked => { root.enable-qwen3(); }
+                                            }
+                                            Text {
+                                                text: root.qwen3-status;
+                                                color: root.qwen3-installed ? #34d399 : (root.qwen3-busy ? #94a3b8 : #f8a5a5);
+                                                font-size: 12px;
+                                                wrap: word-wrap;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+                                        }
+                                        if root.qwen3-busy : ProgressIndicator {
+                                            progress: root.qwen3-progress;
+                                            height: 8px;
+                                        }
                                     }
                                 }
-                                if root.voice-busy : ProgressIndicator {
-                                    progress: root.voice-progress;
-                                    height: 8px;
+
+                                // Synthesis test: phrase + model + voice + playback.
+                                Rectangle {
+                                    border-radius: 12px;
+                                    background: #0b1118;
+                                    border-width: 1px;
+                                    border-color: #2c3138;
+                                    vertical-stretch: 0;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        Label { text: "Проверка синтеза"; }
+                                        TextArea {
+                                            value <=> root.test-text;
+                                            placeholder: "Введите текст для проверки…";
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            ActionButton {
+                                                label: "Вставить из буфера";
+                                                fill: #111a23;
+                                                ink: #e2e8f0;
+                                                width: 170px;
+                                                height: 30px;
+                                                clicked => { root.paste-test-text(); }
+                                            }
+                                            ActionButton {
+                                                label: "Очистить";
+                                                fill: #111a23;
+                                                ink: #e2e8f0;
+                                                width: 110px;
+                                                height: 30px;
+                                                clicked => { root.clear-test-text(); }
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
+                                        Label { text: "Модель"; }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            TabButton {
+                                                label: "Qwen3-TTS 1.7B";
+                                                active: root.test-model == 0;
+                                                horizontal-stretch: 1;
+                                                clicked => { root.test-model = 0; }
+                                            }
+                                            TabButton {
+                                                label: "Piper";
+                                                active: root.test-model == 1;
+                                                horizontal-stretch: 1;
+                                                clicked => { root.test-model = 1; }
+                                            }
+                                            if root.silero-enabled : TabButton {
+                                                label: "Silero";
+                                                active: root.test-model == 2;
+                                                horizontal-stretch: 1;
+                                                clicked => { root.test-model = 2; }
+                                            }
+                                        }
+                                        Label { text: root.test-model == 0 ? "Голос (образец для клонирования)" : (root.test-model == 1 ? "Голос Piper" : "Голос Silero"); }
+                                        if root.test-model == 0 : VerticalLayout {
+                                            spacing: 4px;
+                                            for v[idx] in root.voices : VoiceRow {
+                                                voice-name: v.name;
+                                                active: v.active;
+                                                picked => { root.select-voice(idx); }
+                                            }
+                                        }
+                                        if root.test-model == 1 : VerticalLayout {
+                                            spacing: 4px;
+                                            for v[idx] in root.piper-voices : VoiceRow {
+                                                voice-name: v.name;
+                                                active: v.active;
+                                                picked => { root.select-piper-voice(idx); }
+                                            }
+                                        }
+                                        if root.test-model == 2 : VerticalLayout {
+                                            spacing: 4px;
+                                            for v[idx] in root.silero-voices : VoiceRow {
+                                                voice-name: v.name;
+                                                active: v.active;
+                                                picked => { root.select-silero-voice(idx); }
+                                            }
+                                        }
+                                        if root.test-model == 2 : Text {
+                                            text: "Silero понимает только русский текст. Для английского выберите Qwen3-TTS.";
+                                            color: #64748b;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                        if (root.test-model == 0 ? root.voices.length : (root.test-model == 1 ? root.piper-voices.length : root.silero-voices.length)) == 0 : Text {
+                                            text: root.test-model == 0 ? "Голоса не найдены — добавьте WAV ниже." : (root.test-model == 1 ? "Голоса Piper не найдены — включите «Голос на этом ПК»." : "Silero не установлен.");
+                                            color: #64748b;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            ActionButton {
+                                                label: root.test-busy ? "Синтезирую…" : "Синтезировать";
+                                                is-enabled: !root.test-busy;
+                                                width: 170px;
+                                                height: 38px;
+                                                clicked => { root.test-tts(); }
+                                            }
+                                            ActionButton {
+                                                label: "▶ Прослушать";
+                                                is-enabled: root.can-play;
+                                                fill: #111a23;
+                                                ink: #e2e8f0;
+                                                width: 150px;
+                                                height: 38px;
+                                                clicked => { root.play-last(); }
+                                            }
+                                        }
+                                        Text {
+                                            text: root.test-status;
+                                            color: #94a3b8;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                        if root.test-model == 0 : VerticalLayout {
+                                            spacing: 8px;
+                                            Label { text: "Добавить голос (путь к WAV 3–10 с)"; }
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                Field {
+                                                    value <=> root.voice-ref-input;
+                                                    placeholder: "C:\\path\\to\\voice.wav";
+                                                    horizontal-stretch: 1;
+                                                }
+                                                ActionButton {
+                                                    label: "Сохранить";
+                                                    fill: #111a23;
+                                                    ink: #e2e8f0;
+                                                    width: 120px;
+                                                    height: 42px;
+                                                    clicked => { root.save-voice-ref(root.voice-ref-input); }
+                                                }
+                                            }
+                                        }
+                                        Text {
+                                            text: "Воспроизведение — внутри приложения. Запись голоса с микрофона и распознавание добавим следующим шагом.";
+                                            color: #64748b;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-
-                HorizontalLayout {
-                    spacing: 10px;
-                    ActionButton {
-                        label: root.agent-running ? "Агент запущен" : "Запустить агент";
-                        is-enabled: !root.agent-running;
-                        horizontal-stretch: 1;
-                        clicked => {
-                            root.launch-agent();
-                        }
-                    }
-                    ActionButton {
-                        label: "Стоп-кран";
-                        is-enabled: root.agent-running;
-                        fill: #f87171;
-                        ink: #05080b;
-                        horizontal-stretch: 1;
-                        clicked => {
-                            root.stop-requested();
-                        }
-                    }
-                }
                 }
             }
         }

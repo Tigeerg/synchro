@@ -218,7 +218,7 @@
 /* Markdown content. Kept in CSS because generated prose is not per-element markup. */
 .markdown {
   font-size: 0.955rem;
-  line-height: 1.75;
+  line-height: 1.45;
   color: rgb(var(--content) / 0.92);
   overflow-wrap: anywhere;
 }
@@ -232,7 +232,7 @@
 }
 
 .markdown p {
-  margin: 0.7em 0;
+  margin: 0.5em 0;
 }
 
 .markdown h1,
@@ -263,7 +263,7 @@
 
 .markdown ul,
 .markdown ol {
-  margin: 0.65em 0;
+  margin: 0.5em 0;
   padding-left: 1.45em;
 }
 
@@ -276,7 +276,7 @@
 }
 
 .markdown li {
-  margin: 0.3em 0;
+  margin: 0.2em 0;
 }
 
 .markdown li > p {
@@ -341,7 +341,58 @@
   padding: 0;
   color: rgb(var(--content) / 0.92);
   font-size: 0.85rem;
-  line-height: 1.65;
+  line-height: 1.45;
+}
+
+/* Syntax highlighting (rehype-highlight / highlight.js) tuned to theme tokens.
+ * Only token colours change — the code block keeps its own surface/border. */
+.markdown .hljs-comment,
+.markdown .hljs-quote {
+  color: rgb(var(--content-muted) / 0.85);
+  font-style: italic;
+}
+.markdown .hljs-keyword,
+.markdown .hljs-selector-tag,
+.markdown .hljs-built_in,
+.markdown .hljs-section {
+  color: rgb(var(--accent-soft));
+}
+.markdown .hljs-string,
+.markdown .hljs-attr,
+.markdown .hljs-template-tag,
+.markdown .hljs-addition {
+  color: rgb(var(--mint));
+}
+.markdown .hljs-number,
+.markdown .hljs-literal,
+.markdown .hljs-symbol,
+.markdown .hljs-bullet {
+  color: rgb(var(--warning));
+}
+.markdown .hljs-title,
+.markdown .hljs-title.function_,
+.markdown .hljs-name,
+.markdown .hljs-selector-id,
+.markdown .hljs-selector-class {
+  color: rgb(var(--accent));
+}
+.markdown .hljs-variable,
+.markdown .hljs-params,
+.markdown .hljs-property {
+  color: rgb(var(--content));
+}
+.markdown .hljs-type,
+.markdown .hljs-class .hljs-title {
+  color: rgb(var(--mint-soft));
+}
+.markdown .hljs-deletion {
+  color: rgb(var(--danger));
+}
+.markdown .hljs-emphasis {
+  font-style: italic;
+}
+.markdown .hljs-strong {
+  font-weight: 600;
 }
 
 .markdown table {

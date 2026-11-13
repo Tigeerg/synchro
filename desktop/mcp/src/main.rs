@@ -4,7 +4,8 @@
 //! directory (env `SYNCHRO_MCP_ROOT` or the current directory): paths are
 //! canonicalized and must stay inside the root.
 //!
-//! Voice tools (Э7a) run local subprocesses (whisper.cpp, Piper). Binary/model
+//! Voice tools (Э7a) run local subprocesses (whisper.cpp, Piper, and Qwen3-TTS
+//! via llama.cpp's `llama-tts`). Binary/model
 //! locations come exclusively from the environment (not from model-supplied
 //! arguments) so a missing installation degrades to a clear `isError` instead
 //! of crashing the server. All audio I/O stays inside the sandbox root.
@@ -25,6 +26,9 @@ const DEFAULT_TARGET_RATE: u32 = 16000;
 const TTS_MAX_CHARS: usize = 500;
 const WHISPER_TIMEOUT: Duration = Duration::from_secs(180);
 const PIPER_TIMEOUT: Duration = Duration::from_secs(90);
+// The Qwen3-TTS pure-C engine memory-maps a multi-GB model and synthesizes on
+// CPU, so give it a generous ceiling (model load + generation).
+const QWEN3_TTS_TIMEOUT: Duration = Duration::from_secs(300);
 const SUBPROCESS_OUTPUT_LIMIT: usize = 64 * 1024;
 const NORMALIZE_PEAK: f32 = 0.9;
 
@@ -144,7 +148,7 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "speech.tts",
-            "description": "Text-to-speech with local Piper, writes a WAV inside the sandbox root.",
+            "description": "Text-to-speech with a local engine (Qwen3-TTS if configured, else Piper), writes a WAV inside the sandbox root.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -934,15 +938,28 @@ fn run_tts(
             return Err("length_scale out of range (0.1..=2.0)".to_string());
         }
     }
-    let bin = env_val("SYNCHRO_PIPER_BIN")
-        .ok_or_else(|| "piper binary not configured (SYNCHRO_PIPER_BIN)".to_string())?;
-    let model = piper_model(voice)?;
-
     let out_rel = match out {
         Some(p) if !p.is_empty() => p.to_string(),
         _ => format!("tts_{}.wav", nanos()),
     };
     let out_path = safe_join_output(root, &out_rel)?;
+
+    // Prefer the Qwen3-TTS engine (llama.cpp's `llama-tts`, GGUF) when its
+    // binary, model and mmproj are all configured; otherwise Piper.
+    if let (Some(bin), Some(model), Some(mmproj)) = (
+        env_val("SYNCHRO_QWEN3_TTS_BIN"),
+        env_val("SYNCHRO_QWEN3_TTS_MODEL"),
+        env_val("SYNCHRO_QWEN3_TTS_MMPROJ"),
+    ) {
+        if !bin.is_empty() && !model.is_empty() && !mmproj.is_empty() {
+            return run_tts_llama(root, &bin, &model, &mmproj, text, &out_rel, &out_path);
+        }
+    }
+
+    let bin = env_val("SYNCHRO_PIPER_BIN")
+        .ok_or_else(|| "piper binary not configured (SYNCHRO_PIPER_BIN)".to_string())?;
+    let model = piper_model(voice)?;
+
     let out_str = out_path.to_string_lossy().into_owned();
     let args = build_piper_args(&model, &out_str, length_scale);
     let result = run_subprocess(&bin, &args, Some(text.as_bytes()), PIPER_TIMEOUT, root)?;
@@ -953,7 +970,71 @@ fn run_tts(
         return Err(format!("piper produced no output at {out_rel}"));
     }
     let duration_ms = read_wav_duration_ms(&out_path)?;
-    Ok(json!({ "path": out_rel, "duration_ms": duration_ms }))
+    Ok(json!({ "path": out_rel, "duration_ms": duration_ms, "engine": "piper" }))
+}
+
+/// Synthesize with Qwen3-TTS through llama.cpp's `llama-tts` (GGUF, native on
+/// Windows and Linux). CPU inference of a ~1.7B Q4 model, so a long timeout.
+fn run_tts_llama(
+    root: &Path,
+    bin: &str,
+    model: &str,
+    mmproj: &str,
+    text: &str,
+    out_rel: &str,
+    out_path: &Path,
+) -> Result<Value, String> {
+    let language = env_val("SYNCHRO_QWEN3_TTS_LANG").unwrap_or_else(|| "ru".to_string());
+    let speaker_file = env_val("SYNCHRO_QWEN3_TTS_SPEAKER_FILE");
+    let out_str = out_path.to_string_lossy().into_owned();
+    let args = build_llama_tts_args(
+        model,
+        mmproj,
+        text,
+        &language,
+        speaker_file.as_deref(),
+        &out_str,
+    );
+    let result = run_subprocess(bin, &args, None, QWEN3_TTS_TIMEOUT, root)?;
+    if !result.status_ok {
+        return Err(format!("qwen3 tts failed: {}", result.stderr));
+    }
+    if !out_path.exists() {
+        return Err(format!("qwen3 tts produced no output at {out_rel}"));
+    }
+    let duration_ms = read_wav_duration_ms(out_path)?;
+    Ok(json!({ "path": out_rel, "duration_ms": duration_ms, "engine": "qwen3-llama" }))
+}
+
+/// Build `llama-tts` CLI arguments (after the binary name). A speaker reference
+/// file is optional but strongly recommended for voice quality.
+fn build_llama_tts_args(
+    model: &str,
+    mmproj: &str,
+    text: &str,
+    language: &str,
+    speaker_file: Option<&str>,
+    out_wav: &str,
+) -> Vec<String> {
+    let mut args = vec![
+        "-m".to_string(),
+        model.to_string(),
+        "-mm".to_string(),
+        mmproj.to_string(),
+        "-p".to_string(),
+        text.to_string(),
+        "--tts-lang".to_string(),
+        language.to_string(),
+        "--output".to_string(),
+        out_wav.to_string(),
+    ];
+    if let Some(path) = speaker_file {
+        if !path.is_empty() {
+            args.push("--tts-speaker-file".to_string());
+            args.push(path.to_string());
+        }
+    }
+    args
 }
 
 /// Resolve the Piper voice model path from the environment.
@@ -1245,6 +1326,45 @@ mod tests {
         let scaled = build_piper_args("voice.onnx", "/root/o.wav", Some(1.5));
         assert!(scaled.contains(&"--length_scale".to_string()));
         assert!(scaled.contains(&"1.5".to_string()));
+    }
+
+    #[test]
+    fn build_llama_tts_args_includes_model_mmproj_and_output() {
+        let args = build_llama_tts_args(
+            "model.gguf",
+            "mmproj.gguf",
+            "привет мир",
+            "ru",
+            Some("ref.wav"),
+            "/root/o.wav",
+        );
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "-m" && w[1] == "model.gguf"));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "-mm" && w[1] == "mmproj.gguf"));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "-p" && w[1] == "привет мир"));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "--tts-lang" && w[1] == "ru"));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "--output" && w[1] == "/root/o.wav"));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "--tts-speaker-file" && w[1] == "ref.wav"));
+    }
+
+    #[test]
+    fn build_llama_tts_args_omits_speaker_file_when_absent() {
+        let args = build_llama_tts_args("m", "mm", "t", "ru", None, "/root/o.wav");
+        assert!(!args.iter().any(|a| a == "--tts-speaker-file"));
+        // Empty string is treated as absent too.
+        let args = build_llama_tts_args("m", "mm", "t", "ru", Some(""), "/root/o.wav");
+        assert!(!args.iter().any(|a| a == "--tts-speaker-file"));
     }
 
     #[test]

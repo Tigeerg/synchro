@@ -44,6 +44,9 @@
 - [docs/analysis/agent-skills.md](docs/analysis/agent-skills.md) — обзор готовых агентных
   скиллов из сети (Anthropic/Vercel/docs), рейтинг под проект и план слияния с нашими
   пресетами/ролями и `.opencode/skills/*` (2026-11-11).
+- [docs/analysis/hermes-agent.md](docs/analysis/hermes-agent.md) — разбор Hermes Agent
+  (Nous Research): learning loop, мессенджеры, Kanban; пересечение с Synchro и что взять
+  (идеи 2.6, 2.7, 7.3).
 - [docs/analysis/dev-gateway.md](docs/analysis/dev-gateway.md) — смежный продукт для
   dev-команд: OpenAI-совместимый шлюз под инструментом разработчика, ключница/failover,
   прозрачный учёт расхода; профи-разработчики — не ЦА (2026-11-11).
@@ -84,8 +87,14 @@
 - [docs/design/admin-panel-design.md](docs/design/admin-panel-design.md) — контракт единой
   админ-панели: одна кнопка, вкладки (обзор, пользователи, ключи, инвайты, аналитика,
   сервер, настройки, аудит).
+- [docs/design/project-canvas-design.md](docs/design/project-canvas-design.md) — контракт
+  «Холст проекта»: визуальная настройка ролей/людей/скилов/связей (этап 1), цепочка+ревью
+  (этап 2), React Flow.
 - [docs/packages.md](docs/packages.md) — каталог пакетов готовых решений (первый —
   «Бизнес-документы»), товар слоя 2.
+- [docs/design/package-business-documents-design.md](docs/design/package-business-documents-design.md) —
+  контракт пакета «Бизнес-документы» (пресет `business_documents`, роль `account_reviewer`,
+  инструкции, шаблоны, критерии приёмки), к реализации.
 - [docs/design/step-4.5.1-design.md](docs/design/step-4.5.1-design.md) — черновик Этапа 4.5.1: журнал
   дел и задач (задачи, события, заметки) — автономное ядро личного секретаря,
   контракт ещё не заморожен.

@@ -1,5 +1,6 @@
 from app.models.agent import AgentTask
 from app.models.attachment import ConversationAttachment
+from app.models.audit_log import AuditLog
 from app.models.base import Base
 from app.models.chat import (
     CONVERSATION_MODE_FLOW,
@@ -19,6 +20,7 @@ from app.models.platform_provider import PlatformProvider
 from app.models.project import Project
 from app.models.provider_billing import ProviderBilling
 from app.models.provider_profile import ProviderProfile
+from app.models.server_setting import ServerSetting
 from app.models.stt_task import SttTask
 from app.models.stt_usage import STTUsage
 from app.models.tool_run import ToolRun
@@ -32,6 +34,7 @@ __all__ = [
     "CONVERSATION_MODE_FLOW",
     "CONVERSATION_MODE_STANDARD",
     "AgentTask",
+    "AuditLog",
     "Base",
     "Conversation",
     "ConversationAttachment",
@@ -47,6 +50,7 @@ __all__ = [
     "ProviderBilling",
     "ProviderProfile",
     "RefreshSession",
+    "ServerSetting",
     "SttTask",
     "STTUsage",
     "Tag",

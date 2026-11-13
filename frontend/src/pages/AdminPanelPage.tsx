@@ -3,10 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { useShell } from '../components/layout/ShellContext'
 import { AdminAnalyticsView } from '../components/admin/AdminAnalyticsView'
+import { AdminAuditView } from '../components/admin/AdminAuditView'
 import { AdminDiagnosticsView } from '../components/admin/AdminDiagnosticsView'
 import { AdminInvitesView } from '../components/admin/AdminInvitesView'
 import { AdminOverviewView } from '../components/admin/AdminOverviewView'
 import { AdminPlatformKeysView } from '../components/admin/AdminPlatformKeysView'
+import { AdminSettingsView } from '../components/admin/AdminSettingsView'
 import { AdminUsersView } from '../components/admin/AdminUsersView'
 import { Button } from '../components/ui/Button'
 import { AlertIcon, ChevronLeftIcon, MenuIcon, SettingsIcon } from '../components/ui/Icons'
@@ -41,8 +43,7 @@ function SoonPlaceholder(): JSX.Element {
 
 /**
  * The single unified admin panel for the platform owner. One page at `/admin`
- * with top-level tabs; state lives in the URL `?tab=`. Future tabs (users,
- * keys, invites, settings, audit) render a placeholder until they are built.
+ * with top-level tabs; state lives in the URL `?tab=`.
  */
 export function AdminPanelPage(): JSX.Element {
   const { t } = useTranslation()
@@ -120,6 +121,10 @@ export function AdminPanelPage(): JSX.Element {
           <AdminPlatformKeysView />
         ) : tab === 'users' ? (
           <AdminUsersView />
+        ) : tab === 'settings' ? (
+          <AdminSettingsView />
+        ) : tab === 'audit' ? (
+          <AdminAuditView />
         ) : (
           <SoonPlaceholder />
         )}

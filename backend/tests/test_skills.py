@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 18
-    assert len({skill.key for skill in skills}) == 18
+    assert len(skills) == 26
+    assert len({skill.key for skill in skills}) == 26
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -82,12 +82,29 @@ def test_catalog_loads_valid_skills() -> None:
         "create_drawio",
         "webapp_generate",
         "send_file",
+        "list_user_presets",
+        "get_user_preset",
+        "create_user_preset",
+        "update_user_preset",
+        "add_user_role",
+        "set_role_skills",
+        "set_preset_overrides",
+        "apply_preset_to_chat",
     }
     for skill in skills:
-        assert skill.danger == "safe"
         assert skill.input_schema["type"] == "object"
         assert skill.name and skill.description
         assert skill.tier == "base"
+    # Step 2.3.1: read-only presets are safe, every mutation requires confirm.
+    assert {skill.key for skill in skills if skill.danger == "confirm"} == {
+        "create_user_preset",
+        "update_user_preset",
+        "add_user_role",
+        "set_role_skills",
+        "set_preset_overrides",
+        "apply_preset_to_chat",
+    }
+    assert all(skill.danger == "safe" for skill in skills if skill.danger != "confirm")
 
     search = get_skill("search_history")
     assert search is not None
@@ -113,7 +130,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "18"
+    assert result.stdout.strip() == "26"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -180,8 +197,16 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "create_drawio",
         "webapp_generate",
         "send_file",
+        "list_user_presets",
+        "get_user_preset",
+        "create_user_preset",
+        "update_user_preset",
+        "add_user_role",
+        "set_role_skills",
+        "set_preset_overrides",
+        "apply_preset_to_chat",
     }
-    assert all(item["danger"] == "safe" for item in items)
+    assert all(item["danger"] in ("safe", "confirm") for item in items)
     assert all(item["input_schema"]["type"] == "object" for item in items)
 
 

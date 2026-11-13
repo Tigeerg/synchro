@@ -1,0 +1,3 @@
+// Windows executable icon. The first icon resource (id 1) is what Explorer,
+// the taskbar and auto-created shortcuts display for synchro-desktop.exe.
+1 ICON "assets/synchro-node.ico"

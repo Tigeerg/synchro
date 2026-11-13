@@ -1106,6 +1106,62 @@ export interface PresetAccess {
   preset_keys: string[]
 }
 
+/** Default access tier a new account gets (Step A5.3, «Настройки» tab). */
+export type DefaultTier = 'byok' | 'managed' | 'trial'
+
+/** The part of the server settings that the owner can change (stored in the DB). */
+export interface AdminSettingsEditable {
+  /** «Только по инвайтам» — forbid open registration. */
+  invite_only: boolean
+  default_tier: DefaultTier
+  default_quota_tokens: number
+  default_quota_rub: number
+  trial_days: number
+  trial_quota_tokens: number
+  trial_quota_rub: number
+}
+
+/** Owner-only server settings (Step A5.3): editable + read-only env-derived values. */
+export interface AdminSettings {
+  editable: AdminSettingsEditable
+  read_only: {
+    /** Product edition from `SYNCHRO_EDITION` (base/business). */
+    edition: string
+    default_provider?: string
+    [key: string]: unknown
+  }
+}
+
+/** Partial editable settings accepted by `PATCH /admin/settings`. */
+export type AdminSettingsPatch = Partial<AdminSettingsEditable>
+
+/** One row of the owner-only admin audit log (Step A5.3, «Аудит» tab). */
+export interface AdminAuditEntry {
+  id: string
+  created_at: string
+  actor_id: string
+  actor_email: string
+  action: string
+  target_type: string
+  target_id: string
+  details: unknown
+}
+
+export interface AdminAuditList {
+  items: AdminAuditEntry[]
+  total: number
+}
+
+/** Filters accepted by `GET /admin/audit`. */
+export interface AdminAuditQuery {
+  action?: string
+  actor_id?: string
+  from?: string
+  to?: string
+  limit?: number
+  offset?: number
+}
+
 export type DiagnosticsLogService = 'backend' | 'web' | 'caddy'
 
 export interface DiagnosticsMemoryStats {

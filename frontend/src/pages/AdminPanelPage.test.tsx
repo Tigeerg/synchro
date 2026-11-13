@@ -35,6 +35,12 @@ vi.mock('../components/admin/AdminInvitesView', () => ({
 vi.mock('../components/admin/AdminPlatformKeysView', () => ({
   AdminPlatformKeysView: () => <div>KEYS-VIEW</div>,
 }))
+vi.mock('../components/admin/AdminSettingsView', () => ({
+  AdminSettingsView: () => <div>SETTINGS-VIEW</div>,
+}))
+vi.mock('../components/admin/AdminAuditView', () => ({
+  AdminAuditView: () => <div>AUDIT-VIEW</div>,
+}))
 vi.mock('../components/admin/AdminUsersView', () => ({
   AdminUsersView: () => <div>USERS-VIEW</div>,
 }))
@@ -93,11 +99,18 @@ describe('AdminPanelPage', () => {
     expect(screen.getByTestId('location').textContent).toContain('tab=analytics')
   })
 
-  it('shows a "coming soon" placeholder for not-yet-built tabs', () => {
+  it('renders the settings view for the settings tab', () => {
     render(<Harness />)
     fireEvent.click(screen.getByRole('tab', { name: 'Settings' }))
-    expect(screen.getByRole('heading', { name: 'Coming soon' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Settings' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('SETTINGS-VIEW')).toBeTruthy()
     expect(screen.queryByText('OVERVIEW-VIEW')).toBeNull()
+  })
+
+  it('renders the audit view for the audit tab', () => {
+    render(<Harness entry="/admin?tab=audit" />)
+    expect(screen.getByRole('tab', { name: 'Audit' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('AUDIT-VIEW')).toBeTruthy()
   })
 
   it('renders the invites view for the invites tab', () => {

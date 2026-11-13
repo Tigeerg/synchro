@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,7 @@ from app.core.secrets import (
 from app.models.user import User
 from app.schemas.admin_users import AdminUserAccessUpdate, AdminUserList, AdminUserRead
 from app.schemas.analytics import AnalyticsResponse
+from app.schemas.audit import AuditEntryRead, AuditList
 from app.schemas.auth import AdminPasswordResetRequest, AdminPasswordResetResponse
 from app.schemas.diagnostics import (
     DiagnosticsHistory,
@@ -39,8 +41,14 @@ from app.schemas.provider_profiles import (
     ModelDiscoveryResult,
 )
 from app.schemas.quota import QuotaList, QuotaRead, QuotaUpdate
+from app.schemas.server_settings import (
+    ServerSettingsEditable,
+    ServerSettingsPatch,
+    ServerSettingsRead,
+)
 from app.services.admin_users import list_admin_users, update_admin_user_access
 from app.services.analytics import get_analytics
+from app.services.audit import list_entries, record
 from app.services.auth import reset_user_password
 from app.services.diagnostics import build_bundle, build_history, build_snapshot, load_service_log
 from app.services.errors import NotFoundError, SecretsUnavailableError, ValidationError
@@ -66,6 +74,12 @@ from app.services.provider_billing import (
 )
 from app.services.provider_models import discover_models
 from app.services.quotas import list_quotas, update_quota
+from app.services.server_settings import (
+    get_settings as get_server_settings,
+)
+from app.services.server_settings import (
+    update_settings as update_server_settings,
+)
 from app.services.user_preset_access import list_preset_access, replace_preset_access
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -114,6 +128,7 @@ async def post_admin_invites(
     settings: Settings = Depends(get_app_settings),
 ) -> InviteRead:
     invite, _ = await create_invite(session, user, payload, settings)
+    await record(session, user.id, "invite.create", target_type="invite", target_id=str(invite.id))
     return _invite_to_read(invite, settings)
 
 
@@ -133,6 +148,7 @@ async def patch_admin_invite(
         expires_at=payload.expires_at,
         note=payload.note,
     )
+    await record(session, user.id, "invite.update", target_type="invite", target_id=str(invite_id))
     return _invite_to_read(invite, settings)
 
 
@@ -144,6 +160,7 @@ async def post_admin_invites_revoke(
     settings: Settings = Depends(get_app_settings),
 ) -> InviteRead:
     invite = await revoke_invite(session, invite_id)
+    await record(session, user.id, "invite.revoke", target_type="invite", target_id=str(invite_id))
     return _invite_to_read(invite, settings)
 
 
@@ -154,6 +171,7 @@ async def delete_admin_invite(
     session: AsyncSession = Depends(get_session),
 ) -> Response:
     await delete_invite(session, invite_id)
+    await record(session, user.id, "invite.delete", target_type="invite", target_id=str(invite_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -177,6 +195,9 @@ async def post_user_password_reset(
     if target is None:
         raise NotFoundError("user not found")
     email, password = await reset_user_password(session, target, payload.new_password)
+    await record(
+        session, user.id, "user.password_reset", target_type="user", target_id=str(user_id)
+    )
     return AdminPasswordResetResponse(email=email, password=password)
 
 
@@ -195,7 +216,9 @@ async def patch_admin_user_access(
     user: User = Depends(get_owner_user),
     session: AsyncSession = Depends(get_session),
 ) -> AdminUserRead:
-    return await update_admin_user_access(session, user_id, payload)
+    result = await update_admin_user_access(session, user_id, payload)
+    await record(session, user.id, "user.access", target_type="user", target_id=str(user_id))
+    return result
 
 
 @router.patch("/users/{user_id}/quotas", response_model=QuotaRead)
@@ -205,7 +228,9 @@ async def patch_user_quotas(
     user: User = Depends(get_owner_user),
     session: AsyncSession = Depends(get_session),
 ) -> QuotaRead:
-    return await update_quota(session, user_id, payload)
+    result = await update_quota(session, user_id, payload)
+    await record(session, user.id, "user.quota", target_type="user", target_id=str(user_id))
+    return result
 
 
 @router.get("/users/{user_id}/preset-access", response_model=PresetAccessRead)
@@ -229,6 +254,7 @@ async def put_admin_user_preset_access(
     session: AsyncSession = Depends(get_session),
 ) -> PresetAccessRead:
     keys = await replace_preset_access(session, user_id, payload.preset_keys, user.id)
+    await record(session, user.id, "user.preset_access", target_type="user", target_id=str(user_id))
     return PresetAccessRead(user_id=user_id, preset_keys=keys)
 
 
@@ -330,7 +356,15 @@ async def post_admin_platform_provider(
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),
 ) -> PlatformProviderRead:
-    return await create_platform_provider(session, settings, payload)
+    result = await create_platform_provider(session, settings, payload)
+    await record(
+        session,
+        user.id,
+        "platform_provider.create",
+        target_type="platform_provider",
+        target_id=str(result.id),
+    )
+    return result
 
 
 @router.patch("/platform-providers/{provider_id}", response_model=PlatformProviderRead)
@@ -341,7 +375,15 @@ async def patch_admin_platform_provider(
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),
 ) -> PlatformProviderRead:
-    return await update_platform_provider(session, settings, provider_id, payload)
+    result = await update_platform_provider(session, settings, provider_id, payload)
+    await record(
+        session,
+        user.id,
+        "platform_provider.update",
+        target_type="platform_provider",
+        target_id=str(provider_id),
+    )
+    return result
 
 
 @router.delete("/platform-providers/{provider_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -351,6 +393,13 @@ async def delete_admin_platform_provider(
     session: AsyncSession = Depends(get_session),
 ) -> Response:
     await delete_platform_provider(session, provider_id)
+    await record(
+        session,
+        user.id,
+        "platform_provider.delete",
+        target_type="platform_provider",
+        target_id=str(provider_id),
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -394,3 +443,91 @@ async def post_admin_platform_provider_discover_models(
     payload = ModelDiscoveryRequest(base_url=base_url, api_key=api_key)
     transport = getattr(request.app.state, "provider_models_transport", None)
     return await discover_models(session, settings, user, payload, transport=transport)
+
+
+# --- server settings (Step A5.3) -------------------------------------------
+
+
+def _read_only_server_settings(settings: Settings) -> dict[str, object]:
+    """Non-secret, env-driven values the owner needs but cannot edit from the DB.
+
+    Deliberately excludes anything holding a credential or a secret so the admin
+    panel never exposes a key over the wire.
+    """
+    return {
+        "edition": settings.edition,
+        "default_provider": settings.ai_provider,
+        "default_model": settings.default_model,
+        "allow_registration": settings.allow_registration,
+        "web_search_provider": settings.web_search_provider,
+        "public_base_url": settings.public_base_url,
+    }
+
+
+async def _settings_response(session: AsyncSession, settings: Settings) -> ServerSettingsRead:
+    editable = await get_server_settings(session)
+    return ServerSettingsRead(
+        editable=ServerSettingsEditable(**editable),
+        read_only=_read_only_server_settings(settings),
+    )
+
+
+@router.get("/settings", response_model=ServerSettingsRead)
+async def get_admin_settings(
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> ServerSettingsRead:
+    return await _settings_response(session, settings)
+
+
+@router.patch("/settings", response_model=ServerSettingsRead)
+async def patch_admin_settings(
+    payload: ServerSettingsPatch,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> ServerSettingsRead:
+    patch = payload.model_dump(exclude_unset=True)
+    if patch:
+        await update_server_settings(session, patch, user.id)
+    return await _settings_response(session, settings)
+
+
+# --- audit log (Step A5.3) --------------------------------------------------
+
+
+@router.get("/audit", response_model=AuditList)
+async def get_admin_audit(
+    action: str | None = None,
+    actor_id: uuid.UUID | None = None,
+    from_: datetime | None = Query(default=None, alias="from"),
+    to: datetime | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> AuditList:
+    entries, emails, total = await list_entries(
+        session,
+        action=action,
+        actor_id=actor_id,
+        dt_from=from_,
+        dt_to=to,
+        limit=limit,
+        offset=offset,
+    )
+    items = [
+        AuditEntryRead(
+            id=entry.id,
+            created_at=entry.created_at,
+            actor_id=entry.actor_id,
+            actor_email=emails.get(entry.actor_id) if entry.actor_id is not None else None,
+            action=entry.action,
+            target_type=entry.target_type,
+            target_id=entry.target_id,
+            details=entry.details,
+        )
+        for entry in entries
+    ]
+    return AuditList(items=items, total=total)

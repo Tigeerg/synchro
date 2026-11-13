@@ -19,16 +19,16 @@ use std::time::Duration;
 /// Stable upstream URLs pinned to exactly the versions we tested against.
 pub const PIPER_ZIP_URL: &str =
     "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip";
-pub const PIPER_VOICE_ONNX_URL: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx?download=true";
-pub const PIPER_VOICE_JSON_URL: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json?download=true";
+pub const PIPER_VOICE_ONNX_URL: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx?download=true";
+pub const PIPER_VOICE_JSON_URL: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json?download=true";
 pub const WHISPER_ZIP_URL: &str =
     "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip";
 pub const WHISPER_MODEL_URL: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin?download=true";
 
 /// File names we place (not counting whatever the zips unpack to).
-pub const PIPER_VOICE_ONNX_FILENAME: &str = "ru_RU-dmitri-medium.onnx";
-pub const PIPER_VOICE_JSON_FILENAME: &str = "ru_RU-dmitri-medium.onnx.json";
+pub const PIPER_VOICE_ONNX_FILENAME: &str = "ru_RU-irina-medium.onnx";
+pub const PIPER_VOICE_JSON_FILENAME: &str = "ru_RU-irina-medium.onnx.json";
 pub const WHISPER_MODEL_FILENAME: &str = "ggml-base.bin";
 
 use crate::auth::{AgentConfig, VoicePaths};
@@ -71,6 +71,26 @@ pub fn install_voice(
     let whisper = whisper_dir(state);
     std::fs::create_dir_all(&piper).map_err(|e| format!("не удалось создать папку: {e}"))?;
     std::fs::create_dir_all(&whisper).map_err(|e| format!("не удалось создать папку: {e}"))?;
+
+    // Idempotent: if Piper/whisper binaries, the voice and the model already
+    // exist, do not re-download anything.
+    let existing_voice = find_first_ext(&piper, "onnx");
+    let existing_model = whisper.join(WHISPER_MODEL_FILENAME);
+    if let (Some(pb), Some(wb), Some(voice)) = (
+        find_file(&piper, "piper.exe"),
+        find_file(&whisper, "whisper-cli.exe"),
+        existing_voice,
+    ) {
+        if existing_model.is_file() {
+            progress("Готово", 1.0);
+            return Ok(VoicePaths {
+                piper_bin: pb.to_string_lossy().into_owned(),
+                piper_voice: voice.to_string_lossy().into_owned(),
+                whisper_bin: wb.to_string_lossy().into_owned(),
+                whisper_model: existing_model.to_string_lossy().into_owned(),
+            });
+        }
+    }
 
     // No total timeout so large models finish on slow links; only guard connect.
     let client = reqwest::blocking::Client::builder()
@@ -247,6 +267,29 @@ fn unzip_into(zip_path: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Breadth-first search for the first file with the given extension under
+/// `root` (used to detect any already-installed Piper voice).
+fn find_first_ext(root: &Path, ext: &str) -> Option<PathBuf> {
+    let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if let Ok(rdir) = std::fs::read_dir(&dir) {
+            for entry in rdir.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path
+                    .extension()
+                    .map(|e| e.eq_ignore_ascii_case(ext))
+                    .unwrap_or(false)
+                {
+                    return Some(path);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Breadth-first search for a file `name` under `root` (binary nesting varies
 /// between the upstream zips and releases).
 fn find_file(root: &Path, name: &str) -> Option<PathBuf> {
@@ -318,6 +361,10 @@ mod tests {
                 piper_voice: s(paths[1]),
                 whisper_bin: s(paths[2]),
                 whisper_model: s(paths[3]),
+                qwen3_bin: None,
+                qwen3_model: None,
+                qwen3_mmproj: None,
+                qwen3_speaker_file: None,
             }
         };
         let all = make([pb.as_path(), pv.as_path(), wb.as_path(), wm.as_path()]);
@@ -349,6 +396,10 @@ mod tests {
             piper_voice: None,
             whisper_bin: None,
             whisper_model: None,
+            qwen3_bin: None,
+            qwen3_model: None,
+            qwen3_mmproj: None,
+            qwen3_speaker_file: None,
         }));
         let _ = std::fs::remove_dir_all(&dir);
     }

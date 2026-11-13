@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import csv
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import BytesIO
 from typing import Any
 
+from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1469,6 +1471,436 @@ async def send_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     )
 
 
+# --- user preset customisation (Step 2.3.1, direction B) ---------------------
+#
+# The assistant customises the user's own presets/skills on request. Every
+# mutation is a confirm skill: it is never applied without user confirmation and
+# is recorded in tool_runs. Only public fields and the user's own texts are ever
+# returned — base system prompts never leave the server. All handlers are scoped
+# to the calling user_id (a foreign or missing preset is treated as "not found").
+
+
+def _uuid_arg(arguments: dict[str, Any], name: str, *, required: bool = False) -> uuid.UUID | None:
+    raw = arguments.get(name)
+    if raw is None:
+        if required:
+            raise SkillError(f"argument '{name}' is required")
+        return None
+    if not isinstance(raw, str):
+        raise SkillError(f"argument '{name}' must be a string")
+    try:
+        return uuid.UUID(raw.strip())
+    except ValueError as exc:
+        raise SkillError(f"argument '{name}' must be a valid UUID") from exc
+
+
+def _list_arg(arguments: dict[str, Any], name: str) -> list[str] | None:
+    value = arguments.get(name)
+    if value is None:
+        return None
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise SkillError(f"argument '{name}' must be an array of strings")
+    return value
+
+
+def _role_identifier_args(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Extract the role identifier (exactly one of role_key / user_role_key / position)."""
+    role_key = _string_arg(arguments, "role_key")
+    user_role_key = _string_arg(arguments, "user_role_key")
+    present = [key for key in ("role_key", "user_role_key", "position") if key in arguments]
+    if len(present) != 1:
+        raise SkillError(
+            "укажите ровно один идентификатор роли: role_key, user_role_key или position"
+        )
+    position = -1
+    if "position" in arguments:
+        position = _int_arg(arguments, "position", default=0, minimum=0, maximum=1_000_000)
+    return {"role_key": role_key, "user_role_key": user_role_key, "position": position}
+
+
+def _parse_role_inputs(raw: object) -> list[Any]:
+    """Parse a ``roles`` argument into validated UserPresetRoleInput payloads."""
+    from app.schemas.user_presets import UserPresetRoleInput
+
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise SkillError("argument 'roles' must be an array")
+    inputs: list[Any] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise SkillError(f"roles[{index}] must be an object")
+        params = {
+            key: item[key]
+            for key in (
+                "role_key",
+                "user_role_key",
+                "extra_skills",
+                "overrides",
+                "model",
+                "position",
+                "enabled",
+            )
+            if key in item
+        }
+        try:
+            inputs.append(UserPresetRoleInput(**params))
+        except PydanticValidationError as exc:
+            raise SkillError(_pydantic_message(exc)) from exc
+    return inputs
+
+
+def _pydantic_message(exc: Exception) -> str:
+    messages = "; ".join(error.get("msg", "") for error in exc.errors())
+    return messages or "неверные параметры"
+
+
+def _user_preset_payload(preset: Any) -> dict[str, Any]:
+    """Public + user-owned fields of a user preset (never the base prompts)."""
+    return {
+        "id": str(preset.id),
+        "name": preset.name,
+        "description": preset.description,
+        "base_preset_key": preset.base_preset_key,
+        "override_instructions": preset.override_instructions,
+        "replace_instructions": preset.replace_instructions,
+        "enabled": preset.enabled,
+        "roles": [
+            {
+                "id": str(role.id),
+                "role_key": role.role_key,
+                "user_role_key": role.user_role_key,
+                "extra_skills": role.extra_skills,
+                "overrides": role.overrides,
+                "model": role.model,
+                "position": role.position,
+                "enabled": role.enabled,
+            }
+            for role in preset.roles
+        ],
+    }
+
+
+async def _record_skill_run(
+    context: SkillContext,
+    skill_key: str,
+    arguments: dict[str, Any],
+    status: str,
+    result: str | None = None,
+    error: str | None = None,
+) -> None:
+    from app.services.tool_runs import record_tool_run
+
+    await record_tool_run(
+        context.session,
+        user_id=context.user.id,
+        conversation_id=context.conversation.id,
+        skill_key=skill_key,
+        arguments=arguments,
+        status=status,
+        result=result,
+        error=error,
+    )
+
+
+async def _confirm_gate(
+    context: SkillContext, arguments: dict[str, Any], skill_key: str
+) -> dict[str, Any]:
+    """Confirm skills must not apply without user confirmation (Step 2.3.1)."""
+    if _bool_arg(arguments, "confirm") is not True:
+        message = f"инструмент {skill_key} требует подтверждения и не выполнен"
+        await _record_skill_run(context, skill_key, arguments, "error", error=message)
+        raise SkillError(message)
+    return arguments
+
+
+async def list_user_presets(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    _as_object(arguments)
+    from app.services.user_presets import list_user_presets as _list
+
+    presets = await _list(context.session, context.user)
+    items = [_user_preset_payload(preset) for preset in presets]
+    return SkillResult(summary=f"пресетов: {len(items)}", payload={"items": items})
+
+
+async def get_user_preset(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services.errors import NotFoundError
+    from app.services.user_presets import get_user_preset as _get
+
+    data = _as_object(arguments)
+    preset_id = _uuid_arg(data, "preset_id", required=True)
+    if preset_id is None:  # pragma: no cover - _uuid_arg raises for missing
+        raise SkillError("argument 'preset_id' is required")
+    try:
+        preset = await _get(context.session, context.user, preset_id)
+    except NotFoundError as exc:
+        raise SkillError("пресет не найден") from exc
+    payload = _user_preset_payload(preset)
+    return SkillResult(summary=f"пресет: {payload['name']}", payload=payload)
+
+
+async def create_user_preset(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.user_presets import UserPresetCreate
+    from app.services.errors import ConflictError, ValidationError
+    from app.services.user_presets import create_user_preset as _create
+
+    data = await _confirm_gate(context, _as_object(arguments), "create_user_preset")
+    roles = _parse_role_inputs(data.get("roles"))
+    params = {
+        key: data[key]
+        for key in (
+            "name",
+            "description",
+            "base_preset_key",
+            "override_instructions",
+            "replace_instructions",
+            "enabled",
+        )
+        if key in data
+    }
+    try:
+        payload = UserPresetCreate(**params, roles=roles)
+        created = await _create(context.session, context.user, payload)
+    except (ValidationError, ConflictError) as exc:
+        raise SkillError(str(exc)) from exc
+    except PydanticValidationError as exc:
+        raise SkillError(_pydantic_message(exc)) from exc
+    payload_out = _user_preset_payload(created)
+    summary = f"пресет создан: {created.name}"
+    await _record_skill_run(context, "create_user_preset", data, "ok", result=summary)
+    return SkillResult(summary=summary, payload=payload_out)
+
+
+async def update_user_preset(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.user_presets import UserPresetUpdate
+    from app.services.errors import NotFoundError, ValidationError
+    from app.services.user_presets import update_user_preset as _update
+
+    data = await _confirm_gate(context, _as_object(arguments), "update_user_preset")
+    preset_id = _uuid_arg(data, "preset_id", required=True)
+    if preset_id is None:  # pragma: no cover - _uuid_arg raises for missing
+        raise SkillError("argument 'preset_id' is required")
+    params = {
+        key: data[key]
+        for key in (
+            "name",
+            "description",
+            "override_instructions",
+            "replace_instructions",
+            "enabled",
+        )
+        if key in data
+    }
+    try:
+        payload = UserPresetUpdate(**params)
+        updated = await _update(context.session, context.user, preset_id, payload)
+    except NotFoundError as exc:
+        raise SkillError("пресет не найден") from exc
+    except ValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    except PydanticValidationError as exc:
+        raise SkillError(_pydantic_message(exc)) from exc
+    payload_out = _user_preset_payload(updated)
+    summary = f"пресет обновлён: {updated.name}"
+    await _record_skill_run(context, "update_user_preset", data, "ok", result=summary)
+    return SkillResult(summary=summary, payload=payload_out)
+
+
+async def add_user_role(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.catalog.loader import load_agents
+    from app.models.user_preset import UserPresetRole, UserRole
+    from app.schemas.user_presets import MAX_SKILLS_PER_ROLE, UserPresetRoleInput
+    from app.services.errors import NotFoundError
+    from app.services.user_presets import get_user_preset, load_user_preset
+
+    data = await _confirm_gate(context, _as_object(arguments), "add_user_role")
+    preset_id = _uuid_arg(data, "preset_id", required=True)
+    if preset_id is None:  # pragma: no cover - _uuid_arg raises for missing
+        raise SkillError("argument 'preset_id' is required")
+    try:
+        preset = await load_user_preset(context.session, context.user.id, preset_id)
+    except NotFoundError as exc:
+        raise SkillError("пресет не найден") from exc
+
+    if len(preset.roles) >= 30:
+        raise SkillError("в пресете уже максимальное число ролей (30)")
+    role_key = _string_arg(data, "role_key")
+    user_role_key = _string_arg(data, "user_role_key")
+    if (role_key is None) == (user_role_key is None):
+        raise SkillError("укажите ровно один из role_key или user_role_key")
+    extra_skills = _list_arg(data, "extra_skills") or []
+    if len(extra_skills) > MAX_SKILLS_PER_ROLE:
+        raise SkillError(f"extra_skills: не больше {MAX_SKILLS_PER_ROLE} скилов")
+    overrides = _list_arg(data, "overrides") or []
+
+    known_roles = {agent.key for agent in load_agents()}
+    if role_key is not None and role_key not in known_roles:
+        raise SkillError(f"роль не найдена в каталоге: {role_key}")
+    if user_role_key is not None:
+        from sqlalchemy import select
+
+        owned = await context.session.scalar(
+            select(UserRole.id).where(
+                UserRole.user_id == context.user.id, UserRole.key == user_role_key
+            )
+        )
+        if owned is None:
+            raise SkillError(f"своя роль не найдена: {user_role_key}")
+
+    try:
+        enabled = _bool_arg(data, "enabled")
+        role_input = UserPresetRoleInput(
+            role_key=role_key,
+            user_role_key=user_role_key,
+            extra_skills=extra_skills,
+            overrides=overrides,
+            model=_string_arg(data, "model"),
+            position=_int_arg(data, "position", default=0, minimum=0, maximum=1_000_000),
+            enabled=True if enabled is None else enabled,
+        )
+    except PydanticValidationError as exc:
+        raise SkillError(_pydantic_message(exc)) from exc
+
+    preset.roles.append(
+        UserPresetRole(
+            role_key=role_input.role_key,
+            user_role_key=role_input.user_role_key,
+            extra_skills=list(role_input.extra_skills),
+            overrides=list(role_input.overrides),
+            model=role_input.model,
+            position=role_input.position,
+            enabled=role_input.enabled,
+        )
+    )
+    await context.session.commit()
+    refreshed = await get_user_preset(context.session, context.user, preset_id)
+    summary = f"роль добавлена в пресет {refreshed.name}"
+    await _record_skill_run(context, "add_user_role", data, "ok", result=summary)
+    return SkillResult(summary=summary, payload=_user_preset_payload(refreshed))
+
+
+async def set_role_skills(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.user_presets import MAX_SKILLS_PER_ROLE
+    from app.services.errors import NotFoundError, ValidationError
+    from app.services.user_presets import get_user_preset, load_user_preset
+
+    data = await _confirm_gate(context, _as_object(arguments), "set_role_skills")
+    preset_id = _uuid_arg(data, "preset_id", required=True)
+    if preset_id is None:  # pragma: no cover - _uuid_arg raises for missing
+        raise SkillError("argument 'preset_id' is required")
+    try:
+        preset = await load_user_preset(context.session, context.user.id, preset_id)
+    except NotFoundError as exc:
+        raise SkillError("пресет не найден") from exc
+
+    ident = _role_identifier_args(data)
+    role = _find_preset_role(preset, ident)
+    extra_skills = _list_arg(data, "extra_skills") or []
+    if len(extra_skills) > MAX_SKILLS_PER_ROLE:
+        raise SkillError(f"extra_skills: не больше {MAX_SKILLS_PER_ROLE} скилов")
+    from app.services.user_presets import _validate_skill_keys
+
+    try:
+        _validate_skill_keys(extra_skills, "extra_skills")
+    except ValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    seen: list[str] = []
+    for skill in extra_skills:
+        cleaned = skill.strip()
+        if cleaned and cleaned not in seen:
+            seen.append(cleaned)
+    role.extra_skills = seen
+    await context.session.commit()
+    refreshed = await get_user_preset(context.session, context.user, preset_id)
+    summary = f"скилы роли заданы в пресете {refreshed.name}"
+    await _record_skill_run(context, "set_role_skills", data, "ok", result=summary)
+    return SkillResult(summary=summary, payload=_user_preset_payload(refreshed))
+
+
+async def set_preset_overrides(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.user_presets import MAX_OVERRIDE_INSTRUCTIONS
+    from app.services.errors import NotFoundError
+    from app.services.user_presets import get_user_preset, load_user_preset
+
+    data = await _confirm_gate(context, _as_object(arguments), "set_preset_overrides")
+    preset_id = _uuid_arg(data, "preset_id", required=True)
+    if preset_id is None:  # pragma: no cover - _uuid_arg raises for missing
+        raise SkillError("argument 'preset_id' is required")
+    try:
+        preset = await load_user_preset(context.session, context.user.id, preset_id)
+    except NotFoundError as exc:
+        raise SkillError("пресет не найден") from exc
+
+    override = _string_arg(data, "override_instructions")
+    if override is not None and len(override) > MAX_OVERRIDE_INSTRUCTIONS:
+        raise SkillError(f"override_instructions: не больше {MAX_OVERRIDE_INSTRUCTIONS} символов")
+    replace = _bool_arg(data, "replace_instructions")
+    if override is not None:
+        preset.override_instructions = override or None
+    if replace is not None:
+        preset.replace_instructions = replace
+
+    notes = _list_arg(data, "notes")
+    if notes is not None:
+        ident = _role_identifier_args(data)
+        role = _find_preset_role(preset, ident)
+        role.overrides = [note.strip() for note in notes if note.strip()]
+
+    await context.session.commit()
+    refreshed = await get_user_preset(context.session, context.user, preset_id)
+    summary = f"оверрайды пресета {refreshed.name} обновлены"
+    await _record_skill_run(context, "set_preset_overrides", data, "ok", result=summary)
+    return SkillResult(summary=summary, payload=_user_preset_payload(refreshed))
+
+
+def _find_preset_role(preset: Any, ident: dict[str, Any]) -> Any:
+    for role in preset.roles:
+        if ident["role_key"] is not None and role.role_key == ident["role_key"]:
+            return role
+        if ident["user_role_key"] is not None and role.user_role_key == ident["user_role_key"]:
+            return role
+        if ident["position"] >= 0 and role.position == ident["position"]:
+            return role
+    raise SkillError("роль не найдена в пресете")
+
+
+async def apply_preset_to_chat(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.chat import ConversationUpdate
+    from app.schemas.user_presets import USER_PRESET_PREFIX
+    from app.services.conversations import update_conversation
+    from app.services.errors import NotFoundError, ValidationError
+
+    data = await _confirm_gate(context, _as_object(arguments), "apply_preset_to_chat")
+    preset_id = _uuid_arg(data, "preset_id", required=True)
+    if preset_id is None:  # pragma: no cover - _uuid_arg raises for missing
+        raise SkillError("argument 'preset_id' is required")
+
+    if context.conversation.project_id is not None:
+        raise SkillError(
+            "проектный чат привязан к пресету проекта; применить пользовательский пресет нельзя"
+        )
+    preset_ref = f"{USER_PRESET_PREFIX}{preset_id}"
+    settings = context.settings or get_settings()
+    try:
+        updated = await update_conversation(
+            context.session,
+            settings,
+            context.user,
+            context.conversation,
+            ConversationUpdate(preset_key=preset_ref),
+        )
+    except NotFoundError as exc:
+        raise SkillError("пресет не найден") from exc
+    except ValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    summary = f"к чату применён пресет {updated.title}"
+    await _record_skill_run(context, "apply_preset_to_chat", data, "ok", result=summary)
+    return SkillResult(
+        summary=summary,
+        payload={"preset_key": updated.preset_key, "agent_key": updated.agent_key},
+    )
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
@@ -1488,6 +1920,14 @@ HANDLERS: dict[str, SkillHandler] = {
     "create_drawio": create_drawio,
     "webapp_generate": webapp_generate,
     "send_file": send_file,
+    "list_user_presets": list_user_presets,
+    "get_user_preset": get_user_preset,
+    "create_user_preset": create_user_preset,
+    "update_user_preset": update_user_preset,
+    "add_user_role": add_user_role,
+    "set_role_skills": set_role_skills,
+    "set_preset_overrides": set_preset_overrides,
+    "apply_preset_to_chat": apply_preset_to_chat,
 }
 
 

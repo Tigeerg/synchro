@@ -99,8 +99,8 @@ export const MessageBubble = memo(function MessageBubble({
         aria-label={t('chat.userMessageAria')}
       >
         <div className="max-w-[88%] sm:max-w-[78%]">
-          <div className="rounded-xl rounded-br-sm border border-accent/20 bg-accent/[0.09] px-3 py-2">
-            <p className="whitespace-pre-wrap break-words text-[15px] leading-6 text-content">
+          <div className="rounded-xl rounded-br-sm border border-accent/20 bg-accent/[0.09] px-2.5 py-1.5">
+            <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.45] text-content">
               {message.content}
             </p>
           </div>

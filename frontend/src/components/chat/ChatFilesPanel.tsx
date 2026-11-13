@@ -234,44 +234,41 @@ function AttachmentRow({
   const { t } = useTranslation()
   const noText = attachment.extract_status === 'none'
   const pending = attachment.extract_status === 'pending'
+  const action =
+    'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-content-muted transition-colors hover:bg-elevated/[0.1] hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent'
   return (
-    <li>
-      <div
-        className="group flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-elevated/[0.06]"
-        aria-label={t('attach.downloadAria', { name: attachment.name })}
+    <li
+      className="group flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-elevated/[0.06]"
+      aria-label={t('attach.downloadAria', { name: attachment.name })}
+    >
+      <FileTypeIcon name={attachment.name} mime={attachment.mime} />
+      <button
+        type="button"
+        onClick={onView}
+        title={attachment.path}
+        className="min-w-0 flex-1 truncate text-left text-[13px] text-content transition-colors hover:text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
-        <button
-          type="button"
-          onClick={onView}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          title={attachment.path}
-        >
-          <FileTypeIcon name={attachment.name} mime={attachment.mime} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm text-content">{attachment.name}</span>
-            <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-content-muted">
-              <span>{formatFileSize(attachment.size_bytes)}</span>
-              {noText ? (
-                <span className="inline-flex items-center rounded-full border border-line px-1.5 py-0.5 text-[10px] text-content-muted">
-                  {t('attach.status.unsupported')}
-                </span>
-              ) : null}
-              {pending ? (
-                <span className="inline-flex items-center rounded-full border border-line bg-accent/10 px-1.5 py-0.5 text-[10px] text-content-muted">
-                  {t('attach.status.pending')}
-                </span>
-              ) : null}
-            </span>
-          </span>
-        </button>
+        {attachment.name}
+      </button>
+      {noText ? (
+        <span className="shrink-0 text-[10px] uppercase tracking-wide text-content-muted">
+          {t('attach.status.unsupported')}
+        </span>
+      ) : pending ? (
+        <span className="shrink-0 text-[10px] uppercase tracking-wide text-content-muted">…</span>
+      ) : null}
+      <span className="shrink-0 text-[10px] tabular-nums text-content-muted">
+        {formatFileSize(attachment.size_bytes)}
+      </span>
+      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
         <button
           type="button"
           onClick={onDownload}
           aria-label={t('attach.downloadAria', { name: attachment.name })}
           title={t('attach.downloadAria', { name: attachment.name })}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-content-muted opacity-0 transition-colors hover:bg-elevated/[0.08] hover:text-content focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-hover:opacity-100"
+          className={action}
         >
-          <ArrowDownIcon className="h-4 w-4" />
+          <ArrowDownIcon className="h-3.5 w-3.5" />
         </button>
       </div>
     </li>

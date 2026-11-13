@@ -34,6 +34,7 @@ from app.services.errors import (
     ValidationError,
 )
 from app.services.provider_profiles import find_profile
+from app.services.server_settings import defaults_for_new_user, effective_invite_only
 
 # Revoked refresh sessions older than this are purged on each successful login.
 REVOKED_SESSION_RETENTION_DAYS = 30
@@ -119,7 +120,9 @@ async def register_user(
         raise ForbiddenError("registration is closed")
 
     invite = None
-    if settings.invite_only:
+    # The DB setting overrides the environment's SYNCHRO_INVITE_ONLY; when no row
+    # exists the flag falls back to the env value (existing behavior preserved).
+    if await effective_invite_only(session, settings):
         # Closed beta: every new account must redeem a valid invite code. The
         # invite is consumed atomically; an invalid/expired/used-up code is
         # deliberately rejected without detailing which case it was.
@@ -130,6 +133,8 @@ async def register_user(
         invite = await validate_and_consume(session, payload.invite_code)
         if invite is None:
             raise ForbiddenError("invalid or expired invite")
+
+    defaults = await defaults_for_new_user(session)
 
     user = User(
         email=payload.email,
@@ -149,6 +154,29 @@ async def register_user(
             user.monthly_token_limit = invite.default_token_limit
         if invite.default_cost_limit is not None:
             user.monthly_cost_limit = invite.default_cost_limit
+    else:
+        # Open registration: the server's default tier and quota (Step A5.3)
+        # shape the new account.
+        user.tier = defaults["tier"]
+        user.monthly_token_limit = defaults["default_quota_tokens"]
+        user.monthly_cost_limit = defaults["default_quota_rub"]
+
+    # Trial accounts get a trial window plus trial-specific quotas, which win
+    # over the general default quota (a trial user starts with the trial budget);
+    # the general default remains the fallback when no trial quota is configured.
+    if user.tier == "trial":
+        trial_days = defaults["trial_days"]
+        if isinstance(trial_days, int) and trial_days > 0:
+            user.trial_until = datetime.now(UTC) + timedelta(days=trial_days)
+        if defaults["trial_quota_tokens"] is not None:
+            user.monthly_token_limit = defaults["trial_quota_tokens"]
+        elif defaults["default_quota_tokens"] is not None:
+            user.monthly_token_limit = defaults["default_quota_tokens"]
+        if defaults["trial_quota_rub"] is not None:
+            user.monthly_cost_limit = defaults["trial_quota_rub"]
+        elif defaults["default_quota_rub"] is not None:
+            user.monthly_cost_limit = defaults["default_quota_rub"]
+
     session.add(user)
     try:
         await session.commit()

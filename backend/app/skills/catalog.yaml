@@ -398,3 +398,264 @@
         description: "Имя файла или часть пути"
     required: [name]
     additionalProperties: false
+
+# Step 2.3.1 (direction B): the assistant can customise the user's own presets and
+# skills on request. Read-only skills are safe; every mutation is confirm: the
+# server never applies it without user confirmation and records it in tool_runs.
+# Only public fields and the user's own texts are returned — never base prompts.
+
+- key: list_user_presets
+  name: "Список моих пресетов"
+  description: "Показать свои пользовательские пресеты: id, имя, описание, базовый пресет, оверрайды и состав ролей (ключи ролей и дополнительные скилы)."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false
+
+- key: get_user_preset
+  name: "Пресет по id"
+  description: "Показать один свой пользовательский пресет по preset_id: имя, описание, базовый пресет, оверрайды и состав ролей."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      preset_id:
+        type: string
+        description: "id пользовательского пресета"
+    required: [preset_id]
+    additionalProperties: false
+
+- key: create_user_preset
+  name: "Создать пресет"
+  description: "Создать пользовательский пресет: копию базового (base_preset_key) или с нуля (roles). Роли — готовые из каталога (role_key) или свои (user_role_key); extra_skills — скилы из каталога. Требует подтверждения пользователя."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      name:
+        type: string
+        minLength: 1
+        maxLength: 120
+        description: "Название (по умолчанию из базового пресета)"
+      description:
+        type: string
+        maxLength: 4000
+        description: "Описание"
+      base_preset_key:
+        type: string
+        minLength: 1
+        maxLength: 64
+        description: "Ключ базового пресета из каталога"
+      override_instructions:
+        type: string
+        maxLength: 4000
+        description: "Свои оверрайд-инструкции пресета"
+      replace_instructions:
+        type: boolean
+        default: false
+        description: "Заменить базовые инструкции оверрайдом (иначе дополнить)"
+      enabled:
+        type: boolean
+        default: true
+      roles:
+        type: array
+        maxItems: 30
+        description: "Состав ролей; без него — роли базового пресета"
+        items:
+          type: object
+          properties:
+            role_key:
+              type: string
+              minLength: 1
+              maxLength: 64
+              description: "Готовая роль из каталога"
+            user_role_key:
+              type: string
+              minLength: 1
+              maxLength: 64
+              description: "Своя роль пользователя"
+            extra_skills:
+              type: array
+              maxItems: 30
+              items:
+                type: string
+              description: "Дополнительные скилы из каталога"
+            overrides:
+              type: array
+              items:
+                type: string
+              description: "Заметки к роли"
+            model:
+              type: string
+              maxLength: 120
+              description: "Модель роли"
+            position:
+              type: integer
+              minimum: 0
+            enabled:
+              type: boolean
+              default: true
+          additionalProperties: false
+    additionalProperties: false
+
+- key: update_user_preset
+  name: "Изменить пресет"
+  description: "Изменить имя, описание, оверрайд-инструкции и режим замены инструкций своего пользовательского пресета по preset_id. Требует подтверждения."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      preset_id:
+        type: string
+        minLength: 1
+        description: "id пользовательского пресета"
+      name:
+        type: string
+        minLength: 1
+        maxLength: 120
+      description:
+        type: string
+        maxLength: 4000
+      override_instructions:
+        type: string
+        maxLength: 4000
+      replace_instructions:
+        type: boolean
+      enabled:
+        type: boolean
+    required: [preset_id]
+    additionalProperties: false
+
+- key: add_user_role
+  name: "Добавить роль"
+  description: "Добавить роль в свой пользовательский пресет: готовую из каталога (role_key) или свою (user_role_key), с дополнительными скилами и заметками. Требует подтверждения."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      preset_id:
+        type: string
+        minLength: 1
+        description: "id пользовательского пресета"
+      role_key:
+        type: string
+        minLength: 1
+        maxLength: 64
+        description: "Готовая роль из каталога"
+      user_role_key:
+        type: string
+        minLength: 1
+        maxLength: 64
+        description: "Своя роль пользователя"
+      extra_skills:
+        type: array
+        maxItems: 30
+        items:
+          type: string
+        description: "Дополнительные скилы из каталога"
+      overrides:
+        type: array
+        items:
+          type: string
+        description: "Заметки к роли"
+      model:
+        type: string
+        maxLength: 120
+      position:
+        type: integer
+        minimum: 0
+      enabled:
+        type: boolean
+        default: true
+    required: [preset_id]
+    additionalProperties: false
+
+- key: set_role_skills
+  name: "Задать скилы роли"
+  description: "Задать extra_skills (скилы из каталога) для роли своего пользовательского пресета. Роль указывается role_key/user_role_key или position. Требует подтверждения."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      preset_id:
+        type: string
+        minLength: 1
+        description: "id пользовательского пресета"
+      role_key:
+        type: string
+        minLength: 1
+        maxLength: 64
+      user_role_key:
+        type: string
+        minLength: 1
+        maxLength: 64
+      position:
+        type: integer
+        minimum: 0
+      extra_skills:
+        type: array
+        maxItems: 30
+        items:
+          type: string
+        description: "Скилы из каталога"
+    required: [preset_id, extra_skills]
+    additionalProperties: false
+
+- key: set_preset_overrides
+  name: "Задать оверрайды"
+  description: "Задать оверрайд-инструкции пресета (override_instructions/replace_instructions) и/или заметки роли (notes), по preset_id. Требует подтверждения."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      preset_id:
+        type: string
+        minLength: 1
+        description: "id пользовательского пресета"
+      override_instructions:
+        type: string
+        maxLength: 4000
+      replace_instructions:
+        type: boolean
+      role_key:
+        type: string
+        minLength: 1
+        maxLength: 64
+        description: "Роль (готовую) — для задания её заметок"
+      user_role_key:
+        type: string
+        minLength: 1
+        maxLength: 64
+      position:
+        type: integer
+        minimum: 0
+      notes:
+        type: array
+        items:
+          type: string
+        description: "Заметки к роли (заменяют текущие)"
+    required: [preset_id]
+    additionalProperties: false
+
+- key: apply_preset_to_chat
+  name: "Применить пресет к чату"
+  description: "Применить свой пользовательский пресет к текущему чату (prest без проекта). Проектный чат применить нельзя. Требует подтверждения."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      preset_id:
+        type: string
+        minLength: 1
+        description: "id пользовательского пресета"
+    required: [preset_id]
+    additionalProperties: false

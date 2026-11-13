@@ -27,6 +27,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+/// Brand icon (multi-size `.ico`), embedded so the Desktop / Start Menu
+/// shortcuts show a real app icon even though the exe carries no resource.
+const APP_ICON: &[u8] = include_bytes!("../../ui/assets/synchro-node.ico");
+
 /// The payload files, as `<source-name> -> <state_dir file name>`. Only used by
 /// the non-bundled build (`copy_payload_from_siblings`); a bundled install
 /// embeds `BUNDLED` instead.
@@ -91,6 +95,15 @@ fn run() -> Result<(), String> {
 
     seed_default_config(&state);
 
+    // Drop the brand icon next to the app so shortcuts can point at it.
+    let icon_path = state.join("synchro-node.ico");
+    if std::fs::read(&icon_path)
+        .map(|b| b.as_slice() != APP_ICON)
+        .unwrap_or(true)
+    {
+        let _ = std::fs::write(&icon_path, APP_ICON);
+    }
+
     #[cfg(windows)]
     create_shortcuts(&state)?;
 
@@ -103,8 +116,8 @@ fn run() -> Result<(), String> {
     #[cfg(windows)]
     if !to_rewrite.is_empty() && std::env::var_os("SYNCHRO_INSTALLER_NO_PROMPT").is_none() {
         show_message_box(
-            "Готово. Установка завершена, Synchro запускается.",
-            "Synchro — установка",
+            "Готово. Установка завершена, Synchro Node запускается.",
+            "Synchro Node — установка",
             MB_ICONINFORMATION,
         );
     }
@@ -243,19 +256,22 @@ fn create_shortcuts(state: &Path) -> Result<(), String> {
         .into_owned();
     let work_dir = vbs_quote(&state.to_string_lossy());
     let target = vbs_quote(&desktop_exe);
+    let icon = vbs_quote(&state.join("synchro-node.ico").to_string_lossy());
 
     let vbs = format!(
         "Set shell = CreateObject(\"WScript.Shell\")\n\
-         Set sc = shell.CreateShortcut(shell.SpecialFolders(\"Desktop\") & \"\\Synchro.lnk\")\n\
+         Set sc = shell.CreateShortcut(shell.SpecialFolders(\"Desktop\") & \"\\Synchro Node.lnk\")\n\
          sc.TargetPath = \"{target}\"\n\
          sc.WorkingDirectory = \"{work_dir}\"\n\
-         sc.Description = \"Synchro\"\n\
+         sc.Description = \"Synchro Node\"\n\
+         sc.IconLocation = \"{icon},0\"\n\
          sc.Save\n\
          Set sc = Nothing\n\
-         Set sc = shell.CreateShortcut(shell.SpecialFolders(\"StartMenu\") & \"\\Programs\\Synchro.lnk\")\n\
+         Set sc = shell.CreateShortcut(shell.SpecialFolders(\"StartMenu\") & \"\\Programs\\Synchro Node.lnk\")\n\
          sc.TargetPath = \"{target}\"\n\
          sc.WorkingDirectory = \"{work_dir}\"\n\
-         sc.Description = \"Synchro\"\n\
+         sc.Description = \"Synchro Node\"\n\
+         sc.IconLocation = \"{icon},0\"\n\
          sc.Save\n"
     );
     let script = std::env::temp_dir().join("synchro-installer-shortcut.vbs");
@@ -328,7 +344,7 @@ fn show_message_box(text: &str, caption: &str, icon: u32) {
 /// Show a friendly error message box for a failed install.
 #[cfg(windows)]
 fn report_failure(message: &str) {
-    show_message_box(message, "Synchro — установка", MB_ICONERROR);
+    show_message_box(message, "Synchro Node — установка", MB_ICONERROR);
 }
 
 /// Non-Windows: write the failure to stderr (used when the workspace is built

@@ -322,14 +322,14 @@ async def test_unknown_skill_is_reported_without_breaking_chat(
     assert "неизвестный" in runs["items"][0]["error"]
 
 
-async def test_confirm_skill_is_never_executed(
+async def test_confirm_skill_requires_confirm_true(
     client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     executed: list[dict] = []
 
     async def handler(context, arguments):
         executed.append(arguments)
-        return SkillResult(summary="should not happen")
+        return SkillResult(summary="applied")
 
     danger_skill = Skill(
         key="danger_zone",
@@ -340,10 +340,11 @@ async def test_confirm_skill_is_never_executed(
     )
     monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (danger_skill,))
     monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+
+    # Without `confirm: true` the mutation is refused and never executed.
     app.state.provider = ScriptedProvider(
         ToolCall(id="call-danger", name="danger_zone", arguments="{}")
     )
-
     conversation = await create_plain_conversation(client, owner["headers"])
     events = await stream_message(client, owner["headers"], conversation["id"], "do it")
     tool_events = [data for name, data in events if name == "tool"]
@@ -355,6 +356,20 @@ async def test_confirm_skill_is_never_executed(
     assert runs["total"] == 1
     assert runs["items"][0]["status"] == "error"
     assert "подтвержд" in runs["items"][0]["error"]
+
+    # With `confirm: true` (the user agreed in chat) the skill executes.
+    app.state.provider = ScriptedProvider(
+        ToolCall(id="call-danger-2", name="danger_zone", arguments='{"confirm": true}')
+    )
+    conversation2 = await create_plain_conversation(client, owner["headers"])
+    events2 = await stream_message(client, owner["headers"], conversation2["id"], "yes, do it")
+    tool_events2 = [data for name, data in events2 if name == "tool"]
+    assert tool_events2[-1]["status"] == "ok"
+    assert len(executed) == 1
+    assert executed[0].get("confirm") is True
+
+    runs2 = await tool_runs(client, owner["headers"], conversation2["id"])
+    assert runs2["items"][0]["status"] == "ok"
 
 
 async def test_mock_tool_loop_is_bounded_to_one_tool_round(

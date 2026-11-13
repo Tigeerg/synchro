@@ -85,6 +85,17 @@ RESEARCH_INSTRUCTION = (
     "web_search."
 )
 
+# Step 2.3.1 (direction B): a short server-side instruction so the assistant knows
+# it may customise the user's own presets/skills on request and that every change
+# requires confirmation. It mentions only the capability, never base prompts.
+PRESET_CUSTOMIZATION_HINT = (
+    "По просьбе пользователя ты можешь настраивать его пользовательские пресеты и скилы "
+    "(создать копию пресета, добавить роль, задать роли скилы из каталога, вписать "
+    "оверрайд-инструкции, применить пресет к чату). Сначала опиши изменение и спроси "
+    "пользователя; вызывай инструмент только после явного согласия и передавай в нём "
+    "`confirm: true`. Без этого изменения не применяются."
+)
+
 
 def effective_tool_rounds(settings: Settings | None, research_mode: bool) -> int:
     """Pick the tool-round cap for a chat (Step 2.2.3).
@@ -360,6 +371,7 @@ async def prepare_chat(
                 content=RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION,
             )
         )
+    context.append(ProviderMessage(role="system", content=PRESET_CUSTOMIZATION_HINT))
     return PreparedChat(
         conversation_id=str(conversation.id),
         user_message_id=str(user_message.id),
@@ -675,6 +687,17 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "create_drawio",
     "webapp_generate",
     "send_file",
+    # Step 2.3.1 (direction B): assistant-side user preset / skill customisation.
+    # Read-only skills run; mutation skills are confirm (refused until a user
+    # confirm step applies them through the user-preset APIs).
+    "list_user_presets",
+    "get_user_preset",
+    "create_user_preset",
+    "update_user_preset",
+    "add_user_role",
+    "set_role_skills",
+    "set_preset_overrides",
+    "apply_preset_to_chat",
 )
 
 
@@ -823,7 +846,13 @@ async def _execute_tool_call(
             error = f"неизвестный инструмент: {call.name}"
         return await _record_error(session, user, conversation, call, arguments, error)
 
-    if skill.danger != "safe":
+    # `critical` skills always require a separate confirmed path; `confirm`
+    # skills run only when the assistant explicitly passed `confirm: true`
+    # (after the user agreed in chat). Read-only skills run normally.
+    if skill.danger == "critical":
+        error = f"инструмент {skill.key} требует подтверждения и не выполнен"
+        return await _record_error(session, user, conversation, call, arguments, error)
+    if skill.danger == "confirm" and not _is_confirmed(arguments):
         error = f"инструмент {skill.key} требует подтверждения и не выполнен"
         return await _record_error(session, user, conversation, call, arguments, error)
 
@@ -944,6 +973,11 @@ def _safe_arguments(raw: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         return {"raw": _truncate(raw_text, MAX_RAW_ARGUMENTS_CHARS)}
     return value
+
+
+def _is_confirmed(arguments: dict[str, Any]) -> bool:
+    """True only when the assistant passed an explicit ``confirm: true``."""
+    return arguments.get("confirm") is True
 
 
 def _serialize_result(result: SkillResult) -> str:

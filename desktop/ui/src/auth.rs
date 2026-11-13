@@ -55,6 +55,17 @@ pub struct AgentConfig {
     pub whisper_bin: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub whisper_model: Option<String>,
+    /// Qwen3-TTS (llama.cpp `llama-tts`) installation paths, written when the
+    /// user installs the high-quality engine. `synchro-agent` forwards them to
+    /// `synchro-mcp` as `SYNCHRO_QWEN3_TTS_*` env vars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qwen3_bin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qwen3_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qwen3_mmproj: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qwen3_speaker_file: Option<String>,
 }
 
 /// The four voice paths that map 1:1 to the `SYNCHRO_*` env vars consumed by
@@ -118,20 +129,15 @@ pub fn save_session(dir: &Path, session: &Session, device_key: &str) -> Result<(
     };
     write_auth_file(dir, &file)?;
     store_refresh_token(&session.refresh_token, dir)?;
-    write_agent_config(
-        dir,
-        &AgentConfig {
-            server_ws: session.server_ws.clone(),
-            device_key: device_key.to_string(),
-            device_id: session.device_id.clone(),
-            name: session.device_name.clone(),
-            capabilities: Vec::new(),
-            piper_bin: None,
-            piper_voice: None,
-            whisper_bin: None,
-            whisper_model: None,
-        },
-    )
+    // Preserve the per-device settings (capabilities, Piper/whisper paths,
+    // Qwen3-TTS paths, reference voice) across logins — writing a fresh config
+    // here used to wipe them, which made the app offer a re-install.
+    let mut cfg = load_or_default_config(dir);
+    cfg.server_ws = session.server_ws.clone();
+    cfg.device_key = device_key.to_string();
+    cfg.device_id = session.device_id.clone();
+    cfg.name = session.device_name.clone();
+    write_agent_config(dir, &cfg)
 }
 
 /// Reload a previously saved session, if any.
@@ -186,6 +192,10 @@ fn load_or_default_config(dir: &Path) -> AgentConfig {
         piper_voice: None,
         whisper_bin: None,
         whisper_model: None,
+        qwen3_bin: None,
+        qwen3_model: None,
+        qwen3_mmproj: None,
+        qwen3_speaker_file: None,
     })
 }
 
@@ -229,6 +239,37 @@ pub fn save_voice_paths(dir: &Path, voice: &VoicePaths) -> Result<()> {
     cfg.piper_voice = Some(voice.piper_voice.clone());
     cfg.whisper_bin = Some(voice.whisper_bin.clone());
     cfg.whisper_model = Some(voice.whisper_model.clone());
+    write_agent_config(dir, &cfg)
+}
+
+/// Record the Qwen3-TTS installation paths so `synchro-agent` forwards them to
+/// `synchro-mcp` (`SYNCHRO_QWEN3_TTS_*`). Keeps every other field untouched.
+pub fn save_qwen3_paths(dir: &Path, q: &crate::qwen3::Qwen3Paths) -> Result<()> {
+    let mut cfg = load_or_default_config(dir);
+    cfg.qwen3_bin = Some(q.bin.clone());
+    cfg.qwen3_model = Some(q.model.clone());
+    cfg.qwen3_mmproj = Some(q.mmproj.clone());
+    cfg.qwen3_speaker_file = q.speaker_file.clone();
+    write_agent_config(dir, &cfg)
+}
+
+/// Set (or clear, when empty) the Qwen3-TTS reference voice used for cloning.
+pub fn save_qwen3_speaker_file(dir: &Path, path: Option<&str>) -> Result<()> {
+    let mut cfg = load_or_default_config(dir);
+    cfg.qwen3_speaker_file = path
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_string);
+    write_agent_config(dir, &cfg)
+}
+
+/// Select the Piper voice model (`piper_voice`) used for local synthesis.
+pub fn save_piper_voice(dir: &Path, path: Option<&str>) -> Result<()> {
+    let mut cfg = load_or_default_config(dir);
+    cfg.piper_voice = path
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_string);
     write_agent_config(dir, &cfg)
 }
 
@@ -311,6 +352,10 @@ mod tests {
             piper_voice: None,
             whisper_bin: None,
             whisper_model: None,
+            qwen3_bin: None,
+            qwen3_model: None,
+            qwen3_mmproj: None,
+            qwen3_speaker_file: None,
         };
         write_agent_config(&dir, &cfg).unwrap();
         let data = std::fs::read_to_string(dir.join("agent-config.json")).unwrap();
@@ -335,6 +380,10 @@ mod tests {
             piper_voice: None,
             whisper_bin: None,
             whisper_model: None,
+            qwen3_bin: None,
+            qwen3_model: None,
+            qwen3_mmproj: None,
+            qwen3_speaker_file: None,
         };
         write_agent_config(&dir, &cfg).unwrap();
 
@@ -372,6 +421,10 @@ mod tests {
             piper_voice: None,
             whisper_bin: None,
             whisper_model: None,
+            qwen3_bin: None,
+            qwen3_model: None,
+            qwen3_mmproj: None,
+            qwen3_speaker_file: None,
         };
         write_agent_config(&dir, &cfg).unwrap();
 

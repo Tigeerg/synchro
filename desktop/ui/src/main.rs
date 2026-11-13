@@ -19,6 +19,8 @@
 mod auth;
 mod caps;
 mod http;
+mod qwen3;
+mod tts;
 mod voice;
 
 use std::path::{Path, PathBuf};
@@ -26,6 +28,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use slint::winit_030::WinitWindowAccessor;
 use slint::ComponentHandle;
 use synchro_ipc::client::IpcClient;
 
@@ -44,6 +47,46 @@ fn main() -> Result<(), slint::PlatformError> {
     let dir = state_dir();
     let _ = std::fs::create_dir_all(&dir);
 
+    // Frameless window with our own OpenCode-style caption bar on Windows.
+    // Other platforms keep the native chrome for now (the custom bar is only
+    // rendered when `custom-frame` is true).
+    ui.set_custom_frame(cfg!(windows));
+
+    // Drag the window from the custom title bar. `with_winit_window` only works
+    // inside the event loop (our callbacks run there), so guard on it.
+    {
+        let weak = ui.as_weak();
+        ui.on_window_drag(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().with_winit_window(|w| {
+                    let _ = w.drag_window();
+                });
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_window_minimize(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().set_minimized(true);
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_toggle_fullscreen(move || {
+            if let Some(ui) = weak.upgrade() {
+                let now = ui.window().is_fullscreen();
+                ui.window().set_fullscreen(!now);
+                ui.set_is_fullscreen(!now);
+            }
+        });
+    }
+    ui.on_window_close(|| {
+        tts::shutdown_silero();
+        let _ = slint::quit_event_loop();
+    });
+
     // Back the Ctrl+V paste shortcut that every text field handles in its
     // FocusScope capture phase: read the system clipboard via arboard (the same
     // mechanism the visible "Вставить" button uses). Returns "" when there is
@@ -55,10 +98,239 @@ fn main() -> Result<(), slint::PlatformError> {
         };
         clipboard.get_text().unwrap_or_default().into()
     });
+    ClipboardText::get(&ui).on_write_clipboard(|text| {
+        if let Ok(mut clipboard) = arboard::Clipboard::new() {
+            let _ = clipboard.set_text(text.to_string());
+        }
+    });
+
+    // Explicit paste/clear for the multi-line test phrase (the built-in
+    // TextInput does not reliably forward Ctrl+V on Windows).
+    {
+        let weak = ui.as_weak();
+        ui.on_paste_test_text(move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                    if let Ok(text) = clipboard.get_text() {
+                        if !text.trim().is_empty() {
+                            ui.set_test_text(text.into());
+                        }
+                    }
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_clear_test_text(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_test_text("".into());
+            }
+        });
+    }
 
     // Voice state: pre-fill "installed" when a saved config already points at
     // existing local binaries (so the button is hidden once set up).
     apply_voice_state(&ui, &dir);
+
+    // Packages screen: Qwen3-TTS runs natively on Windows and Linux through
+    // llama.cpp (`llama-tts`, GGUF) - no WSL needed.
+    ui.set_qwen3_available(true);
+    apply_qwen3_state(&ui, &dir);
+    // Dev/screenshot helper: open a specific settings tab (SYNCHRO_START_TAB=0..3).
+    if let Ok(tab) = std::env::var("SYNCHRO_START_TAB") {
+        if let Ok(n) = tab.parse::<i32>() {
+            ui.set_active_tab(n);
+        }
+    }
+    if let Ok(model) = std::env::var("SYNCHRO_START_MODEL") {
+        if let Ok(n) = model.parse::<i32>() {
+            ui.set_test_model(n);
+        }
+    }
+
+    // --- packages: install Qwen3-TTS (engine + model) with progress ---
+    let weak = ui.as_weak();
+    ui.on_enable_qwen3(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_qwen3_busy(true);
+            ui.set_qwen3_installed(false);
+            ui.set_qwen3_progress(0.0);
+            ui.set_qwen3_status("Начинаю установку…".into());
+        }
+        let weak = weak.clone();
+        std::thread::spawn(move || {
+            let state = state_dir();
+            let result = qwen3::install(&state, |msg, fraction| {
+                let weak = weak.clone();
+                let owned = msg.to_string();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_qwen3_status(owned.into());
+                        ui.set_qwen3_progress(fraction);
+                    }
+                });
+            });
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                ui.set_qwen3_busy(false);
+                match result {
+                    Ok(paths) => match auth::save_qwen3_paths(&state_dir(), &paths) {
+                        Ok(()) => {
+                            ui.set_qwen3_installed(true);
+                            ui.set_qwen3_progress(1.0);
+                            ui.set_qwen3_status(
+                                "Qwen3-TTS установлен. Перезапустите агент, чтобы включить синтез."
+                                    .into(),
+                            );
+                        }
+                        Err(error) => {
+                            ui.set_qwen3_installed(false);
+                            ui.set_qwen3_status(
+                                format!("Файлы готовы, но не удалось сохранить настройки: {error}")
+                                    .into(),
+                            );
+                        }
+                    },
+                    Err(error) => {
+                        ui.set_qwen3_installed(false);
+                        ui.set_qwen3_progress(0.0);
+                        ui.set_qwen3_status(
+                            format!("Не удалось установить Qwen3-TTS: {error}").into(),
+                        );
+                    }
+                }
+            });
+        });
+    });
+
+    // --- packages: local synthesis test (phrase + model + voice) ---
+    {
+        let weak = ui.as_weak();
+        ui.on_test_tts(move || {
+            let Some(ui_now) = weak.upgrade() else {
+                return;
+            };
+            let engine = ui_now.get_test_model();
+            let text = ui_now.get_test_text().to_string();
+            ui_now.set_test_busy(true);
+            ui_now.set_test_status("Синтезирую…".into());
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let state = state_dir();
+                let out = tts::test_output_path(&state);
+                let result = auth::read_agent_config(&state)
+                    .ok_or_else(|| "Настройки не найдены".to_string())
+                    .and_then(|cfg| {
+                        let speaker = if engine == 2 {
+                            Some(tts::selected_silero_voice(&state))
+                        } else {
+                            cfg.qwen3_speaker_file.clone()
+                        };
+                        tts::synthesize(&state, &cfg, engine, &text, speaker.as_deref(), &out)
+                    });
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = weak.upgrade() else {
+                        return;
+                    };
+                    ui.set_test_busy(false);
+                    match result {
+                        Ok(()) => {
+                            ui.set_can_play(true);
+                            ui.set_test_status("Готово — воспроизвожу".into());
+                            tts::play(&out);
+                        }
+                        Err(error) => ui.set_test_status(error.into()),
+                    }
+                });
+            });
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_play_last(move || {
+            let state = state_dir();
+            let out = tts::test_output_path(&state);
+            if out.is_file() {
+                tts::play(&out);
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_test_status("Воспроизвожу".into());
+                }
+            } else if let Some(ui) = weak.upgrade() {
+                ui.set_test_status("Сначала синтезируйте фразу".into());
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_select_voice(move |idx| {
+            let state = state_dir();
+            let voices = tts::list_voices(&state);
+            if let Some(v) = voices.get(idx.max(0) as usize) {
+                let _ = auth::save_qwen3_speaker_file(&state, Some(&v.path));
+                if let Some(ui) = weak.upgrade() {
+                    apply_voices(&ui, &state);
+                    ui.set_test_status(format!("Голос: {}", v.name).into());
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_select_piper_voice(move |idx| {
+            let state = state_dir();
+            let voices = tts::list_piper_voices(&state);
+            if let Some(v) = voices.get(idx.max(0) as usize) {
+                let _ = auth::save_piper_voice(&state, Some(&v.path));
+                if let Some(ui) = weak.upgrade() {
+                    apply_voices(&ui, &state);
+                    ui.set_test_status(format!("Голос Piper: {}", v.name).into());
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_select_silero_voice(move |idx| {
+            let state = state_dir();
+            let voices = tts::list_silero_voices();
+            if let Some(v) = voices.get(idx.max(0) as usize) {
+                let _ = tts::save_silero_voice(&state, &v.path);
+                if let Some(ui) = weak.upgrade() {
+                    apply_voices(&ui, &state);
+                    ui.set_test_status(format!("Голос Silero: {}", v.name).into());
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_save_voice_ref(move |path| {
+            let state = state_dir();
+            let path = path.trim().to_string();
+            let result = auth::save_qwen3_speaker_file(&state, Some(path.as_str()));
+            if let Some(ui) = weak.upgrade() {
+                match result {
+                    Ok(()) => {
+                        apply_voices(&ui, &state);
+                        ui.set_test_status(
+                            if path.is_empty() {
+                                "Голос сброшен к встроенному"
+                            } else {
+                                "Голос сохранён"
+                            }
+                            .into(),
+                        );
+                    }
+                    Err(error) => {
+                        ui.set_test_status(format!("Не удалось сохранить голос: {error}").into())
+                    }
+                }
+            }
+        });
+    }
 
     // Shared, mutably-accessible session state (tokens, server, device).
     let session: Arc<Mutex<Option<Session>>> = Arc::new(Mutex::new(None));
@@ -464,6 +736,89 @@ fn apply_voice_state(ui: &AppWindow, dir: &std::path::Path) {
         }
         .into(),
     );
+}
+
+/// Reflect the persisted Qwen3-TTS installation and the reference voices.
+fn apply_qwen3_state(ui: &AppWindow, dir: &std::path::Path) {
+    let cfg = auth::read_agent_config(dir);
+    let installed = cfg.as_ref().map(qwen3::is_installed).unwrap_or(false);
+    ui.set_qwen3_installed(installed);
+    ui.set_qwen3_status(
+        if installed {
+            "Qwen3-TTS установлен"
+        } else {
+            "Модель ~1.5 ГБ (Q4 + mmproj)."
+        }
+        .into(),
+    );
+    if let Some(path) = cfg.as_ref().and_then(|c| c.qwen3_speaker_file.clone()) {
+        ui.set_voice_ref_input(path.into());
+    }
+    ui.set_test_status("".into());
+    ui.set_can_play(tts::test_output_path(dir).is_file());
+    apply_voices(ui, dir);
+}
+
+/// Rebuild the selectable voice lists: Qwen3 references (built-in +
+/// `qwen3/voices/*.wav`) and Piper voices (`piper/voices/*.onnx`).
+fn apply_voices(ui: &AppWindow, state: &std::path::Path) {
+    let cfg = auth::read_agent_config(state);
+    let selected_q = cfg.as_ref().and_then(|c| c.qwen3_speaker_file.clone());
+    let selected_p = cfg.as_ref().and_then(|c| c.piper_voice.clone());
+
+    let q_voices = tts::list_voices(state);
+    let q_records: Vec<VoiceRecord> = q_voices
+        .iter()
+        .map(|v| VoiceRecord {
+            name: v.name.clone().into(),
+            path: v.path.clone().into(),
+            active: match &selected_q {
+                Some(sel) => sel == &v.path,
+                None => v.path.ends_with("qwen3-ref-ru.wav"),
+            },
+        })
+        .collect();
+    ui.set_voices(q_records.as_slice().into());
+
+    let mut p_voices = tts::list_piper_voices(state);
+    if let Some(sp) = &selected_p {
+        if !p_voices.iter().any(|v| &v.path == sp) {
+            p_voices.insert(0, tts::voice_from_path(sp));
+        }
+    }
+    let sel_file = selected_p.as_deref().and_then(|p| {
+        std::path::Path::new(p)
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+    });
+    let p_records: Vec<VoiceRecord> = p_voices
+        .iter()
+        .enumerate()
+        .map(|(index, v)| VoiceRecord {
+            name: v.name.clone().into(),
+            path: v.path.clone().into(),
+            active: match &sel_file {
+                Some(name) => v.path.ends_with(name),
+                None => index == 0,
+            },
+        })
+        .collect();
+    ui.set_piper_voices(p_records.as_slice().into());
+
+    let selected_s = tts::selected_silero_voice(state);
+    let s_records: Vec<VoiceRecord> = if tts::is_silero_installed(state) {
+        tts::list_silero_voices()
+            .iter()
+            .map(|v| VoiceRecord {
+                name: v.name.clone().into(),
+                path: v.path.clone().into(),
+                active: v.path == selected_s,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    ui.set_silero_voices(s_records.as_slice().into());
 }
 
 /// Populate the identity/status fields once a session is ready (the live timer
