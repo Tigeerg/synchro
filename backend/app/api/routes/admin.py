@@ -76,15 +76,22 @@ def _invite_to_read(invite, settings: Settings) -> InviteRead:
 
     ``code``/``link`` are filled from the Fernet-encrypted copy when available,
     else ``None``. All invite routes sit behind ``get_owner_user``, so exposing
-    the plaintext here is safe.
+    the plaintext here is safe. ``link`` is absolute when ``public_base_url`` is
+    configured (so the owner can copy a ready-to-use URL), otherwise a relative
+    path the browser resolves against its own origin.
     """
     code = decrypt_invite_code(invite, settings)
+    link: str | None = None
+    if code:
+        path = f"/register?invite={code}"
+        base = (settings.public_base_url or "").rstrip("/")
+        link = f"{base}{path}" if base else path
     return InviteRead.model_validate(
         {
             **invite.__dict__,
             "status": invite_status(invite),
             "code": code,
-            "link": f"/register?invite={code}" if code else None,
+            "link": link,
         }
     )
 

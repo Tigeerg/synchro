@@ -263,6 +263,28 @@ async def test_admin_list_returns_decrypted_code_and_link(
     assert match["code_hint"] == code[-4:]
 
 
+async def test_invite_link_uses_public_base_url(tmp_path) -> None:
+    """With a public base URL the invite link is absolute (copy-ready)."""
+    app = _app(tmp_path, invite_only=False, public_base_url="https://synchroai.ru/")
+    await app.state.db.create_all()
+    transport = httpx.ASGITransport(app=app)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            registered = await _register(http, "owner2@example.com", None)
+            assert registered.status_code == 201
+            token = registered.json()["tokens"]["access_token"]
+            headers = {"Authorization": f"Bearer {token}"}
+            created = await _create_invite(http, headers, max_uses=1)
+            code = created.json()["code"]
+            listing = await http.get("/api/v1/admin/invites", headers=headers)
+            match = next(
+                item for item in listing.json()["items"] if item["id"] == created.json()["id"]
+            )
+            assert match["link"] == f"https://synchroai.ru/register?invite={code}"
+    finally:
+        await app.state.db.dispose()
+
+
 async def test_admin_update_invite(client: httpx.AsyncClient, owner: dict) -> None:
     created = await _create_invite(client, owner["headers"], max_uses=2)
     invite_id = created.json()["id"]
