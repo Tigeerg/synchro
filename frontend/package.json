@@ -1,7 +1,7 @@
-{
+﻿{
   "name": "synchro-web",
   "private": true,
-  "version": "0.99.16",
+  "version": "0.103.0",
   "type": "module",
   "description": "Synchro web client and PWA",
   "scripts": {
@@ -46,3 +46,4 @@
     "vitest": "2.1.9"
   }
 }
+
