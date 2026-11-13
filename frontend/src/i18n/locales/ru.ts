@@ -679,6 +679,7 @@ export const ru = {
     viewerTabText: 'Текст ИИ',
     viewerPreviewLoading: 'Готовим предпросмотр…',
     viewerPreviewUnavailable: 'Предпросмотр для этого формата недоступен — скачайте оригинал.',
+    viewerLoadMore: 'Показать ещё',
     detachAria: 'Открепить «{{name}}»',
     downloadAria: 'Скачать «{{name}}»',
     upload: 'Загрузить файл',

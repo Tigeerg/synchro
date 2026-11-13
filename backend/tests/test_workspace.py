@@ -209,29 +209,6 @@ async def test_download_headers(client: httpx.AsyncClient, owner: dict, ws: str)
     assert download.headers["x-content-type-options"] == "nosniff"
 
 
-async def test_docx_preview_single_doc(
-    client: httpx.AsyncClient, owner: dict, ws: str, monkeypatch
-) -> None:
-    project = await create_project(client, owner["headers"])
-    fid = (
-        await upload(client, owner["headers"], project["id"], file_bytes=b"old doc", name="old.doc")
-    ).json()["id"]
-
-    monkeypatch.setattr(
-        "app.api.routes.workspace.legacy_doc_to_docx",
-        lambda path: b"PK\x03\x04 docx bytes",
-    )
-    response = await client.get(
-        f"/api/v1/projects/{project['id']}/files/{fid}/preview-docx",
-        headers=owner["headers"],
-    )
-    assert response.status_code == 200, response.text
-    assert response.headers["content-type"] == (
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    )
-    assert response.content.startswith(b"PK")
-
-
 async def test_streaming_aborts_read_early_when_file_too_large(app, ws: str) -> None:
     app.state.settings.workspace_max_file_bytes = 10
     user_id = uuid.uuid4()

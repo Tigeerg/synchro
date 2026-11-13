@@ -681,6 +681,7 @@ export const en: TranslationCatalog = {
     viewerTabText: 'AI text',
     viewerPreviewLoading: 'Preparing preview…',
     viewerPreviewUnavailable: 'No preview for this format — download the original.',
+    viewerLoadMore: 'Show more',
     detachAria: 'Detach “{{name}}”',
     downloadAria: 'Download “{{name}}”',
     upload: 'Upload file',

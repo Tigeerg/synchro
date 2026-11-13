@@ -1,12 +1,20 @@
 from __future__ import annotations
 
 import uuid
-from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Request, UploadFile
-from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings, get_current_user, get_session
@@ -18,7 +26,6 @@ from app.schemas.workspace import (
     WorkspaceFileList,
     WorkspaceFileRead,
 )
-from app.services.document_docx import legacy_doc_to_docx
 from app.services.document_extract import is_extractable
 from app.services.errors import NotFoundError
 from app.services.projects import get_owned_project
@@ -30,7 +37,13 @@ from app.services.workspace import (
     resolve_file_path,
     workspace_to_read,
 )
-from app.services.workspace_extract import auto_extract, build_extracted_text
+from app.services.workspace_extract import (
+    TEXT_CACHE_CONTROL,
+    auto_extract,
+    build_extracted_text,
+    extracted_text_etag,
+    page_extracted_text,
+)
 
 router = APIRouter(tags=["workspace"])
 
@@ -140,37 +153,18 @@ async def extract_project_file(
 async def get_project_file_text(
     project_id: uuid.UUID,
     file_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    offset: int = Query(0, ge=0),
+    limit: int | None = Query(None, ge=1, le=200_000),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
-) -> ExtractedText:
+) -> ExtractedText | Response:
     row = await get_owned_file(session, user, project_id, file_id)
-    return build_extracted_text(row)
-
-
-@router.get("/projects/{project_id}/files/{file_id}/preview-docx")
-async def get_project_file_docx_preview(
-    project_id: uuid.UUID,
-    file_id: uuid.UUID,
-    user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    settings: Settings = Depends(get_app_settings),
-) -> Response:
-    """Faithful ``.docx`` for a legacy ``.doc`` project file (LibreOffice).
-
-    The client renders the returned ``.docx`` with ``docx-preview`` so the
-    layout matches the original — no PDF.
-    """
-    row = await get_owned_file(session, user, project_id, file_id)
-    if Path(row.name).suffix.lower() != ".doc":
-        raise NotFoundError("preview not available")
-    disk_path = resolve_file_path(settings, row)
-    if not disk_path.is_file():
-        raise NotFoundError("file not found")
-    docx = await run_in_threadpool(legacy_doc_to_docx, disk_path)
-    if docx is None:
-        raise NotFoundError("preview not available")
-    return Response(
-        content=docx,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"X-Content-Type-Options": "nosniff"},
-    )
+    data = build_extracted_text(row)
+    etag = extracted_text_etag(row, data, offset, limit)
+    cache_headers = {"ETag": etag, "Cache-Control": TEXT_CACHE_CONTROL}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=cache_headers)
+    response.headers.update(cache_headers)
+    return page_extracted_text(data, offset, limit)

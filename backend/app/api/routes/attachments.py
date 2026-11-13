@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import uuid
-from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, UploadFile
-from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, Response, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,9 +22,7 @@ from app.services.attachments import (
     list_attachments,
 )
 from app.services.conversations import get_owned_conversation
-from app.services.document_docx import legacy_doc_to_docx
 from app.services.document_extract import is_extractable
-from app.services.document_html import legacy_doc_to_html
 from app.services.errors import ConflictError, NotFoundError
 from app.services.projects import get_owned_project
 from app.services.workspace import (
@@ -37,8 +33,11 @@ from app.services.workspace import (
     workspace_to_read,
 )
 from app.services.workspace_extract import (
+    TEXT_CACHE_CONTROL,
     auto_extract,
     build_extracted_text,
+    extracted_text_etag,
+    page_extracted_text,
     schedule_reconcile,
 )
 
@@ -216,9 +215,13 @@ async def download_attachment(
 async def get_attachment_text(
     conversation_id: uuid.UUID,
     attachment_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    offset: int = Query(0, ge=0),
+    limit: int | None = Query(None, ge=1, le=200_000),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
-) -> ExtractedText:
+) -> ExtractedText | Response:
     """The anonymised extracted text the model sees for an attached file."""
     conversation = await get_owned_conversation(session, user, conversation_id)
     attachment = await session.scalar(
@@ -233,81 +236,14 @@ async def get_attachment_text(
     file_row = await session.get(WorkspaceFile, attachment.file_id)
     if file_row is None or file_row.user_id != user.id:
         raise NotFoundError("file not found")
-    return build_extracted_text(file_row)
-
-
-@router.get("/{conversation_id}/attachments/{attachment_id}/preview")
-async def get_attachment_html_preview(
-    conversation_id: uuid.UUID,
-    attachment_id: uuid.UUID,
-    user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    settings: Settings = Depends(get_app_settings),
-) -> dict[str, str | None]:
-    """Faithful HTML preview for a legacy ``.doc`` attachment (wvHtml)."""
-    conversation = await get_owned_conversation(session, user, conversation_id)
-    attachment = await session.scalar(
-        select(ConversationAttachment).where(
-            ConversationAttachment.id == attachment_id,
-            ConversationAttachment.conversation_id == conversation.id,
-            ConversationAttachment.user_id == user.id,
-        )
-    )
-    if attachment is None:
-        raise NotFoundError("attachment not found")
-    file_row = await session.get(WorkspaceFile, attachment.file_id)
-    if file_row is None or file_row.user_id != user.id:
-        raise NotFoundError("file not found")
-    if Path(file_row.name).suffix.lower() != ".doc":
-        raise NotFoundError("preview not available")
-    disk_path = resolve_file_path(settings, file_row)
-    if not disk_path.is_file():
-        raise NotFoundError("file not found")
-    html = await run_in_threadpool(legacy_doc_to_html, disk_path)
-    if html is None:
-        raise NotFoundError("preview not available")
-    return {"html": html}
-
-
-@router.get("/{conversation_id}/attachments/{attachment_id}/preview-docx")
-async def get_attachment_docx_preview(
-    conversation_id: uuid.UUID,
-    attachment_id: uuid.UUID,
-    user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    settings: Settings = Depends(get_app_settings),
-) -> Response:
-    """Faithful ``.docx`` for a legacy ``.doc`` attachment (LibreOffice).
-
-    The client renders the returned ``.docx`` with ``docx-preview`` so the
-    layout (fonts, indents, tabs, tables) matches the original — no PDF.
-    """
-    conversation = await get_owned_conversation(session, user, conversation_id)
-    attachment = await session.scalar(
-        select(ConversationAttachment).where(
-            ConversationAttachment.id == attachment_id,
-            ConversationAttachment.conversation_id == conversation.id,
-            ConversationAttachment.user_id == user.id,
-        )
-    )
-    if attachment is None:
-        raise NotFoundError("attachment not found")
-    file_row = await session.get(WorkspaceFile, attachment.file_id)
-    if file_row is None or file_row.user_id != user.id:
-        raise NotFoundError("file not found")
-    if Path(file_row.name).suffix.lower() != ".doc":
-        raise NotFoundError("preview not available")
-    disk_path = resolve_file_path(settings, file_row)
-    if not disk_path.is_file():
-        raise NotFoundError("file not found")
-    docx = await run_in_threadpool(legacy_doc_to_docx, disk_path)
-    if docx is None:
-        raise NotFoundError("preview not available")
-    return Response(
-        content=docx,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"X-Content-Type-Options": "nosniff"},
-    )
+    data = build_extracted_text(file_row)
+    etag = extracted_text_etag(file_row, data, offset, limit)
+    if_none_match = request.headers.get("if-none-match")
+    cache_headers = {"ETag": etag, "Cache-Control": TEXT_CACHE_CONTROL}
+    if if_none_match == etag:
+        return Response(status_code=304, headers=cache_headers)
+    response.headers.update(cache_headers)
+    return page_extracted_text(data, offset, limit)
 
 
 @router.delete("/{conversation_id}/attachments/{attachment_id}", status_code=204)

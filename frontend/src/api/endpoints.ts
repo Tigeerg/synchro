@@ -523,6 +523,22 @@ export const branchesApi = {
   },
 }
 
+/** Build `?offset=&limit=` for the paginated text endpoints (P1.3). */
+function textPageQuery(params?: { offset?: number; limit?: number }): string {
+  if (!params) {
+    return ''
+  }
+  const search = new URLSearchParams()
+  if (params.offset !== undefined) {
+    search.set('offset', String(params.offset))
+  }
+  if (params.limit !== undefined) {
+    search.set('limit', String(params.limit))
+  }
+  const query = search.toString()
+  return query ? `?${query}` : ''
+}
+
 export const attachmentsApi = {
   list(conversationId: string, signal?: AbortSignal): Promise<AttachmentList> {
     return request<AttachmentList>(
@@ -554,49 +570,17 @@ export const attachmentsApi = {
     return await response.blob()
   },
 
-  /** The anonymised extracted text the model sees for an attached file. */
+  /** The anonymised extracted text the model sees for an attached file (paged). */
   text(
     conversationId: string,
     attachmentId: string,
+    params?: { offset?: number; limit?: number },
     signal?: AbortSignal,
   ): Promise<ExtractedText> {
     return request<ExtractedText>(
-      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/text`,
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/text${textPageQuery(params)}`,
       signalInit(signal),
     )
-  },
-
-  /** Faithful HTML preview for a legacy .doc attachment (null when unavailable). */
-  async previewHtml(
-    conversationId: string,
-    attachmentId: string,
-    signal?: AbortSignal,
-  ): Promise<string | null> {
-    const response = await authFetch(
-      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/preview`,
-      signalInit(signal),
-    )
-    if (!response.ok) {
-      return null
-    }
-    const data = (await response.json()) as { html?: string | null }
-    return data.html ?? null
-  },
-
-  /** Faithful .docx for a legacy .doc attachment (null when unavailable). */
-  async previewDocx(
-    conversationId: string,
-    attachmentId: string,
-    signal?: AbortSignal,
-  ): Promise<ArrayBuffer | null> {
-    const response = await authFetch(
-      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/preview-docx`,
-      signalInit(signal),
-    )
-    if (!response.ok) {
-      return null
-    }
-    return await response.arrayBuffer()
   },
 
   attach(conversationId: string, fileId: string): Promise<AttachmentRead> {
@@ -802,28 +786,13 @@ export const workspaceApi = {
   extractedText(
     projectId: string,
     fileId: string,
+    params?: { offset?: number; limit?: number },
     signal?: AbortSignal,
   ): Promise<ExtractedText> {
     return request<ExtractedText>(
-      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/text`,
+      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/text${textPageQuery(params)}`,
       signalInit(signal),
     )
-  },
-
-  /** Faithful .docx for a legacy .doc project file (null when unavailable). */
-  async previewDocx(
-    projectId: string,
-    fileId: string,
-    signal?: AbortSignal,
-  ): Promise<ArrayBuffer | null> {
-    const response = await authFetch(
-      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/preview-docx`,
-      signalInit(signal),
-    )
-    if (!response.ok) {
-      return null
-    }
-    return await response.arrayBuffer()
   },
 }
 

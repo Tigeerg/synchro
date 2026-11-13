@@ -36,6 +36,13 @@ class WorkspaceFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     extract_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Raw server-side extracted text; never returned without anonymisation.
     extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Anonymised text computed once at extraction time (Step P0.1). Reads on the
+    # request path return this value instead of re-running ``anonymize``.
+    anonymized_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Number of redactions produced when ``anonymized_text`` was computed.
+    anonymized_redactions: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     # {pages?, chars, entries?, truncated, policy}; JSON column.
     extract_meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     extracted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

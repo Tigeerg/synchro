@@ -55,10 +55,19 @@ async def attach(
 
 
 async def _set_extract(app, file_id: str, status: str, text: str | None) -> None:
+    from app.services.anonymize import DEFAULT_POLICY, anonymize
+
     async with app.state.db.session_factory() as session:
         row = await session.get(WorkspaceFile, uuid.UUID(file_id))
         row.extract_status = status
         row.extracted_text = text
+        if status == "ready" and text:
+            anonymous, redactions = anonymize(text, DEFAULT_POLICY)
+            row.anonymized_text = anonymous
+            row.anonymized_redactions = redactions
+        else:
+            row.anonymized_text = None
+            row.anonymized_redactions = 0
         row.extract_meta = {}
         await session.commit()
 
@@ -102,51 +111,6 @@ async def test_attach_list_detach(client: httpx.AsyncClient, owner: dict, ws: st
         f"/api/v1/conversations/{conversation['id']}/attachments", headers=owner["headers"]
     )
     assert empty.json()["items"] == []
-
-
-async def test_doc_preview_converts_to_html(
-    client: httpx.AsyncClient, owner: dict, ws: str, monkeypatch
-) -> None:
-    project = await create_project(client, owner["headers"])
-    conversation = await create_project_conversation(client, owner["headers"], project["id"])
-    file_row = await upload(client, owner["headers"], project["id"], name="old.doc")
-    created = await attach(client, owner["headers"], conversation["id"], file_row["id"])
-    attachment_id = created.json()["id"]
-
-    monkeypatch.setattr(
-        "app.api.routes.attachments.legacy_doc_to_html",
-        lambda path: "<table><tr><td>Ячейка</td></tr></table>",
-    )
-    response = await client.get(
-        f"/api/v1/conversations/{conversation['id']}/attachments/{attachment_id}/preview",
-        headers=owner["headers"],
-    )
-    assert response.status_code == 200, response.text
-    assert "Ячейка" in response.json()["html"]
-
-
-async def test_doc_preview_docx(
-    client: httpx.AsyncClient, owner: dict, ws: str, monkeypatch
-) -> None:
-    project = await create_project(client, owner["headers"])
-    conversation = await create_project_conversation(client, owner["headers"], project["id"])
-    file_row = await upload(client, owner["headers"], project["id"], name="old.doc")
-    created = await attach(client, owner["headers"], conversation["id"], file_row["id"])
-    attachment_id = created.json()["id"]
-
-    monkeypatch.setattr(
-        "app.api.routes.attachments.legacy_doc_to_docx",
-        lambda path: b"PK\x03\x04 docx bytes",
-    )
-    response = await client.get(
-        f"/api/v1/conversations/{conversation['id']}/attachments/{attachment_id}/preview-docx",
-        headers=owner["headers"],
-    )
-    assert response.status_code == 200, response.text
-    assert response.headers["content-type"] == (
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    )
-    assert response.content.startswith(b"PK")
 
 
 async def test_foreign_chat_is_404(client: httpx.AsyncClient, owner: dict, ws: str) -> None:

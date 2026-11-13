@@ -59,6 +59,12 @@
   сервера и сбор логов.
 - [docs/design/step-2.7.3-design.md](docs/design/step-2.7.3-design.md) — контракт Этапа 2.7.3:
   безопасные документы, ZIP и входное обезличивание.
+- [docs/design/viewer-load-plan.md](docs/design/viewer-load-plan.md) — план снижения нагрузки
+  просмотрщика документов на сервер (предвычисление обезличенного текста, HTTP-кэш,
+  ограничение `.doc`-конвертации), к исполнению.
+- [docs/design/step-2.7.5-image-proxy-design.md](docs/design/step-2.7.5-image-proxy-design.md) —
+  черновик Этапа 2.7.5: безопасный прокси картинок из ответов модели (скачать на сервер,
+  проверить, отдать со своего домена), контракт ещё не заморожен.
 - [docs/design/step-2.14-design.md](docs/design/step-2.14-design.md) — контракт Этапа 2.14: аналитика
   бета-тестов.
 - [docs/design/step-2.7-design.md](docs/design/step-2.7-design.md) — контракт Этапа 2.7.1: файлы проекта

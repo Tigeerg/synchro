@@ -26,6 +26,14 @@ interface AttachmentViewerDialogProps {
   error: string | null
   onClose: () => void
   onDownload: () => void
+  /** More text pages are available (P1.3). */
+  hasMore?: boolean
+  /** A text page is currently loading. */
+  loadingMore?: boolean
+  /** Fetch the text lazily (called when the "Text" tab is opened). */
+  onRequestText?: () => void
+  /** Load the next text page. */
+  onLoadMore?: () => void
 }
 
 const DOC_STYLES =
@@ -41,7 +49,8 @@ const DOC_STYLES =
  * Faithful DOCX preview: docx-preview renders the document with its own fonts,
  * sizes, indents, tab stops and tables (no lossy HTML conversion). No extra
  * frame around the sheet — the white page sits directly on the dark backdrop,
- * like an image preview.
+ * like an image preview (the `.synchro-docx` styles strip docx-preview's gray
+ * wrapper).
  */
 function DocxPreview({ data }: { data: ArrayBuffer }): JSX.Element {
   const container = useRef<HTMLDivElement>(null)
@@ -65,8 +74,45 @@ function DocxPreview({ data }: { data: ArrayBuffer }): JSX.Element {
     }
   }, [data])
   return (
-    <div className="mx-auto max-h-[88vh] w-full max-w-[1200px] overflow-auto p-2 [&_.docx-wrapper]:mx-auto [&_.docx-wrapper]:my-0 [&_.docx-wrapper]:shadow-2xl [&_.docx-wrapper]:rounded-sm">
+    <div className="synchro-docx mx-auto max-h-[88vh] w-full max-w-[1200px] overflow-auto p-1">
       <div ref={container} className="docx-preview" />
+    </div>
+  )
+}
+
+/**
+ * Plain text on a white sheet (legacy `.doc` and other non-renderable files):
+ * the precomputed text sits on a clean white page over the blurred backdrop.
+ */
+function TextSheet({
+  text,
+  hasMore,
+  loadingMore,
+  onLoadMore,
+}: {
+  text: ExtractedText
+  hasMore?: boolean
+  loadingMore?: boolean
+  onLoadMore?: () => void
+}): JSX.Element {
+  const { t } = useTranslation()
+  return (
+    <div className="max-h-[84vh] w-full overflow-auto rounded-sm bg-white px-8 py-7 shadow-2xl sm:px-12">
+      <pre className="whitespace-pre-wrap break-words font-sans text-[13px] leading-6 text-slate-800">
+        {text.text}
+      </pre>
+      {hasMore && onLoadMore ? (
+        <div className="mt-5 flex justify-center">
+          <button
+            type="button"
+            onClick={onLoadMore}
+            disabled={loadingMore}
+            className="rounded-full border border-slate-300 px-4 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50"
+          >
+            {loadingMore ? t('attach.viewerPreviewLoading') : t('attach.viewerLoadMore')}
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -87,12 +133,25 @@ export function AttachmentViewerDialog({
   error,
   onClose,
   onDownload,
+  hasMore = false,
+  loadingMore = false,
+  onRequestText,
+  onLoadMore,
 }: AttachmentViewerDialogProps): JSX.Element | null {
   const { t } = useTranslation()
   const [tab, setTab] = useState<'doc' | 'text'>('doc')
   const hasText = Boolean(text?.text)
   const isImage = preview?.kind === 'image'
-  const showTextToggle = !isImage && hasText
+  // The text tab is offered for any renderable document; loading it is lazy
+  // (P1.2) so opening the doc tab makes no text request.
+  const showTextToggle = !isImage && preview?.kind !== 'none'
+
+  // Lazy text: fetch when the user first opens the "Text" tab.
+  useEffect(() => {
+    if (tab === 'text' && !hasText && !loading && !error) {
+      onRequestText?.()
+    }
+  }, [tab, hasText, loading, error, onRequestText])
 
   useEffect(() => {
     if (!open) {
@@ -199,18 +258,18 @@ export function AttachmentViewerDialog({
             loading ? (
               <p className="text-sm text-white/70">{t('attach.viewerLoading')}</p>
             ) : hasText && text ? (
-              <div className="mx-auto w-full max-w-3xl space-y-2">
-                <p className="rounded-lg bg-black/40 px-3 py-2 text-[11px] leading-4 text-white/70">
-                  {t('attach.viewerTextFallback')}
-                </p>
+              <div className="mx-auto flex w-full max-w-[820px] flex-col items-center gap-2">
                 {text.redactions > 0 ? (
                   <p className="text-[11px] text-amber-200/90">
                     {t('attach.viewerRedactions', { count: text.redactions })}
                   </p>
                 ) : null}
-                <pre className="max-h-[72vh] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-black/50 p-4 text-[12px] leading-5 text-white/90 shadow-2xl">
-                  {text.text}
-                </pre>
+                <TextSheet
+                  text={text}
+                  hasMore={hasMore}
+                  loadingMore={loadingMore}
+                  onLoadMore={onLoadMore}
+                />
               </div>
             ) : (
               <p className="text-sm text-white/70">{t('attach.viewerPreviewUnavailable')}</p>
@@ -237,18 +296,19 @@ export function AttachmentViewerDialog({
             {error}
           </p>
         ) : hasText && text ? (
-          <div className="mx-auto w-full max-w-3xl space-y-2">
-            <p className="rounded-lg bg-black/40 px-3 py-2 text-[11px] leading-4 text-white/70">
-              {t('attach.viewerAnonymizedNote')}
-            </p>
+          <div className="mx-auto flex w-full max-w-[820px] flex-col items-center gap-2">
+            <p className="text-[11px] text-white/60">{t('attach.viewerAnonymizedNote')}</p>
             {text.redactions > 0 ? (
               <p className="text-[11px] text-amber-200/90">
                 {t('attach.viewerRedactions', { count: text.redactions })}
               </p>
             ) : null}
-            <pre className="max-h-[72vh] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-black/50 p-4 text-[12px] leading-5 text-white/90 shadow-2xl">
-              {text.text}
-            </pre>
+            <TextSheet
+              text={text}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={onLoadMore}
+            />
           </div>
         ) : (
           <p className="text-sm text-white/70">{t('attach.viewerUnavailable')}</p>

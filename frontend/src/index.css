@@ -432,3 +432,18 @@
 .markdown del {
   color: rgb(var(--content-muted));
 }
+
+/* docx-preview paints a gray padded box (`.docx-wrapper`) around the page.
+ * For the in-app preview we want a clean white sheet on the blurred backdrop:
+ * drop the gray box/padding, keep only the page with a soft shadow. */
+.synchro-docx .docx-wrapper {
+  background: transparent !important;
+  padding: 8px !important;
+  padding-bottom: 8px !important;
+}
+
+.synchro-docx .docx-wrapper > section.docx {
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55) !important;
+  margin-bottom: 12px !important;
+  border-radius: 2px;
+}

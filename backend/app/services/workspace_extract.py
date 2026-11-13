@@ -55,6 +55,15 @@ def _apply_result(row: WorkspaceFile, result: ExtractResult) -> None:
     row.extracted_text = result.text
     meta = dict(result.meta or {})
     meta["policy"] = DEFAULT_POLICY
+    # Precompute the anonymised view once here (P0.1) so `/text` and the chat
+    # attachment context never run the anonymizer on the request path.
+    if result.status == _FINAL and result.text:
+        anonymized, redactions = anonymize(result.text, DEFAULT_POLICY)
+        row.anonymized_text = anonymized
+        row.anonymized_redactions = redactions
+    else:
+        row.anonymized_text = None
+        row.anonymized_redactions = 0
     row.extract_meta = meta
     row.extracted_at = datetime.now(UTC)
 
@@ -344,13 +353,22 @@ def schedule_reconcile(
 
 
 def build_extracted_text(row: WorkspaceFile) -> ExtractedText:
-    """Public, always-anonymised view of a file's extracted text."""
+    """Public, always-anonymised view of a file's extracted text.
+
+    Reads the anonymised text precomputed at extraction time (P0.1). Legacy
+    rows extracted before that column existed fall back to a one-off
+    ``anonymize`` call so their previews keep working.
+    """
     raw_meta = row.extract_meta if isinstance(row.extract_meta, dict) else {}
     policy = raw_meta.get("policy", DEFAULT_POLICY)
-    if row.extract_status == _FINAL and row.extracted_text:
-        text, redactions = anonymize(row.extracted_text, policy)
-    else:
-        text, redactions = None, 0
+    text: str | None = None
+    redactions = 0
+    if row.extract_status == _FINAL:
+        if row.anonymized_text:
+            text = row.anonymized_text
+            redactions = row.anonymized_redactions
+        elif row.extracted_text:
+            text, redactions = anonymize(row.extracted_text, policy)
     meta = dict(raw_meta)
     meta["redactions"] = redactions
     return ExtractedText(
@@ -361,3 +379,46 @@ def build_extracted_text(row: WorkspaceFile) -> ExtractedText:
         meta=meta,
         error=row.extract_error,
     )
+
+
+# Text responses change only on (re)extraction, so a weak ETag built from the
+# extraction stamp + status + redaction count is stable between requests. This
+# enables 304 responses (Viewer-load P0.2) without any server-side state.
+TEXT_CACHE_CONTROL = "private, max-age=60"
+
+
+def extracted_text_etag(
+    row: WorkspaceFile,
+    data: ExtractedText,
+    offset: int = 0,
+    limit: int | None = None,
+) -> str:
+    """Weak ETag for a file's extracted-text response (per page)."""
+    stamp = row.extracted_at.isoformat() if row.extracted_at else "none"
+    return f'W/"{row.id}-{stamp}-{data.status}-{data.redactions}-{offset}-{limit}"'
+
+
+def page_extracted_text(data: ExtractedText, offset: int, limit: int | None) -> ExtractedText:
+    """Slice the text for pagination (P1.3) and annotate ``meta`` with totals.
+
+    ``limit=None`` and ``offset=0`` returns the full text unchanged. Otherwise
+    ``text`` carries the requested window and ``meta`` gains ``text_total``,
+    ``offset``, ``limit`` and ``has_more`` so the client can load the next page.
+    """
+    if offset == 0 and limit is None:
+        return data
+    if data.text is None:
+        return data
+    total = len(data.text)
+    start = min(offset, total)
+    end = total if limit is None else min(start + limit, total)
+    meta = dict(data.meta)
+    meta.update(
+        {
+            "text_total": total,
+            "offset": start,
+            "limit": limit,
+            "has_more": end < total,
+        }
+    )
+    return data.model_copy(update={"text": data.text[start:end], "meta": meta})
