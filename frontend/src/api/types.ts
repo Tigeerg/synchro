@@ -767,6 +767,7 @@ export interface StreamToolEvent {
   skill: string
   status: StreamToolStatus
   summary?: string
+  detail?: string
 }
 
 export type ExtractStatus = 'pending' | 'ready' | 'failed' | 'unsupported'

@@ -6,6 +6,7 @@ export interface ToolStep {
   skill: string
   status: ToolStepStatus
   summary?: string
+  detail?: string
 }
 
 /**
@@ -30,6 +31,9 @@ export function buildSteps(tools: readonly StreamToolEvent[]): ToolStep[] {
     const step: ToolStep = { skill: event.skill, status: event.status }
     if (event.summary) {
       step.summary = event.summary
+    }
+    if (event.detail) {
+      step.detail = event.detail
     }
     return step
   })

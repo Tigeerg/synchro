@@ -330,7 +330,10 @@ async def test_run_python_supports_multi_round_iteration(
 
     async def handler(context, arguments):
         executed.append(arguments.get("code", ""))
-        return SkillResult(summary="python ok", payload={"status": "ok", "stdout": "42\n"})
+        return SkillResult(
+            summary="python ok",
+            payload={"status": "ok", "stdout": "42\n", "stderr": ""},
+        )
 
     run_skill = Skill(
         key="run_python",
@@ -353,6 +356,8 @@ async def test_run_python_supports_multi_round_iteration(
     tool_events = [data for name, data in events if name == "tool"]
     # Two start+done pairs => two rounds of the tool loop actually ran.
     assert [e["phase"] for e in tool_events] == ["start", "done", "start", "done"]
+    # The sandbox stdout is forwarded to the UI step feed as `detail`.
+    assert any(e.get("detail") == "42" for e in tool_events if e["phase"] == "done")
     assert executed == ["print(1)", "print(2)"]
     runs = await tool_runs(client, owner["headers"], conversation["id"])
     assert runs["total"] == 2

@@ -121,6 +121,11 @@ export function StepsProgress({ tools, running, id = 'stream-progress' }: StepsP
                     ) : null}
                   </span>
                 )}
+                {step.detail ? (
+                  <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-line bg-black/[0.25] px-2 py-1.5 font-mono text-[11px] leading-relaxed text-content-muted">
+                    {step.detail}
+                  </pre>
+                ) : null}
               </span>
             </li>
           )

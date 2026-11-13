@@ -184,6 +184,9 @@ class ToolOutcome:
     # the assistant message after the reply finishes so the frontend never shows
     # them as free composer chips (0.35.0 binding semantics).
     attachment_ids: tuple[uuid.UUID, ...] = ()
+    # Optional short, human-readable detail for the UI step feed (e.g. the
+    # sandbox stdout/stderr for run_python). Never secrets; already truncated.
+    detail: str | None = None
 
 
 async def build_attachments_context(
@@ -581,6 +584,9 @@ async def stream_reply(
                 settings,
             )
             generated_attachment_ids.update(outcome.attachment_ids)
+            detail: dict[str, str] = {}
+            if outcome.detail:
+                detail["detail"] = outcome.detail
             yield ChatEvent(
                 kind="tool",
                 data={
@@ -588,6 +594,7 @@ async def stream_reply(
                     "skill": call.name,
                     "status": outcome.status,
                     "summary": outcome.summary[:MAX_TOOL_SUMMARY_CHARS],
+                    **detail,
                 },
             )
             messages.append(
@@ -802,6 +809,21 @@ def _attachment_ids_from_payload(
         return ()
 
 
+def _detail_from_payload(skill_key: str, payload: dict[str, Any] | None) -> str | None:
+    """Short UI detail for the step feed (currently the sandbox stdout/stderr)."""
+    if not payload or skill_key != "run_python":
+        return None
+    parts: list[str] = []
+    stdout = payload.get("stdout")
+    stderr = payload.get("stderr")
+    if isinstance(stdout, str) and stdout.strip():
+        parts.append(stdout.strip())
+    if isinstance(stderr, str) and stderr.strip():
+        parts.append(stderr.strip())
+    detail = "\n".join(parts).strip()
+    return detail[:1500] if detail else None
+
+
 async def _bind_generated_attachments(
     session: AsyncSession,
     conversation: Conversation,
@@ -909,6 +931,7 @@ async def _execute_tool_call(
         content=content,
         summary=result.summary,
         attachment_ids=_attachment_ids_from_payload(result.payload),
+        detail=_detail_from_payload(skill.key, result.payload),
     )
 
 
