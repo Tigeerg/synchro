@@ -117,6 +117,39 @@ def test_render_drawio_xml_layout_has_geometry() -> None:
         assert geometry.get("y") is not None
 
 
+def test_drawio_layers_follow_flow_and_ignore_loops() -> None:
+    from app.skills.handlers import _drawio_layers
+
+    nodes = [{"id": x, "label": x} for x in ("a", "b", "c", "d")]
+    # Linear a->b->c, plus a decision loop c->b ("нет") that must not pull b up.
+    edges = [
+        {"from": "a", "to": "b"},
+        {"from": "b", "to": "c"},
+        {"from": "c", "to": "d"},
+        {"from": "c", "to": "b"},  # back edge
+    ]
+    layout = _drawio_layers(nodes, edges)
+    assert layout["a"][0] == 0
+    assert layout["b"][0] == 1
+    assert layout["c"][0] == 2
+    assert layout["d"][0] == 3
+
+
+def test_drawio_layers_put_parallel_branches_on_same_layer() -> None:
+    from app.skills.handlers import _drawio_layers
+
+    nodes = [{"id": x, "label": x} for x in ("root", "p1", "p2", "join")]
+    edges = [
+        {"from": "root", "to": "p1"},
+        {"from": "root", "to": "p2"},
+        {"from": "p1", "to": "join"},
+        {"from": "p2", "to": "join"},
+    ]
+    layout = _drawio_layers(nodes, edges)
+    assert layout["p1"][0] == layout["p2"][0] == 1  # same layer
+    assert layout["join"][0] == 2
+
+
 def test_render_drawio_xml_applies_role_colors() -> None:
     from app.skills.handlers import _drawio_role
 

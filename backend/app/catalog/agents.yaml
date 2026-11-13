@@ -36,7 +36,7 @@
     учитывай ограничения проекта. Пиши понятный код, проверяй граничные случаи,
     не скрывай ошибки и указывай, что именно нужно протестировать.
   model_tier: code
-  skills: [run_python]
+  skills: [run_python, write_file, read_file]
 
 - key: reviewer
   name: "Ревьюер"
@@ -78,7 +78,7 @@
     решения и компромиссы в виде ADR. Учитывай ограничения эксплуатации и
     безопасности, предлагай простейшее решение, которое выдержит развитие.
   model_tier: reasoning
-  skills: [run_python]
+  skills: [run_python, write_file, read_file]
 
 - key: tester
   name: "Тестировщик"
@@ -88,7 +88,7 @@
     и критерии приёмки. Отделяй проверенное от предположений, фиксируй шаги
     воспроизведения и не считай функцию готовой без явной проверки.
   model_tier: analysis
-  skills: [run_python]
+  skills: [run_python, write_file, read_file]
 
 - key: researcher
   name: "Исследователь"

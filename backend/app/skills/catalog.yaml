@@ -408,6 +408,45 @@
     required: [code, confirm]
     additionalProperties: false
 
+- key: write_file
+  name: "Записать файл (песочница)"
+  description: "Записать текстовый файл в рабочую папку песочницы текущего чата, чтобы затем выполнить или прочитать его через run_python. Путь относительный, выход за пределы папки запрещён. Требует подтверждения. Файлы хранятся только в изолированной песочнице и между чатами не смешиваются."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      path:
+        type: string
+        minLength: 1
+        maxLength: 300
+        description: "Относительный путь файла внутри рабочей папки (например src/main.py)"
+      content:
+        type: string
+        maxLength: 200000
+        description: "Содержимое файла (текст)"
+      confirm:
+        type: boolean
+        description: "Подтверждение пользователя (обязательно)"
+    required: [path, content, confirm]
+    additionalProperties: false
+
+- key: read_file
+  name: "Прочитать файл (песочница)"
+  description: "Прочитать текстовый файл из рабочей папки песочницы текущего чата (например, чтобы увидеть результат предыдущей записи или сгенерированный код). Путь относительный."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      path:
+        type: string
+        minLength: 1
+        maxLength: 300
+        description: "Относительный путь файла внутри рабочей папки"
+    required: [path]
+    additionalProperties: false
+
 - key: send_file
   name: "Отправить файл в чат"
   description: "Прикрепить существующий файл (например ранее сгенерированную картинку) из файлов проекта/чата к текущему чату, чтобы он появился вложением в ответе. Укажите имя файла."

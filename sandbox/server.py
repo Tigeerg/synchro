@@ -4,20 +4,28 @@ This is a *separate service container* (see docker-compose `sandbox`): the
 backend posts a short Python script over an internal-only network, this service
 runs it in an isolated subprocess (``-I -X utf8``, temp cwd, rlimits, timeout)
 and returns stdout/stderr/exit code. Because the container itself is locked down
-(``--network internal``, read-only rootfs, non-root, memory/cpu limits), a
+(internal-only network, read-only rootfs, non-root, memory/cpu limits), a
 runaway or hostile script is contained: it cannot reach the internet or the
 backend's secrets, and an OOM only kills this container.
 
-Intentionally dependency-free (stdlib only) so the image stays small and the
-attack surface minimal. Protocol: POST /run {"code": str, "timeout_seconds": int}
--> {"status","exit_code","stdout","stderr","duration_ms","timed_out","truncated"}.
-GET /health -> {"status":"ok"}.
+Step A4 adds a per-chat *workspace* (a scratch dir under /tmp) so the assistant
+can write a file, run it, read the output and iterate. Workspaces are bounded
+(file count/size) and paths cannot escape them.
+
+Intentionally dependency-free (stdlib only). Endpoints:
+  GET  /health                       -> {"status":"ok"}
+  POST /run    {code, timeout_seconds, workspace?}
+  POST /write  {workspace, path, content}
+  POST /read   {workspace, path}
+  POST /reset  {workspace}
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,7 +39,14 @@ DEFAULT_TIMEOUT = 5
 MAX_TIMEOUT = 30
 MEMORY_LIMIT_BYTES = 192 * 1024 * 1024
 FSIZE_LIMIT_BYTES = 1024 * 1024
-MAX_CONCURRENT = 1  # enforced by the container's memory limit + single worker
+
+# Per-workspace limits (scratch space for one chat).
+WORKSPACE_ROOT = Path(os.environ.get("SANDBOX_WORKSPACE_ROOT", "/tmp/ws"))
+MAX_FILES = 50
+MAX_FILE_BYTES = 512 * 1024
+MAX_TOTAL_BYTES = 4 * 1024 * 1024
+MAX_READ_BYTES = 64 * 1024
+_SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 
 
 def _child_env() -> dict[str, str]:
@@ -70,7 +85,84 @@ def _truncate(data: bytes) -> tuple[str, bool]:
     return data[:MAX_OUTPUT_BYTES].decode("utf-8", errors="replace"), truncated
 
 
-def run_code(code: str, timeout_seconds: int) -> dict:
+def _with_cwd_on_path(code: str) -> str:
+    """Let a script import modules from its working dir (isolated ``-I`` drops it).
+
+    Required for the A4 loop: write ``m.py`` into the workspace, then ``import m``.
+    """
+    prelude = "import sys as _sys, os as _os; _sys.path.insert(0, _os.getcwd())\n"
+    return prelude + code
+
+
+def _workspace_dir(workspace: str) -> Path:
+    """Return (creating) the scratch dir for a valid workspace id."""
+    if not isinstance(workspace, str) or not _SAFE_ID.match(workspace):
+        raise ValueError("invalid workspace id")
+    path = WORKSPACE_ROOT / workspace
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _safe_target(workspace_dir: Path, rel_path: str) -> Path:
+    """Resolve a workspace-relative path, rejecting traversal/absolute escapes."""
+    if not isinstance(rel_path, str) or not rel_path.strip():
+        raise ValueError("path is required")
+    root = os.path.realpath(workspace_dir)
+    candidate = os.path.realpath(os.path.join(root, rel_path))
+    if os.path.commonpath([root, candidate]) != root:
+        raise ValueError("path escapes the workspace")
+    return Path(candidate)
+
+
+def _workspace_usage(workspace_dir: Path) -> tuple[int, int]:
+    files = 0
+    total = 0
+    for item in workspace_dir.rglob("*"):
+        if item.is_file():
+            files += 1
+            total += item.stat().st_size
+    return files, total
+
+
+def write_file(workspace: str, rel_path: str, content: str) -> dict:
+    workspace_dir = _workspace_dir(workspace)
+    target = _safe_target(workspace_dir, rel_path)
+    data = content.encode("utf-8") if isinstance(content, str) else b""
+    if len(data) > MAX_FILE_BYTES:
+        raise ValueError(f"file exceeds {MAX_FILE_BYTES} bytes")
+    files, total = _workspace_usage(workspace_dir)
+    existing = target.stat().st_size if target.is_file() else 0
+    if files + (0 if target.is_file() else 1) > MAX_FILES:
+        raise ValueError(f"too many files (max {MAX_FILES})")
+    if total - existing + len(data) > MAX_TOTAL_BYTES:
+        raise ValueError("workspace size limit exceeded")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    rel = os.path.relpath(target, os.path.realpath(workspace_dir)).replace("\\", "/")
+    return {"status": "ok", "path": rel, "bytes": len(data)}
+
+
+def read_file(workspace: str, rel_path: str) -> dict:
+    workspace_dir = _workspace_dir(workspace)
+    target = _safe_target(workspace_dir, rel_path)
+    if not target.is_file():
+        raise FileNotFoundError("file not found")
+    data = target.read_bytes()
+    truncated = len(data) > MAX_READ_BYTES
+    text = data[:MAX_READ_BYTES].decode("utf-8", errors="replace")
+    return {"status": "ok", "path": rel_path, "content": text, "truncated": truncated}
+
+
+def reset_workspace(workspace: str) -> dict:
+    if not isinstance(workspace, str) or not _SAFE_ID.match(workspace):
+        raise ValueError("invalid workspace id")
+    path = WORKSPACE_ROOT / workspace
+    if path.exists():
+        shutil.rmtree(path, ignore_errors=True)
+    return {"status": "ok"}
+
+
+def run_code(code: str, timeout_seconds: int, workspace: str | None = None) -> dict:
     if len(code.encode("utf-8")) > MAX_SOURCE_BYTES:
         return {
             "status": "failed",
@@ -82,16 +174,18 @@ def run_code(code: str, timeout_seconds: int) -> dict:
             "truncated": False,
         }
     timeout = max(1, min(int(timeout_seconds or DEFAULT_TIMEOUT), MAX_TIMEOUT))
+
     with tempfile.TemporaryDirectory(prefix="runner-") as workdir:
+        run_dir = _workspace_dir(workspace) if workspace else Path(workdir)
         script_path = Path(workdir) / "script.py"
-        script_path.write_text(code, encoding="utf-8")
+        script_path.write_text(_with_cwd_on_path(code), encoding="utf-8")
         env = _child_env()
         env["TMPDIR"] = env["TMP"] = env["TEMP"] = workdir
         started = time.monotonic()
         try:
             completed = subprocess.run(
                 [sys.executable, "-I", "-X", "utf8", str(script_path)],
-                cwd=workdir,
+                cwd=str(run_dir),
                 env=env,
                 capture_output=True,
                 timeout=timeout,
@@ -126,7 +220,7 @@ def run_code(code: str, timeout_seconds: int) -> dict:
 
 
 class _Handler(BaseHTTPRequestHandler):
-    server_version = "SynchroSandbox/1"
+    server_version = "SynchroSandbox/2"
 
     def _send(self, status: int, payload: dict) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -136,33 +230,60 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self) -> None:  # noqa: N802 - stdlib naming
+    def do_GET(self) -> None:
         if self.path == "/health":
             self._send(200, {"status": "ok"})
         else:
             self._send(404, {"error": "not found"})
 
-    def do_POST(self) -> None:  # noqa: N802 - stdlib naming
-        if self.path != "/run":
-            self._send(404, {"error": "not found"})
-            return
+    def _read_json(self) -> dict:
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        if length <= 0 or length > MAX_SOURCE_BYTES + 1024:
-            self._send(413, {"error": "invalid body size"})
-            return
+        if length <= 0 or length > MAX_FILE_BYTES + 4096:
+            raise ValueError("invalid body size")
+        payload = json.loads(self.rfile.read(length))
+        if not isinstance(payload, dict):
+            raise TypeError("body must be an object")
+        return payload
+
+    def do_POST(self) -> None:
         try:
-            payload = json.loads(self.rfile.read(length))
-            code = payload.get("code")
-            timeout_seconds = int(payload.get("timeout_seconds", DEFAULT_TIMEOUT))
-            if not isinstance(code, str) or not code.strip():
-                raise ValueError("code is required")
+            payload = self._read_json()
         except (ValueError, TypeError) as exc:
             self._send(400, {"error": str(exc)})
             return
-        self._send(200, run_code(code, timeout_seconds))
+        route = self.path
+        try:
+            if route == "/run":
+                code = payload.get("code")
+                if not isinstance(code, str) or not code.strip():
+                    raise ValueError("code is required")
+                workspace = payload.get("workspace")
+                result = run_code(
+                    code, payload.get("timeout_seconds", DEFAULT_TIMEOUT), workspace
+                )
+            elif route == "/write":
+                result = write_file(
+                    payload.get("workspace"),
+                    payload.get("path"),
+                    payload.get("content"),
+                )
+            elif route == "/read":
+                result = read_file(payload.get("workspace"), payload.get("path"))
+            elif route == "/reset":
+                result = reset_workspace(payload.get("workspace"))
+            else:
+                self._send(404, {"error": "not found"})
+                return
+        except FileNotFoundError as exc:
+            self._send(404, {"error": str(exc)})
+            return
+        except (ValueError, TypeError) as exc:
+            self._send(400, {"error": str(exc)})
+            return
+        self._send(200, result)
 
     def log_message(self, fmt: str, *args: object) -> None:  # keep logs quiet-ish
         sys.stderr.write("runner: " + (fmt % args) + "\n")
@@ -170,6 +291,7 @@ class _Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     port = int(os.environ.get("SANDBOX_PORT", "8090"))
+    WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer(("0.0.0.0", port), _Handler)
     sys.stderr.write(f"synchro sandbox runner on :{port}\n")
     server.serve_forever()

@@ -929,13 +929,12 @@ _DIO_MAX_EDGE_LABEL_CHARS = 120
 # Each generation creates a small, well-formed document; drawing is bounded so a
 # single tool call can never fill the user's project quota with a huge file.
 _DIO_MAX_BYTES = 1 * 1024 * 1024
-# Lay out nodes on a grid whose width is derived from the node count, so the
-# drawing stays compact for small diagrams (one row) and balanced for large ones.
-_DIO_MAX_COLS = 8
-_DIO_BLOCK_W = 180
-_DIO_BLOCK_H = 60
-_DIO_GAP_X = 40
-_DIO_GAP_Y = 40
+# Layered layout: layers stack top-down; each layer is centred. Wider blocks keep
+# labels from being clipped.
+_DIO_BLOCK_W = 240
+_DIO_BLOCK_H = 70
+_DIO_GAP_X = 60
+_DIO_GAP_Y = 50
 _DIO_MARGIN = 40
 _DIO_FALLBACK_NAME = "схема"
 
@@ -993,13 +992,72 @@ _DIO_DECISION_HINTS = (
 )
 
 
-def _drawio_column_count(node_count: int) -> int:
-    """Pick a balanced grid width: 1 column for a single row up to 8 columns."""
-    import math
+def _drawio_layers(
+    nodes: list[dict[str, object]], edges: list[dict[str, object]]
+) -> dict[str, tuple[int, int]]:
+    """Assign each node to (layer, column) following the forward edge flow.
 
-    if node_count <= 1:
-        return 1
-    return min(_DIO_MAX_COLS, max(1, math.ceil(node_count**0.5)))
+    A layered/hierarchical layout keeps a linear sequence vertical (step → step)
+    instead of scattering it across a square matrix, so arrows stay short. Back
+    edges (loop-backs such as "нет → ещё раз") are detected with DFS and ignored
+    for layering, so a decision loop does not drag its target to the top. Every
+    other node sits one layer below its deepest forward predecessor.
+    """
+    order = [str(n["id"]) for n in nodes]
+    known = set(order)
+    succ: dict[str, list[str]] = {node_id: [] for node_id in order}
+    for edge in edges:
+        src, dst = str(edge["from"]), str(edge["to"])
+        if src in known and dst in known and src != dst:
+            succ[src].append(dst)
+
+    # Classify back edges with DFS (edge to a node currently on the stack).
+    WHITE, GRAY, BLACK = 0, 1, 2
+    color = dict.fromkeys(order, WHITE)
+    back: set[tuple[str, str]] = set()
+
+    def dfs(node_id: str) -> None:
+        color[node_id] = GRAY
+        for nxt in succ[node_id]:
+            if color[nxt] == GRAY:
+                back.add((node_id, nxt))
+            elif color[nxt] == WHITE:
+                dfs(nxt)
+        color[node_id] = BLACK
+
+    for node_id in order:
+        if color[node_id] == WHITE:
+            dfs(node_id)
+
+    preds: dict[str, list[str]] = {node_id: [] for node_id in order}
+    for src in order:
+        for dst in succ[src]:
+            if (src, dst) not in back:
+                preds[dst].append(src)
+
+    layer_of: dict[str, int] = {}
+
+    def layer(node_id: str) -> int:
+        # preds form a DAG (back edges removed), so a plain memoised recursion
+        # over deepest-predecessor terminates without extra cycle handling.
+        if node_id in layer_of:
+            return layer_of[node_id]
+        value = 0 if not preds.get(node_id) else max(layer(p) for p in preds[node_id]) + 1
+        layer_of[node_id] = value
+        return value
+
+    for node_id in order:
+        layer(node_id)
+
+    by_layer: dict[int, list[str]] = {}
+    for node_id in order:
+        by_layer.setdefault(layer_of[node_id], []).append(node_id)
+
+    result: dict[str, tuple[int, int]] = {}
+    for layer_index in sorted(by_layer):
+        for col, node_id in enumerate(by_layer[layer_index]):
+            result[node_id] = (layer_index, col)
+    return result
 
 
 def _drawio_role(label: str, order: int, total: int) -> str:
@@ -1022,29 +1080,33 @@ def _render_drawio_xml(
     edges: list[dict[str, object]],
 ) -> str:
     """Build a well-formed mxGraph XML document for the diagram."""
-    cols = _drawio_column_count(len(nodes))
     node_to_cell: dict[str, str] = {}
-
-    def node_geometry(entry: tuple[str, int]) -> tuple[int, int]:
-        _, order = entry
-        col = order % cols
-        row = order // cols
-        return (
-            _DIO_MARGIN + col * (_DIO_BLOCK_W + _DIO_GAP_X),
-            _DIO_MARGIN + row * (_DIO_BLOCK_H + _DIO_GAP_Y),
-        )
-
     cell_lines: list[str] = []
     # Root cells: id="0" (default parent chain) and id="1" as the model root.
     cell_lines.append('<mxCell id="0"/>')
     cell_lines.append('<mxCell id="1" parent="0"/>')
+
+    layout = _drawio_layers(nodes, edges)
+    layer_cols: dict[int, int] = {}
+    for layer_index, col in layout.values():
+        layer_cols[layer_index] = max(layer_cols.get(layer_index, 0), col + 1)
+    total_cols = max(layer_cols.values()) if layer_cols else 1
+    diagram_width = _DIO_MARGIN * 2 + total_cols * _DIO_BLOCK_W + (total_cols - 1) * _DIO_GAP_X
 
     total = len(nodes)
     for order, node in enumerate(nodes):
         node_id = str(node["id"])
         cell_id = f"n{order}"
         node_to_cell[node_id] = cell_id
-        x, y = node_geometry((node_id, order))
+        layer_index, col = layout[node_id]
+        cols_in_layer = layer_cols[layer_index]
+        row_width = cols_in_layer * _DIO_BLOCK_W + (cols_in_layer - 1) * _DIO_GAP_X
+        x = (
+            _DIO_MARGIN
+            + (diagram_width - _DIO_MARGIN * 2 - row_width) // 2
+            + col * (_DIO_BLOCK_W + _DIO_GAP_X)
+        )
+        y = _DIO_MARGIN + layer_index * (_DIO_BLOCK_H + _DIO_GAP_Y)
         label = _escape_xml(str(node["label"]))
         role = _drawio_role(str(node["label"]), order, total)
         style = _DIO_ROLE_STYLE[role]
@@ -1202,7 +1264,10 @@ async def run_python(context: SkillContext, arguments: dict[str, Any]) -> SkillR
 
     runner_url = context.settings.sandbox_url if context.settings is not None else ""
     result = run_in_sandbox(
-        code, SandboxLimits(timeout_seconds=timeout_seconds), runner_url=runner_url
+        code,
+        SandboxLimits(timeout_seconds=timeout_seconds),
+        runner_url=runner_url,
+        workspace=_sandbox_workspace(context),
     )
     status = result["status"]
     summary = (
@@ -1211,6 +1276,55 @@ async def run_python(context: SkillContext, arguments: dict[str, Any]) -> SkillR
         else f"Python: таймаут {timeout_seconds} с"
     )
     return SkillResult(summary=summary, payload=result)
+
+
+def _sandbox_workspace(context: SkillContext) -> str:
+    """Per-conversation scratch id for the sandbox filesystem (A4)."""
+    conversation = getattr(context, "conversation", None)
+    conv_id = getattr(conversation, "id", None)
+    return str(conv_id) if conv_id is not None else ""
+
+
+async def write_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Write a file into the chat's sandbox workspace (for run_python to use)."""
+    from app.services.code_sandbox import write_workspace_file
+
+    data = _as_object(arguments)
+    path = _string_arg(data, "path", required=True)
+    if path is None:  # pragma: no cover
+        raise SkillError("path is required")
+    content = _string_arg(data, "content", required=True)
+    if content is None:
+        content = ""
+    if len(content) > 200_000:
+        raise SkillError("содержимое файла слишком большое (максимум 200000 символов)")
+    runner_url = context.settings.sandbox_url if context.settings is not None else ""
+    result = write_workspace_file(_sandbox_workspace(context), path, content, runner_url=runner_url)
+    if result.get("status") != "ok":
+        raise SkillError(result.get("error") or "не удалось записать файл")
+    return SkillResult(
+        summary=f"Записан файл {result.get('path', path)} ({result.get('bytes', 0)} Б)",
+        payload={"path": result.get("path", path), "bytes": result.get("bytes", 0)},
+    )
+
+
+async def read_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Read a file from the chat's sandbox workspace."""
+    from app.services.code_sandbox import read_workspace_file
+
+    data = _as_object(arguments)
+    path = _string_arg(data, "path", required=True)
+    if path is None:  # pragma: no cover
+        raise SkillError("path is required")
+    runner_url = context.settings.sandbox_url if context.settings is not None else ""
+    result = read_workspace_file(_sandbox_workspace(context), path, runner_url=runner_url)
+    if result.get("status") != "ok":
+        raise SkillError(result.get("error") or "не удалось прочитать файл")
+    content = result.get("content", "")
+    return SkillResult(
+        summary=f"Прочитан файл {path} ({len(content)} символов)",
+        payload={"path": path, "content": content, "truncated": result.get("truncated", False)},
+    )
 
 
 # --- image generation (generate_image, Idea 1.3) ------------------------------
@@ -2017,6 +2131,8 @@ HANDLERS: dict[str, SkillHandler] = {
     "create_drawio": create_drawio,
     "webapp_generate": webapp_generate,
     "run_python": run_python,
+    "write_file": write_file,
+    "read_file": read_file,
     "send_file": send_file,
     "list_user_presets": list_user_presets,
     "get_user_preset": get_user_preset,

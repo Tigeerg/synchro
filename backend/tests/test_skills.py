@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 27
-    assert len({skill.key for skill in skills}) == 27
+    assert len(skills) == 29
+    assert len({skill.key for skill in skills}) == 29
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -91,6 +91,9 @@ def test_catalog_loads_valid_skills() -> None:
         "set_preset_overrides",
         "apply_preset_to_chat",
         "run_python",
+        "create_diagram",
+        "write_file",
+        "read_file",
     }
     for skill in skills:
         assert skill.input_schema["type"] == "object"
@@ -105,6 +108,7 @@ def test_catalog_loads_valid_skills() -> None:
         "set_preset_overrides",
         "apply_preset_to_chat",
         "run_python",
+        "write_file",
     }
     assert all(skill.danger == "safe" for skill in skills if skill.danger != "confirm")
 
@@ -132,7 +136,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "27"
+    assert result.stdout.strip() == "29"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -208,6 +212,9 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "set_preset_overrides",
         "apply_preset_to_chat",
         "run_python",
+        "create_diagram",
+        "write_file",
+        "read_file",
     }
     assert all(item["danger"] in ("safe", "confirm") for item in items)
     assert all(item["input_schema"]["type"] == "object" for item in items)

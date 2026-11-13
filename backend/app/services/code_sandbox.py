@@ -77,37 +77,48 @@ def _truncate(data: bytes) -> tuple[str, bool]:
     return chunk.decode("utf-8", errors="replace"), truncated
 
 
-def run_python(code: str, limits: SandboxLimits | None = None, runner_url: str = "") -> dict:
+def run_python(
+    code: str,
+    limits: SandboxLimits | None = None,
+    runner_url: str = "",
+    workspace: str = "",
+) -> dict:
     """Execute ``code`` via the isolated runner container when configured.
 
     When ``runner_url`` is set (production compose points it at the sandbox
     service), the code runs in that locked-down container over HTTP. Otherwise it
-    runs in a local isolated subprocess (dev/tests). Both return the same dict:
-    ``{status, exit_code, stdout, stderr, duration_ms, timed_out, truncated}``.
+    runs in a local isolated subprocess (dev/tests). ``workspace`` (a per-chat id)
+    makes the code run inside that chat's scratch dir and lets it read files the
+    assistant wrote earlier.
     """
     timeout = (limits or SandboxLimits()).timeout_seconds
     timeout = max(1, min(timeout, _MAX_TIMEOUT))
     if runner_url.strip():
-        return _run_remote(code, timeout, runner_url.strip())
-    return _run_local(code, timeout)
+        return _run_remote(code, timeout, runner_url.strip(), workspace)
+    return _run_local(code, timeout, workspace)
 
 
-def _run_remote(code: str, timeout: int, runner_url: str) -> dict:
+def _post(runner_url: str, route: str, payload: dict, timeout: float) -> dict:
+    import httpx
+
+    url = runner_url.rstrip("/") + route
+    response = httpx.post(url, json=payload, timeout=timeout)
+    response.raise_for_status()
+    data = response.json()
+    if not isinstance(data, dict):
+        raise ValueError("runner returned a non-object")
+    return data
+
+
+def _run_remote(code: str, timeout: int, runner_url: str, workspace: str = "") -> dict:
     """POST the script to the isolated runner container and return its result."""
     import httpx
 
-    url = runner_url.rstrip("/") + "/run"
+    body: dict = {"code": code, "timeout_seconds": timeout}
+    if workspace:
+        body["workspace"] = workspace
     try:
-        response = httpx.post(
-            url,
-            json={"code": code, "timeout_seconds": timeout},
-            timeout=timeout + 5,
-        )
-        response.raise_for_status()
-        data = response.json()
-        if not isinstance(data, dict):
-            raise ValueError("runner returned a non-object")
-        return data
+        return _post(runner_url, "/run", body, timeout + 5)
     except (httpx.HTTPError, ValueError) as exc:
         return {
             "status": "failed",
@@ -120,7 +131,62 @@ def _run_remote(code: str, timeout: int, runner_url: str) -> dict:
         }
 
 
-def _run_local(code: str, timeout: int) -> dict:
+def write_workspace_file(workspace: str, path: str, content: str, runner_url: str = "") -> dict:
+    """Write a file into the chat's sandbox workspace (runner or local temp dir)."""
+    if runner_url.strip():
+        import httpx
+
+        try:
+            return _post(
+                runner_url.strip(),
+                "/write",
+                {"workspace": workspace, "path": path, "content": content},
+                15,
+            )
+        except (httpx.HTTPError, ValueError) as exc:
+            return {"status": "failed", "error": f"песочница недоступна: {exc}"}
+    target = _local_workspace(workspace) / _safe_rel(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    return {"status": "ok", "path": path, "bytes": len(content.encode("utf-8"))}
+
+
+def read_workspace_file(workspace: str, path: str, runner_url: str = "") -> dict:
+    """Read a file from the chat's sandbox workspace (runner or local temp dir)."""
+    if runner_url.strip():
+        import httpx
+
+        try:
+            return _post(runner_url.strip(), "/read", {"workspace": workspace, "path": path}, 15)
+        except (httpx.HTTPError, ValueError) as exc:
+            return {"status": "failed", "error": f"песочница недоступна: {exc}"}
+    target = _local_workspace(workspace) / _safe_rel(path)
+    if not target.is_file():
+        return {"status": "failed", "error": "файл не найден"}
+    data = target.read_bytes()[: 64 * 1024]
+    return {
+        "status": "ok",
+        "path": path,
+        "content": data.decode("utf-8", errors="replace"),
+        "truncated": len(data) >= 64 * 1024,
+    }
+
+
+def _local_workspace(workspace: str) -> Path:
+    safe = "".join(ch for ch in workspace if ch.isalnum() or ch in "-_") or "default"
+    base = Path(tempfile.gettempdir()) / "synchro-ws" / safe
+    base.mkdir(parents=True, exist_ok=True)
+    return base
+
+
+def _safe_rel(path: str) -> Path:
+    candidate = Path(path.replace("\\", "/"))
+    if candidate.is_absolute() or any(part == ".." for part in candidate.parts):
+        raise ValueError("path escapes the workspace")
+    return candidate
+
+
+def _run_local(code: str, timeout: int, workspace: str = "") -> dict:
     if len(code.encode("utf-8")) > _MAX_SOURCE_BYTES:
         return {
             "status": "failed",
@@ -134,18 +200,20 @@ def _run_local(code: str, timeout: int) -> dict:
 
     with tempfile.TemporaryDirectory(prefix="synchro-sandbox-") as workdir:
         script_path = Path(workdir) / "script.py"
-        script_path.write_text(code, encoding="utf-8")
+        prelude = "import sys as _sys, os as _os; _sys.path.insert(0, _os.getcwd())\n"
+        script_path.write_text(prelude + code, encoding="utf-8")
         env = _child_env()
         env["TMPDIR"] = workdir
         env["TMP"] = workdir
         env["TEMP"] = workdir
+        run_cwd = str(_local_workspace(workspace)) if workspace else workdir
 
         started = time.monotonic()
         runner = Path(__file__).resolve()
         try:
             completed = subprocess.run(
                 [sys.executable, "-I", "-X", "utf8", str(runner), str(script_path)],
-                cwd=workdir,
+                cwd=run_cwd,
                 env=env,
                 capture_output=True,
                 timeout=timeout,
