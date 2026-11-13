@@ -39,7 +39,9 @@ const DOC_STYLES =
 
 /**
  * Faithful DOCX preview: docx-preview renders the document with its own fonts,
- * sizes, indents, tab stops and tables (no lossy HTML conversion).
+ * sizes, indents, tab stops and tables (no lossy HTML conversion). No extra
+ * frame around the sheet — the white page sits directly on the dark backdrop,
+ * like an image preview.
  */
 function DocxPreview({ data }: { data: ArrayBuffer }): JSX.Element {
   const container = useRef<HTMLDivElement>(null)
@@ -63,7 +65,7 @@ function DocxPreview({ data }: { data: ArrayBuffer }): JSX.Element {
     }
   }, [data])
   return (
-    <div className="mx-auto max-h-[86vh] w-full max-w-[1100px] overflow-auto rounded-lg bg-white shadow-2xl">
+    <div className="mx-auto max-h-[88vh] w-full max-w-[1200px] overflow-auto p-2 [&_.docx-wrapper]:mx-auto [&_.docx-wrapper]:my-0 [&_.docx-wrapper]:shadow-2xl [&_.docx-wrapper]:rounded-sm">
       <div ref={container} className="docx-preview" />
     </div>
   )
