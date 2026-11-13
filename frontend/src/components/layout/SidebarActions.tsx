@@ -24,6 +24,7 @@ export function SidebarActions({
     <div className="flex items-center gap-2">
       <Button
         variant="secondary"
+        size="sm"
         className={cn(
           'min-w-0 flex-1 justify-start border-accent/25 bg-accent/[0.06] text-content hover:border-accent/40 hover:bg-accent/[0.12]',
           flowActive && 'border-accent/50 bg-accent/[0.14] text-accent-soft',
@@ -38,6 +39,7 @@ export function SidebarActions({
 
       <Button
         variant="primary"
+        size="sm"
         className="shrink-0 px-2.5 sm:px-3"
         onClick={onStartChat}
         loading={creatingChat}
