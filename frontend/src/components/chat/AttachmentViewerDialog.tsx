@@ -37,13 +37,13 @@ interface AttachmentViewerDialogProps {
 }
 
 const DOC_STYLES =
-  'mx-auto max-h-[78vh] w-full max-w-3xl overflow-auto rounded-2xl bg-white p-6 text-[13px] leading-6 text-slate-800 shadow-2xl ' +
-  '[&_h1]:mb-3 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-lg [&_h2]:font-semibold ' +
+  'mx-auto max-h-[86vh] w-full max-w-4xl overflow-auto rounded-sm bg-white p-6 text-[13px] leading-6 text-slate-800 shadow-2xl ' +
+  '[&_h1]:mb-3 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:first:mt-0 ' +
   '[&_h3]:mb-2 [&_h3]:mt-3 [&_h3]:font-semibold [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 ' +
   '[&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:my-1 [&_table]:my-3 [&_table]:w-full ' +
   '[&_table]:border-collapse [&_th]:border [&_th]:border-slate-300 [&_th]:bg-slate-100 [&_th]:p-1.5 ' +
   '[&_th]:text-left [&_td]:border [&_td]:border-slate-300 [&_td]:p-1.5 [&_strong]:font-semibold ' +
-  '[&_a]:text-cyan-700 [&_a]:underline'
+  '[&_a]:text-cyan-700 [&_a]:underline [&_svg]:mx-auto [&_svg]:block [&_svg]:max-w-none'
 
 /**
  * Faithful DOCX preview: docx-preview renders the document with its own fonts,

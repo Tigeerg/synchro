@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify'
+import { inflateRaw } from 'pako'
 import * as XLSX from 'xlsx'
 
 /** What the in-window document tab can render for a file. */
@@ -10,7 +11,8 @@ export type DocumentPreview =
   | { kind: 'none' }
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'])
-const SHEET_EXT = new Set(['xlsx', 'xls', 'ods'])
+const SHEET_EXT = new Set(['xlsx', 'xls', 'ods', 'csv'])
+const DRAWIO_EXT = new Set(['drawio', 'dio'])
 
 function extension(name: string): string {
   const dot = name.lastIndexOf('.')
@@ -179,6 +181,66 @@ export function drawioToSvg(xml: string): string | null {
   return parts.join('')
 }
 
+/**
+ * draw.io stores each page's graph either as plain XML or as
+ * `base64(deflateRaw(encodeURIComponent(xml)))` inside `<diagram>` (the common
+ * compressed form). Decode both to raw mxGraphModel XML.
+ */
+function decodeDiagramText(text: string): string {
+  const trimmed = text.trim()
+  if (trimmed.startsWith('<')) {
+    return trimmed
+  }
+  const binary = atob(trimmed.replace(/\s+/g, ''))
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  const decoded = new TextDecoder('utf-8').decode(inflateRaw(bytes))
+  try {
+    return decodeURIComponent(decoded)
+  } catch {
+    return decoded
+  }
+}
+
+/**
+ * Render a full `.drawio`/`.dio` file to inline SVG. Handles the `<mxfile>`
+ * wrapper with one or more `<diagram>` pages, both uncompressed and the
+ * compressed base64+deflate form that the draw.io app saves by default.
+ * Returns stacked SVG pages, or null when nothing can be drawn.
+ */
+export async function drawioFileToSvg(xml: string): Promise<string | null> {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml')
+  if (doc.getElementsByTagName('parsererror').length) {
+    return null
+  }
+  const diagrams = Array.from(doc.getElementsByTagName('diagram'))
+  const pages: string[] = []
+  if (diagrams.length > 0) {
+    for (const diagram of diagrams) {
+      const model = diagram.getElementsByTagName('mxGraphModel')[0]
+      if (model) {
+        const svg = drawioToSvg(new XMLSerializer().serializeToString(model))
+        if (svg) pages.push(svg)
+        continue
+      }
+      const text = diagram.textContent ?? ''
+      if (!text.trim()) continue
+      try {
+        const svg = drawioToSvg(decodeDiagramText(text))
+        if (svg) pages.push(svg)
+      } catch {
+        // Skip a page we cannot decode; other pages may still render.
+      }
+    }
+  } else {
+    const svg = drawioToSvg(xml)
+    if (svg) pages.push(svg)
+  }
+  return pages.length > 0 ? pages.join('\n') : null
+}
+
 /** Render a spreadsheet (xlsx/xls/ods) as one or more HTML tables. */
 function spreadsheetToHtml(workbook: XLSX.WorkBook): string {
   const sections = workbook.SheetNames.map((name) => {
@@ -233,16 +295,18 @@ export async function buildDocumentPreview(blob: Blob, name: string): Promise<Do
   }
   if (SHEET_EXT.has(ext)) {
     try {
-      const data = new Uint8Array(await blob.arrayBuffer())
-      const workbook = XLSX.read(data, { type: 'array' })
+      const workbook =
+        ext === 'csv'
+          ? XLSX.read(await blob.text(), { type: 'string' })
+          : XLSX.read(new Uint8Array(await blob.arrayBuffer()), { type: 'array' })
       return { kind: 'html', html: DOMPurify.sanitize(spreadsheetToHtml(workbook)) }
     } catch {
       return { kind: 'none' }
     }
   }
-  if (ext === 'drawio') {
+  if (DRAWIO_EXT.has(ext)) {
     try {
-      const svg = drawioToSvg(await blob.text())
+      const svg = await drawioFileToSvg(await blob.text())
       return svg ? { kind: 'html', html: svg } : { kind: 'none' }
     } catch {
       return { kind: 'none' }

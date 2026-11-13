@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+import { deflateRawSync } from 'node:zlib'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as XLSX from 'xlsx'
-import { buildDocumentPreview, drawioToSvg, revokePreview } from './documentPreview'
+import { buildDocumentPreview, drawioFileToSvg, drawioToSvg, revokePreview } from './documentPreview'
 
 beforeAll(() => {
   if (typeof URL.createObjectURL !== 'function') {
@@ -17,6 +18,16 @@ beforeAll(() => {
         reader.onload = () => resolve(reader.result as ArrayBuffer)
         reader.onerror = () => reject(reader.error)
         reader.readAsArrayBuffer(this)
+      })
+    }
+  }
+  if (typeof Blob.prototype.text !== 'function') {
+    Blob.prototype.text = function text(this: Blob): Promise<string> {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result as string)
+        reader.onerror = () => reject(reader.error)
+        reader.readAsText(this)
       })
     }
   }
@@ -63,6 +74,41 @@ describe('documentPreview', () => {
   it('returns raw data for docx (rendered by docx-preview)', async () => {
     const preview = await buildDocumentPreview(new Blob(['x']), 'doc.docx')
     expect(preview.kind).toBe('docx')
+  })
+
+  it('renders a csv file as an HTML table', async () => {
+    const preview = await buildDocumentPreview(new Blob(['Товар,Сумма\nХлеб,100\n']), 'table.csv')
+    expect(preview.kind).toBe('html')
+    if (preview.kind === 'html') {
+      expect(preview.html).toContain('<table>')
+      expect(preview.html).toContain('Хлеб')
+    }
+  })
+
+  it('renders a .drawio file to svg through buildDocumentPreview', async () => {
+    const xml = `<mxfile><diagram id="d" name="D"><mxGraphModel><root>
+      <mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="n0" value="Старт" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="50" as="geometry"/></mxCell>
+    </root></mxGraphModel></diagram></mxfile>`
+    const preview = await buildDocumentPreview(new Blob([xml]), 'flow.drawio')
+    expect(preview.kind).toBe('html')
+    if (preview.kind === 'html') {
+      expect(preview.html).toContain('<svg')
+      expect(preview.html).toContain('Старт')
+    }
+  })
+
+  it('decodes a compressed draw.io diagram', async () => {
+    const inner = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="n0" value="Сжатая" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="50" as="geometry"/></mxCell>
+      </root></mxGraphModel>`
+    const encoded = encodeURIComponent(inner)
+    const compressed = deflateRawSync(Buffer.from(encoded, 'utf-8')).toString('base64')
+    const xml = `<mxfile><diagram id="d">${compressed}</diagram></mxfile>`
+    const svg = await drawioFileToSvg(xml)
+    expect(svg).not.toBeNull()
+    expect(svg).toContain('<svg')
+    expect(svg).toContain('Сжатая')
   })
 
   it('returns a pdf object URL and revokes it', async () => {
