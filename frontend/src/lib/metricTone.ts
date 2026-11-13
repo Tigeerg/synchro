@@ -26,15 +26,15 @@ export function metricTone(value: number, kind: MetricKind): MetricTone {
   return 'ok'
 }
 
-/** Tailwind text color for a tone (readable on the dark surface). */
+/** Tailwind text color for a tone (readable in both themes). */
 export function toneTextClass(tone: MetricTone): string {
   switch (tone) {
     case 'ok':
-      return 'text-emerald-400'
+      return 'text-mint'
     case 'warn':
-      return 'text-amber-400'
+      return 'text-warning'
     case 'danger':
-      return 'text-red-400'
+      return 'text-danger'
     default:
       return 'text-content-muted'
   }
@@ -44,11 +44,11 @@ export function toneTextClass(tone: MetricTone): string {
 export function toneBorderClass(tone: MetricTone): string {
   switch (tone) {
     case 'ok':
-      return 'border-emerald-500/40'
+      return 'border-mint/40'
     case 'warn':
-      return 'border-amber-500/40'
+      return 'border-warning/40'
     case 'danger':
-      return 'border-red-500/40'
+      return 'border-danger/40'
     default:
       return 'border-line'
   }

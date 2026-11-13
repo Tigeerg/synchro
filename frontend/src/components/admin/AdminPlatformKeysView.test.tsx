@@ -43,6 +43,8 @@ const provider: PlatformProvider = {
   default_audio_model: null,
   prices: null,
   enabled: true,
+  assigned_users: 0,
+  spent_rub: 0,
   has_key: true,
   api_key_hint: 'abcd',
   created_at: '2026-01-01T10:00:00Z',

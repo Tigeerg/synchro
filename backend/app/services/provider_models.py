@@ -153,17 +153,22 @@ def _apply_catalog_entry(item: DiscoveredModel, group: str, entry: dict) -> None
         item.price_unit = "tokens"
         item.input_price = _price(entry.get("prompt_cost"))
         item.output_price = _price(entry.get("completion_cost"))
+        item.inputs = ["text"]
+        item.outputs = ["text"]
     elif group == "images":
         item.price_unit = "image"
         item.price_from, item.price_to = _range(
             entry.get("min_price_per_image"), entry.get("max_price_per_image")
         )
+        item.inputs = ["text"]
         item.outputs = ["image"]
     elif group == "videos":
         item.price_unit = "second"
         item.price_from, item.price_to = _range(
             entry.get("min_price_per_second"), entry.get("max_price_per_second")
         )
+        item.inputs = ["text"]
+        item.outputs = ["video"]
     elif group == "transcriptions":
         item.price_unit = "minute"
         item.price_from, item.price_to = _range(
@@ -172,10 +177,14 @@ def _apply_catalog_entry(item: DiscoveredModel, group: str, entry: dict) -> None
         if item.price_from is None:
             item.price_from = _price(entry.get("duration_cost"))
             item.price_to = item.price_from
+        item.inputs = ["audio"]
+        item.outputs = ["text"]
     elif group == "speech":
         item.price_unit = "characters"
         item.price_from = _price(entry.get("symbols_cost"))
         item.price_to = item.price_from
+        item.inputs = ["text"]
+        item.outputs = ["audio"]
     elif group == "moderations":
         item.price_unit = "request"
         if entry.get("free") is True:

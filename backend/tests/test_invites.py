@@ -263,6 +263,42 @@ async def test_admin_list_returns_decrypted_code_and_link(
     assert match["code_hint"] == code[-4:]
 
 
+async def test_admin_update_invite(client: httpx.AsyncClient, owner: dict) -> None:
+    created = await _create_invite(client, owner["headers"], max_uses=2)
+    invite_id = created.json()["id"]
+
+    updated = await client.patch(
+        f"/api/v1/admin/invites/{invite_id}",
+        headers=owner["headers"],
+        json={"note": "pilot for Anna", "max_uses": 10, "expires_at": None},
+    )
+    assert updated.status_code == 200
+    body = updated.json()
+    assert body["note"] == "pilot for Anna"
+    assert body["max_uses"] == 10
+    assert body["expires_at"] is None
+
+
+async def test_admin_update_invite_clears_note_and_expiry(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    created = await _create_invite(client, owner["headers"], max_uses=2)
+    invite_id = created.json()["id"]
+    await client.patch(
+        f"/api/v1/admin/invites/{invite_id}",
+        headers=owner["headers"],
+        json={"note": "temp"},
+    )
+
+    cleared = await client.patch(
+        f"/api/v1/admin/invites/{invite_id}",
+        headers=owner["headers"],
+        json={"note": None},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["note"] is None
+
+
 async def test_admin_revoke(client: httpx.AsyncClient, owner: dict, app) -> None:
     created = await _create_invite(client, owner["headers"], max_uses=5)
     invite_id = created.json()["id"]

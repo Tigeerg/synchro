@@ -35,6 +35,7 @@ import type {
   InviteCreated,
   InviteList,
   InviteRead,
+  InviteUpdate,
   LoginRequest,
   Message,
   MessageList,
@@ -112,6 +113,10 @@ export interface MessageQuery {
 
 function jsonBody(body: unknown): RequestInit {
   return { method: 'POST', body: JSON.stringify(body) }
+}
+
+function jsonBodyWith(body: unknown, init: RequestInit): RequestInit {
+  return { ...init, body: JSON.stringify(body) }
 }
 
 function signalInit(signal?: AbortSignal): RequestInit {
@@ -938,6 +943,14 @@ export const adminApi = {
     },
     create(payload: InviteCreate): Promise<InviteCreated> {
       return request<InviteCreated>('/admin/invites', jsonBody(payload))
+    },
+
+    /** Edit an invite's label/expiry/cap. Omitted fields stay unchanged. */
+    update(id: string, payload: InviteUpdate): Promise<InviteRead> {
+      return request<InviteRead>(
+        `/admin/invites/${encodeURIComponent(id)}`,
+        jsonBodyWith(payload, { method: 'PATCH' }),
+      )
     },
 
     revoke(id: string): Promise<InviteRead> {

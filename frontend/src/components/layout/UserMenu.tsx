@@ -1,13 +1,10 @@
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
-import { useAppLanguage } from '../../i18n/useAppLanguage'
 import { canSeeOwnerAnalytics } from '../../lib/analytics'
 import { initials } from '../../lib/format'
 import { Menu, MenuItem } from '../ui/Menu'
 import {
-  CheckIcon,
-  GlobeIcon,
   LogOutIcon,
   MoreIcon,
   SettingsIcon,
@@ -15,7 +12,6 @@ import {
 
 export function UserMenu(): JSX.Element {
   const { t } = useTranslation()
-  const { language, setLanguage, supportedLanguages } = useAppLanguage()
   const { user, logout } = useAuth()
   const navigate = useNavigate()
 
@@ -74,25 +70,6 @@ export function UserMenu(): JSX.Element {
               {t('admin.panel.title')}
             </MenuItem>
           ) : null}
-          <div className="my-1 border-t border-line" />
-          <div className="px-3 py-1.5">
-            <p className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-content-muted">
-              <GlobeIcon className="h-3.5 w-3.5" />
-              {t('userMenu.languageHeading')}
-            </p>
-          </div>
-          {supportedLanguages.map((value) => (
-            <MenuItem
-              key={value}
-              icon={value === language ? <CheckIcon /> : undefined}
-              onClick={() => {
-                setLanguage(value)
-                close()
-              }}
-            >
-              {t(`languages.${value}`)}
-            </MenuItem>
-          ))}
           <div className="my-1 border-t border-line" />
           <MenuItem icon={<LogOutIcon />} danger onClick={() => void handleLogout()}>
             {t('userMenu.logout')}

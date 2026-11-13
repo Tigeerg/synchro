@@ -122,6 +122,34 @@ async def list_invites(session: AsyncSession) -> list[Invite]:
     return list(result.scalars().all())
 
 
+async def update_invite(
+    session: AsyncSession,
+    invite_id,
+    *,
+    fields: set[str],
+    max_uses: int | None = None,
+    expires_at: datetime | None = None,
+    note: str | None = None,
+) -> Invite:
+    """Apply an owner edit (note / expiry / cap). Only fields present are changed.
+
+    ``fields`` mirrors ``payload.model_fields_set`` so an explicit ``null`` can
+    clear the expiry or the note, while omitted fields stay untouched.
+    """
+    invite = await session.get(Invite, invite_id)
+    if invite is None:
+        raise NotFoundError("invite not found")
+    if "max_uses" in fields and max_uses is not None:
+        invite.max_uses = max_uses
+    if "expires_at" in fields:
+        invite.expires_at = expires_at
+    if "note" in fields:
+        invite.note = note
+    await session.commit()
+    await session.refresh(invite)
+    return invite
+
+
 async def revoke_invite(session: AsyncSession, invite_id) -> Invite:
     """Reject an invite so it can no longer be redeemed. 404 when unknown."""
     invite = await session.get(Invite, invite_id)

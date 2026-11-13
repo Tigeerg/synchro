@@ -1,19 +1,25 @@
 import type { AttachmentRead, WorkspaceFile } from '../api/types'
 
 /**
- * Device-level preference for the right-side chat files panel (open/closed).
- * Deliberately not scoped by user or chat: the decision was "per device".
+ * Per-chat preference for the right-side chat files panel (open/closed), kept
+ * in localStorage per conversation so switching chats restores each chat's own
+ * layout and a chat without files (e.g. Flow) never inherits another's state.
  */
-const CHAT_FILES_PANEL_KEY = 'synchro.chatFilesPanel.open'
+const CHAT_FILES_PANEL_PREFIX = 'synchro.chatFilesPanel.open'
 
-export function chatFilesPanelStorageKey(): string {
-  return CHAT_FILES_PANEL_KEY
+export function chatFilesPanelStorageKey(conversationId: string | null): string {
+  return conversationId
+    ? `${CHAT_FILES_PANEL_PREFIX}:${conversationId}`
+    : CHAT_FILES_PANEL_PREFIX
 }
 
-/** Read the panel preference, defaulting to closed. */
-export function readChatFilesPanelOpen(fallback = false): boolean {
+/** Read the panel preference for a chat, defaulting to closed. */
+export function readChatFilesPanelOpen(
+  conversationId: string | null,
+  fallback = false,
+): boolean {
   try {
-    const raw = window.localStorage.getItem(CHAT_FILES_PANEL_KEY)
+    const raw = window.localStorage.getItem(chatFilesPanelStorageKey(conversationId))
     return raw === null ? fallback : raw === '1'
   } catch {
     // Private mode or a disabled storage must not break the panel.
@@ -21,9 +27,9 @@ export function readChatFilesPanelOpen(fallback = false): boolean {
   }
 }
 
-export function writeChatFilesPanelOpen(open: boolean): void {
+export function writeChatFilesPanelOpen(conversationId: string | null, open: boolean): void {
   try {
-    window.localStorage.setItem(CHAT_FILES_PANEL_KEY, open ? '1' : '0')
+    window.localStorage.setItem(chatFilesPanelStorageKey(conversationId), open ? '1' : '0')
   } catch {
     // Private mode or a disabled storage must not break the panel.
   }

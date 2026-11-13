@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -139,7 +139,27 @@ async def list_platform_providers(
             PlatformProvider.created_at.asc(), PlatformProvider.name.asc()
         )
     )
-    return [platform_provider_to_read(provider) for provider in providers]
+    provider_list = list(providers)
+    reads = [platform_provider_to_read(provider) for provider in provider_list]
+
+    # Usage overview per key: how many accounts are assigned to it and their
+    # cumulative spend (Step 2.10.2). Computed in one grouped query.
+    if provider_list:
+        usage_rows = await session.execute(
+            select(
+                User.platform_provider_id,
+                func.count(User.id),
+                func.coalesce(func.sum(User.total_cost_rub), 0),
+            )
+            .where(User.platform_provider_id.is_not(None))
+            .group_by(User.platform_provider_id)
+        )
+        by_id = {row[0]: (int(row[1]), float(row[2])) for row in usage_rows}
+        for read in reads:
+            count, spent = by_id.get(read.id, (0, 0.0))
+            read.assigned_users = count
+            read.spent_rub = spent
+    return reads
 
 
 async def get_platform_provider(session: AsyncSession, provider_id: uuid.UUID) -> PlatformProvider:

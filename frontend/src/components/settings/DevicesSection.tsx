@@ -116,9 +116,10 @@ export function DevicesSection(): JSX.Element {
           <p className="mt-1 text-xs leading-5 text-content-muted">{t('devices.description')}</p>
         </div>
         <Button
-          variant="secondary"
+          variant="primary"
           size="sm"
-          icon={<PlusIcon />}
+          icon={<PlusIcon className="h-4 w-4" />}
+          className="shrink-0 whitespace-nowrap"
           onClick={() => {
             setAdding((value) => !value)
             setName('')

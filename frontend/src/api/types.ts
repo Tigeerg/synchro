@@ -49,6 +49,10 @@ export interface CatalogModel {
   price_to: number | null
   /** For text models: whether the model accepts image input (vision). */
   vision: boolean
+  /** Accepted inputs (e.g. ["text","image"]) — Step 1.5 capability icons. */
+  inputs?: string[]
+  /** Produced outputs (e.g. ["text"]) — Step 1.5 capability icons. */
+  outputs?: string[]
 }
 
 /** Response of `GET /catalog-models?category=...`. */
@@ -210,6 +214,10 @@ export interface PlatformProvider {
   default_audio_model: string | null
   prices: Record<string, [number, number]> | null
   enabled: boolean
+  /** Accounts assigned to this platform key. */
+  assigned_users: number
+  /** Cumulative spend of those accounts, RUB. */
+  spent_rub: number
   has_key: boolean
   api_key_hint: string | null
   created_at: string
@@ -972,6 +980,13 @@ export interface InviteCreate {
   /** ISO timestamp; null/absent means no expiry. */
   expires_at?: string | null
   /** Optional human note shown in the invitation. */
+  note?: string | null
+}
+
+/** Payload to edit an existing invite (owner-only). Omitted fields stay unchanged. */
+export interface InviteUpdate {
+  max_uses?: number
+  expires_at?: string | null
   note?: string | null
 }
 

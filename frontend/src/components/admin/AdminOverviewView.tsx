@@ -69,7 +69,10 @@ function HealthCard({ label, value, percent, kind }: HealthCardProps): JSX.Eleme
         aria-label={label}
         className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-elevated/[0.08]"
       >
-        <div className="h-full rounded-full bg-accent/70" style={{ width: `${Math.min(100, percent)}%` }} />
+        <div
+          className={`h-full rounded-full ${toneTextClass(tone).replace('text-', 'bg-')}`}
+          style={{ width: `${Math.min(100, percent)}%` }}
+        />
       </div>
     </div>
   )

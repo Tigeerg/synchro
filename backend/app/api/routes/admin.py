@@ -21,7 +21,7 @@ from app.schemas.diagnostics import (
     DiagnosticsLogs,
     DiagnosticsSnapshot,
 )
-from app.schemas.invite import InviteCreate, InviteList, InviteRead
+from app.schemas.invite import InviteCreate, InviteList, InviteRead, InviteUpdate
 from app.schemas.platform_providers import (
     PlatformProviderCreate,
     PlatformProviderList,
@@ -51,6 +51,7 @@ from app.services.invites import (
     invite_status,
     list_invites,
     revoke_invite,
+    update_invite,
 )
 from app.services.platform_providers import (
     create_platform_provider,
@@ -106,6 +107,25 @@ async def post_admin_invites(
     settings: Settings = Depends(get_app_settings),
 ) -> InviteRead:
     invite, _ = await create_invite(session, user, payload, settings)
+    return _invite_to_read(invite, settings)
+
+
+@router.patch("/invites/{invite_id}", response_model=InviteRead)
+async def patch_admin_invite(
+    invite_id: uuid.UUID,
+    payload: InviteUpdate,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> InviteRead:
+    invite = await update_invite(
+        session,
+        invite_id,
+        fields=payload.model_fields_set,
+        max_uses=payload.max_uses,
+        expires_at=payload.expires_at,
+        note=payload.note,
+    )
     return _invite_to_read(invite, settings)
 
 

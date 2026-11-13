@@ -26,16 +26,33 @@ function statusLabelKey(status: string): string {
   return 'admin.invites.status.' + status
 }
 
-interface StatProps {
+/** Labeled, copyable value row (invite code or link). */
+function CopyRow({
+  label,
+  value,
+  copyLabel,
+}: {
   label: string
   value: string
+  copyLabel: string
+}): JSX.Element {
+  return (
+    <div className="flex items-center gap-2 rounded-lg bg-elevated/[0.06] px-2.5 py-1.5">
+      <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-content-muted">
+        {label}
+      </span>
+      <code className="min-w-0 flex-1 truncate font-mono text-xs text-content">{value}</code>
+      <CopyButton text={value} label={copyLabel} />
+    </div>
+  )
 }
 
-function Stat({ label, value }: StatProps): JSX.Element {
+/** Small "label value" pair used in the invite meta line. */
+function Meta({ label, children }: { label: string; children: React.ReactNode }): JSX.Element {
   return (
-    <div className="min-w-0">
-      <p className="text-[11px] uppercase tracking-wide text-content-muted">{label}</p>
-      <p className="mt-0.5 truncate text-sm text-content">{value}</p>
+    <div className="flex items-baseline gap-1">
+      <dt className="text-content-muted">{label}:</dt>
+      <dd className="text-content">{children}</dd>
     </div>
   )
 }
@@ -55,6 +72,7 @@ export function AdminInvitesView(): JSX.Element {
   const [revokeLoading, setRevokeLoading] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<InviteRead | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
+  const [editTarget, setEditTarget] = useState<InviteRead | null>(null)
 
   function load(quiet = false): void {
     if (!quiet) {
@@ -157,87 +175,108 @@ export function AdminInvitesView(): JSX.Element {
             {items.map((invite) => (
               <li
                 key={invite.id}
-                className="rounded-2xl border border-line bg-elevated/[0.05] p-4"
+                className="overflow-hidden rounded-xl border border-line bg-surface"
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-semibold text-content">{invite.code_hint}</span>
-                    <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', STATUS_CLASSES[invite.status] ?? STATUS_CLASSES.expired)}>
-                      {t(statusLabelKey(invite.status))}
-                    </span>
-                  </div>
-                </div>
-
-                {invite.note ? (
-                  <p className="mt-2 text-sm text-content-muted">{invite.note}</p>
-                ) : null}
-
-                <div
-                  data-testid="invite-details"
-                  className="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
-                >
-                  <div className="min-w-0 sm:max-w-sm">
-                    {!invite.code ? (
-                      <p className="rounded-xl border border-line bg-elevated/[0.06] px-3 py-2 text-sm text-content-muted">
-                        {t('admin.invites.codeHiddenNote')}:{' '}
-                        <code className="font-mono text-content">{invite.code_hint}</code>
-                      </p>
-                    ) : (
-                      <div className="flex flex-col gap-1.5">
-                        <div className="flex min-w-0 items-center gap-2 rounded-xl border border-line bg-elevated/[0.06] px-2 py-1.5">
-                          <CopyButton text={invite.code} label={t('admin.invites.copyCode')} />
-                          <code className="min-w-0 truncate font-mono text-sm text-content">
-                            {invite.code}
-                          </code>
-                        </div>
-                        {invite.link ? (
-                          <div className="flex min-w-0 items-center gap-2 rounded-xl border border-line bg-elevated/[0.06] px-2 py-1.5">
-                            <CopyButton text={invite.link} label={t('admin.invites.copyLink')} />
-                            <code className="min-w-0 truncate font-mono text-xs text-content-muted">
-                              {invite.link}
-                            </code>
-                          </div>
-                        ) : null}
-                      </div>
+                {/* Header: code + status + actions */}
+                <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2.5">
+                  <span
+                    className={cn(
+                      'inline-block h-2 w-2 shrink-0 rounded-full',
+                      invite.status === 'active'
+                        ? 'bg-mint'
+                        : invite.status === 'revoked'
+                          ? 'bg-danger'
+                          : 'bg-warning',
                     )}
-                  </div>
-
-                  <div className="flex flex-col gap-2 sm:min-w-[12rem] sm:text-right">
-                    <Stat
-                      label={t('admin.invites.colUses')}
-                      value={formatNumber(invite.used_count) + ' / ' + (invite.max_uses === 0 ? t('admin.invites.unlimited') : formatNumber(invite.max_uses))}
-                    />
-                    <Stat
-                      label={t('admin.invites.colExpiry')}
-                      value={invite.expires_at ? formatDateTime(invite.expires_at) : t('admin.invites.never')}
-                    />
-                    <Stat
-                      label={t('admin.invites.colCreated')}
-                      value={formatDateTime(invite.created_at)}
-                    />
+                    aria-hidden="true"
+                  />
+                  <code className="font-mono text-sm font-semibold text-content">
+                    {invite.code_hint}
+                  </code>
+                  <span
+                    className={cn(
+                      'rounded-full border px-2 py-0.5 text-[10px] font-medium',
+                      STATUS_CLASSES[invite.status] ?? STATUS_CLASSES.expired,
+                    )}
+                  >
+                    {t(statusLabelKey(invite.status))}
+                  </span>
+                  {invite.note ? (
+                    <span className="min-w-0 truncate text-xs text-content-muted">{invite.note}</span>
+                  ) : null}
+                  <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setEditTarget(invite)}
+                      aria-label={t('admin.invites.editAria')}
+                      title={t('admin.invites.editLabel')}
+                      className="h-7 px-2 text-xs"
+                    >
+                      {t('admin.invites.editLabel')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setRevokeTarget(invite)}
+                      disabled={invite.status === 'revoked'}
+                      aria-label={t('admin.invites.revokeAria')}
+                      title={t('admin.invites.revokeAria')}
+                      className="h-7 px-2 text-xs"
+                    >
+                      {t('admin.invites.revokeLabel')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setDeleteTarget(invite)}
+                      aria-label={t('admin.invites.deleteAria')}
+                      title={t('admin.invites.deleteAria')}
+                      className="h-7 w-7 text-content-muted hover:bg-red-500/15 hover:text-danger"
+                    >
+                      <TrashIcon className="h-3.5 w-3.5" />
+                    </Button>
                   </div>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
-                  <Button
-                    variant="subtle"
-                    size="sm"
-                    onClick={() => setRevokeTarget(invite)}
-                    disabled={invite.status === 'revoked'}
-                    aria-label={t('admin.invites.revokeAria')}
-                  >
-                    {t('admin.invites.revokeLabel')}
-                  </Button>
-                  <Button
-                    variant="subtle"
-                    size="sm"
-                    onClick={() => setDeleteTarget(invite)}
-                    className="hover:bg-red-500/15 hover:text-red-200"
-                    aria-label={t('admin.invites.deleteAria')}
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                    {t('admin.invites.deleteLabel')}
-                  </Button>
+                {/* Body: copy code / link (two columns on wide screens) */}
+                <div data-testid="invite-details" className="px-3 py-2">
+                  {!invite.code ? (
+                    <p className="rounded-lg border border-dashed border-line px-2 py-1 text-xs text-content-muted">
+                      {t('admin.invites.codeHiddenNote')}:{' '}
+                      <code className="font-mono text-content">{invite.code_hint}</code>
+                    </p>
+                  ) : (
+                    <div className="grid gap-1.5 sm:grid-cols-2">
+                      <CopyRow
+                        label={t('admin.invites.codeLabel')}
+                        value={invite.code}
+                        copyLabel={t('admin.invites.copyCode')}
+                      />
+                      {invite.link ? (
+                        <CopyRow
+                          label={t('admin.invites.linkLabel')}
+                          value={invite.link}
+                          copyLabel={t('admin.invites.copyLink')}
+                        />
+                      ) : null}
+                    </div>
+                  )}
+
+                  <dl className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[11px]">
+                    <Meta label={t('admin.invites.colUses')}>
+                      {formatNumber(invite.used_count)} /{' '}
+                      {invite.max_uses === 0
+                        ? t('admin.invites.unlimited')
+                        : formatNumber(invite.max_uses)}
+                    </Meta>
+                    <Meta label={t('admin.invites.colExpiry')}>
+                      {invite.expires_at ? formatDateTime(invite.expires_at) : t('admin.invites.never')}
+                    </Meta>
+                    <Meta label={t('admin.invites.colCreated')}>
+                      {formatDateTime(invite.created_at)}
+                    </Meta>
+                  </dl>
                 </div>
               </li>
             ))}
@@ -249,6 +288,15 @@ export function AdminInvitesView(): JSX.Element {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreated={handleCreated}
+      />
+
+      <EditInviteModal
+        invite={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={() => {
+          setEditTarget(null)
+          load(true)
+        }}
       />
 
       <CreatedInviteModal
@@ -285,6 +333,136 @@ interface CreateInviteModalProps {
   open: boolean
   onClose: () => void
   onCreated: (result: InviteCreated) => void
+}
+interface EditInviteModalProps {
+  invite: InviteRead | null
+  onClose: () => void
+  onSaved: () => void
+}
+
+/** Convert an ISO timestamp to the `datetime-local` input value (local time). */
+function toLocalInput(iso: string | null): string {
+  if (!iso) {
+    return ''
+  }
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) {
+    return ''
+  }
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function EditInviteModal({ invite, onClose, onSaved }: EditInviteModalProps): JSX.Element {
+  const { t } = useTranslation()
+  const [note, setNote] = useState('')
+  const [maxUses, setMaxUses] = useState('0')
+  const [expires, setExpires] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (!invite) {
+      return
+    }
+    setNote(invite.note ?? '')
+    setMaxUses(String(invite.max_uses))
+    setExpires(toLocalInput(invite.expires_at))
+    setError(null)
+    setLoading(false)
+  }, [invite])
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    if (!invite || loading) {
+      return
+    }
+    setError(null)
+    const maxUsesValue = Number.parseInt(maxUses || '0', 10)
+    if (Number.isNaN(maxUsesValue) || maxUsesValue < 0) {
+      setError(t('admin.invites.form.invalidMaxUses'))
+      return
+    }
+    setLoading(true)
+    try {
+      await adminApi.invites.update(invite.id, {
+        max_uses: maxUsesValue,
+        expires_at: expires ? new Date(expires).toISOString() : null,
+        note: note.trim() || null,
+      })
+      onSaved()
+    } catch (caught) {
+      setError(toUserMessage(caught))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={invite != null}
+      onClose={() => {
+        if (!loading) {
+          onClose()
+        }
+      }}
+      title={t('admin.invites.editTitle')}
+      size="md"
+    >
+      <form
+        onSubmit={(event) => void handleSubmit(event)}
+        noValidate
+        className="space-y-4"
+        aria-label={t('admin.invites.editTitle')}
+      >
+        {error ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+          >
+            <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        <Input
+          label={t('admin.invites.form.noteLabel')}
+          type="text"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder={t('admin.invites.form.notePlaceholder')}
+          maxLength={300}
+        />
+
+        <Input
+          label={t('admin.invites.form.maxUsesLabel')}
+          type="number"
+          min={0}
+          inputMode="numeric"
+          value={maxUses}
+          onChange={(event) => setMaxUses(event.target.value)}
+          hint={t('admin.invites.form.maxUsesHint')}
+        />
+
+        <Input
+          label={t('admin.invites.form.expiresLabel')}
+          type="datetime-local"
+          value={expires}
+          onChange={(event) => setExpires(event.target.value)}
+          hint={t('admin.invites.form.expiresHint')}
+        />
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button variant="ghost" onClick={onClose} disabled={loading}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" variant="primary" loading={loading}>
+            {t('admin.invites.form.save')}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  )
 }
 
 function CreateInviteModal({ open, onClose, onCreated }: CreateInviteModalProps): JSX.Element {

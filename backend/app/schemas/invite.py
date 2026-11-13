@@ -37,6 +37,26 @@ class InviteCreate(BaseModel):
         return stripped or None
 
 
+class InviteUpdate(BaseModel):
+    """Owner-side edit of an existing invite: its label (note), expiry and cap.
+
+    Omitted fields are left unchanged. ``expires_at`` is always applied when the
+    key is present (send null to clear the expiry); the same for ``note``.
+    """
+
+    max_uses: int | None = Field(default=None, ge=0)
+    expires_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=255)
+
+    @field_validator("note")
+    @classmethod
+    def strip_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+
 class InviteRead(ORMModel):
     """A stored invite with metadata; ``code``/``link`` are owner-only.
 

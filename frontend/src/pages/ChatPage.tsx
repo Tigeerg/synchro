@@ -169,7 +169,7 @@ export function ChatPage(): JSX.Element {
   const [draft, setDraft] = useState('')
   const [viewingAttachment, setViewingAttachment] = useState<AttachmentRead | null>(null)
   const [pendingAttachments, setPendingAttachments] = useState<AttachmentRead[]>([])
-  const filesPanel = useChatFilesPanel()
+  const filesPanel = useChatFilesPanel(conversationId ?? null, conversation?.mode === 'flow')
   const [waitingSend, setWaitingSend] = useState<{
     content: string
     conversationId: string
@@ -797,24 +797,12 @@ export function ChatPage(): JSX.Element {
     [conversationId],
   )
 
-  // Opening an attachment from the "Files" panel closes the panel so the
-  // AttachmentViewer modal is on top, fully clickable and not competing for
-  // the same z-index (BUG-017).
-  const handleViewAttachment = useCallback(
-    (attachment: AttachmentRead): void => {
-      filesPanel.close()
-      setViewingAttachment(attachment)
-    },
-    [filesPanel.close],
-  )
-
-  // Belt-and-suspenders: while the attachment viewer modal is open the files
-  // panel must never remain on screen above it.
-  useEffect(() => {
-    if (viewingAttachment) {
-      filesPanel.close()
-    }
-  }, [viewingAttachment, filesPanel.close])
+  // Opening an attachment just shows the viewer. The files panel keeps its
+  // persisted open/closed state (no forced collapse), so closing the viewer
+  // returns to the same layout the user had.
+  const handleViewAttachment = useCallback((attachment: AttachmentRead): void => {
+    setViewingAttachment(attachment)
+  }, [])
 
   const handleUploadAttachment = useCallback(
     async (file: File): Promise<boolean> => {
@@ -1049,11 +1037,9 @@ export function ChatPage(): JSX.Element {
         micSupported={voice.recognitionSupported}
         listening={voice.listening}
         micError={
-          !voice.recognitionSupported
-            ? t('flow.voice.micUnsupported')
-            : voice.recognitionErrorKey
-              ? t(voice.recognitionErrorKey)
-              : null
+          voice.recognitionSupported && voice.recognitionErrorKey
+            ? t(voice.recognitionErrorKey)
+            : null
         }
         onToggleMic={voice.toggleRecognition}
         onStopAndSend={requestStopAndSend}
@@ -1143,6 +1129,7 @@ export function ChatPage(): JSX.Element {
           onReloadAttachments={() => attachments.reload()}
           onViewAttachment={handleViewAttachment}
           onDownloadAttachment={handleDownloadAttachment}
+          userId={user?.id ?? null}
         />
       ) : null}
       {splitPane.open ? (

@@ -1,9 +1,10 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceFile } from '../../api/types'
 import type { FileBusy } from '../../hooks/useWorkspaceFiles'
 import { formatNumber } from '../../lib/format'
 import type { FileFolderGroup } from '../../lib/workspaceFiles'
-import { FolderIcon } from '../ui/Icons'
+import { ChevronDownIcon, FolderIcon } from '../ui/Icons'
 import { WorkspaceFileRow } from './WorkspaceFileRow'
 
 interface WorkspaceFileTreeProps {
@@ -18,6 +19,10 @@ interface WorkspaceFileTreeProps {
   onRefresh: (file: WorkspaceFile) => void
 }
 
+/**
+ * Collapsible folder tree (file-manager style): root files first, then each
+ * folder as an expandable node with indented children. Folders start expanded.
+ */
 export function WorkspaceFileTree({
   root,
   folders,
@@ -30,6 +35,7 @@ export function WorkspaceFileTree({
 }: WorkspaceFileTreeProps): JSX.Element {
   const { t } = useTranslation()
   const anyBusy = busy !== null && busy.kind !== 'upload'
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
 
   function rowBusy(file: WorkspaceFile): 'download' | 'delete' | 'extract' | null {
     if (busy && busy.kind !== 'upload' && busy.id === file.id) {
@@ -39,9 +45,9 @@ export function WorkspaceFileTree({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-0.5">
       {root.length > 0 ? (
-        <ul className="space-y-1.5">
+        <ul className="space-y-0.5">
           {root.map((file) => (
             <WorkspaceFileRow
               key={file.id}
@@ -58,30 +64,48 @@ export function WorkspaceFileTree({
         </ul>
       ) : null}
 
-      {folders.map((folder) => (
-        <div key={folder.name} aria-label={t('project.files.folderAria', { name: folder.name })}>
-          <div className="mb-1.5 flex items-center gap-1.5 px-1 text-xs font-medium text-content-muted">
-            <FolderIcon className="h-4 w-4 text-accent-soft" />
-            <span className="truncate">{folder.name}</span>
-            <span className="text-content-muted">{formatNumber(folder.files.length)}</span>
-          </div>
-          <ul className="space-y-1.5">
-            {folder.files.map((file) => (
-              <WorkspaceFileRow
-                key={file.id}
-                file={file}
-                busyFor={rowBusy(file)}
-                anyBusy={anyBusy}
-                onDownload={() => onDownload(file)}
-                onDelete={onDelete ? () => onDelete(file) : undefined}
-                onView={() => onView(file)}
-                onRetry={() => onRetry(file)}
-                onRefresh={() => onRefresh(file)}
+      {folders.map((folder) => {
+        const isCollapsed = collapsed[folder.name] ?? false
+        return (
+          <div key={folder.name}>
+            <button
+              type="button"
+              onClick={() =>
+                setCollapsed((current) => ({ ...current, [folder.name]: !isCollapsed }))
+              }
+              aria-expanded={!isCollapsed}
+              aria-label={t('project.files.folderAria', { name: folder.name })}
+              className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-content-muted transition-colors hover:bg-elevated/[0.06] hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <ChevronDownIcon
+                className={`h-3.5 w-3.5 shrink-0 transition-transform ${isCollapsed ? '-rotate-90' : ''}`}
               />
-            ))}
-          </ul>
-        </div>
-      ))}
+              <FolderIcon className="h-4 w-4 shrink-0 text-accent-soft" />
+              <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+              <span className="shrink-0 text-content-muted">
+                {formatNumber(folder.files.length)}
+              </span>
+            </button>
+            {!isCollapsed ? (
+              <ul className="ml-3 space-y-0.5 border-l border-line pl-1.5">
+                {folder.files.map((file) => (
+                  <WorkspaceFileRow
+                    key={file.id}
+                    file={file}
+                    busyFor={rowBusy(file)}
+                    anyBusy={anyBusy}
+                    onDownload={() => onDownload(file)}
+                    onDelete={onDelete ? () => onDelete(file) : undefined}
+                    onView={() => onView(file)}
+                    onRetry={() => onRetry(file)}
+                    onRefresh={() => onRefresh(file)}
+                  />
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        )
+      })}
     </div>
   )
 }

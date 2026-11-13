@@ -7,9 +7,15 @@ import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
 import { cn } from '../../lib/cn'
 import { filterAttachments, filterWorkspaceFiles } from '../../lib/chatFilesPanel'
 import { formatFileSize, groupWorkspaceFiles } from '../../lib/workspaceFiles'
+import {
+  clampFilesPanelWidth,
+  persistFilesPanelWidth,
+  readFilesPanelWidth,
+} from '../../lib/filesPanelWidth'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
-import { AlertIcon, ArrowDownIcon, CloseIcon, EyeIcon, FolderIcon, SearchIcon } from '../ui/Icons'
+import { AlertIcon, ArrowDownIcon, CloseIcon, FolderIcon, SearchIcon } from '../ui/Icons'
+import { FileTypeIcon } from '../ui/FileTypeIcon'
 import { Spinner } from '../ui/Spinner'
 import { ExtractTextViewer } from '../projects/ExtractTextViewer'
 import { WorkspaceFileTree } from '../projects/WorkspaceFileTree'
@@ -28,6 +34,8 @@ interface ChatFilesPanelProps {
   onReloadAttachments: () => Promise<void>
   onViewAttachment: (attachment: AttachmentRead) => void
   onDownloadAttachment: (attachment: AttachmentRead) => void
+  /** Current user, used to persist the desktop panel width per account. */
+  userId?: string | null
 }
 
 /**
@@ -47,10 +55,56 @@ export function ChatFilesPanel({
   onReloadAttachments,
   onViewAttachment,
   onDownloadAttachment,
+  userId = null,
 }: ChatFilesPanelProps): JSX.Element {
   const { t } = useTranslation()
   const [filter, setFilter] = useState('')
   const filterInputRef = useRef<HTMLInputElement>(null)
+  const [width, setWidth] = useState<number>(() => readFilesPanelWidth(userId))
+  const draggingRef = useRef(false)
+  const startXRef = useRef(0)
+  const startWidthRef = useRef(0)
+
+  // Re-read the per-user width when the account changes.
+  useEffect(() => {
+    setWidth(readFilesPanelWidth(userId))
+  }, [userId])
+
+  // Drag-to-resize on wide screens: dragging the left edge changes the width.
+  useEffect(() => {
+    function onMove(event: MouseEvent): void {
+      if (!draggingRef.current) {
+        return
+      }
+      const delta = startXRef.current - event.clientX
+      setWidth(clampFilesPanelWidth(startWidthRef.current + delta))
+    }
+    function onUp(): void {
+      if (!draggingRef.current) {
+        return
+      }
+      draggingRef.current = false
+      document.body.style.cursor = ''
+      setWidth((current) => {
+        persistFilesPanelWidth(userId, current)
+        return current
+      })
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+  }, [userId])
+
+  function beginResize(event: React.MouseEvent): void {
+    event.preventDefault()
+    draggingRef.current = true
+    startXRef.current = event.clientX
+    startWidthRef.current = width
+    document.body.style.cursor = 'col-resize'
+  }
 
   // Close with Escape. Focus the filter only on fine-pointer (mouse/keyboard)
   // devices so touch users don't get the on-screen keyboard thrown open when
@@ -82,14 +136,23 @@ export function ChatFilesPanel({
       <aside
         role="complementary"
         aria-label={t('chat.filesPanelAria')}
+        style={{ ['--files-panel-w' as string]: `${width}px` }}
         className={cn(
           'flex min-h-0 flex-col border-l border-line bg-surface',
           // Narrow screens: fixed drawer overlaying the layout.
           'fixed inset-y-0 right-0 z-50 w-[min(20rem,92vw)] shadow-panel',
           // Wide screens: static column that pushes the thread left.
-          'lg:static lg:z-auto lg:w-80 lg:shrink-0 lg:shadow-none',
+          'lg:relative lg:z-auto lg:shrink-0 lg:shadow-none lg:w-[var(--files-panel-w)]',
         )}
       >
+        {/* Drag handle to resize the desktop panel (hidden on the mobile drawer). */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('chat.filesPanelResize')}
+          onMouseDown={beginResize}
+          className="absolute left-0 top-0 hidden h-full w-1.5 -translate-x-1/2 cursor-col-resize hover:bg-accent/40 lg:block"
+        />
         <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
           <FolderIcon className="h-4 w-4 shrink-0 text-accent-soft" />
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-content">
@@ -172,48 +235,44 @@ function AttachmentRow({
   const noText = attachment.extract_status === 'none'
   const pending = attachment.extract_status === 'pending'
   return (
-    <li
-      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-elevated/[0.05] px-3 py-2"
-      aria-label={t('attach.downloadAria', { name: attachment.name })}
-    >
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm text-content" title={attachment.path}>
-          {attachment.name}
-        </p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-content-muted">
-          <span className="truncate">{attachment.path}</span>
-          <span>{formatFileSize(attachment.size_bytes)}</span>
-          {noText ? (
-            <span className="inline-flex items-center rounded-full border border-line bg-elevated/[0.06] px-2 py-0.5 text-[11px] font-medium text-content-muted">
-              {t('attach.status.unsupported')}
-            </span>
-          ) : null}
-          {pending ? (
-            <span className="inline-flex items-center rounded-full border border-line bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-content-muted">
-              {t('attach.status.pending')}
-            </span>
-          ) : null}
-        </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        <Button
-          variant="secondary"
-          size="sm"
+    <li>
+      <div
+        className="group flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-elevated/[0.06]"
+        aria-label={t('attach.downloadAria', { name: attachment.name })}
+      >
+        <button
+          type="button"
           onClick={onView}
-          aria-label={t('chat.filesViewAria', { name: attachment.name })}
-          title={t('chat.filesView')}
-          icon={<EyeIcon className="h-4 w-4" />}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          title={attachment.path}
         >
-          {t('chat.filesView')}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
+          <FileTypeIcon name={attachment.name} mime={attachment.mime} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm text-content">{attachment.name}</span>
+            <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-content-muted">
+              <span>{formatFileSize(attachment.size_bytes)}</span>
+              {noText ? (
+                <span className="inline-flex items-center rounded-full border border-line px-1.5 py-0.5 text-[10px] text-content-muted">
+                  {t('attach.status.unsupported')}
+                </span>
+              ) : null}
+              {pending ? (
+                <span className="inline-flex items-center rounded-full border border-line bg-accent/10 px-1.5 py-0.5 text-[10px] text-content-muted">
+                  {t('attach.status.pending')}
+                </span>
+              ) : null}
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
           onClick={onDownload}
           aria-label={t('attach.downloadAria', { name: attachment.name })}
           title={t('attach.downloadAria', { name: attachment.name })}
-          icon={<ArrowDownIcon className="h-4 w-4" />}
-        />
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-content-muted opacity-0 transition-colors hover:bg-elevated/[0.08] hover:text-content focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-hover:opacity-100"
+        >
+          <ArrowDownIcon className="h-4 w-4" />
+        </button>
       </div>
     </li>
   )

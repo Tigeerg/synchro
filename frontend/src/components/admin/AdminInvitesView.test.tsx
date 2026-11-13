@@ -87,10 +87,10 @@ describe('AdminInvitesView', () => {
     // The copy buttons are icon-only (no visible text label).
     expect(copyCode[0].querySelector('span:not(.sr-only)')).toBeNull()
     expect(copyLink[0].querySelector('span:not(.sr-only)')).toBeNull()
-    // The copy icon sits to the LEFT of its value (button precedes the text in DOM order).
-    expect(copyCode[0].compareDocumentPosition(codeText) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(copyLink[0].compareDocumentPosition(linkText) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // Two-column container (code/link on the left, meta on the right) is present.
+    // The copy icon sits AFTER its value within the same row.
+    expect(codeText.compareDocumentPosition(copyCode[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(linkText.compareDocumentPosition(copyLink[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The invite details block is present.
     expect(screen.getByTestId('invite-details')).toBeTruthy()
     // The tier badge is gone: only the status badge remains.
     expect(screen.queryByText('Bring your key')).toBeNull()

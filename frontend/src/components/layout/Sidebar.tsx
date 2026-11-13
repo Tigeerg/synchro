@@ -10,7 +10,7 @@ import { ConversationFilters } from '../chat/ConversationFilters'
 import { ConversationListPanel } from '../chat/ConversationListPanel'
 import { Button } from '../ui/Button'
 import { CloseIcon } from '../ui/Icons'
-import { LanguageSwitch } from '../ui/LanguageSwitch'
+import { ThemeToggle } from '../../theme/ThemeToggle'
 import { UserPresetManagerModal } from '../userPresets/UserPresetManagerModal'
 import { PresetSection } from './PresetSection'
 import { ProjectAccordionList } from './ProjectAccordionList'
@@ -109,7 +109,7 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
             <Logo compact />
           </Link>
           <SidebarCollapseButton onToggle={onToggleCollapse} />
-          <LanguageSwitch className="shrink-0" />
+          <ThemeToggle className="shrink-0" />
           <Button
             variant="ghost"
             size="icon"

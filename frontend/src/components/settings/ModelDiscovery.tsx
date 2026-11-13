@@ -25,6 +25,7 @@ import {
 import { formatModelProvider } from '../../lib/providers'
 import { Button } from '../ui/Button'
 import { AlertIcon } from '../ui/Icons'
+import { ModelCapabilities } from '../ui/ModelCapabilities'
 
 export interface ModelSelectionMeta {
   providers: Record<string, string>
@@ -298,10 +299,6 @@ export function ModelDiscovery({
     return range
   }
 
-  function categoryLabel(item: DiscoveredModel): string {
-    return t(discoveryCategory5Key(discoveryCategory5(item)))
-  }
-
   async function loadModels(): Promise<void> {
     if (!canLoad || loading) {
       return
@@ -546,7 +543,6 @@ export function ModelDiscovery({
                   </p>
                   {group.items.map((item) => {
                     const price = priceLabel(item)
-                    const categoryBadge = categoryLabel(item)
                     return (
                       <label
                         key={item.id}
@@ -568,9 +564,11 @@ export function ModelDiscovery({
                         >
                           {item.id}
                         </span>
-                        <span className="shrink-0 rounded-md border border-line bg-elevated/[0.06] px-1.5 py-0.5 text-[10px] text-content-muted">
-                          {categoryBadge}
-                        </span>
+                        <ModelCapabilities
+                          inputs={item.inputs}
+                          outputs={item.outputs}
+                          className="shrink-0"
+                        />
                         {item.provider ? (
                           <span className="shrink-0 text-[10px] text-content-muted">
                             {formatModelProvider(item.provider)}

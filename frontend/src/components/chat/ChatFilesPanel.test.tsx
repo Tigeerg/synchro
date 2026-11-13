@@ -99,9 +99,6 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
     expect(screen.getByText('plan.md')).toBeTruthy()
     expect(screen.getAllByText('notes.txt').length).toBeGreaterThan(0)
     expect(screen.getAllByText('1.2 KB').length).toBeGreaterThan(0)
-    expect(screen.getByText('docs/plan.md')).toBeTruthy()
-    // Both rows have an Open action.
-    expect(screen.getAllByText('Open')).toHaveLength(2)
   })
 
   it('shows the "No text" badge for attachments without extracted text', () => {
@@ -170,7 +167,7 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
     expect(screen.getByText(i18n.t('chat.filesPanelNoResults'))).toBeTruthy()
   })
 
-  it('calls onViewAttachment when Open is clicked', () => {
+  it('calls onViewAttachment when the file name is clicked', () => {
     const onView = vi.fn()
     renderPanel({
       open: true,
@@ -183,9 +180,7 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
       onViewAttachment: onView,
       onDownloadAttachment: vi.fn(),
     })
-    fireEvent.click(
-      screen.getByRole('button', { name: i18n.t('chat.filesViewAria', { name: 'plan.md' }) }),
-    )
+    fireEvent.click(screen.getByText('plan.md'))
     expect(onView).toHaveBeenCalledWith(attachments[0])
   })
 })

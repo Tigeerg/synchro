@@ -38,12 +38,12 @@ _DIRECT_AI_PROVIDERS = frozenset(DEFAULT_AI_BASE_URLS)
 _GEMINI_MODEL_PREFIXES = ("gemini-", "models/gemini-")
 _ANTHROPIC_MODEL_PREFIXES = ("claude-", "anthropic/", "anthropic.claude-")
 
-# Default context-window sizes (tokens) per model family (Step 2.6.8 / §6.3 of
+# Default context-window sizes (tokens) per model family (Step 2.6.8 / ??6.3 of
 # context-management.md). Keys are prefixes so provider-specific variants (e.g.
 # "deepseek-v4-flash-0731") are matched by the longest known prefix; unknown
 # models fall back to Settings.default_context_window. The task bar uses these
 # to show "how full is the context", so they are advisory, not exact provider
-# limits — they reflect real product-scale model windows (DeepSeek V4 and
+# limits ??? they reflect real product-scale model windows (DeepSeek V4 and
 # Gemini support ~1M tokens; Anthropic Claude ~200K; the gpt-oss/qwen3/mistral
 # families ~128K) so compaction and the indicator do not fire prematurely.
 # A provider profile's `model_context_windows` can override these per exact
@@ -65,9 +65,9 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.99.4"
+    version: str = "0.99.5"
 
-    # Product edition / feature-set seam (docs/step-3-design.md §16–17).
+    # Product edition / feature-set seam (docs/step-3-design.md ??16???17).
     # `business` (default) enables everything (beta). DIY editions (community,
     # starter) expose only base skills and require the user's own provider keys;
     # the managed cloud box may use the server provider key behind quotas.
@@ -193,7 +193,7 @@ class Settings(BaseSettings):
     memory_auto_summary: bool = True
     max_message_chars: int = 100_000
 
-    # Tool-call loop bounds (Step 2.2.3, "Исследователь" research mode). The
+    # Tool-call loop bounds (Step 2.2.3, "??????????????????????????" research mode). The
     # default max_tool_rounds caps how many tool rounds a normal chat may use;
     # research chats (conversations.research_mode) get the higher
     # research_max_tool_rounds so the assistant can run several web searches.
@@ -229,7 +229,7 @@ class Settings(BaseSettings):
 
     # Total per-request character budget for extracted text of attached project
     # files injected into the system context (Step 2.7.2). Exceeding it truncates
-    # the block with the "…обрезано" marker.
+    # the block with the "???????????????????" marker.
     attachment_context_chars: int = 20_000
 
     # Character budget for a project's free-form rules (projects.instructions)
@@ -545,7 +545,7 @@ def context_window_for_model(settings: Settings, model: str) -> int:
 def resolve_context_window(settings: Settings, profile: object | None, model: str) -> int:
     """Resolve a model's advisory context-window size, profile-aware.
 
-    Priority (Step 2.6.8 / context-management.md §6.3):
+    Priority (Step 2.6.8 / context-management.md ??6.3):
     1. an exact model id in the provider profile's ``model_context_windows``;
     2. an exact model id in the global ``model_context_windows``;
     3. the longest known name prefix the model starts with;

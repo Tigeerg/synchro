@@ -5,7 +5,7 @@ import type { QueuedMessage } from '../../hooks/useChatStream'
 import { cn } from '../../lib/cn'
 import { MAX_MESSAGE_LENGTH } from '../../lib/constants'
 import { Button } from '../ui/Button'
-import { MicIcon, PaperclipIcon, SendIcon, StopIcon } from '../ui/Icons'
+import { MicIcon, PaperclipIcon, SendIcon, StopIcon, CloseIcon } from '../ui/Icons'
 import { AttachChips } from './AttachChips'
 
 interface ComposerProps {
@@ -75,6 +75,7 @@ export function Composer({
   const [dragActive, setDragActive] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [dropError, setDropError] = useState<string | null>(null)
+  const [micNotice, setMicNotice] = useState<string | null>(null)
   const dragDepthRef = useRef(0)
   // "canSend" is the plain typing path: has content and the composer is usable.
   // Not gated on `streaming` so a queued message can still be sent mid-stream.
@@ -102,6 +103,15 @@ export function Composer({
     textarea.style.height = 'auto'
     textarea.style.height = `${Math.min(textarea.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`
   }, [value])
+
+  // Auto-hide the transient mic notice a few seconds after it appears.
+  useEffect(() => {
+    if (!micNotice) {
+      return undefined
+    }
+    const timer = window.setTimeout(() => setMicNotice(null), 4000)
+    return () => window.clearTimeout(timer)
+  }, [micNotice])
 
   /**
    * The single place where a send intent is resolved. While recording, Enter or the
@@ -182,26 +192,42 @@ export function Composer({
 
   return (
     <div
-      className="border-t border-line bg-gradient-to-t from-app via-app/95 to-app/70"
+      className="relative bg-gradient-to-t from-app via-app/85 to-transparent"
       onDragOver={handleDragOver}
       onDragEnter={handleDragEnter}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       <form
-        className="mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6"
+        className="mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6"
         onSubmit={(event) => {
           event.preventDefault()
           handleSendIntent()
         }}
       >
-        {micError ? (
+        {micVisible && micError ? (
           <p
-            role="alert"
-            className="mb-2 rounded-xl border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-xs leading-5 text-amber-100"
+            role="status"
+            className="mb-2 rounded-lg px-2 text-[11px] leading-4 text-content-muted"
           >
             {micError}
           </p>
+        ) : null}
+        {micNotice ? (
+          <div
+            role="status"
+            className="animate-slide-up mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-500/25 px-3 py-2 text-xs leading-5 font-medium text-content shadow-lg backdrop-blur"
+          >
+            <span>{micNotice}</span>
+            <button
+              type="button"
+              onClick={() => setMicNotice(null)}
+              aria-label={t('common.close')}
+              className="shrink-0 rounded-md p-0.5 text-content-muted hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
         ) : null}
         {dropError ? (
           <p
@@ -221,7 +247,7 @@ export function Composer({
         ) : null}
         <div
           className={cn(
-            'rounded-2xl border border-line bg-surface/90 p-1.5 shadow-[0_18px_50px_-30px_rgba(0,0,0,0.9)] transition-colors focus-within:border-accent/40',
+            'rounded-2xl border border-line bg-surface/95 p-1.5 shadow-[0_20px_60px_-24px_rgba(0,0,0,0.8)] backdrop-blur transition-colors focus-within:border-accent/40',
             dragActive && 'border-accent bg-accent/[0.06]',
           )}
           aria-busy={uploading}
@@ -271,21 +297,29 @@ export function Composer({
                 </>
               ) : null}
               {micVisible && onToggleMic ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={onToggleMic}
-                  disabled={!micSupported || streaming || disabled}
-                  aria-pressed={listening}
-                  aria-label={micLabel}
-                  title={micLabel}
-                  className={cn(
-                    'h-8 w-8 shrink-0 rounded-lg',
-                    listening && 'bg-amber-400/10 text-amber-200',
-                  )}
-                >
-                  <MicIcon className={cn('h-4 w-4', listening && 'animate-pulse')} />
-                </Button>
+                <span title={micLabel} className="inline-flex">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => {
+                      if (!micSupported) {
+                        setMicNotice(micLabel)
+                        return
+                      }
+                      onToggleMic()
+                    }}
+                    disabled={streaming || disabled}
+                    aria-pressed={listening}
+                    aria-label={micLabel}
+                    className={cn(
+                      'h-8 w-8 shrink-0 rounded-lg',
+                      listening && 'bg-amber-400/10 text-amber-200',
+                      !micSupported && 'opacity-60',
+                    )}
+                  >
+                    <MicIcon className={cn('h-4 w-4', listening && 'animate-pulse')} />
+                  </Button>
+                </span>
               ) : null}
               <p className="hidden px-2 text-[11px] text-content-muted sm:block" aria-live="polite">
                 {listening

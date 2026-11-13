@@ -32,6 +32,10 @@ class PlatformProviderRead(BaseModel):
     default_audio_model: str | None = None
     prices: dict[str, list[float]]
     enabled: bool
+    # Usage overview (Step 2.10.2): how many accounts are assigned to this key
+    # and their cumulative spend, so the owner sees the key's load at a glance.
+    assigned_users: int = 0
+    spent_rub: float = 0
     created_at: datetime
     updated_at: datetime
 

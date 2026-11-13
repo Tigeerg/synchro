@@ -64,31 +64,31 @@ function attachment(id: string, name: string, path: string): AttachmentRead {
 }
 
 describe('chatFilesPanel storage', () => {
-  it('uses a fixed device-level key (not scoped by user or chat)', () => {
-    expect(chatFilesPanelStorageKey()).toBe('synchro.chatFilesPanel.open')
+  it('scopes the key per chat', () => {
+    expect(chatFilesPanelStorageKey('abc')).toBe('synchro.chatFilesPanel.open:abc')
   })
 
   it('defaults to closed when nothing is stored', () => {
-    expect(readChatFilesPanelOpen()).toBe(false)
+    expect(readChatFilesPanelOpen('abc')).toBe(false)
   })
 
   it('reads the stored boolean', () => {
-    localStorage.setItem(chatFilesPanelStorageKey(), '1')
-    expect(readChatFilesPanelOpen()).toBe(true)
-    localStorage.setItem(chatFilesPanelStorageKey(), '0')
-    expect(readChatFilesPanelOpen()).toBe(false)
+    localStorage.setItem(chatFilesPanelStorageKey('abc'), '1')
+    expect(readChatFilesPanelOpen('abc')).toBe(true)
+    localStorage.setItem(chatFilesPanelStorageKey('abc'), '0')
+    expect(readChatFilesPanelOpen('abc')).toBe(false)
   })
 
   it('treats an unknown value as closed', () => {
-    localStorage.setItem(chatFilesPanelStorageKey(), 'not-a-boolean')
-    expect(readChatFilesPanelOpen()).toBe(false)
+    localStorage.setItem(chatFilesPanelStorageKey('abc'), 'not-a-boolean')
+    expect(readChatFilesPanelOpen('abc')).toBe(false)
   })
 
   it('persists the open state', () => {
-    writeChatFilesPanelOpen(true)
-    expect(localStorage.getItem(chatFilesPanelStorageKey())).toBe('1')
-    writeChatFilesPanelOpen(false)
-    expect(localStorage.getItem(chatFilesPanelStorageKey())).toBe('0')
+    writeChatFilesPanelOpen('abc', true)
+    expect(localStorage.getItem(chatFilesPanelStorageKey('abc'))).toBe('1')
+    writeChatFilesPanelOpen('abc', false)
+    expect(localStorage.getItem(chatFilesPanelStorageKey('abc'))).toBe('0')
   })
 })
 

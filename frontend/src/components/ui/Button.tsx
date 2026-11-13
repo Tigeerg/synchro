@@ -14,13 +14,13 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    'bg-gradient-to-r from-accent to-mint text-ink-950 shadow-[0_10px_30px_-14px_rgba(34,211,238,0.65)] hover:brightness-110 active:brightness-95',
+    'bg-gradient-to-r from-[#22d3ee] to-[#34d399] text-ink-950 shadow-[0_10px_30px_-14px_rgba(34,211,238,0.65)] hover:brightness-110 active:brightness-95',
   secondary:
     'border border-line bg-elevated/[0.08] text-content hover:border-line hover:bg-elevated/[0.12]',
   ghost: 'text-content-muted hover:bg-elevated/[0.06] hover:text-content',
   danger:
     'border border-red-500/25 bg-red-500/10 text-red-200 hover:border-red-500/40 hover:bg-red-500/20',
-  subtle: 'bg-accent/10 text-accent-soft hover:bg-accent/15',
+  subtle: 'border border-line bg-elevated/[0.06] text-content hover:bg-elevated/[0.1]',
 }
 
 const sizeClasses: Record<ButtonSize, string> = {

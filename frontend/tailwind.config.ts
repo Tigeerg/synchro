@@ -62,6 +62,10 @@ const config: Config = {
           from: { opacity: '0', transform: 'translateY(6px)' },
           to: { opacity: '1', transform: 'translateY(0)' },
         },
+        'slide-up': {
+          from: { opacity: '0', transform: 'translateY(18px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
         'fade-in': {
           from: { opacity: '0' },
           to: { opacity: '1' },
@@ -78,6 +82,7 @@ const config: Config = {
       },
       animation: {
         'fade-up': 'fade-up 180ms ease-out both',
+        'slide-up': 'slide-up 280ms cubic-bezier(0.16, 1, 0.3, 1) both',
         'fade-in': 'fade-in 180ms ease-out both',
         'typing-dot': 'typing-dot 1.2s ease-in-out infinite',
         caret: 'caret 1.1s steps(1) infinite',

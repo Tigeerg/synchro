@@ -42,6 +42,9 @@ class CatalogModelRead(BaseModel):
     price_from: float | None = None
     price_to: float | None = None
     vision: bool = False
+    # Accepted inputs / produced outputs (Step 1.5): e.g. ["text","image"] -> ["text"].
+    inputs: list[str] = Field(default_factory=lambda: ["text"])
+    outputs: list[str] = Field(default_factory=lambda: ["text"])
 
 
 class CatalogModelList(BaseModel):
@@ -133,14 +136,32 @@ def _build_item(
             price_to = price_from
 
     vision = False
+    inputs: list[str] = ["text"]
     if category == "text":
-        inputs = discovered_entry.get("inputs") if isinstance(discovered_entry, dict) else None
-        if isinstance(inputs, list) and any(
-            isinstance(item, str) and item.lower() == "image" for item in inputs
-        ):
+        discovered_inputs = (
+            discovered_entry.get("inputs") if isinstance(discovered_entry, dict) else None
+        )
+        if isinstance(discovered_inputs, list) and discovered_inputs:
+            inputs = [str(item) for item in discovered_inputs if isinstance(item, str)]
+        if "image" in [i.lower() for i in inputs]:
             vision = True
         if catalog_entry is not None and _catalog_vision(catalog_entry):
             vision = True
+            if "image" not in [i.lower() for i in inputs]:
+                inputs = [*inputs, "image"]
+    elif category == "images":
+        inputs = ["text"]
+    # Outputs default to text except for generators.
+    outputs: list[str] = ["text"]
+    if category == "images":
+        outputs = ["image"]
+    elif category == "videos":
+        outputs = ["video"]
+    elif category == "speech":
+        outputs = ["audio"]
+    elif category == "transcriptions":
+        inputs = ["audio"]
+        outputs = ["text"]
 
     return CatalogModelRead(
         id=model_id,
@@ -150,6 +171,8 @@ def _build_item(
         price_from=price_from,
         price_to=price_to,
         vision=vision,
+        inputs=inputs,
+        outputs=outputs,
     )
 
 

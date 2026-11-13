@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { createPortal } from 'react-dom'
 import type { AttachmentRead, ExtractedText } from '../../api/types'
 import type { DocumentPreview } from '../../lib/documentPreview'
 import { formatFileSize } from '../../lib/workspaceFiles'
 import { cn } from '../../lib/cn'
-import { Button } from '../ui/Button'
-import { Modal } from '../ui/Modal'
+import { ArrowDownIcon, CloseIcon, EyeIcon } from '../ui/Icons'
+import { FileTypeIcon } from '../ui/FileTypeIcon'
 
 interface AttachmentViewerDialogProps {
   open: boolean
@@ -20,7 +21,7 @@ interface AttachmentViewerDialogProps {
 }
 
 const DOC_STYLES =
-  'max-h-[60vh] overflow-auto rounded-lg border border-line bg-white p-5 text-[13px] leading-6 text-slate-800 ' +
+  'mx-auto max-h-[78vh] w-full max-w-3xl overflow-auto rounded-2xl bg-white p-6 text-[13px] leading-6 text-slate-800 shadow-2xl ' +
   '[&_h1]:mb-3 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-lg [&_h2]:font-semibold ' +
   '[&_h3]:mb-2 [&_h3]:mt-3 [&_h3]:font-semibold [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 ' +
   '[&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:my-1 [&_table]:my-3 [&_table]:w-full ' +
@@ -28,6 +29,12 @@ const DOC_STYLES =
   '[&_th]:text-left [&_td]:border [&_td]:border-slate-300 [&_td]:p-1.5 [&_strong]:font-semibold ' +
   '[&_a]:text-cyan-700 [&_a]:underline'
 
+/**
+ * Lightweight attachment lightbox: a compact pill (name, size, download, close)
+ * floats over a dimmed blurred backdrop; the picture/document itself sits
+ * frameless in the middle. Editing (image/diagram/doc) is a separate mode and
+ * is not implied here.
+ */
 export function AttachmentViewerDialog({
   open,
   attachment,
@@ -38,104 +45,154 @@ export function AttachmentViewerDialog({
   error,
   onClose,
   onDownload,
-}: AttachmentViewerDialogProps): JSX.Element {
+}: AttachmentViewerDialogProps): JSX.Element | null {
   const { t } = useTranslation()
   const [tab, setTab] = useState<'doc' | 'text'>('doc')
   const hasText = Boolean(text?.text)
+  const isImage = preview?.kind === 'image'
+  const showTextToggle = !isImage && hasText
 
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={attachment.name}
-      description={`${attachment.path} · ${formatFileSize(attachment.size_bytes)}`}
-      size="lg"
-      footer={
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-[11px] text-content-muted" title={attachment.path}>
-            {attachment.path}
-          </span>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={onDownload}>
-              {t('attach.viewerDownload')}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={onClose}>
-              {t('common.close')}
-            </Button>
-          </div>
-        </div>
+  useEffect(() => {
+    if (!open) {
+      return undefined
+    }
+    function onKey(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        onClose()
       }
+    }
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = previousOverflow
+    }
+  }, [open, onClose])
+
+  if (!open) {
+    return null
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex flex-col items-center gap-3 bg-black/60 p-3 backdrop-blur-md sm:p-6"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose()
+        }
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={attachment.name}
     >
-      <div className="mb-3 inline-flex rounded-lg border border-line bg-app/40 p-0.5 text-xs">
+      {/* Compact pill: file identity + actions. */}
+      <div className="flex w-full max-w-3xl shrink-0 items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1.5 text-white shadow-lg backdrop-blur">
+        <FileTypeIcon name={attachment.name} mime={attachment.mime} className="text-white/80" />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{attachment.name}</span>
+        <span className="hidden shrink-0 text-[11px] text-white/60 sm:inline">
+          {formatFileSize(attachment.size_bytes)}
+        </span>
+        {showTextToggle ? (
+          <button
+            type="button"
+            onClick={() => setTab((current) => (current === 'doc' ? 'text' : 'doc'))}
+            aria-pressed={tab === 'text'}
+            title={t('attach.viewerTabText')}
+            className={cn(
+              'hidden shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] transition-colors hover:bg-white/10 sm:inline-flex',
+              tab === 'text' ? 'text-accent-soft' : 'text-white/70',
+            )}
+          >
+            <EyeIcon className="h-3.5 w-3.5" />
+            {tab === 'text' ? t('attach.viewerTabDocument') : t('attach.viewerTabText')}
+          </button>
+        ) : null}
         <button
           type="button"
-          onClick={() => setTab('doc')}
-          aria-pressed={tab === 'doc'}
-          className={cn(
-            'rounded-md px-3 py-1.5 transition-colors',
-            tab === 'doc' ? 'bg-accent/15 text-content' : 'text-content-muted hover:text-content',
-          )}
+          onClick={onDownload}
+          aria-label={t('attach.viewerDownload')}
+          title={t('attach.viewerDownload')}
+          className="shrink-0 rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          {t('attach.viewerTabDocument')}
+          <ArrowDownIcon className="h-4 w-4" />
         </button>
         <button
           type="button"
-          onClick={() => setTab('text')}
-          aria-pressed={tab === 'text'}
-          className={cn(
-            'rounded-md px-3 py-1.5 transition-colors',
-            tab === 'text' ? 'bg-accent/15 text-content' : 'text-content-muted hover:text-content',
-          )}
+          onClick={onClose}
+          aria-label={t('common.close')}
+          title={t('common.close')}
+          className="shrink-0 rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          {t('attach.viewerTabText')}
+          <CloseIcon className="h-4 w-4" />
         </button>
       </div>
 
-      {tab === 'doc' ? (
-        previewLoading ? (
-          <p className="text-sm text-content-muted">{t('attach.viewerPreviewLoading')}</p>
-        ) : preview === null || preview.kind === 'none' ? (
-          <p className="text-sm text-content-muted">{t('attach.viewerPreviewUnavailable')}</p>
-        ) : preview.kind === 'pdf' ? (
-          <iframe
-            title={attachment.name}
-            src={preview.url}
-            className="h-[60vh] w-full rounded-lg border border-line bg-white"
-          />
-        ) : preview.kind === 'image' ? (
-          <div className="flex max-h-[60vh] justify-center overflow-auto rounded-lg border border-line bg-app/40 p-2">
-            <img src={preview.url} alt={attachment.name} className="max-h-[58vh] max-w-full" />
+      {/* Frameless content on the blurred backdrop. */}
+      <div
+        className="flex min-h-0 w-full flex-1 items-center justify-center overflow-auto"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) {
+            onClose()
+          }
+        }}
+      >
+        {isImage ? (
+          previewLoading ? (
+            <p className="text-sm text-white/70">{t('attach.viewerPreviewLoading')}</p>
+          ) : preview && preview.kind === 'image' ? (
+            <img
+              src={preview.url}
+              alt={attachment.name}
+              className="max-h-full max-w-full rounded-lg shadow-2xl"
+            />
+          ) : (
+            <p className="text-sm text-white/70">{t('attach.viewerPreviewUnavailable')}</p>
+          )
+        ) : tab === 'doc' ? (
+          previewLoading ? (
+            <p className="text-sm text-white/70">{t('attach.viewerPreviewLoading')}</p>
+          ) : preview === null || preview.kind === 'none' ? (
+            <p className="text-sm text-white/70">{t('attach.viewerPreviewUnavailable')}</p>
+          ) : preview.kind === 'pdf' ? (
+            <iframe
+              title={attachment.name}
+              src={preview.url}
+              className="h-full max-h-[80vh] w-full max-w-3xl rounded-lg bg-white shadow-2xl"
+            />
+          ) : (
+            <div
+              className={DOC_STYLES}
+              // Sanitized with DOMPurify in buildDocumentPreview.
+              dangerouslySetInnerHTML={{ __html: preview.html }}
+            />
+          )
+        ) : loading ? (
+          <p className="text-sm text-white/70">{t('attach.viewerLoading')}</p>
+        ) : error ? (
+          <p role="alert" className="text-sm text-red-300">
+            {error}
+          </p>
+        ) : hasText && text ? (
+          <div className="mx-auto w-full max-w-3xl space-y-2">
+            <p className="rounded-lg bg-black/40 px-3 py-2 text-[11px] leading-4 text-white/70">
+              {t('attach.viewerAnonymizedNote')}
+            </p>
+            {text.redactions > 0 ? (
+              <p className="text-[11px] text-amber-200/90">
+                {t('attach.viewerRedactions', { count: text.redactions })}
+              </p>
+            ) : null}
+            <pre className="max-h-[72vh] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-black/50 p-4 text-[12px] leading-5 text-white/90 shadow-2xl">
+              {text.text}
+            </pre>
           </div>
         ) : (
-          <div
-            className={DOC_STYLES}
-            // Sanitized with DOMPurify in buildDocumentPreview.
-            dangerouslySetInnerHTML={{ __html: preview.html }}
-          />
-        )
-      ) : loading ? (
-        <p className="text-sm text-content-muted">{t('attach.viewerLoading')}</p>
-      ) : error ? (
-        <p role="alert" className="text-sm text-red-300">
-          {error}
-        </p>
-      ) : hasText && text ? (
-        <div className="space-y-2">
-          <p className="rounded-lg border border-line bg-elevated/[0.06] px-3 py-2 text-[11px] leading-4 text-content-muted">
-            {t('attach.viewerAnonymizedNote')}
-          </p>
-          {text.redactions > 0 ? (
-            <p className="text-[11px] text-amber-200/90">
-              {t('attach.viewerRedactions', { count: text.redactions })}
-            </p>
-          ) : null}
-          <pre className="max-h-[55vh] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-app/60 p-3 text-[12px] leading-5 text-content">
-            {text.text}
-          </pre>
-        </div>
-      ) : (
-        <p className="text-sm text-content-muted">{t('attach.viewerUnavailable')}</p>
-      )}
-    </Modal>
+          <p className="text-sm text-white/70">{t('attach.viewerUnavailable')}</p>
+        )}
+      </div>
+    </div>,
+    document.body,
   )
 }

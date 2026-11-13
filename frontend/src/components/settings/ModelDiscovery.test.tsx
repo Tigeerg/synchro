@@ -107,7 +107,7 @@ describe('ModelDiscovery category filter', () => {
     expect(screen.getByText('art-model')).toBeDefined()
   })
 
-  it('shows exactly one category badge per row and no vision icon', async () => {
+  it('shows capability icons per row instead of text badges', async () => {
     renderDiscovery()
     fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.form.discoverButton') }))
     await waitFor(() => expect(screen.getByText('vision-model')).toBeDefined())
@@ -115,20 +115,14 @@ describe('ModelDiscovery category filter', () => {
     // The multimodal chat model must not carry the old "sees images" eye icon.
     expect(screen.queryByLabelText(i18n.t('providers.form.seesImages'))).toBeNull()
 
-    // Each row shows a single category badge: multimodal for the vision model,
-    // text for the plain chat model, images for the generation model.
-    const badgeIn = (id: string, label: string): boolean => {
+    // Each row now shows input→output capability icons (aria-label on the group).
+    const capabilityIn = (id: string): boolean => {
       const rowEl = screen.getByText(id).closest('label')
-      const badgesInRow = rowEl?.querySelectorAll('span[class*="rounded-md"]') ?? []
-      return (
-        badgesInRow.length === 1 &&
-        badgesInRow[0]?.textContent === label &&
-        rowEl?.querySelector('[aria-label]') === null
-      )
+      return Boolean(rowEl?.querySelector('[data-testid="model-capabilities"]'))
     }
-    expect(badgeIn('vision-model', i18n.t('providers.form.categoryMultimodal'))).toBe(true)
-    expect(badgeIn('text-model', i18n.t('providers.form.categoryText'))).toBe(true)
-    expect(badgeIn('art-model', i18n.t('providers.form.categoryImages'))).toBe(true)
+    expect(capabilityIn('vision-model')).toBe(true)
+    expect(capabilityIn('text-model')).toBe(true)
+    expect(capabilityIn('art-model')).toBe(true)
   })
 
   it('reveals non-selectable image models when the image category is chosen', async () => {

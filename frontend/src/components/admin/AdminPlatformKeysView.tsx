@@ -9,7 +9,7 @@ import type {
   PlatformProviderUpdate,
 } from '../../api/types'
 import { cn } from '../../lib/cn'
-import { formatNumber } from '../../lib/format'
+import { formatNumber, formatRub } from '../../lib/format'
 import { PROVIDER_KINDS, providerKindKey } from '../../lib/providers'
 import { Button } from '../ui/Button'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
@@ -19,9 +19,9 @@ import { Modal } from '../ui/Modal'
 import { ModelDiscovery } from '../settings/ModelDiscovery'
 
 const KIND_CLASSES: Record<string, string> = {
-  openai_compatible: 'border-accent/30 bg-accent/10 text-accent-soft',
-  gemini_direct: 'border-mint/30 bg-mint/10 text-mint',
-  anthropic_direct: 'border-warning/30 bg-warning/10 text-warning',
+  openai_compatible: 'border-line bg-elevated/[0.06] text-content',
+  gemini_direct: 'border-mint/25 bg-mint/10 text-mint',
+  anthropic_direct: 'border-warning/25 bg-warning/10 text-warning',
   mock: 'border-line bg-elevated/[0.06] text-content-muted',
 }
 
@@ -242,6 +242,21 @@ export function AdminPlatformKeysView(): JSX.Element {
                       {provider.default_model || '—'}
                     </p>
                   </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line pt-2.5 text-xs text-content-muted">
+                  <span>
+                    {t('admin.keys.usageUsers')}:{' '}
+                    <span className="font-medium text-content">
+                      {formatNumber(provider.assigned_users)}
+                    </span>
+                  </span>
+                  <span>
+                    {t('admin.keys.usageSpent')}:{' '}
+                    <span className="font-medium text-content">
+                      {formatRub(provider.spent_rub)}
+                    </span>
+                  </span>
                 </div>
               </li>
             ))}

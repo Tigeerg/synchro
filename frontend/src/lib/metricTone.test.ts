@@ -63,9 +63,9 @@ describe('tone presentation helpers', () => {
   it('assigns distinct readable colors to the three tones', () => {
     const classes = [toneTextClass('ok'), toneTextClass('warn'), toneTextClass('danger')]
     expect(new Set(classes).size).toBe(3)
-    expect(toneBorderClass('ok')).toContain('emerald')
-    expect(toneBorderClass('warn')).toContain('amber')
-    expect(toneBorderClass('danger')).toContain('red')
+    expect(toneBorderClass('ok')).toContain('mint')
+    expect(toneBorderClass('warn')).toContain('warning')
+    expect(toneBorderClass('danger')).toContain('danger')
     expect(toneBorderClass('neutral')).toContain('line')
   })
 })

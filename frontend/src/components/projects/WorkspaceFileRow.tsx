@@ -4,6 +4,7 @@ import { formatRelativeDate } from '../../lib/format'
 import { formatFileSize } from '../../lib/workspaceFiles'
 import { Button } from '../ui/Button'
 import { ArrowDownIcon, EyeIcon, RefreshIcon, TrashIcon } from '../ui/Icons'
+import { FileTypeIcon } from '../ui/FileTypeIcon'
 import { ExtractStatusBadge } from './ExtractStatusBadge'
 
 interface WorkspaceFileRowProps {
@@ -32,22 +33,25 @@ export function WorkspaceFileRow({
 
   return (
     <li
-      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-elevated/[0.05] px-3 py-2"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-elevated/[0.06]"
       aria-label={t('project.files.fileAria', {
         name: file.name,
         size: formatFileSize(file.size_bytes),
       })}
     >
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm text-content" title={file.path}>
-          {file.name}
-        </p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-content-muted">
-          <span>
-            {formatFileSize(file.size_bytes)} · {formatRelativeDate(file.created_at)}
-          </span>
-          <ExtractStatusBadge status={file.extract_status} />
-        </p>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <FileTypeIcon name={file.name} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm text-content" title={file.path}>
+            {file.name}
+          </p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-content-muted">
+            <span>
+              {formatFileSize(file.size_bytes)} · {formatRelativeDate(file.created_at)}
+            </span>
+            <ExtractStatusBadge status={file.extract_status} />
+          </p>
+        </div>
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {file.extract_status === 'ready' ? (
