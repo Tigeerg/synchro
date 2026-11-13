@@ -4,7 +4,7 @@
  */
 
 export interface DarkThemeToken {
-  /** App background, deepest surface. ink-950 #05080b. */
+  /** App background, deepest surface. A touch lighter than ink-950 (#12181e). */
   bg: string
   /** Cards, inputs, panels. ink-900. */
   surface: string
@@ -28,7 +28,7 @@ export interface DarkThemeToken {
  * the `bg` background. Keep this in sync with tailwind.config.ts / index.css.
  */
 export const DARK_THEME: DarkThemeToken = {
-  bg: '#0c1014',
+  bg: '#12181e',
   surface: '#1d2630',
   surfaceMuted: '#2b3540',
   text: '#eaf0f7',

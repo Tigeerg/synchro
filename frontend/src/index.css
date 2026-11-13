@@ -7,7 +7,7 @@
    * RGB triples so Tailwind can emit `rgb(var(--token) / <alpha-value>)`. */
   :root {
     color-scheme: dark;
-    --bg: 12 16 20;
+    --bg: 18 24 30;
     --surface: 29 38 48;
     --surface-muted: 43 53 64;
     --elevated: 255 255 255;
