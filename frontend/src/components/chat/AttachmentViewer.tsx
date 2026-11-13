@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import DOMPurify from 'dompurify'
 import type { AttachmentRead, ExtractedText } from '../../api/types'
 import { attachmentsApi } from '../../api/endpoints'
 import {
@@ -64,13 +65,27 @@ export function AttachmentViewer({
       setPreview(null)
       return
     }
+    const current = attachment
     let alive = true
     let made: DocumentPreview | null = null
+    const ext = current.name.split('.').pop()?.toLowerCase() ?? ''
     setLoadingPreview(true)
     setPreview(null)
-    attachmentsApi
-      .download(conversationId, attachment.id)
-      .then((blob) => buildDocumentPreview(blob, attachment.name))
+
+    const load = async (): Promise<DocumentPreview> => {
+      // Legacy .doc has no browser parser: the backend converts it to HTML
+      // with wvHtml (tables/layout preserved). Fall back to the blob preview.
+      if (ext === 'doc') {
+        const html = await attachmentsApi.previewHtml(conversationId, current.id)
+        if (html) {
+          return { kind: 'html', html: DOMPurify.sanitize(html) }
+        }
+      }
+      const blob = await attachmentsApi.download(conversationId, current.id)
+      return buildDocumentPreview(blob, current.name)
+    }
+
+    load()
       .then((result) => {
         made = result
         if (alive) {

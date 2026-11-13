@@ -104,6 +104,27 @@ async def test_attach_list_detach(client: httpx.AsyncClient, owner: dict, ws: st
     assert empty.json()["items"] == []
 
 
+async def test_doc_preview_converts_to_html(
+    client: httpx.AsyncClient, owner: dict, ws: str, monkeypatch
+) -> None:
+    project = await create_project(client, owner["headers"])
+    conversation = await create_project_conversation(client, owner["headers"], project["id"])
+    file_row = await upload(client, owner["headers"], project["id"], name="old.doc")
+    created = await attach(client, owner["headers"], conversation["id"], file_row["id"])
+    attachment_id = created.json()["id"]
+
+    monkeypatch.setattr(
+        "app.api.routes.attachments.legacy_doc_to_html",
+        lambda path: "<table><tr><td>Ячейка</td></tr></table>",
+    )
+    response = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/attachments/{attachment_id}/preview",
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    assert "Ячейка" in response.json()["html"]
+
+
 async def test_foreign_chat_is_404(client: httpx.AsyncClient, owner: dict, ws: str) -> None:
     project = await create_project(client, owner["headers"])
     conversation = await create_project_conversation(client, owner["headers"], project["id"])

@@ -566,6 +566,23 @@ export const attachmentsApi = {
     )
   },
 
+  /** Faithful HTML preview for a legacy .doc attachment (null when unavailable). */
+  async previewHtml(
+    conversationId: string,
+    attachmentId: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    const response = await authFetch(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/preview`,
+      signalInit(signal),
+    )
+    if (!response.ok) {
+      return null
+    }
+    const data = (await response.json()) as { html?: string | null }
+    return data.html ?? null
+  },
+
   attach(conversationId: string, fileId: string): Promise<AttachmentRead> {
     return request<AttachmentRead>(
       `/conversations/${encodeURIComponent(conversationId)}/attachments`,

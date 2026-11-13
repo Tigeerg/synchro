@@ -671,6 +671,8 @@ export const en: TranslationCatalog = {
       'This is the anonymised text the AI receives. Phones, emails, cards, keys and secrets are masked.',
     viewerRedactions: 'Masked fragments: {{count}}',
     viewerUnavailable: 'No extracted text available for this file.',
+    viewerTextFallback:
+      'This format has no formatted preview — showing the extracted text.',
     viewerError: 'Could not load the file text.',
     viewerOpen: 'Open {{name}}',
     imageOpenFallback: 'Open image',
