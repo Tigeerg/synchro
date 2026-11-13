@@ -14,6 +14,16 @@ const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'])
 const SHEET_EXT = new Set(['xlsx', 'xls', 'ods', 'csv'])
 const DRAWIO_EXT = new Set(['drawio', 'dio'])
 
+const IMAGE_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  bmp: 'image/bmp',
+}
+
 function extension(name: string): string {
   const dot = name.lastIndexOf('.')
   return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
@@ -283,7 +293,11 @@ export async function buildDocumentPreview(blob: Blob, name: string): Promise<Do
     return { kind: 'pdf', url: URL.createObjectURL(blob) }
   }
   if (IMAGE_EXT.has(ext)) {
-    return { kind: 'image', url: URL.createObjectURL(blob) }
+    // Blob must carry the real mime: a type-less blob URL does not render as an
+    // <img> (SVG especially), which is why the viewer showed a blank/broken file.
+    const mime = IMAGE_MIME[ext] ?? 'application/octet-stream'
+    const typed = blob.type === mime ? blob : new Blob([blob], { type: mime })
+    return { kind: 'image', url: URL.createObjectURL(typed) }
   }
   if (ext === 'docx') {
     try {

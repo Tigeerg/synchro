@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AttachmentRead, Message } from '../../api/types'
 import { cn } from '../../lib/cn'
@@ -8,7 +8,7 @@ import i18n from '../../i18n'
 import type { SupportedLanguage } from '../../i18n/language'
 import { speechLocale } from '../../lib/speech'
 import { ArrowUpRightIcon, BranchIcon, SparklesIcon, SpeakerIcon, SpeakerOffIcon } from '../ui/Icons'
-import { Markdown } from './Markdown'
+import { Markdown, type FileMention } from './Markdown'
 import { MessageAttachments } from './MessageAttachments'
 
 interface MessageBubbleProps {
@@ -41,6 +41,18 @@ export const MessageBubble = memo(function MessageBubble({
   const isUser = message.role === 'user'
   const totalTokens = message.input_tokens + message.output_tokens
   const hasUsage = totalTokens > 0 || message.cost_rub > 0
+
+  // File names mentioned in an assistant reply become links that open the viewer,
+  // provided the file is actually among the message's attachments.
+  const fileMentions = useMemo<FileMention[]>(() => {
+    if (isUser || !onViewAttachment) {
+      return []
+    }
+    return attachments.map((attachment) => ({
+      name: attachment.name,
+      onOpen: () => onViewAttachment(attachment),
+    }))
+  }, [attachments, isUser, onViewAttachment])
 
   // Assistant messages (not pending/streaming) get a "speak" toggle that reads the
   // message aloud with the configured engine/voice; a second click stops playback.
@@ -137,7 +149,7 @@ export const MessageBubble = memo(function MessageBubble({
       </div>
       <div className="min-w-0 flex-1">
         <div className="px-0.5">
-          <Markdown content={message.content} />
+          <Markdown content={message.content} fileMentions={fileMentions} />
         </div>
         {attachments.length > 0 ? (
           <MessageAttachments

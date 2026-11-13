@@ -53,6 +53,7 @@ function ImageThumbnail({
   const [objectUrl, setObjectUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [imgBroken, setImgBroken] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -89,6 +90,7 @@ function ImageThumbnail({
 
   const retry = useCallback((): void => {
     setFailed(false)
+    setImgBroken(false)
     setObjectUrl(null)
     setAttempt((current) => current + 1)
   }, [])
@@ -119,11 +121,29 @@ function ImageThumbnail({
     )
   }
 
+  // Image bytes loaded but the browser cannot render them (e.g. an unexpected
+  // type): fall back to the plain file chip so the attachment never disappears.
+  if (imgBroken) {
+    return onView ? (
+      <button
+        type="button"
+        onClick={() => onView(attachment)}
+        aria-label={t('attach.viewerOpen', { name: attachment.name })}
+        className="max-w-full rounded-md text-left transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        <Chip attachment={attachment} />
+      </button>
+    ) : (
+      <Chip attachment={attachment} />
+    )
+  }
+
   const img = (
     <img
       src={objectUrl}
       alt={attachment.name}
       title={attachment.name}
+      onError={() => setImgBroken(true)}
       className="block h-auto max-h-40 w-auto max-w-full"
     />
   )
