@@ -14,6 +14,7 @@ export function ToolActivity({ event }: { event: StreamToolEvent }): JSX.Element
       : event.status === 'ok'
         ? t('tool.done', { name })
         : t('tool.error', { name })
+  const isSandbox = event.skill === 'run_python'
 
   return (
     <div
@@ -31,6 +32,11 @@ export function ToolActivity({ event }: { event: StreamToolEvent }): JSX.Element
         )}
       />
       <span className="truncate">{label}</span>
+      {isSandbox ? (
+        <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-content-muted">
+          {t('tool.sandbox')}
+        </span>
+      ) : null}
       {event.status !== 'running' && event.summary ? (
         <span className="truncate text-content-muted">— {event.summary}</span>
       ) : null}

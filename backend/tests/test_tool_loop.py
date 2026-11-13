@@ -293,6 +293,72 @@ class ScriptedProvider:
         raise AssertionError("complete is not used in the tool loop")
 
 
+class _MultiRoundProvider:
+    name = "scripted-multi"
+
+    def __init__(self, calls: list[ToolCall]) -> None:
+        self._calls = calls
+
+    async def stream(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> AsyncIterator[ProviderChunk]:
+        done = sum(1 for item in messages if item.role == "tool")
+        if done < len(self._calls):
+            yield ProviderChunk(tool_calls=(self._calls[done],), model=model)
+        else:
+            yield ProviderChunk(text="Итерации завершены.", model=model)
+        yield ProviderChunk(input_tokens=2, output_tokens=1, model=model)
+
+    async def complete(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> ProviderResult:
+        raise AssertionError("complete is not used in the tool loop")
+
+
+async def test_run_python_supports_multi_round_iteration(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Step 3.2 A4: the model can call run_python, read the output and call again
+    # (iterate) within one reply. Two tool calls here stand in for edit->check.
+    executed: list[str] = []
+
+    async def handler(context, arguments):
+        executed.append(arguments.get("code", ""))
+        return SkillResult(summary="python ok", payload={"status": "ok", "stdout": "42\n"})
+
+    run_skill = Skill(
+        key="run_python",
+        name="Run python",
+        description="Sandbox",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (run_skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+
+    app.state.provider = _MultiRoundProvider(
+        [
+            ToolCall(id="r1", name="run_python", arguments='{"code": "print(1)", "confirm": true}'),
+            ToolCall(id="r2", name="run_python", arguments='{"code": "print(2)", "confirm": true}'),
+        ]
+    )
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "посчитай")
+    tool_events = [data for name, data in events if name == "tool"]
+    # Two start+done pairs => two rounds of the tool loop actually ran.
+    assert [e["phase"] for e in tool_events] == ["start", "done", "start", "done"]
+    assert executed == ["print(1)", "print(2)"]
+    runs = await tool_runs(client, owner["headers"], conversation["id"])
+    assert runs["total"] == 2
+    assert [name for name, _ in events][-1] == "done"
+
+
 async def test_unknown_skill_is_reported_without_breaking_chat(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:

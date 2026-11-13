@@ -62,4 +62,13 @@ describe('StepsProgress', () => {
     fireEvent.click(screen.getByRole('button', { expanded: false }))
     expect(within(screen.getByRole('list')).getByText('Error')).toBeDefined()
   })
+
+  it('marks run_python steps with a sandbox badge', () => {
+    const sandbox: StreamToolEvent[] = [
+      event({ skill: 'run_python', phase: 'done', status: 'ok', summary: 'exit 0' }),
+    ]
+    render(<StepsProgress tools={sandbox} running={false} />)
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
+    expect(within(screen.getByRole('list')).getByText('sandbox')).toBeDefined()
+  })
 })

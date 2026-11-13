@@ -87,7 +87,14 @@ export function StepsProgress({ tools, running, id = 'stream-progress' }: StepsP
                 )}
               />
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium text-content">{name}</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate font-medium text-content">{name}</span>
+                  {step.skill === 'run_python' ? (
+                    <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-content-muted">
+                      {t('tool.sandbox')}
+                    </span>
+                  ) : null}
+                </span>
                 {step.status === 'running' ? (
                   <span className="block text-content-muted">{t('steps.running')}</span>
                 ) : (

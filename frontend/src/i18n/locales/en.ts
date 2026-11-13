@@ -405,6 +405,7 @@ export const en: TranslationCatalog = {
     running: 'Tool: {{name}} — running',
     done: 'Tool: {{name}} — done',
     error: 'Tool: {{name}} — failed',
+    sandbox: 'sandbox',
   },
   steps: {
     title: 'Progress',
