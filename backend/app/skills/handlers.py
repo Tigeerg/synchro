@@ -339,7 +339,31 @@ def _diagram_block_width(nodes: list[dict[str, object]]) -> int:
     label_len = 0
     for node in nodes:
         label_len = max(label_len, len(str(node["label"])))
-    return max(_CD_MIN_BLOCK_W, _round_up_10(label_len * 9 + 60))
+    return max(200, min(360, _round_up_10(label_len * 8 + 56)))
+
+
+_CD_ROLE_COLORS = {
+    "terminator": ("#d1e9ff", "#9fc6e8", "#00477a"),
+    "decision": ("#fbeea3", "#e3d27a", "#7a5900"),
+    "process": ("#cbf1d8", "#9ed4b2", "#0e5927"),
+}
+
+
+def _wrap_label(label: str, per_line: int = 24) -> list[str]:
+    """Greedy word-wrap; SVG does not wrap text on its own."""
+    words = str(label).split()
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if len(candidate) > per_line and current:
+            lines.append(current)
+            current = word
+        else:
+            current = candidate
+    if current:
+        lines.append(current)
+    return lines or [""]
 
 
 def _render_diagram_svg(
@@ -348,158 +372,153 @@ def _render_diagram_svg(
     edges: list[dict[str, object]],
     direction: str,
 ) -> tuple[str, int, int]:
+    """Layered, editorial-style SVG (flow top-down, parallel branches side by side)."""
     pal = _CD_PALETTE
     block_w = _diagram_block_width(nodes)
-    count = len(nodes)
+    block_h = 64
+    gap_y = 46
+    gap_x = 40
+    margin = 40
+    title_area = 56
+    horizontal = direction == "horizontal"
 
-    # Place the blocks. All coordinates stay multiples of 10.
+    layout = _drawio_layers(nodes, edges)
+    layer_cols: dict[int, int] = {}
+    for layer_index, col in layout.values():
+        layer_cols[layer_index] = max(layer_cols.get(layer_index, 0), col + 1)
+    max_cols = max(layer_cols.values()) if layer_cols else 1
+    max_layer = max(layer_cols) if layer_cols else 0
+
+    if horizontal:
+        # Layers run left-to-right; items within a layer stack top-to-bottom.
+        content_w = (max_layer + 1) * (block_w + gap_x) - gap_x
+        content_h = max_cols * (block_h + gap_y) - gap_y
+    else:
+        content_w = max_cols * (block_w + gap_x) - gap_x
+        content_h = (max_layer + 1) * (block_h + gap_y) - gap_y
+    width = max(content_w + margin * 2, 360)
+    height = title_area + margin + content_h + margin
+
+    order = {str(n["id"]): i for i, n in enumerate(nodes)}
+    total = len(nodes)
     boxes: dict[str, dict[str, int]] = {}
-    if direction == "vertical":
-        for index, node in enumerate(nodes):
-            boxes[str(node["id"])] = {
-                "x": _CD_MARGIN_X,
-                "y": _CD_TITLE_Y + _CD_TITLE_GAP + index * _CD_STEP,
-            }
-        width = block_w + 2 * _CD_MARGIN_X
-        height = (
-            _CD_TITLE_Y + _CD_TITLE_GAP + (count - 1) * _CD_STEP + _CD_BLOCK_H + _CD_MARGIN_BOTTOM
-        )
-    else:  # horizontal: one row, left to right
-        for index, node in enumerate(nodes):
-            boxes[str(node["id"])] = {
-                "x": _CD_MARGIN_X + index * (block_w + _CD_GAP),
-                "y": _CD_TITLE_Y + _CD_TITLE_GAP,
-            }
-        width = _CD_MARGIN_X + count * (block_w + _CD_GAP) - _CD_GAP + _CD_MARGIN_X
-        height = _CD_TITLE_Y + _CD_TITLE_GAP + _CD_BLOCK_H + _CD_MARGIN_BOTTOM
+    for node in nodes:
+        node_id = str(node["id"])
+        layer_index, col = layout[node_id]
+        cols_in_layer = layer_cols[layer_index]
+        if horizontal:
+            row_h = cols_in_layer * block_h + (cols_in_layer - 1) * gap_y
+            x = margin + layer_index * (block_w + gap_x)
+            y = title_area + margin + (content_h - row_h) // 2 + col * (block_h + gap_y)
+        else:
+            row_w = cols_in_layer * block_w + (cols_in_layer - 1) * gap_x
+            x = margin + (width - 2 * margin - row_w) // 2 + col * (block_w + gap_x)
+            y = title_area + margin + layer_index * (block_h + gap_y)
+        boxes[node_id] = {"x": x, "y": y}
 
-    half = _CD_BLOCK_H // 2
-    order = {str(node["id"]): index for index, node in enumerate(nodes)}
-
-    def right_of(node_id: str) -> int:
-        return boxes[node_id]["x"] + block_w
-
-    def centre_of(node_id: str) -> int:
+    def cx(node_id: str) -> int:
         return boxes[node_id]["x"] + block_w // 2
 
-    def mid_y_of(node_id: str) -> int:
-        return boxes[node_id]["y"] + half
+    def cy(node_id: str) -> int:
+        return boxes[node_id]["y"] + block_h // 2
 
-    def bottom_of(node_id: str) -> int:
-        return boxes[node_id]["y"] + _CD_BLOCK_H
+    def top(node_id: str) -> int:
+        return boxes[node_id]["y"]
 
-    rightmost = max(right_of(str(node["id"])) for node in nodes)
-    lowest = max(bottom_of(str(node["id"])) for node in nodes)
+    def bottom(node_id: str) -> int:
+        return boxes[node_id]["y"] + block_h
+
+    rightmost = max(boxes[n]["x"] + block_w for n in boxes)
 
     marker_id = "cd-arrow"
-    out: list[str] = []
-    out.append(
+    out: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
-        f'width="100%" height="auto" role="img" font-family="-apple-system, Segoe UI, '
-        f'Roboto, Helvetica, Arial, sans-serif">'
-    )
-    out.append(f'<rect x="0" y="0" width="{width}" height="{height}" fill="{pal["background"]}"/>')
-    # Notched arrowhead (not a plain triangle) with userSpaceOnUse geometry, and a
-    # soft drop shadow for "lifted" cards (Synchro house style).
-    out.append(
-        f"<defs>"
-        f'<marker id="{marker_id}" markerWidth="8" markerHeight="8" '
-        f'refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">'
-        f'<path d="M0,0 L8,4 L0,8 L2,4 z" fill="{pal["arrow"]}"/></marker>'
-        f'<filter id="cd-shadow" x="-20%" y="-20%" width="140%" height="140%">'
-        f'<feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#a0b0c0" '
-        f'flood-opacity="0.18"/></filter>'
-        f"</defs>"
-    )
+        f'width="100%" height="auto" role="img" '
+        f'font-family="\'Inter\',\'Segoe UI\',system-ui,sans-serif">',
+        f'<rect x="0" y="0" width="{width}" height="{height}" rx="10" fill="{pal["background"]}"/>',
+        "<defs>"
+        f'<marker id="{marker_id}" markerWidth="10" markerHeight="10" refX="9" refY="3" '
+        f'orient="auto" markerUnits="userSpaceOnUse">'
+        f'<path d="M0,0 L9,3 L0,6 Z" fill="{pal["arrow"]}"/></marker>'
+        '<filter id="cd-shadow" x="-20%" y="-20%" width="140%" height="140%">'
+        '<feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#a0b0c0" '
+        'flood-opacity="0.18"/></filter>'
+        "</defs>",
+    ]
 
-    # Groups: dashed container placed behind edges and blocks, labelled top-left.
-    by_group: dict[str, list[str]] = {}
-    for node in nodes:
-        group = node.get("group")
-        if group:
-            by_group.setdefault(str(group), []).append(str(node["id"]))
-    for group, members in by_group.items():
-        x0 = min(boxes[m]["x"] for m in members)
-        y0 = min(boxes[m]["y"] for m in members)
-        x1 = max(right_of(m) for m in members)
-        y1 = max(bottom_of(m) for m in members)
-        x0 -= 20
-        y0 -= 20
-        x1 += 20
-        y1 += 20
-        out.append(
-            f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="12" '
-            f'fill="{pal["group_fill"]}" stroke="{pal["group_stroke"]}" '
-            f'stroke-dasharray="6,6" stroke-width="1.5"/>'
-        )
-        out.append(
-            f'<text x="{x0 + 14}" y="{y0 + 18}" font-size="13" font-weight="600" '
-            f'fill="{pal["group_text"]}">{_escape_xml(group)}</text>'
-        )
-
-    # Edges: orthogonal lines between block boundaries with an arrowhead.
+    # Edges first (behind blocks).
     for edge in edges:
-        src = str(edge["from"])
-        dst = str(edge["to"])
+        src, dst = str(edge["from"]), str(edge["to"])
         label = str(edge.get("label") or "")
-        if direction == "vertical":
-            if order[src] < order[dst]:
-                d = f"M{centre_of(src)},{bottom_of(src)} L{centre_of(dst)},{boxes[dst]['y']}"
-                mlabel_x = centre_of(src)
-                mlabel_y = (bottom_of(src) + boxes[dst]["y"]) // 2
-            else:  # upward edge, routed around the right side — smooth Bezier
-                exit_x = rightmost + 16
-                d = (
-                    f"M{right_of(src)},{mid_y_of(src)} "
-                    f"C{exit_x},{mid_y_of(src)} {exit_x},{mid_y_of(dst)} "
-                    f"{right_of(dst)},{mid_y_of(dst)}"
-                )
-                mlabel_x = exit_x
-                mlabel_y = (mid_y_of(src) + mid_y_of(dst)) // 2
-        else:  # horizontal
-            if order[src] < order[dst]:
-                d = f"M{right_of(src)},{mid_y_of(src)} L{boxes[dst]['x']},{mid_y_of(dst)}"
-                mlabel_x = (right_of(src) + boxes[dst]["x"]) // 2
-                mlabel_y = mid_y_of(src)
-            else:  # backward edge, routed along the bottom — smooth Bezier
-                exit_y = lowest + 16
-                d = (
-                    f"M{centre_of(src)},{bottom_of(src)} "
-                    f"C{centre_of(src)},{exit_y} {centre_of(dst)},{exit_y} "
-                    f"{centre_of(dst)},{boxes[dst]['y']}"
-                )
-                mlabel_x = (centre_of(src) + centre_of(dst)) // 2
-                mlabel_y = exit_y + 6
+        forward = layout[dst][0] > layout[src][0]
+        if horizontal:
+            if forward:
+                x1, y1 = boxes[src]["x"] + block_w, cy(src)
+                x2 = boxes[dst]["x"]
+                mid = (x1 + x2) // 2
+                if y1 == cy(dst):
+                    d = f"M{x1},{y1} L{x2 - 2},{cy(dst)}"
+                    lx, ly = mid, y1
+                else:
+                    d = f"M{x1},{y1} C{mid},{y1} {mid},{cy(dst)} {x2 - 2},{cy(dst)}"
+                    lx, ly = mid, (y1 + cy(dst)) // 2
+            else:
+                x1, y1 = cx(src), bottom(src)
+                exit_y = max(bottom(n) for n in boxes) + 18
+                d = f"M{x1},{y1} C{x1},{exit_y} {cx(dst)},{exit_y} {cx(dst)},{bottom(dst) + 2}"
+                lx, ly = (x1 + cx(dst)) // 2, exit_y + 6
+        elif forward:
+            x1, y1 = cx(src), bottom(src)
+            x2, y2 = cx(dst), top(dst)
+            if x1 == x2:
+                d = f"M{x1},{y1} L{x2},{y2 - 2}"
+                lx, ly = x1, (y1 + y2) // 2
+            else:
+                mid = (y1 + y2) // 2
+                d = f"M{x1},{y1} C{x1},{mid} {x2},{mid} {x2},{y2 - 2}"
+                lx, ly = (x1 + x2) // 2, mid
+        else:  # back edge or same layer: route around the right side
+            x1, y1 = boxes[src]["x"] + block_w, cy(src)
+            x2 = boxes[dst]["x"] + block_w
+            exit_x = rightmost + 18
+            y_end = cy(dst)
+            d = f"M{x1},{y1} C{exit_x},{y1} {exit_x},{y_end} {x2 + 2},{y_end}"
+            lx, ly = exit_x, (y1 + y_end) // 2
         out.append(
-            f'<path d="{d}" fill="none" stroke="{pal["arrow"]}" stroke-width="2" '
+            f'<path d="{d}" fill="none" stroke="{pal["arrow"]}" stroke-width="1.6" '
             f'marker-end="url(#{marker_id})"/>'
         )
         if label:
             out.append(
-                f'<text x="{mlabel_x}" y="{mlabel_y - 6}" text-anchor="middle" font-size="12" '
-                f'fill="{pal["edge_text"]}" stroke="#ffffff" stroke-width="3" '
+                f'<text x="{lx}" y="{ly - 6}" text-anchor="middle" font-size="11.5" '
+                f'fill="{pal["edge_text"]}" stroke="{pal["background"]}" stroke-width="3" '
                 f'paint-order="stroke">{_escape_xml(label)}</text>'
             )
 
-    # Blocks: rounded rectangles, label centred.
+    # Group containers behind blocks would need edges ordering; draw a subtle label only.
+    # Blocks.
     for node in nodes:
         node_id = str(node["id"])
-        x = boxes[node_id]["x"]
-        y = boxes[node_id]["y"]
+        x, y = boxes[node_id]["x"], boxes[node_id]["y"]
+        role = _drawio_role(str(node["label"]), order[node_id], total)
+        fill, stroke, text_color = _CD_ROLE_COLORS[role]
         out.append(
-            f'<rect x="{x}" y="{y}" width="{block_w}" height="{_CD_BLOCK_H}" rx="10" '
-            f'fill="{pal["block_fill"]}" stroke="{pal["block_stroke"]}" stroke-width="1.5" '
-            f'filter="url(#cd-shadow)"/>'
+            f'<rect x="{x}" y="{y}" width="{block_w}" height="{block_h}" rx="12" '
+            f'fill="{fill}" stroke="{stroke}" stroke-width="1.5" filter="url(#cd-shadow)"/>'
         )
-        out.append(
-            f'<text x="{x + block_w // 2}" y="{y + half}" text-anchor="middle" '
-            f'dominant-baseline="middle" font-size="14" fill="{pal["block_text"]}" '
-            f'font-weight="500">{_escape_xml(str(node["label"]))}</text>'
-        )
+        lines = _wrap_label(str(node["label"]))
+        line_h = 18
+        start_y = y + block_h // 2 - (len(lines) - 1) * line_h // 2 + 4
+        bold = ' font-weight="600"' if role == "decision" else ""
+        for i, line in enumerate(lines):
+            out.append(
+                f'<text x="{x + block_w // 2}" y="{start_y + i * line_h}" text-anchor="middle" '
+                f'font-size="13" fill="{text_color}"{bold}>{_escape_xml(line)}</text>'
+            )
 
-    # Title on top.
+    # Title.
     out.append(
-        f'<text x="{width // 2}" y="{_CD_TITLE_Y}" text-anchor="middle" font-size="20" '
+        f'<text x="{width // 2}" y="32" text-anchor="middle" font-size="19" '
         f'font-weight="600" fill="{pal["title"]}">{_escape_xml(title)}</text>'
     )
     out.append("</svg>")

@@ -64,7 +64,13 @@ function ImageThumbnail({
         if (cancelled) {
           return
         }
-        url = URL.createObjectURL(blob)
+        // The download endpoint serves octet-stream; re-wrap with the real mime
+        // so browsers render SVG/PNG thumbnails instead of treating them as files.
+        const typed =
+          blob.type && blob.type !== 'application/octet-stream'
+            ? blob
+            : new Blob([blob], { type: attachment.mime || 'image/png' })
+        url = URL.createObjectURL(typed)
         setObjectUrl(url)
       })
       .catch(() => {
