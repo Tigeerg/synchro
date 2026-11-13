@@ -4,7 +4,6 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markd
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 
-const REMARK_PLUGINS = [remarkGfm]
 const REHYPE_PLUGINS = [rehypeHighlight]
 
 /** A file name to turn into an in-app link that opens the attachment viewer. */
@@ -19,31 +18,86 @@ interface MarkdownProps {
   fileMentions?: FileMention[]
 }
 
+// Minimal mdast node types (avoid pulling @types/mdast into the bundle deps).
+interface TextNode {
+  type: 'text'
+  value: string
+}
+interface LinkNode {
+  type: 'link'
+  url: string
+  children: TextNode[]
+  title: null
+}
+interface ParentNode {
+  type: string
+  children: Array<TextNode | LinkNode | ParentNode | { type: string }>
+}
+type AnyNode = ParentNode | TextNode | { type: string; [key: string]: unknown }
+
+const SCHEME = 'synchro-file://'
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 /**
- * Turn plain file-name mentions into markdown links with an internal scheme
- * (`synchro-file://<index>`), longest names first so a shorter name never
- * truncates a longer one. Existing links/code are left untouched because the
- * custom scheme is resolved in the `a` renderer, not by the browser.
+ * Remark plugin: split text nodes and wrap occurrences of file names into link
+ * nodes with an internal scheme (`synchro-file://<name>`). Doing this on the AST
+ * (not via string injection) is robust: it works inside bold, lists, tables, etc.
+ * and never breaks markdown when a name contains punctuation.
  */
-function linkifyFiles(content: string, mentions: FileMention[]): string {
-  if (mentions.length === 0) {
-    return content
-  }
-  const ordered = [...mentions].sort((a, b) => b.name.length - a.name.length)
-  let result = content
-  ordered.forEach((mention, index) => {
-    const name = mention.name.trim()
-    if (name.length < 3) {
+function remarkFileMentions(names: string[]) {
+  const cleaned = [...names].map((name) => name.trim()).filter((name) => name.length >= 3)
+  const ordered = cleaned.sort((a, b) => b.length - a.length)
+
+  return () => (tree: AnyNode) => {
+    if (ordered.length === 0) {
       return
     }
-    const pattern = new RegExp(escapeRegExp(name), 'g')
-    result = result.replace(pattern, `[${name}](synchro-file://${index}:${encodeURIComponent(name)})`)
-  })
-  return result
+    const pattern = new RegExp(`(${ordered.map(escapeRegExp).join('|')})`, 'g')
+
+    const walk = (node: AnyNode): void => {
+      const children = (node as ParentNode).children
+      if (!Array.isArray(children)) {
+        return
+      }
+      const next: Array<TextNode | LinkNode | AnyNode> = []
+      for (const child of children) {
+        if ((child as TextNode).type === 'text') {
+          const text = (child as TextNode).value
+          let lastIndex = 0
+          let match: RegExpExecArray | null
+          pattern.lastIndex = 0
+          let matched = false
+          while ((match = pattern.exec(text)) !== null) {
+            matched = true
+            if (match.index > lastIndex) {
+              next.push({ type: 'text', value: text.slice(lastIndex, match.index) })
+            }
+            next.push({
+              type: 'link',
+              url: `${SCHEME}${match[0]}`,
+              title: null,
+              children: [{ type: 'text', value: match[0] }],
+            })
+            lastIndex = match.index + match[0].length
+          }
+          if (!matched) {
+            next.push(child)
+          } else if (lastIndex < text.length) {
+            next.push({ type: 'text', value: text.slice(lastIndex) })
+          }
+        } else {
+          walk(child as AnyNode)
+          next.push(child)
+        }
+      }
+      ;(node as ParentNode).children = next as ParentNode['children']
+    }
+
+    walk(tree)
+  }
 }
 
 /**
@@ -75,12 +129,15 @@ export const Markdown = memo(function Markdown({
   content,
   fileMentions = [],
 }: MarkdownProps): JSX.Element {
-  const linkified = useMemo(() => linkifyFiles(content, fileMentions), [content, fileMentions])
+  const names = useMemo(() => fileMentions.map((m) => m.name), [fileMentions])
+  const remarkPlugins = useMemo(
+    () => [remarkGfm, remarkFileMentions(names)],
+    [names],
+  )
 
-  // react-markdown strips unknown URL schemes by default; allow only our internal
-  // scheme through, everything else still goes through the safe default.
+  // Only our internal scheme passes the default URL sanitizer unchanged.
   const urlTransform = useCallback(
-    (url: string) => (url.startsWith('synchro-file://') ? url : defaultUrlTransform(url)),
+    (url: string) => (url.startsWith(SCHEME) ? url : defaultUrlTransform(url)),
     [],
   )
 
@@ -88,9 +145,9 @@ export const Markdown = memo(function Markdown({
     () => ({
       a({ node, href, children, ...props }) {
         void node
-        if (href && href.startsWith('synchro-file://')) {
-          const index = Number(href.slice('synchro-file://'.length).split(':')[0])
-          const mention = fileMentions[index]
+        if (href && href.startsWith(SCHEME)) {
+          const name = decodeURIComponent(href.slice(SCHEME.length))
+          const mention = fileMentions.find((item) => item.name === name)
           if (mention) {
             return (
               <button
@@ -116,12 +173,12 @@ export const Markdown = memo(function Markdown({
   return (
     <div className="markdown">
       <ReactMarkdown
-        remarkPlugins={REMARK_PLUGINS}
+        remarkPlugins={remarkPlugins}
         rehypePlugins={REHYPE_PLUGINS}
         urlTransform={urlTransform}
         components={components}
       >
-        {linkified}
+        {content}
       </ReactMarkdown>
     </div>
   )

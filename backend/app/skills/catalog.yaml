@@ -139,6 +139,19 @@
     required: [archived]
     additionalProperties: false
 
+- key: list_skills
+  name: "Список скиллов"
+  description: "Показать каталог скиллов: ключи, названия, описания, уровень опасности и tier. Используй, чтобы узнать точный ключ скилла (например для настройки пресета/роли) и что вообще доступно."
+  danger: safe
+  input_schema:
+    type: object
+    properties:
+      tier:
+        type: string
+        enum: [base, pro]
+        description: "Фильтр по уровню (необязательно)"
+    additionalProperties: false
+
 - key: list_presets
   name: "Список пресетов"
   description: "Показать доступные ключи и названия пресетов, чтобы выбрать preset_key."
@@ -253,6 +266,26 @@
               minLength: 1
               maxLength: 200
               description: "Подпись узла"
+            x:
+              type: integer
+              minimum: 0
+              maximum: 5000
+              description: "Явная координата X (необязательно; иначе авто-раскладка)"
+            y:
+              type: integer
+              minimum: 0
+              maximum: 5000
+              description: "Явная координата Y (необязательно)"
+            w:
+              type: integer
+              minimum: 40
+              maximum: 2000
+              description: "Ширина блока (необязательно, по умолчанию 240)"
+            h:
+              type: integer
+              minimum: 30
+              maximum: 2000
+              description: "Высота блока (необязательно, по умолчанию 70)"
           additionalProperties: false
       edges:
         type: array
@@ -445,6 +478,26 @@
         maxLength: 300
         description: "Относительный путь файла внутри рабочей папки"
     required: [path]
+    additionalProperties: false
+
+- key: render_svg
+  name: "Нарисовать SVG (ручная вёрстка)"
+  description: "Сохранить готовый SVG, который ты сам нарисовал (точные координаты блоков, линий, подписей), как картинку-вложение в чате. Используй, когда нужна аккуратная схема с полным контролем геометрии: пастельные заливки, скруглённые углы, прямые или плавные стрелки, подписи. Запрещены <script>, <foreignObject>, внешние ссылки и <image>; только векторная разметка. viewBox обязателен."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      svg:
+        type: string
+        minLength: 1
+        maxLength: 200000
+        description: "Полный SVG-документ (начинается с <svg ... viewBox=\"...\">)"
+      title:
+        type: string
+        maxLength: 120
+        description: "Имя файла/заголовок (по умолчанию «схема»)"
+    required: [svg]
     additionalProperties: false
 
 - key: send_file

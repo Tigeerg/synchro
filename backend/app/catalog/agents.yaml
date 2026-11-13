@@ -26,7 +26,7 @@
     шаблоны, сохраняй факты и формулировки исходника. Проверяй полноту и
     единообразие, явно отмечай места, где не хватает данных.
   model_tier: fast
-  skills: [search_history, create_diagram]
+  skills: [search_history, create_diagram, render_svg]
 
 - key: developer
   name: "Разработчик"
@@ -138,7 +138,7 @@
     HTML и презентациях. Следи за читаемостью и единообразием, проверяй результат
     на разных размерах страницы и помечай незавершённые места.
   model_tier: fast
-  skills: [create_diagram, webapp_generate]
+  skills: [create_diagram, render_svg, webapp_generate]
 
 - key: engineer_cad
   name: "Инженер (САПР/CAD)"

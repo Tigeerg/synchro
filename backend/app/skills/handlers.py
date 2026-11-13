@@ -277,6 +277,26 @@ async def list_presets(context: SkillContext, arguments: dict[str, Any]) -> Skil
     return SkillResult(summary=f"пресетов: {len(items)}", payload={"items": items})
 
 
+async def list_skills(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """List the skill catalog (keys, names, descriptions) the assistant can use."""
+    from app.skills.registry import load_skills
+
+    data = _as_object(arguments)
+    tier = _string_arg(data, "tier")  # optional filter: "base" | "pro"
+    items = [
+        {
+            "key": skill.key,
+            "name": skill.name,
+            "description": skill.description,
+            "danger": skill.danger,
+            "tier": skill.tier,
+        }
+        for skill in load_skills()
+        if tier is None or skill.tier == tier
+    ]
+    return SkillResult(summary=f"скиллов: {len(items)}", payload={"items": items})
+
+
 async def list_models(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     from app.services.provider_resolution import resolve_conversation_profile
 
@@ -366,6 +386,34 @@ def _wrap_label(label: str, per_line: int = 24) -> list[str]:
     return lines or [""]
 
 
+def _rounded_path(points: list[tuple[int, int]], radius: int = 10) -> str:
+    """SVG path through orthogonal points with small rounded corners."""
+    if not points:
+        return ""
+    if len(points) == 1:
+        return f"M{points[0][0]},{points[0][1]}"
+    parts = [f"M{points[0][0]},{points[0][1]}"]
+    for index in range(1, len(points) - 1):
+        px, py = points[index - 1]
+        cx_, cy_ = points[index]
+        nx, ny = points[index + 1]
+        # Unit vectors toward each neighbour.
+        def unit(ax: int, ay: int, bx: int, by: int) -> tuple[float, float]:
+            dx, dy = bx - ax, by - ay
+            length = (dx * dx + dy * dy) ** 0.5 or 1.0
+            return dx / length, dy / length
+
+        in_x, in_y = unit(px, py, cx_, cy_)
+        out_x, out_y = unit(cx_, cy_, nx, ny)
+        a_x, a_y = cx_ - in_x * radius, cy_ - in_y * radius
+        b_x, b_y = cx_ + out_x * radius, cy_ + out_y * radius
+        parts.append(f"L{a_x:.0f},{a_y:.0f}")
+        parts.append(f"Q{cx_},{cy_} {b_x:.0f},{b_y:.0f}")
+    last_x, last_y = points[-1]
+    parts.append(f"L{last_x},{last_y}")
+    return " ".join(parts)
+
+
 def _render_diagram_svg(
     title: str,
     nodes: list[dict[str, object]],
@@ -399,6 +447,15 @@ def _render_diagram_svg(
     width = max(content_w + margin * 2, 360)
     height = title_area + margin + content_h + margin
 
+    # Reserve room on the right for back-edge lanes so loops never leave the canvas.
+    back_edges = 0
+    for edge in edges:
+        src, dst = str(edge["from"]), str(edge["to"])
+        if src in layout and dst in layout and layout[dst][0] <= layout[src][0] and src != dst:
+            back_edges += 1
+    if not horizontal and back_edges:
+        width += 24 + back_edges * 16
+
     order = {str(n["id"]): i for i, n in enumerate(nodes)}
     total = len(nodes)
     boxes: dict[str, dict[str, int]] = {}
@@ -430,6 +487,9 @@ def _render_diagram_svg(
 
     rightmost = max(boxes[n]["x"] + block_w for n in boxes)
 
+    # Lane bookkeeping so several back-loops on the same side never overlap.
+    right_lane = [0]
+
     marker_id = "cd-arrow"
     out: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
@@ -460,30 +520,38 @@ def _render_diagram_svg(
                     d = f"M{x1},{y1} L{x2 - 2},{cy(dst)}"
                     lx, ly = mid, y1
                 else:
-                    d = f"M{x1},{y1} C{mid},{y1} {mid},{cy(dst)} {x2 - 2},{cy(dst)}"
+                    d = _rounded_path(
+                        [(x1, y1), (mid, y1), (mid, cy(dst)), (x2 - 2, cy(dst))]
+                    )
                     lx, ly = mid, (y1 + cy(dst)) // 2
             else:
+                lane = right_lane[0]
+                right_lane[0] += 1
+                exit_y = max(bottom(n) for n in boxes) + 16 + lane * 16
                 x1, y1 = cx(src), bottom(src)
-                exit_y = max(bottom(n) for n in boxes) + 18
-                d = f"M{x1},{y1} C{x1},{exit_y} {cx(dst)},{exit_y} {cx(dst)},{bottom(dst) + 2}"
-                lx, ly = (x1 + cx(dst)) // 2, exit_y + 6
+                x2, y2 = cx(dst), bottom(dst)
+                d = _rounded_path(
+                    [(x1, y1), (x1, exit_y), (x2, exit_y), (x2, y2 + 2)]
+                )
+                lx, ly = (x1 + x2) // 2, exit_y + 12
         elif forward:
             x1, y1 = cx(src), bottom(src)
             x2, y2 = cx(dst), top(dst)
             if x1 == x2:
-                d = f"M{x1},{y1} L{x2},{y2 - 2}"
+                d = f"M{x1},{y1} L{x2},{y2 - 4}"
                 lx, ly = x1, (y1 + y2) // 2
             else:
                 mid = (y1 + y2) // 2
-                d = f"M{x1},{y1} C{x1},{mid} {x2},{mid} {x2},{y2 - 2}"
+                d = _rounded_path([(x1, y1), (x1, mid), (x2, mid), (x2, y2 - 4)])
                 lx, ly = (x1 + x2) // 2, mid
-        else:  # back edge or same layer: route around the right side
+        else:  # back edge / same layer: orthogonal lane on the right side
+            lane = right_lane[0]
+            right_lane[0] += 1
+            lane_x = rightmost + 20 + lane * 16
             x1, y1 = boxes[src]["x"] + block_w, cy(src)
-            x2 = boxes[dst]["x"] + block_w
-            exit_x = rightmost + 18
-            y_end = cy(dst)
-            d = f"M{x1},{y1} C{exit_x},{y1} {exit_x},{y_end} {x2 + 2},{y_end}"
-            lx, ly = exit_x, (y1 + y_end) // 2
+            x2, y2 = boxes[dst]["x"] + block_w, cy(dst)
+            d = _rounded_path([(x1, y1), (lane_x, y1), (lane_x, y2), (x2 + 4, y2)])
+            lx, ly = lane_x, (y1 + y2) // 2
         out.append(
             f'<path d="{d}" fill="none" stroke="{pal["arrow"]}" stroke-width="1.6" '
             f'marker-end="url(#{marker_id})"/>'
@@ -617,6 +685,58 @@ async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> Sk
             "nodes": [{"id": n["id"], "label": n["label"]} for n in nodes],
             "edges": [{"from": e["from"], "to": e["to"], "label": e.get("label")} for e in edges],
         },
+    )
+
+
+# --- model-authored SVG (render_svg) -----------------------------------------
+#
+# Gives the assistant full control over diagram geometry: it authors the SVG
+# itself (exact coordinates), we only sanitize it (no scripts, no external refs)
+# and store it as an image attachment. This is the "hand-laid" path the generator
+# cannot provide. See docs/design/step-3.2-agent-mode-design.md.
+
+_SVG_MAX_CHARS = 200_000
+_SVG_FORBIDDEN = (
+    "<script",
+    "<foreignobject",
+    "javascript:",
+    " on",
+    "href=\"http",
+    "href='http",
+    "xlink:href=\"http",
+    "xlink:href='http",
+    "<image",
+)
+
+
+def _sanitize_svg(svg: str) -> str:
+    """Reject SVG that could script or phone home; keep pure vector markup."""
+    low = svg.lower()
+    if "<svg" not in low:
+        raise SkillError("SVG должен содержать корневой элемент <svg>")
+    for token in _SVG_FORBIDDEN:
+        if token in low:
+            raise SkillError("SVG содержит недопустимый элемент или ссылку")
+    return svg
+
+
+async def render_svg(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Store a model-authored SVG (exact geometry) as an image attachment."""
+    data = _as_object(arguments)
+    svg = _string_arg(data, "svg", required=True)
+    if svg is None:  # pragma: no cover
+        raise SkillError("svg is required")
+    if len(svg) > _SVG_MAX_CHARS:
+        raise SkillError(f"SVG не длиннее {_SVG_MAX_CHARS} символов")
+    sanitized = _sanitize_svg(svg)
+    title = _string_arg(data, "title") or "схема"
+    name = _diagram_svg_filename(title)
+    attachment = await _store_generated_attachment(
+        context, sanitized.encode("utf-8"), name, _CD_MIME
+    )
+    return SkillResult(
+        summary=f"Схема «{title}» сохранена ({len(sanitized)} символов)",
+        payload={"attachment_id": str(attachment.id), "filename": name, "title": title},
     )
 
 
@@ -1117,23 +1237,31 @@ def _render_drawio_xml(
         node_id = str(node["id"])
         cell_id = f"n{order}"
         node_to_cell[node_id] = cell_id
-        layer_index, col = layout[node_id]
-        cols_in_layer = layer_cols[layer_index]
-        row_width = cols_in_layer * _DIO_BLOCK_W + (cols_in_layer - 1) * _DIO_GAP_X
-        x = (
-            _DIO_MARGIN
-            + (diagram_width - _DIO_MARGIN * 2 - row_width) // 2
-            + col * (_DIO_BLOCK_W + _DIO_GAP_X)
-        )
-        y = _DIO_MARGIN + layer_index * (_DIO_BLOCK_H + _DIO_GAP_Y)
+        has_xy = isinstance(node.get("x"), int) and isinstance(node.get("y"), int)
+        if has_xy:
+            # Explicit geometry from the model: exact, editable positions.
+            x = int(node["x"])
+            y = int(node["y"])
+        else:
+            layer_index, col = layout[node_id]
+            cols_in_layer = layer_cols[layer_index]
+            row_width = cols_in_layer * _DIO_BLOCK_W + (cols_in_layer - 1) * _DIO_GAP_X
+            x = (
+                _DIO_MARGIN
+                + (diagram_width - _DIO_MARGIN * 2 - row_width) // 2
+                + col * (_DIO_BLOCK_W + _DIO_GAP_X)
+            )
+            y = _DIO_MARGIN + layer_index * (_DIO_BLOCK_H + _DIO_GAP_Y)
         label = _escape_xml(str(node["label"]))
         role = _drawio_role(str(node["label"]), order, total)
         style = _DIO_ROLE_STYLE[role]
+        width = int(node["w"]) if isinstance(node.get("w"), int) else _DIO_BLOCK_W
+        height = int(node["h"]) if isinstance(node.get("h"), int) else _DIO_BLOCK_H
         cell_lines.append(
             f'<mxCell id="{cell_id}" value="{label}" style="{style}" '
             f'vertex="1" parent="1">'
-            f'<mxGeometry x="{x}" y="{y}" width="{_DIO_BLOCK_W}" '
-            f'height="{_DIO_BLOCK_H}" as="geometry"/>'
+            f'<mxGeometry x="{x}" y="{y}" width="{width}" '
+            f'height="{height}" as="geometry"/>'
             f"</mxCell>"
         )
 
@@ -1213,7 +1341,12 @@ async def create_drawio(context: SkillContext, arguments: dict[str, Any]) -> Ski
             raise SkillError(
                 f"node '{node_id}' label must be at most {_DIO_MAX_LABEL_CHARS} characters"
             )
-        nodes.append({"id": node_id, "label": label})
+        entry: dict[str, object] = {"id": node_id, "label": label}
+        for key in ("x", "y", "w", "h"):
+            value = raw.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 5000:
+                entry[key] = value
+        nodes.append(entry)
 
     raw_edges = data.get("edges") or []
     if not isinstance(raw_edges, list):
@@ -2143,8 +2276,10 @@ HANDLERS: dict[str, SkillHandler] = {
     "set_chat_pinned": set_chat_pinned,
     "set_chat_archived": set_chat_archived,
     "list_presets": list_presets,
+    "list_skills": list_skills,
     "list_models": list_models,
     "create_diagram": create_diagram,
+    "render_svg": render_svg,
     "doc_generate": doc_generate,
     "generate_image": generate_image,
     "create_drawio": create_drawio,

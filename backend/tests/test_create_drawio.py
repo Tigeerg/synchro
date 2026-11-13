@@ -104,6 +104,23 @@ def test_render_drawio_xml_escapes_labels() -> None:
     assert 'Тест &lt;one&gt; &amp; "quoted"' in xml_data or "Тест &lt;one&gt;" in xml_data
 
 
+def test_render_drawio_xml_uses_explicit_coordinates() -> None:
+    xml_data = _render_drawio_xml(
+        "Схема",
+        [
+            {"id": "a", "label": "A", "x": 120, "y": 200},
+            {"id": "b", "label": "B", "x": 420, "y": 200},
+        ],
+        [{"from": "a", "to": "b"}],
+    )
+    root = ET.fromstring(xml_data)
+    cells = {c.get("value"): c for c in root.iter("mxCell") if c.get("value") in ("A", "B")}
+    geo_a = cells["A"].find("mxGeometry")
+    geo_b = cells["B"].find("mxGeometry")
+    assert geo_a.get("x") == "120" and geo_a.get("y") == "200"
+    assert geo_b.get("x") == "420" and geo_b.get("y") == "200"
+
+
 def test_render_drawio_xml_layout_has_geometry() -> None:
     xml_data = _render_drawio_xml("Схема", _BASIC_NODES, [])
     root = ET.fromstring(xml_data)

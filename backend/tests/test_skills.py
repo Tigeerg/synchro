@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 29
-    assert len({skill.key for skill in skills}) == 29
+    assert len(skills) == 31
+    assert len({skill.key for skill in skills}) == 31
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -75,6 +75,7 @@ def test_catalog_loads_valid_skills() -> None:
         "set_chat_pinned",
         "set_chat_archived",
         "list_presets",
+        "list_skills",
         "list_models",
         "create_diagram",
         "doc_generate",
@@ -92,6 +93,7 @@ def test_catalog_loads_valid_skills() -> None:
         "apply_preset_to_chat",
         "run_python",
         "create_diagram",
+        "render_svg",
         "write_file",
         "read_file",
     }
@@ -136,7 +138,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "29"
+    assert result.stdout.strip() == "31"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -153,6 +155,7 @@ def test_agent_skill_references_resolve() -> None:
         assert [skill.key for skill in skills_for_agent(agent_key)] == [
             "search_history",
             "create_diagram",
+            "render_svg",
         ]
     for agent_key in ("reviewer", "researcher"):
         assert [skill.key for skill in skills_for_agent(agent_key)] == ["search_history"]
@@ -196,6 +199,7 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "set_chat_pinned",
         "set_chat_archived",
         "list_presets",
+        "list_skills",
         "list_models",
         "create_diagram",
         "doc_generate",
@@ -213,6 +217,7 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "apply_preset_to_chat",
         "run_python",
         "create_diagram",
+        "render_svg",
         "write_file",
         "read_file",
     }
