@@ -1,0 +1,166 @@
+"""Isolated execution sandbox for the assistant's ``run_python`` skill.
+
+Runs user-supplied Python in a *separate* process (``python -I -m
+app.services.code_sandbox``) so a bad script cannot corrupt the API process.
+The interpreter is isolated (``-I``: no site, no user-site, no PYTHONPATH), the
+environment is scrubbed of secrets, the working directory is a fresh temp dir, and
+POSIX resource limits cap CPU, memory, file size and process count.
+
+This is the A1 step of the agent mode (see docs/design/step-3.2-agent-mode-design.md).
+It reduces risk substantially but does NOT provide full network/filesystem
+isolation; that needs a dedicated locked-down runner container (step A3).
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+_MAX_DEFAULT_TIMEOUT = 5
+_MAX_TIMEOUT = 30
+_MAX_OUTPUT_BYTES = 16 * 1024
+_MAX_SOURCE_BYTES = 20_000
+# Memory cap for the child (address space). Enough for simple scripts, small
+# enough that a runaway allocation dies quickly instead of swapping the VDS.
+_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024
+_FSIZE_LIMIT_BYTES = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class SandboxLimits:
+    timeout_seconds: int = _MAX_DEFAULT_TIMEOUT
+
+
+def _child_env() -> dict[str, str]:
+    """Minimal environment: only PATH and LANG, never SYNCHRO_/tokens/DB creds."""
+    env = {}
+    for key in ("PATH", "LANG", "LC_ALL", "SYSTEMROOT", "TEMP", "TMP"):
+        value = os.environ.get(key)
+        if value is not None:
+            env[key] = value
+    # Force UTF-8 I/O in the child so Cyrillic output is not mangled by the OS
+    # code page (cp1251 on Windows). These are not secrets.
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    return env
+
+
+def _preexec_limits() -> None:  # pragma: no cover - runs in the child on POSIX
+    """Apply POSIX rlimits in the child process (best-effort; no-op on Windows)."""
+    try:
+        import resource
+    except ImportError:  # Windows has no resource module
+        return
+    for name, limit in (
+        ("RLIMIT_CPU", max(1, _MAX_TIMEOUT)),
+        ("RLIMIT_AS", _MEMORY_LIMIT_BYTES),
+        ("RLIMIT_FSIZE", _FSIZE_LIMIT_BYTES),
+        ("RLIMIT_NPROC", 0),
+    ):
+        res = getattr(resource, name, None)
+        if res is None:
+            continue
+        try:
+            resource.setrlimit(res, (limit, limit))
+        except (ValueError, OSError):
+            pass
+
+
+def _truncate(data: bytes) -> tuple[str, bool]:
+    truncated = len(data) > _MAX_OUTPUT_BYTES
+    chunk = data[:_MAX_OUTPUT_BYTES]
+    return chunk.decode("utf-8", errors="replace"), truncated
+
+
+def run_python(code: str, limits: SandboxLimits | None = None) -> dict:
+    """Execute ``code`` in an isolated subprocess and return a result dict.
+
+    Result: ``{status, exit_code, stdout, stderr, duration_ms, timed_out,
+    truncated}`` where ``status`` is ``ok`` (exit 0) or ``failed``/``timeout``.
+    """
+    if len(code.encode("utf-8")) > _MAX_SOURCE_BYTES:
+        return {
+            "status": "failed",
+            "exit_code": None,
+            "stdout": "",
+            "stderr": "скрипт превышает лимит размера",
+            "duration_ms": 0,
+            "timed_out": False,
+            "truncated": False,
+        }
+
+    timeout = (limits or SandboxLimits()).timeout_seconds
+    timeout = max(1, min(timeout, _MAX_TIMEOUT))
+
+    with tempfile.TemporaryDirectory(prefix="synchro-sandbox-") as workdir:
+        script_path = Path(workdir) / "script.py"
+        script_path.write_text(code, encoding="utf-8")
+        env = _child_env()
+        env["TMPDIR"] = workdir
+        env["TMP"] = workdir
+        env["TEMP"] = workdir
+
+        started = time.monotonic()
+        runner = Path(__file__).resolve()
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-I", "-X", "utf8", str(runner), str(script_path)],
+                cwd=workdir,
+                env=env,
+                capture_output=True,
+                timeout=timeout,
+                check=False,
+                preexec_fn=_preexec_limits if os.name == "posix" else None,
+            )
+        except subprocess.TimeoutExpired as exc:
+            duration = int((time.monotonic() - started) * 1000)
+            stdout, _ = _truncate(exc.stdout or b"")
+            stderr, _ = _truncate(exc.stderr or b"")
+            return {
+                "status": "timeout",
+                "exit_code": None,
+                "stdout": stdout,
+                "stderr": stderr or f"превышен таймаут {timeout} с",
+                "duration_ms": duration,
+                "timed_out": True,
+                "truncated": False,
+            }
+
+        duration = int((time.monotonic() - started) * 1000)
+        stdout, out_trunc = _truncate(completed.stdout)
+        stderr, err_trunc = _truncate(completed.stderr)
+        return {
+            "status": "ok" if completed.returncode == 0 else "failed",
+            "exit_code": completed.returncode,
+            "stdout": stdout,
+            "stderr": stderr,
+            "duration_ms": duration,
+            "timed_out": False,
+            "truncated": out_trunc or err_trunc,
+        }
+
+
+def main() -> None:
+    """Child entry: argv[1] is the script path; run it inside this isolated process."""
+    script_path = Path(sys.argv[1])
+    code = script_path.read_text(encoding="utf-8")
+    namespace: dict[str, object] = {"__name__": "__main__", "__file__": str(script_path)}
+    try:
+        exec(compile(code, str(script_path), "exec"), namespace)  # noqa: S102 - isolated child
+    except SystemExit as exc:  # allow sys.exit(code)
+        raise SystemExit(exc.code) from None
+    except BaseException:  # report any failure with a traceback, exit non-zero
+        import traceback
+
+        traceback.print_exc()
+        raise SystemExit(1) from None
+    print()
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised via subprocess
+    main()

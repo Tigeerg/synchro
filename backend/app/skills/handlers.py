@@ -1177,6 +1177,40 @@ async def create_drawio(context: SkillContext, arguments: dict[str, Any]) -> Ski
     )
 
 
+# --- python sandbox (run_python, Step 3.2 A1) --------------------------------
+#
+# The assistant runs a short Python script in an isolated subprocess (see
+# app.services.code_sandbox) and receives stdout/stderr/exit-code back in the
+# chat, so it can compute/validate and iterate. Confirm-only; the child has a
+# scrubbed environment, a temp working dir, rlimits and a timeout.
+
+_RP_MAX_SOURCE_CHARS = 20_000
+
+
+async def run_python(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Run a short Python script in the isolated sandbox and return its output."""
+    from app.services.code_sandbox import SandboxLimits
+    from app.services.code_sandbox import run_python as run_in_sandbox
+
+    del context  # pure function of the arguments; no session/user needed
+    data = _as_object(arguments)
+    code = _string_arg(data, "code", required=True)
+    if code is None:  # pragma: no cover - _string_arg raises for empty
+        raise SkillError("code is required")
+    if len(code) > _RP_MAX_SOURCE_CHARS:
+        raise SkillError(f"code не длиннее {_RP_MAX_SOURCE_CHARS} символов")
+    timeout_seconds = _int_arg(data, "timeout_seconds", default=5, minimum=1, maximum=30)
+
+    result = run_in_sandbox(code, SandboxLimits(timeout_seconds=timeout_seconds))
+    status = result["status"]
+    summary = (
+        f"Python ({status}): выход {result['exit_code']}, {result['duration_ms']} мс"
+        if status != "timeout"
+        else f"Python: таймаут {timeout_seconds} с"
+    )
+    return SkillResult(summary=summary, payload=result)
+
+
 # --- image generation (generate_image, Idea 1.3) ------------------------------
 #
 # The assistant asks the chat's provider profile for an image via the OpenAI-
@@ -1980,6 +2014,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "generate_image": generate_image,
     "create_drawio": create_drawio,
     "webapp_generate": webapp_generate,
+    "run_python": run_python,
     "send_file": send_file,
     "list_user_presets": list_user_presets,
     "get_user_preset": get_user_preset,

@@ -383,6 +383,31 @@
     required: [title, sections]
     additionalProperties: false
 
+- key: run_python
+  name: "Выполнить Python (песочница)"
+  description: "Выполнить короткий Python-скрипт в изолированной серверной песочнице и вернуть stdout/stderr и код возврата в чат: для расчётов, проверок и валидации. Окружение очищено от секретов, рабочая папка временная, есть таймаут и лимиты. Требует подтверждения. Сеть и файлы сервера не изолированы полностью — для недоверенного кода не использовать."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      code:
+        type: string
+        minLength: 1
+        maxLength: 20000
+        description: "Короткий Python-скрипт (вывод в stdout/stderr)"
+      timeout_seconds:
+        type: integer
+        minimum: 1
+        maximum: 30
+        default: 5
+        description: "Таймаут выполнения в секундах"
+      confirm:
+        type: boolean
+        description: "Подтверждение пользователя на выполнение (обязательно)"
+    required: [code, confirm]
+    additionalProperties: false
+
 - key: send_file
   name: "Отправить файл в чат"
   description: "Прикрепить существующий файл (например ранее сгенерированную картинку) из файлов проекта/чата к текущему чату, чтобы он появился вложением в ответе. Укажите имя файла."
