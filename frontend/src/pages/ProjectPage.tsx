@@ -147,7 +147,7 @@ export function ProjectPage(): JSX.Element {
             onAddExisting={() => setAddChatsOpen(true)}
           />
 
-          <ProjectFilesSection projectId={project.id} />
+          <ProjectFilesSection projectId={project.id} projectName={project.name} />
 
           <section className="mt-8 flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
             <p className="max-w-xl text-xs leading-5 text-content-muted">{t('project.deleteHint')}</p>

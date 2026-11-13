@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { triggerBlobDownload } from '../../api/endpoints'
-import { isAbortError, toUserMessage } from '../../api/errors'
-import type { AttachmentRead, ExtractedText, WorkspaceFile } from '../../api/types'
+import type { AttachmentRead, WorkspaceFile } from '../../api/types'
 import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
 import { cn } from '../../lib/cn'
 import { filterAttachments, filterWorkspaceFiles } from '../../lib/chatFilesPanel'
@@ -17,7 +16,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { AlertIcon, ArrowDownIcon, CloseIcon, FolderIcon, SearchIcon } from '../ui/Icons'
 import { FileTypeIcon } from '../ui/FileTypeIcon'
 import { Spinner } from '../ui/Spinner'
-import { ExtractTextViewer } from '../projects/ExtractTextViewer'
+import { WorkspaceFilePreviewer } from '../projects/WorkspaceFilePreviewer'
 import { WorkspaceFileTree } from '../projects/WorkspaceFileTree'
 
 interface ChatFilesPanelProps {
@@ -359,10 +358,6 @@ function WorkspaceFilesBody({
   const { t } = useTranslation()
   const state = useWorkspaceFiles(projectId)
   const [viewTarget, setViewTarget] = useState<WorkspaceFile | null>(null)
-  const [viewResult, setViewResult] = useState<ExtractedText | null>(null)
-  const [viewLoading, setViewLoading] = useState(false)
-  const [viewError, setViewError] = useState<string | null>(null)
-  const viewRequestRef = useRef(0)
 
   const tree = useMemo(
     () => groupWorkspaceFiles(filterWorkspaceFiles(state.files, filter)),
@@ -380,36 +375,11 @@ function WorkspaceFilesBody({
   }
 
   function handleView(file: WorkspaceFile): void {
-    const requestId = ++viewRequestRef.current
     setViewTarget(file)
-    setViewLoading(true)
-    setViewError(null)
-    setViewResult(null)
-    void state
-      .fetchText(file)
-      .then((result) => {
-        if (viewRequestRef.current === requestId) {
-          setViewResult(result)
-          setViewLoading(false)
-        }
-      })
-      .catch((caught) => {
-        if (isAbortError(caught)) {
-          return
-        }
-        if (viewRequestRef.current === requestId) {
-          setViewError(toUserMessage(caught))
-          setViewLoading(false)
-        }
-      })
   }
 
   function handleViewClose(): void {
-    viewRequestRef.current += 1
     setViewTarget(null)
-    setViewResult(null)
-    setViewLoading(false)
-    setViewError(null)
   }
 
   if (state.loading && state.files.length === 0) {
@@ -464,13 +434,11 @@ function WorkspaceFilesBody({
         onRetry={(file) => void state.extract(file)}
         onRefresh={() => void state.reload()}
       />
-      <ExtractTextViewer
-        open={viewTarget !== null}
+      <WorkspaceFilePreviewer
+        projectId={projectId}
         file={viewTarget}
-        loading={viewLoading}
-        result={viewResult}
-        error={viewError}
         onClose={handleViewClose}
+        onDownload={(file) => void handleDownload(file)}
       />
     </>
   )

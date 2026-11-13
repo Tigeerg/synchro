@@ -73,8 +73,13 @@ export function AttachmentViewer({
     setPreview(null)
 
     const load = async (): Promise<DocumentPreview> => {
-      // Legacy .doc: server renders it to HTML with wvHtml (tables retained).
+      // Legacy .doc: exact layout via server .doc -> .docx (LibreOffice), rendered
+      // with docx-preview; falls back to the older wvHtml HTML render.
       if (ext === 'doc') {
+        const docx = await attachmentsApi.previewDocx(conversationId, current.id)
+        if (docx) {
+          return { kind: 'docx', data: docx }
+        }
         const html = await attachmentsApi.previewHtml(conversationId, current.id)
         if (html) {
           return { kind: 'html', html: DOMPurify.sanitize(html) }
@@ -112,7 +117,7 @@ export function AttachmentViewer({
   return (
     <AttachmentViewerDialog
       open
-      attachment={attachment}
+      file={{ name: attachment.name, mime: attachment.mime, size_bytes: attachment.size_bytes }}
       text={text}
       loading={loadingText}
       preview={preview}

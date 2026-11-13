@@ -17,11 +17,15 @@ interface WorkspaceFileTreeProps {
   onView: (file: WorkspaceFile) => void
   onRetry: (file: WorkspaceFile) => void
   onRefresh: (file: WorkspaceFile) => void
+  /** Root folder label (e.g. the project name) shown as the top tree node. */
+  rootLabel?: string
 }
 
 /**
  * Collapsible folder tree (file-manager style): root files first, then each
  * folder as an expandable node with indented children. Folders start expanded.
+ * An optional `rootLabel` renders a highlighted root folder (the project) as
+ * the top node.
  */
 export function WorkspaceFileTree({
   root,
@@ -32,6 +36,7 @@ export function WorkspaceFileTree({
   onView,
   onRetry,
   onRefresh,
+  rootLabel,
 }: WorkspaceFileTreeProps): JSX.Element {
   const { t } = useTranslation()
   const anyBusy = busy !== null && busy.kind !== 'upload'
@@ -46,6 +51,17 @@ export function WorkspaceFileTree({
 
   return (
     <div className="space-y-0.5">
+      {rootLabel ? (
+        <div className="flex items-center gap-1.5 rounded-lg bg-elevated/5 px-2 py-1.5">
+          <FolderIcon className="h-4 w-4 shrink-0 text-accent-soft" />
+          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-content">
+            {rootLabel}
+          </span>
+          <span className="shrink-0 text-[11px] text-content-muted">
+            {formatNumber(root.length + folders.reduce((sum, f) => sum + f.files.length, 0))}
+          </span>
+        </div>
+      ) : null}
       {root.length > 0 ? (
         <ul className="space-y-0.5">
           {root.map((file) => (

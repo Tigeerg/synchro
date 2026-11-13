@@ -1,7 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ExtractedText, WorkspaceFile } from '../../api/types'
-import { isAbortError, toUserMessage } from '../../api/errors'
+import type { WorkspaceFile } from '../../api/types'
 import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
 import { formatNumber } from '../../lib/format'
 import { formatFileSize, groupWorkspaceFiles } from '../../lib/workspaceFiles'
@@ -10,7 +9,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { EmptyState } from '../ui/EmptyState'
 import { AlertIcon } from '../ui/Icons'
 import { Spinner } from '../ui/Spinner'
-import { ExtractTextViewer } from './ExtractTextViewer'
+import { WorkspaceFilePreviewer } from './WorkspaceFilePreviewer'
 import { WorkspaceFileTree } from './WorkspaceFileTree'
 import { WorkspaceFileUploadForm } from './WorkspaceFileUploadForm'
 
@@ -25,16 +24,18 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function ProjectFilesSection({ projectId }: { projectId: string }): JSX.Element {
+export function ProjectFilesSection({
+  projectId,
+  projectName,
+}: {
+  projectId: string
+  projectName: string
+}): JSX.Element {
   const { t } = useTranslation()
   const state = useWorkspaceFiles(projectId)
   const { files, total, usedBytes, limits, loading, error, busy, actionError } = state
   const [deleteTarget, setDeleteTarget] = useState<WorkspaceFile | null>(null)
   const [viewTarget, setViewTarget] = useState<WorkspaceFile | null>(null)
-  const [viewResult, setViewResult] = useState<ExtractedText | null>(null)
-  const [viewLoading, setViewLoading] = useState(false)
-  const [viewError, setViewError] = useState<string | null>(null)
-  const viewRequestRef = useRef(0)
   const tree = useMemo(() => groupWorkspaceFiles(files), [files])
 
   async function handleDownload(file: WorkspaceFile): Promise<void> {
@@ -55,36 +56,11 @@ export function ProjectFilesSection({ projectId }: { projectId: string }): JSX.E
   }
 
   function handleView(file: WorkspaceFile): void {
-    const requestId = ++viewRequestRef.current
     setViewTarget(file)
-    setViewLoading(true)
-    setViewError(null)
-    setViewResult(null)
-    void state
-      .fetchText(file)
-      .then((result) => {
-        if (viewRequestRef.current === requestId) {
-          setViewResult(result)
-          setViewLoading(false)
-        }
-      })
-      .catch((caught) => {
-        if (isAbortError(caught)) {
-          return
-        }
-        if (viewRequestRef.current === requestId) {
-          setViewError(toUserMessage(caught))
-          setViewLoading(false)
-        }
-      })
   }
 
   function handleViewClose(): void {
-    viewRequestRef.current += 1
     setViewTarget(null)
-    setViewResult(null)
-    setViewLoading(false)
-    setViewError(null)
   }
 
   return (
@@ -151,6 +127,7 @@ export function ProjectFilesSection({ projectId }: { projectId: string }): JSX.E
           <WorkspaceFileTree
             root={tree.root}
             folders={tree.folders}
+            rootLabel={projectName}
             busy={busy}
             onDownload={(file) => void handleDownload(file)}
             onDelete={(file) => setDeleteTarget(file)}
@@ -171,13 +148,11 @@ export function ProjectFilesSection({ projectId }: { projectId: string }): JSX.E
         onClose={() => setDeleteTarget(null)}
       />
 
-      <ExtractTextViewer
-        open={viewTarget !== null}
+      <WorkspaceFilePreviewer
+        projectId={projectId}
         file={viewTarget}
-        loading={viewLoading}
-        result={viewResult}
-        error={viewError}
         onClose={handleViewClose}
+        onDownload={(file) => void handleDownload(file)}
       />
     </section>
   )

@@ -583,6 +583,22 @@ export const attachmentsApi = {
     return data.html ?? null
   },
 
+  /** Faithful .docx for a legacy .doc attachment (null when unavailable). */
+  async previewDocx(
+    conversationId: string,
+    attachmentId: string,
+    signal?: AbortSignal,
+  ): Promise<ArrayBuffer | null> {
+    const response = await authFetch(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/preview-docx`,
+      signalInit(signal),
+    )
+    if (!response.ok) {
+      return null
+    }
+    return await response.arrayBuffer()
+  },
+
   attach(conversationId: string, fileId: string): Promise<AttachmentRead> {
     return request<AttachmentRead>(
       `/conversations/${encodeURIComponent(conversationId)}/attachments`,
@@ -792,6 +808,22 @@ export const workspaceApi = {
       `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/text`,
       signalInit(signal),
     )
+  },
+
+  /** Faithful .docx for a legacy .doc project file (null when unavailable). */
+  async previewDocx(
+    projectId: string,
+    fileId: string,
+    signal?: AbortSignal,
+  ): Promise<ArrayBuffer | null> {
+    const response = await authFetch(
+      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/preview-docx`,
+      signalInit(signal),
+    )
+    if (!response.ok) {
+      return null
+    }
+    return await response.arrayBuffer()
   },
 }
 

@@ -2,16 +2,23 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createPortal } from 'react-dom'
 import { renderAsync } from 'docx-preview'
-import type { AttachmentRead, ExtractedText } from '../../api/types'
+import type { ExtractedText } from '../../api/types'
 import type { DocumentPreview } from '../../lib/documentPreview'
 import { formatFileSize } from '../../lib/workspaceFiles'
 import { cn } from '../../lib/cn'
 import { ArrowDownIcon, CloseIcon, EyeIcon } from '../ui/Icons'
 import { FileTypeIcon } from '../ui/FileTypeIcon'
 
+/** Minimal file identity the preview dialog needs (attachment or workspace file). */
+export interface ViewerFileInfo {
+  name: string
+  mime?: string
+  size_bytes: number
+}
+
 interface AttachmentViewerDialogProps {
   open: boolean
-  attachment: AttachmentRead
+  file: ViewerFileInfo
   text: ExtractedText | null
   loading: boolean
   preview: DocumentPreview | null
@@ -56,7 +63,7 @@ function DocxPreview({ data }: { data: ArrayBuffer }): JSX.Element {
     }
   }, [data])
   return (
-    <div className="mx-auto max-h-[80vh] w-full max-w-4xl overflow-auto rounded-lg bg-white shadow-2xl">
+    <div className="mx-auto max-h-[86vh] w-full max-w-[1100px] overflow-auto rounded-lg bg-white shadow-2xl">
       <div ref={container} className="docx-preview" />
     </div>
   )
@@ -70,7 +77,7 @@ function DocxPreview({ data }: { data: ArrayBuffer }): JSX.Element {
  */
 export function AttachmentViewerDialog({
   open,
-  attachment,
+  file,
   text,
   loading,
   preview,
@@ -118,14 +125,14 @@ export function AttachmentViewerDialog({
       }}
       role="dialog"
       aria-modal="true"
-      aria-label={attachment.name}
+      aria-label={file.name}
     >
       {/* Compact pill: file identity + actions. */}
       <div className="flex w-full max-w-3xl shrink-0 items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1.5 text-white shadow-lg backdrop-blur">
-        <FileTypeIcon name={attachment.name} mime={attachment.mime} className="text-white/80" />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{attachment.name}</span>
+        <FileTypeIcon name={file.name} mime={file.mime} className="text-white/80" />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{file.name}</span>
         <span className="hidden shrink-0 text-[11px] text-white/60 sm:inline">
-          {formatFileSize(attachment.size_bytes)}
+          {formatFileSize(file.size_bytes)}
         </span>
         {showTextToggle ? (
           <button
@@ -177,7 +184,7 @@ export function AttachmentViewerDialog({
           ) : preview && preview.kind === 'image' ? (
             <img
               src={preview.url}
-              alt={attachment.name}
+              alt={file.name}
               className="max-h-full max-w-full rounded-lg shadow-2xl"
             />
           ) : (
@@ -210,7 +217,7 @@ export function AttachmentViewerDialog({
             <DocxPreview data={preview.data} />
           ) : preview.kind === 'pdf' ? (
             <iframe
-              title={attachment.name}
+              title={file.name}
               src={preview.url}
               className="h-full max-h-[80vh] w-full max-w-3xl rounded-lg bg-white shadow-2xl"
             />
