@@ -254,6 +254,12 @@ class Settings(BaseSettings):
     extract_mem_limit: int = 2 * 1024 * 1024 * 1024  # 2 GiB address space
     extract_fsize_limit: int = 2 * 1024 * 1024 * 1024  # 2 GiB max written file
 
+    # Agent code sandbox (Step 3.2). When sandbox_url is set (compose sets it to
+    # the isolated runner container), run_python executes code there over HTTP;
+    # otherwise it falls back to the in-process isolated subprocess (dev/tests).
+    sandbox_url: str = ""
+    sandbox_timeout: float = 35.0
+
     # Server diagnostics (Step 2.11). The diagnostics_dir points at the read-only
     # directory filled by scripts/diagnostics_snapshot.py; in Docker it is mounted
     # as /data/diagnostics. A snapshot older than diagnostics_stale_seconds is

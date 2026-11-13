@@ -1192,7 +1192,6 @@ async def run_python(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     from app.services.code_sandbox import SandboxLimits
     from app.services.code_sandbox import run_python as run_in_sandbox
 
-    del context  # pure function of the arguments; no session/user needed
     data = _as_object(arguments)
     code = _string_arg(data, "code", required=True)
     if code is None:  # pragma: no cover - _string_arg raises for empty
@@ -1201,7 +1200,10 @@ async def run_python(context: SkillContext, arguments: dict[str, Any]) -> SkillR
         raise SkillError(f"code не длиннее {_RP_MAX_SOURCE_CHARS} символов")
     timeout_seconds = _int_arg(data, "timeout_seconds", default=5, minimum=1, maximum=30)
 
-    result = run_in_sandbox(code, SandboxLimits(timeout_seconds=timeout_seconds))
+    runner_url = context.settings.sandbox_url if context.settings is not None else ""
+    result = run_in_sandbox(
+        code, SandboxLimits(timeout_seconds=timeout_seconds), runner_url=runner_url
+    )
     status = result["status"]
     summary = (
         f"Python ({status}): выход {result['exit_code']}, {result['duration_ms']} мс"

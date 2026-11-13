@@ -30,9 +30,9 @@ Push-Location $Root
 try {
     # Keep the in-app "Versions" page in sync with the canonical CHANGELOG.
     Copy-Item (Join-Path $Root 'CHANGELOG.md') (Join-Path $Root 'frontend\public\changelog.md') -Force
-    docker compose build backend web
+    docker compose build backend web sandbox
     if ($LASTEXITCODE -ne 0) { throw "docker compose build failed" }
-    docker save synchro-backend:latest synchro-web:latest -o $Archive
+    docker save synchro-backend:latest synchro-web:latest synchro-sandbox:latest -o $Archive
     if ($LASTEXITCODE -ne 0) { throw "docker save failed" }
 } finally {
     Pop-Location

@@ -77,12 +77,50 @@ def _truncate(data: bytes) -> tuple[str, bool]:
     return chunk.decode("utf-8", errors="replace"), truncated
 
 
-def run_python(code: str, limits: SandboxLimits | None = None) -> dict:
-    """Execute ``code`` in an isolated subprocess and return a result dict.
+def run_python(code: str, limits: SandboxLimits | None = None, runner_url: str = "") -> dict:
+    """Execute ``code`` via the isolated runner container when configured.
 
-    Result: ``{status, exit_code, stdout, stderr, duration_ms, timed_out,
-    truncated}`` where ``status`` is ``ok`` (exit 0) or ``failed``/``timeout``.
+    When ``runner_url`` is set (production compose points it at the sandbox
+    service), the code runs in that locked-down container over HTTP. Otherwise it
+    runs in a local isolated subprocess (dev/tests). Both return the same dict:
+    ``{status, exit_code, stdout, stderr, duration_ms, timed_out, truncated}``.
     """
+    timeout = (limits or SandboxLimits()).timeout_seconds
+    timeout = max(1, min(timeout, _MAX_TIMEOUT))
+    if runner_url.strip():
+        return _run_remote(code, timeout, runner_url.strip())
+    return _run_local(code, timeout)
+
+
+def _run_remote(code: str, timeout: int, runner_url: str) -> dict:
+    """POST the script to the isolated runner container and return its result."""
+    import httpx
+
+    url = runner_url.rstrip("/") + "/run"
+    try:
+        response = httpx.post(
+            url,
+            json={"code": code, "timeout_seconds": timeout},
+            timeout=timeout + 5,
+        )
+        response.raise_for_status()
+        data = response.json()
+        if not isinstance(data, dict):
+            raise ValueError("runner returned a non-object")
+        return data
+    except (httpx.HTTPError, ValueError) as exc:
+        return {
+            "status": "failed",
+            "exit_code": None,
+            "stdout": "",
+            "stderr": f"песочница недоступна: {exc}",
+            "duration_ms": 0,
+            "timed_out": False,
+            "truncated": False,
+        }
+
+
+def _run_local(code: str, timeout: int) -> dict:
     if len(code.encode("utf-8")) > _MAX_SOURCE_BYTES:
         return {
             "status": "failed",
@@ -93,9 +131,6 @@ def run_python(code: str, limits: SandboxLimits | None = None) -> dict:
             "timed_out": False,
             "truncated": False,
         }
-
-    timeout = (limits or SandboxLimits()).timeout_seconds
-    timeout = max(1, min(timeout, _MAX_TIMEOUT))
 
     with tempfile.TemporaryDirectory(prefix="synchro-sandbox-") as workdir:
         script_path = Path(workdir) / "script.py"

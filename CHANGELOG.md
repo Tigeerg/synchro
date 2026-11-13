@@ -3,6 +3,24 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.101.0] - 2026-11-13
+
+### Добавлено
+
+- **Агентный режим, шаг A3: изолированный раннер-контейнер для песочницы.** Новый
+  сервис `sandbox` (образ `synchro-sandbox`, `sandbox/Dockerfile`, stdlib
+  `sandbox/server.py`) исполняет код из скила `run_python` в отдельном
+  контейнере с жёсткой изоляцией: собственная внутренняя сеть `sandbox_internal`
+  (`internal: true` — без выхода в интернет), read-only rootfs, non-root,
+  `cap_drop: ALL`, `no-new-privileges`, `mem_limit 256m`, `cpus 1.0`,
+  `pids_limit 64`, `tmpfs /tmp`. Backend обращается к раннеру по HTTP
+  (`SYNCHRO_SANDBOX_URL`); при отсутствии URL — фолбэк на локальный подпроцесс
+  (dev/тесты). Теперь сбой/утечка исполняемого кода убивает только раннер, а не
+  backend/БД; лимит памяти стал железным на уровне Docker. `build_images.ps1`
+  собирает и выкладывает образ sandbox вместе с backend/web. Тесты — httpx-мок
+  удалённого раннера; полный набор зелёный, `ruff` чист.
+  Контракт и этапы — `docs/design/step-3.2-agent-mode-design.md`.
+
 ## [0.100.0] - 2026-11-13
 
 ### Добавлено

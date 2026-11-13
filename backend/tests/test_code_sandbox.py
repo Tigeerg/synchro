@@ -53,3 +53,44 @@ def test_run_python_truncates_huge_output() -> None:
     assert result["status"] == "ok"
     assert result["truncated"] is True
     assert len(result["stdout"]) <= 16 * 1024
+
+
+def test_run_python_uses_remote_runner_when_url_set() -> None:
+    # When a runner URL is configured, code is sent there instead of run locally.
+    from unittest.mock import patch
+
+    payload = {
+        "status": "ok",
+        "exit_code": 0,
+        "stdout": "from-runner\n",
+        "stderr": "",
+        "duration_ms": 3,
+        "timed_out": False,
+        "truncated": False,
+    }
+
+    class _Resp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return payload
+
+    with patch("httpx.post", return_value=_Resp()) as post:
+        result = run_python("print('x')", runner_url="http://sandbox:8090")
+    assert result["stdout"] == "from-runner\n"
+    assert post.called
+    args, kwargs = post.call_args
+    assert args[0].endswith("/run")
+    assert kwargs["json"]["code"] == "print('x')"
+
+
+def test_run_python_remote_runner_failure_is_reported() -> None:
+    from unittest.mock import patch
+
+    import httpx
+
+    with patch("httpx.post", side_effect=httpx.ConnectError("boom")):
+        result = run_python("print('x')", runner_url="http://sandbox:8090")
+    assert result["status"] == "failed"
+    assert "недоступна" in result["stderr"]

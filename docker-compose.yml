@@ -55,6 +55,10 @@ services:
       SYNCHRO_MEMORY_AUTO_SUMMARY: "true"
       SYNCHRO_WORKSPACE_DIR: /data/workspace
       SYNCHRO_DIAGNOSTICS_DIR: /data/diagnostics
+      SYNCHRO_SANDBOX_URL: ${SYNCHRO_SANDBOX_URL:-http://sandbox:8090}
+    networks:
+      - default
+      - sandbox_internal
     volumes:
       - workspace_data:/data/workspace
       - ./diagnostics:/data/diagnostics:ro
@@ -101,6 +105,29 @@ services:
     expose:
       - "8080"
 
+  # Isolated code runner for the agent sandbox (Step 3.2 A3). No internet egress
+  # (internal-only network), read-only rootfs, non-root, hard memory/cpu limits:
+  # a runaway or hostile script can only kill this container, never the backend.
+  sandbox:
+    build:
+      context: ./sandbox
+    image: synchro-sandbox:latest
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    cpus: "1.0"
+    pids_limit: 64
+    networks:
+      - sandbox_internal
+    expose:
+      - "8090"
+
   # Optional outbound tunnel for phone access when inbound 80/443 are closed.
   # Enable with: docker compose --profile tunnel up -d
   # The public URL appears in: docker compose logs cloudflared
@@ -119,3 +146,9 @@ volumes:
   db_data:
   web_assets:
   workspace_data:
+
+networks:
+  # Internal-only bridge: the sandbox can reach nothing but other containers on
+  # this network (no internet egress), so executed code cannot phone home.
+  sandbox_internal:
+    internal: true
