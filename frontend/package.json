@@ -1,7 +1,7 @@
 {
   "name": "synchro-web",
   "private": true,
-  "version": "0.99.7",
+  "version": "0.99.8",
   "type": "module",
   "description": "Synchro web client and PWA",
   "scripts": {
@@ -23,7 +23,8 @@
     "react-markdown": "9.1.0",
     "react-router-dom": "7.18.5",
     "rehype-highlight": "^7.0.2",
-    "remark-gfm": "4.0.1"
+    "remark-gfm": "4.0.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.0",
