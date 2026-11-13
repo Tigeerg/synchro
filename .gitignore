@@ -38,6 +38,9 @@ backend/workspace/
 _scratch/*
 !_scratch/README.md
 !_scratch/.gitkeep
+# Scratch folders inside subprojects are never committed either.
+backend/_scratch/
+frontend/_scratch/
 
 # --- Тестовые аудио и дампы (если всё же оказались вне _scratch) ---
 *.wav
