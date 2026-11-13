@@ -944,8 +944,52 @@ _DIO_NODE_STYLE = (
     "fontColor=#0e5927;fontSize=14;align=center;verticalAlign=middle;arcSize=8;"
 )
 _DIO_EDGE_STYLE = (
-    "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;"
-    "html=1;strokeColor=#64748b;"
+    "edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;"
+    "html=1;strokeColor=#64748b;strokeWidth=2;"
+)
+
+# Role-based pastel palette (Synchro house style). The generator decides a node's
+# role deterministically from its label, so the same input from the model renders
+# with visual structure (terminators, decisions, steps) instead of a flat grid.
+_DIO_ROLE_STYLE: dict[str, str] = {
+    # start/end terminator
+    "terminator": (
+        "rounded=1;whiteSpace=wrap;html=1;fillColor=#d1e9ff;strokeColor=#9fc6e8;"
+        "fontColor=#00477a;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;arcSize=50;"
+    ),
+    # decision / condition
+    "decision": (
+        "rounded=1;whiteSpace=wrap;html=1;fillColor=#fbeea3;strokeColor=#e3d27a;"
+        "fontColor=#7a5900;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;arcSize=8;"
+    ),
+    # ordinary step (default)
+    "process": (
+        "rounded=1;whiteSpace=wrap;html=1;fillColor=#cbf1d8;strokeColor=#9ed4b2;"
+        "fontColor=#0e5927;fontSize=13;align=center;verticalAlign=middle;arcSize=8;"
+    ),
+}
+
+_DIO_TERMINATOR_HINTS = (
+    "начало",
+    "конец",
+    "старт",
+    "финиш",
+    "start",
+    "end",
+    "готово",
+    "пода",
+    "результат",
+)
+_DIO_DECISION_HINTS = (
+    "?",
+    "если",
+    "готов ",
+    "готово?",
+    "да/нет",
+    "yes",
+    "no",
+    "проверк",
+    "решение",
 )
 
 
@@ -956,6 +1000,20 @@ def _drawio_column_count(node_count: int) -> int:
     if node_count <= 1:
         return 1
     return min(_DIO_MAX_COLS, max(1, math.ceil(node_count**0.5)))
+
+
+def _drawio_role(label: str, order: int, total: int) -> str:
+    """Pick a visual role for a node deterministically from its label and position.
+
+    Matches the pastel palette in `_DIO_ROLE_STYLE` so a flat list renders with
+    readable structure (terminator → decision → steps) instead of one uniform box.
+    """
+    low = label.lower()
+    if any(d in low for d in _DIO_DECISION_HINTS):
+        return "decision"
+    if order == 0 or order == total - 1 or any(h in low for h in _DIO_TERMINATOR_HINTS):
+        return "terminator"
+    return "process"
 
 
 def _render_drawio_xml(
@@ -981,14 +1039,17 @@ def _render_drawio_xml(
     cell_lines.append('<mxCell id="0"/>')
     cell_lines.append('<mxCell id="1" parent="0"/>')
 
+    total = len(nodes)
     for order, node in enumerate(nodes):
         node_id = str(node["id"])
         cell_id = f"n{order}"
         node_to_cell[node_id] = cell_id
         x, y = node_geometry((node_id, order))
         label = _escape_xml(str(node["label"]))
+        role = _drawio_role(str(node["label"]), order, total)
+        style = _DIO_ROLE_STYLE[role]
         cell_lines.append(
-            f'<mxCell id="{cell_id}" value="{label}" style="{_DIO_NODE_STYLE}" '
+            f'<mxCell id="{cell_id}" value="{label}" style="{style}" '
             f'vertex="1" parent="1">'
             f'<mxGeometry x="{x}" y="{y}" width="{_DIO_BLOCK_W}" '
             f'height="{_DIO_BLOCK_H}" as="geometry"/>'

@@ -117,6 +117,32 @@ def test_render_drawio_xml_layout_has_geometry() -> None:
         assert geometry.get("y") is not None
 
 
+def test_render_drawio_xml_applies_role_colors() -> None:
+    from app.skills.handlers import _drawio_role
+
+    # First/last render as terminators, a "?" node as a decision, the rest as process.
+    assert _drawio_role("Начало", 0, 3) == "terminator"
+    assert _drawio_role("Конец", 2, 3) == "terminator"
+    assert _drawio_role("Готово?", 1, 3) == "decision"
+    assert _drawio_role("Варить бульон", 1, 3) == "process"
+
+    xml_data = _render_drawio_xml(
+        "Схема",
+        [
+            {"id": "s", "label": "Начало"},
+            {"id": "q", "label": "Готово?"},
+            {"id": "e", "label": "Конец"},
+        ],
+        [],
+    )
+    root = ET.fromstring(xml_data)
+    nodes = list(root.iter("mxCell"))
+    styles = {c.get("value"): c.get("style") for c in nodes if c.get("value")}
+    # Terminators use a distinct (blue) fill, decision a distinct (yellow) fill.
+    assert "#d1e9ff" in styles["Начало"]  # terminator fill
+    assert "#fbeea3" in styles["Готово?"]  # decision fill
+
+
 # --- validation ----------------------------------------------------------------
 
 
