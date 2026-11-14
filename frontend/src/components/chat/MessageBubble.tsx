@@ -20,6 +20,8 @@ interface MessageBubbleProps {
   onBranch?: (message: Message) => void
   /** Read-only chips for the files that were sent with this message. */
   attachments?: AttachmentRead[]
+  /** All attachments of the chat, used to linkify file mentions in the text. */
+  allAttachments?: AttachmentRead[]
   /** Conversation the attachments belong to (used for image thumbnails). */
   conversationId?: string
   /** Opens the file viewer for an attachment chip. */
@@ -32,6 +34,7 @@ export const MessageBubble = memo(function MessageBubble({
   onPromote,
   onBranch,
   attachments = [],
+  allAttachments,
   conversationId,
   onViewAttachment,
 }: MessageBubbleProps): JSX.Element {
@@ -48,11 +51,12 @@ export const MessageBubble = memo(function MessageBubble({
     if (isUser || !onViewAttachment) {
       return []
     }
-    return attachments.map((attachment) => ({
+    const source = allAttachments && allAttachments.length > 0 ? allAttachments : attachments
+    return source.map((attachment) => ({
       name: attachment.name,
       onOpen: () => onViewAttachment(attachment),
     }))
-  }, [attachments, isUser, onViewAttachment])
+  }, [attachments, allAttachments, isUser, onViewAttachment])
 
   // Assistant messages (not pending/streaming) get a "speak" toggle that reads the
   // message aloud with the configured engine/voice; a second click stops playback.

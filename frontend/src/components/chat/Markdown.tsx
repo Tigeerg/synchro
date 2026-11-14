@@ -64,6 +64,22 @@ function remarkFileMentions(names: string[]) {
       }
       const next: Array<TextNode | LinkNode | AnyNode> = []
       for (const child of children) {
+        const childType = (child as { type: string }).type
+        if (childType === 'inlineCode' || childType === 'code') {
+          const raw = String((child as { value?: string }).value ?? '').trim()
+          const match = ordered.find((name) => name === raw)
+          if (match) {
+            next.push({
+              type: 'link',
+              url: `${SCHEME}${match}`,
+              title: null,
+              children: [{ type: 'text', value: match }],
+            })
+            continue
+          }
+          next.push(child)
+          continue
+        }
         if ((child as TextNode).type === 'text') {
           const text = (child as TextNode).value
           let lastIndex = 0

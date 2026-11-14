@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 360" width="100%" role="img" font-family="'Inter','Segoe UI',system-ui,sans-serif">
+  <defs><marker id="sb" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L9,3 L0,6 Z" fill="#64748b"/></marker>
+  <filter id="shb" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#a0b0c0" flood-opacity="0.18"/></filter></defs>
+  <rect x="0" y="0" width="980" height="360" rx="12" fill="#f9fafb"/>
+  <text x="490" y="34" text-anchor="middle" font-size="18" font-weight="600" fill="#0f172a">Песочница исполнения кода (run_python / файлы)</text>
+
+  <rect x="30" y="80" width="240" height="200" rx="12" fill="#eef6fb" stroke="#c7dcec" filter="url(#shb)"/>
+  <text x="150" y="112" text-anchor="middle" font-size="14" font-weight="600" fill="#00477a">Сервер (backend)</text>
+  <text x="150" y="138" text-anchor="middle" font-size="11" fill="#334155">принимает код от модели</text>
+  <text x="150" y="158" text-anchor="middle" font-size="11" fill="#334155">ставит задачу в песочницу</text>
+  <text x="150" y="178" text-anchor="middle" font-size="11" fill="#334155">секреты остаются здесь</text>
+
+  <rect x="360" y="60" width="320" height="240" rx="14" fill="#effaf3" stroke="#cbe9d6" stroke-dasharray="6,4"/>
+  <text x="520" y="90" text-anchor="middle" font-size="14" font-weight="600" fill="#0e5927">контейнер sandbox</text>
+  <text x="520" y="116" text-anchor="middle" font-size="11" fill="#334155">network: none (нет интернета)</text>
+  <text x="520" y="136" text-anchor="middle" font-size="11" fill="#334155">rootfs read-only, non-root</text>
+  <text x="520" y="156" text-anchor="middle" font-size="11" fill="#334155">mem 256m · cpu 1 · pids 64</text>
+
+  <rect x="400" y="180" width="240" height="80" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#shb)"/>
+  <text x="520" y="208" text-anchor="middle" font-size="13" fill="#0e5927">подпроцесс python -I</text>
+  <text x="520" y="228" text-anchor="middle" font-size="11" fill="#334155">env без секретов · таймаут</text>
+  <text x="520" y="246" text-anchor="middle" font-size="11" fill="#334155">rlimits · вывод обрезается</text>
+
+  <rect x="740" y="80" width="210" height="200" rx="12" fill="#f1f5f9" stroke="#d5dce4" filter="url(#shb)"/>
+  <text x="845" y="112" text-anchor="middle" font-size="13" font-weight="600" fill="#334155">рабочая папка чата</text>
+  <text x="845" y="138" text-anchor="middle" font-size="11" fill="#334155">/tmp/ws/&lt;chat&gt;/</text>
+  <text x="845" y="158" text-anchor="middle" font-size="11" fill="#334155">write → run → read</text>
+  <text x="845" y="178" text-anchor="middle" font-size="11" fill="#334155">пути относительные</text>
+  <text x="845" y="198" text-anchor="middle" font-size="11" fill="#334155">выход за папку запрещён</text>
+
+  <path d="M270,180 L358,180" stroke="#64748b" stroke-width="1.6" marker-end="url(#sb)"/>
+  <path d="M680,180 L738,180" stroke="#64748b" stroke-width="1.6" marker-end="url(#sb)"/>
+  <text x="705" y="170" font-size="10" fill="#5b6570">cwd</text>
+</svg>

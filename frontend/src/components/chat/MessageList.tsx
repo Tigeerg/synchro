@@ -197,6 +197,7 @@ export function MessageList({
                 onPromote={onPromoteMessage}
                 onBranch={onCreateBranch}
                 attachments={byMessage[message.id]}
+                allAttachments={attachments}
                 conversationId={conversationId ?? message.conversation_id}
                 onViewAttachment={onViewAttachment}
               />

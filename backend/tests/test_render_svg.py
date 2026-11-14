@@ -58,6 +58,18 @@ async def test_render_svg_stores_attachment(app, owner, client, tmp_path) -> Non
     assert b"<svg" in response.content
 
 
+async def test_two_chats_do_not_share_file_names(app, owner, client, tmp_path) -> None:
+    _scratch_dir(app, tmp_path)
+    ctx1 = await _conversation(app, owner)
+    ctx2 = await _conversation(app, owner)
+    r1 = await render_svg(ctx1, {"svg": _OK_SVG, "title": "Схема"})
+    r2 = await render_svg(ctx2, {"svg": _OK_SVG, "title": "Схема"})
+    assert r1.payload is not None and r2.payload is not None
+    # Each chat gets its own "Схема.svg" — no cross-chat "(2)" suffix.
+    assert r1.payload["filename"] == "Схема.svg"
+    assert r2.payload["filename"] == "Схема.svg"
+
+
 async def test_repeated_generation_replaces_instead_of_duplicating(
     app, owner, client, tmp_path
 ) -> None:

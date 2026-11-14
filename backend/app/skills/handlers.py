@@ -431,9 +431,7 @@ def _render_diagram_svg(
     margin = _DIO_MARGIN
     title_area = 56
     horizontal = direction == "horizontal"
-    has_explicit = any(
-        isinstance(n.get("x"), int) and isinstance(n.get("y"), int) for n in nodes
-    )
+    has_explicit = any(isinstance(n.get("x"), int) and isinstance(n.get("y"), int) for n in nodes)
 
     layout = _drawio_layers(nodes, edges)
     layer_cols: dict[int, int] = {}
@@ -1052,8 +1050,12 @@ async def _store_generated_attachment(
         # A chat without a project hosts attachments under the hidden system
         # project (the same path the upload endpoint serves for projectless chats).
         project = await get_or_create_attachments_project(session, settings, user)
+        # Namespace generated files per chat so two chats never collide on the
+        # same file name (no "(2)"/"(6)" numbering across chats).
+        folder: str | None = f"chat-{conversation.id}"
     else:
         project = await get_owned_project(session, user, conversation.project_id)
+        folder = None
 
     # De-duplicate repeated generations: if this chat already has a *generated*
     # file with the same name (bound to an assistant message), drop it and its
@@ -1064,7 +1066,7 @@ async def _store_generated_attachment(
         candidate = filename if attempt == 0 else _suffixed_filename(filename, attempt)
         try:
             row = await create_file(
-                session, user, project, settings, _BytesStream(data), candidate, mime, None
+                session, user, project, settings, _BytesStream(data), candidate, mime, folder
             )
         except ConflictError:
             continue  # name taken: retry with a numeric suffix

@@ -574,8 +574,51 @@ async def update_conversation(
 
 
 async def delete_conversation(session: AsyncSession, conversation: Conversation) -> None:
+    """Delete a chat and the files its skills generated into the shared store.
+
+    Files attached to the chat that live in the hidden system "Вложения" project
+    would otherwise accumulate as orphans (and keep bumping file-name numbering
+    for other chats), so they are removed from disk and DB here. Project files
+    (a chat that belongs to a real project) are left in place.
+    """
+    from sqlalchemy import select as _select
+    from starlette.concurrency import run_in_threadpool
+
+    from app.core.config import get_settings
+    from app.models.attachment import ConversationAttachment
+    from app.models.project import Project
+    from app.models.workspace import WorkspaceFile
+    from app.services.workspace import _file_path  # noqa: PLC2701 - internal path helper
+
+    settings = get_settings()
+    rows = (
+        await session.execute(
+            _select(WorkspaceFile, Project)
+            .join(ConversationAttachment, ConversationAttachment.file_id == WorkspaceFile.id)
+            .join(Project, Project.id == WorkspaceFile.project_id)
+            .where(ConversationAttachment.conversation_id == conversation.id)
+        )
+    ).all()
+    to_remove = [(file_row, project) for file_row, project in rows if project.is_system]
+
     await session.delete(conversation)
     await session.commit()
+
+    for file_row, project in to_remove:
+        disk_path = _file_path(settings, file_row.user_id, project.id, file_row.id)
+        await session.delete(file_row)
+        await run_in_threadpool(_remove_quietly, disk_path)
+    if to_remove:
+        await session.commit()
+
+
+def _remove_quietly(path) -> None:  # pragma: no cover - best effort
+    from pathlib import Path
+
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 async def set_summary(
