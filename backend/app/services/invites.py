@@ -19,14 +19,16 @@ from app.models.user import User
 from app.schemas.invite import InviteCreate, InviteStatus
 from app.services.errors import NotFoundError
 
-# token_urlsafe(9) yields ~12 URL-safe chars (~108 bits of entropy).
-INVITE_CODE_BYTES = 9
+# Invite codes use an unambiguous alphabet (no I, O, 0, 1) so an owner can read
+# and retype a code without confusing similar-looking characters.
+_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+INVITE_CODE_LENGTH = 12
 INVITE_HINT_CHARS = 4
 
 
 def generate_code() -> str:
     """Cryptographically random invite code — never persisted in plaintext."""
-    return secrets.token_urlsafe(INVITE_CODE_BYTES)
+    return "".join(secrets.choice(_CODE_ALPHABET) for _ in range(INVITE_CODE_LENGTH))
 
 
 def hash_code(code: str) -> str:

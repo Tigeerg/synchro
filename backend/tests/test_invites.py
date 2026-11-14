@@ -23,13 +23,19 @@ from app.services.invites import (
 from tests.conftest import PASSWORD, TEST_SECRET
 
 
-def _app(tmp_path, *, invite_only: bool = True, **extra) -> object:
+def _app(
+    tmp_path,
+    *,
+    invite_only: bool = True,
+    allow_registration: bool = True,
+    **extra,
+) -> object:
     settings = Settings(
         environment="test",
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'invites.db'}",
         jwt_secret=TEST_SECRET,
         secrets_key=SecretStr(TEST_SECRET),
-        allow_registration=True,
+        allow_registration=allow_registration,
         invite_only=invite_only,
         ai_provider="mock",
         default_model="test-model",
@@ -84,6 +90,8 @@ def test_invite_only_defaults_to_false() -> None:
 def test_code_helpers() -> None:
     code = generate_code()
     assert len(code) >= 8
+    # Unambiguous alphabet: no I, O, 0, 1.
+    assert all(char in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" for char in code)
     assert hash_code(" abc ") == hashlib.sha256(b"abc").hexdigest()
     assert code_hint("some-code-1234") == "1234"
 
@@ -159,6 +167,43 @@ async def test_invite_only_valid_code_sets_tier_and_quota_and_consumes(tmp_path)
             await session.commit()
             refreshed = await session.get(Invite, invite.id)
             assert refreshed.used_count == 2
+    finally:
+        await app.state.db.dispose()
+
+
+async def test_valid_invite_allows_registration_when_open_registration_off(tmp_path) -> None:
+    # Regression: SYNCHRO_ALLOW_REGISTRATION=false used to reject EVERY
+    # registration with 403 before the invite code was even considered.
+    app = _app(tmp_path, invite_only=False, allow_registration=False)
+    await app.state.db.create_all()
+    await _seed_invite(app, code="closed-beta-code")
+    transport = httpx.ASGITransport(app=app)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            # Bootstrap the first user (always allowed as the instance owner).
+            first = await _register(http, "owner@example.com", None)
+            assert first.status_code == 201, first.text
+            # No invite -> closed now that a user exists.
+            denied = await _register(http, "nobody@example.com", None)
+            assert denied.status_code == 403
+            # Valid invite -> 201 even with open registration disabled.
+            ok = await _register(http, "invited@example.com", "closed-beta-code")
+            assert ok.status_code == 201, ok.text
+    finally:
+        await app.state.db.dispose()
+
+
+async def test_valid_invite_allows_registration_with_invite_only_and_closed_open(
+    tmp_path,
+) -> None:
+    app = _app(tmp_path, invite_only=True, allow_registration=False)
+    await app.state.db.create_all()
+    await _seed_invite(app, code="closed-beta-code-2")
+    transport = httpx.ASGITransport(app=app)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            ok = await _register(http, "invited2@example.com", "closed-beta-code-2")
+            assert ok.status_code == 201, ok.text
     finally:
         await app.state.db.dispose()
 

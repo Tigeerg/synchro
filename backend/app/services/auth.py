@@ -116,23 +116,26 @@ async def register_user(
     session: AsyncSession, settings: Settings, payload: RegisterRequest
 ) -> tuple[User, TokenPairRead]:
     user_count = await session.scalar(select(func.count(User.id))) or 0
-    if user_count > 0 and not settings.allow_registration:
-        raise ForbiddenError("registration is closed")
+    # The DB setting overrides the environment's SYNCHRO_INVITE_ONLY; when no row
+    # exists the flag falls back to the env value.
+    invite_only = await effective_invite_only(session, settings)
 
     invite = None
-    # The DB setting overrides the environment's SYNCHRO_INVITE_ONLY; when no row
-    # exists the flag falls back to the env value (existing behavior preserved).
-    if await effective_invite_only(session, settings):
-        # Closed beta: every new account must redeem a valid invite code. The
-        # invite is consumed atomically; an invalid/expired/used-up code is
-        # deliberately rejected without detailing which case it was.
-        if not payload.invite_code:
-            raise ForbiddenError("invalid or expired invite")
+    if payload.invite_code:
+        # A valid invite always permits registration, even when open
+        # registration is turned off (``SYNCHRO_ALLOW_REGISTRATION=false``) — this
+        # is the whole point of closed invites. An invalid code is only fatal in
+        # invite-only mode; in open mode it is ignored.
         from app.services.invites import validate_and_consume
 
         invite = await validate_and_consume(session, payload.invite_code)
-        if invite is None:
+        if invite is None and invite_only:
             raise ForbiddenError("invalid or expired invite")
+
+    if invite is None:
+        # No valid invite redeemed: allow only open registration.
+        if invite_only or (user_count > 0 and not settings.allow_registration):
+            raise ForbiddenError("registration is closed")
 
     defaults = await defaults_for_new_user(session)
 
