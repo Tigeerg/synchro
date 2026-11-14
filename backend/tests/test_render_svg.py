@@ -35,7 +35,7 @@ def _scratch_dir(app, tmp_path) -> None:
 async def test_render_svg_rejects_script_and_external_refs() -> None:
     ctx = SkillContext(session=None, user=None, conversation=None)  # type: ignore[arg-type]
     with pytest.raises(SkillError):
-        await render_svg(ctx, {"svg": '<svg><script>alert(1)</script></svg>'})
+        await render_svg(ctx, {"svg": "<svg><script>alert(1)</script></svg>"})
     with pytest.raises(SkillError):
         await render_svg(ctx, {"svg": '<svg><image href="http://x/y.png"/></svg>'})
     with pytest.raises(SkillError):
@@ -56,3 +56,21 @@ async def test_render_svg_stores_attachment(app, owner, client, tmp_path) -> Non
     )
     assert response.status_code == 200
     assert b"<svg" in response.content
+
+
+async def test_repeated_generation_replaces_instead_of_duplicating(
+    app, owner, client, tmp_path
+) -> None:
+    _scratch_dir(app, tmp_path)
+    context = await _conversation(app, owner)
+    first = await render_svg(context, {"svg": _OK_SVG, "title": "Схема"})
+    second = await render_svg(context, {"svg": _OK_SVG, "title": "Схема"})
+    assert first.payload is not None and second.payload is not None
+    conv_id = str(context.conversation.id)
+    listing = await client.get(
+        f"/api/v1/conversations/{conv_id}/attachments", headers=owner["headers"]
+    )
+    names = [item["name"] for item in listing.json()["items"]]
+    # No "(2)"-style duplicates: exactly one generated "Схема.svg" remains.
+    assert names.count("Схема.svg") == 1
+    assert not any("(2)" in name for name in names)

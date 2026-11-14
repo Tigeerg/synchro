@@ -56,6 +56,9 @@
 - [docs/design/step-3.2-agent-mode-design.md](docs/design/step-3.2-agent-mode-design.md) — черновик
   Этапа 3.2: агентный режим в чате (скил `run_python` в серверной песочнице, шаги A1–A4),
   контракт не заморожен.
+- [docs/design/skills-internals.md](docs/design/skills-internals.md) — как устроены скиллы
+  в OpenCode и в Synchro (термины, progressive disclosure, tool loop, пресеты/роли,
+  песочница, безопасность пользовательских скиллов); объяснительная записка.
 - [docs/design/step-2.9-design.md](docs/design/step-2.9-design.md) — контракт Этапа 2.9: экспорт/импорт
   всех данных.
 - [docs/design/step-2.11-design.md](docs/design/step-2.11-design.md) — контракт Этапа 2.11: диагностика

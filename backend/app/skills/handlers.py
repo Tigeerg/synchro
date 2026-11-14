@@ -397,6 +397,7 @@ def _rounded_path(points: list[tuple[int, int]], radius: int = 10) -> str:
         px, py = points[index - 1]
         cx_, cy_ = points[index]
         nx, ny = points[index + 1]
+
         # Unit vectors toward each neighbour.
         def unit(ax: int, ay: int, bx: int, by: int) -> tuple[float, float]:
             dx, dy = bx - ax, by - ay
@@ -494,7 +495,7 @@ def _render_diagram_svg(
     out: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
         f'width="100%" height="auto" role="img" '
-        f'font-family="\'Inter\',\'Segoe UI\',system-ui,sans-serif">',
+        f"font-family=\"'Inter','Segoe UI',system-ui,sans-serif\">",
         f'<rect x="0" y="0" width="{width}" height="{height}" rx="10" fill="{pal["background"]}"/>',
         "<defs>"
         f'<marker id="{marker_id}" markerWidth="10" markerHeight="10" refX="9" refY="3" '
@@ -520,9 +521,7 @@ def _render_diagram_svg(
                     d = f"M{x1},{y1} L{x2 - 2},{cy(dst)}"
                     lx, ly = mid, y1
                 else:
-                    d = _rounded_path(
-                        [(x1, y1), (mid, y1), (mid, cy(dst)), (x2 - 2, cy(dst))]
-                    )
+                    d = _rounded_path([(x1, y1), (mid, y1), (mid, cy(dst)), (x2 - 2, cy(dst))])
                     lx, ly = mid, (y1 + cy(dst)) // 2
             else:
                 lane = right_lane[0]
@@ -530,9 +529,7 @@ def _render_diagram_svg(
                 exit_y = max(bottom(n) for n in boxes) + 16 + lane * 16
                 x1, y1 = cx(src), bottom(src)
                 x2, y2 = cx(dst), bottom(dst)
-                d = _rounded_path(
-                    [(x1, y1), (x1, exit_y), (x2, exit_y), (x2, y2 + 2)]
-                )
+                d = _rounded_path([(x1, y1), (x1, exit_y), (x2, exit_y), (x2, y2 + 2)])
                 lx, ly = (x1 + x2) // 2, exit_y + 12
         elif forward:
             x1, y1 = cx(src), bottom(src)
@@ -701,9 +698,9 @@ _SVG_FORBIDDEN = (
     "<foreignobject",
     "javascript:",
     " on",
-    "href=\"http",
+    'href="http',
     "href='http",
-    "xlink:href=\"http",
+    'xlink:href="http',
     "xlink:href='http",
     "<image",
 )
@@ -972,6 +969,52 @@ class _BytesStream:
         return chunk
 
 
+async def _drop_previous_generated(
+    session: Any,
+    user: Any,
+    conversation: Any,
+    project: Any,
+    filename: str,
+    settings: Any,
+) -> None:
+    """Remove an earlier *generated* file with the same name in this chat.
+
+    Only files bound to an assistant message are removed (skill output), so a
+    user-uploaded file with the same name is never deleted.
+    """
+    from sqlalchemy import select
+
+    from app.models.attachment import ConversationAttachment
+    from app.models.chat import Message
+    from app.models.workspace import WorkspaceFile
+    from app.services.attachments import detach_attachment
+    from app.services.workspace import delete_file
+
+    rows = (
+        await session.execute(
+            select(ConversationAttachment, WorkspaceFile)
+            .join(WorkspaceFile, WorkspaceFile.id == ConversationAttachment.file_id)
+            .where(
+                ConversationAttachment.conversation_id == conversation.id,
+                ConversationAttachment.user_id == user.id,
+                WorkspaceFile.name == filename,
+            )
+        )
+    ).all()
+    for attachment, file_row in rows:
+        # Keep user files: only remove unbound chips or files bound to the
+        # assistant's own reply (i.e. previous generated output).
+        if attachment.message_id is not None:
+            message = await session.get(Message, attachment.message_id)
+            if message is not None and str(message.role) != "assistant":
+                continue
+        try:
+            await detach_attachment(session, user, conversation, attachment.id)
+            await delete_file(session, user, settings, project.id, file_row.id)
+        except Exception:  # pragma: no cover - best effort cleanup
+            continue
+
+
 async def _store_generated_attachment(
     context: SkillContext, data: bytes, filename: str, mime: str
 ) -> Any:
@@ -993,6 +1036,11 @@ async def _store_generated_attachment(
         project = await get_or_create_attachments_project(session, settings, user)
     else:
         project = await get_owned_project(session, user, conversation.project_id)
+
+    # De-duplicate repeated generations: if this chat already has a *generated*
+    # file with the same name (bound to an assistant message), drop it and its
+    # attachment first, so retries replace instead of piling up "(2)"-style copies.
+    await _drop_previous_generated(session, user, conversation, project, filename, settings)
 
     for attempt in range(20):  # disambiguate a repeated filename in the project
         candidate = filename if attempt == 0 else _suffixed_filename(filename, attempt)
