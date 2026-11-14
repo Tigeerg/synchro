@@ -76,6 +76,7 @@ import type {
   QuotaRead,
   QuotaUpdate,
   RegisterRequest,
+  SkillImportPayload,
   SkillList,
   SpeechSttCapabilities,
   SpeechUsage,
@@ -96,6 +97,10 @@ import type {
   UserRoleCreate,
   UserRoleList,
   UserRoleUpdate,
+  UserSkill,
+  UserSkillCreate,
+  UserSkillListResponse,
+  UserSkillUpdate,
   WorkspaceFile,
   WorkspaceFileList,
 } from './types'
@@ -335,6 +340,38 @@ export const userRolesApi = {
 
   remove(id: string): Promise<void> {
     return request<void>(`/user-roles/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+}
+
+export const userSkillsApi = {
+  /** Lists the current user's own skills. Normalises both `{items}` and a plain-array response. */
+  async list(signal?: AbortSignal): Promise<UserSkill[]> {
+    const data = await request<UserSkillListResponse>('/user-skills', signalInit(signal))
+    return Array.isArray(data) ? data : data.items
+  },
+
+  get(id: string, signal?: AbortSignal): Promise<UserSkill> {
+    return request<UserSkill>(`/user-skills/${encodeURIComponent(id)}`, signalInit(signal))
+  },
+
+  create(payload: UserSkillCreate): Promise<UserSkill> {
+    return request<UserSkill>('/user-skills', jsonBody(payload))
+  },
+
+  update(id: string, payload: UserSkillUpdate): Promise<UserSkill> {
+    return request<UserSkill>(`/user-skills/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  remove(id: string): Promise<void> {
+    return request<void>(`/user-skills/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+
+  /** Parses a SKILL.md (from pasted text or a GitHub URL) and creates a user skill. */
+  importSkill(payload: SkillImportPayload): Promise<UserSkill> {
+    return request<UserSkill>('/user-skills/import', jsonBody(payload))
   },
 }
 

@@ -64,6 +64,9 @@ vi.mock('../components/settings/UsagePanel', () => ({
 vi.mock('../components/settings/DataSection', () => ({
   DataSection: () => <div>DATA-CONTENT</div>,
 }))
+vi.mock('../components/settings/MySkillsSection', () => ({
+  MySkillsSection: () => <div>MY-SKILLS-CONTENT</div>,
+}))
 
 beforeEach(async () => {
   await i18n.changeLanguage('en')
@@ -104,6 +107,7 @@ describe('SettingsPage tabs', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Data' }))
     expect(screen.getByText('USAGE-CONTENT')).toBeTruthy()
     expect(screen.getByText('DATA-CONTENT')).toBeTruthy()
+    expect(screen.getByText('MY-SKILLS-CONTENT')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('tab', { name: 'More' }))
     expect(screen.getByText('Theme')).toBeTruthy()

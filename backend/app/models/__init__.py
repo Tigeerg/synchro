@@ -28,6 +28,7 @@ from app.models.tts_usage import TTSUsage
 from app.models.user import DeviceKey, RefreshSession, User
 from app.models.user_preset import UserPreset, UserPresetRole, UserRole
 from app.models.user_preset_access import UserPresetAccess
+from app.models.user_skill import UserSkill
 from app.models.workspace import WorkspaceFile
 
 __all__ = [
@@ -62,6 +63,7 @@ __all__ = [
     "UserPresetAccess",
     "UserPresetRole",
     "UserRole",
+    "UserSkill",
     "WorkspaceFile",
     "conversation_tags",
 ]

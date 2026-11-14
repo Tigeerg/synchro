@@ -393,6 +393,57 @@ export interface UserRoleCreate {
 
 export type UserRoleUpdate = Partial<UserRoleCreate>
 
+/** A user-imported skill (Step S2 of the skill-trust plan): a parsed `SKILL.md`
+ *  bound to a target role and limited to an allowlist of catalog tools. */
+export interface UserSkill {
+  id: string
+  /** Stable key generated on the server when a skill is created/imported. */
+  key: string
+  name: string
+  description: string
+  /**
+   * The parsed instruction body of the SKILL.md. Reads NEVER include this field
+   * (deliberate per `docs/design/skills-platform-plan.md`): the backend does not
+   * return it in `UserSkillRead` list/get/create/update/import shapes. It is only
+   * meaningful in the write payloads (`UserSkillCreate`/`UserSkillUpdate`). Treat
+   * it as absent when reading; do not seed editors from `created.instruction_body`.
+   */
+  instruction_body?: string
+  /** Target catalog role key (from `GET /agents`). Null when bound to `user_role_key`. */
+  role_key: string | null
+  /** Target user role key (from user-roles). Null when bound to `role_key`. */
+  user_role_key: string | null
+  /** Catalog skill keys this user skill is allowed to call (the tool allowlist). */
+  tool_allowlist: string[]
+  enabled: boolean
+  created_at: string
+}
+
+/** `GET /user-skills` returns `{items: UserSkill[]}`; accept a plain array too
+ *  defensively in case the backend returns that shape. */
+export type UserSkillListResponse = { items: UserSkill[] } | UserSkill[]
+
+export interface UserSkillCreate {
+  key?: string
+  name: string
+  description?: string
+  instruction_body: string
+  role_key?: string | null
+  user_role_key?: string | null
+  tool_allowlist?: string[]
+  enabled?: boolean
+}
+
+export type UserSkillUpdate = Partial<UserSkillCreate>
+
+/** Body of `POST /user-skills/import`. */
+export interface SkillImportPayload {
+  source: 'text' | 'github_url'
+  text?: string
+  github_url?: string
+  name?: string
+}
+
 export type ToolRunStatus = 'ok' | 'error' | 'pending'
 
 export interface ToolRun {

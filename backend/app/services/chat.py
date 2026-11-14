@@ -377,6 +377,9 @@ async def prepare_chat(
             )
         )
     context.append(ProviderMessage(role="system", content=PRESET_CUSTOMIZATION_HINT))
+    resolved_user = await session.get(User, conversation.user_id)
+    for block in await _user_skill_overlays(session, resolved_user, conversation.agent_key):
+        context.append(ProviderMessage(role="system", content=block))
     return PreparedChat(
         conversation_id=str(conversation.id),
         user_message_id=str(user_message.id),
@@ -750,6 +753,31 @@ def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:
     )
 
 
+async def _user_skill_overlays(
+    session: AsyncSession,
+    user: User | None,
+    agent_key: str | None,
+) -> list[str]:
+    """The enabled user skills bound to this chat's agent as system blocks (S2).
+
+    Each block carries the user's own ``instruction_body`` prefixed with the
+    skill name. Empty when nothing binds; the base prompt is never included.
+    """
+    if user is None:
+        return []
+    from app.services.user_skills import list_user_skills_for_agent
+
+    skills = await list_user_skills_for_agent(session, user.id, agent_key)
+    blocks: list[str] = []
+    for skill in skills:
+        body = (skill.instruction_body or "").strip()
+        if not body:
+            continue
+        name = (skill.name or skill.key).strip()
+        blocks.append(f"[Пользовательский скилл: {name}]\n{body}")
+    return blocks
+
+
 async def _rebuild_chat_context(
     session: AsyncSession,
     conversation: Conversation,
@@ -775,6 +803,9 @@ async def _rebuild_chat_context(
                 content=RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION,
             )
         )
+    user = await session.get(User, conversation.user_id)
+    for block in await _user_skill_overlays(session, user, conversation.agent_key):
+        context.append(ProviderMessage(role="system", content=block))
     return context
 
 
@@ -875,6 +906,18 @@ async def _execute_tool_call(
         else:
             error = f"неизвестный инструмент: {call.name}"
         return await _record_error(session, user, conversation, call, arguments, error)
+
+    # Server-side tool allowlist (skills-platform plan, S2): a bound user skill's
+    # non-empty allowlist bounds this agent's tool set regardless of the prompt
+    # text. Only restricts when a real user skill matching this chat declares a
+    # non-empty allowlist; chats with no matching user skill are a no-op.
+    if user is not None:
+        from app.services.user_skills import user_skill_allowlist
+
+        allowlist = await user_skill_allowlist(session, user.id, conversation.agent_key)
+        if allowlist and call.name not in allowlist:
+            error = f"инструмент {call.name} не входит в разрешённый список этого скила"
+            return await _record_error(session, user, conversation, call, arguments, error)
 
     # `critical` skills always require a separate confirmed path; `confirm`
     # skills run only when the assistant explicitly passed `confirm: true`
