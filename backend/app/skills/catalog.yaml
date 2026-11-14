@@ -444,6 +444,10 @@
   # Part G (skills-platform-plan): the sandbox stays server-side in S1 but is a
   # compute-heavy exercise, so its resource class is declared heavy for later
   # device/cloud offload.
+  # S4 (Part J): [server] is the Platform default here. A bound user skill may
+  # override execution of this code key to the device by declaring its own
+  # executors with "device" (and no "server"); the tool loop then dispatches via
+  # the device's "skill.run" sandbox instead of this server handler.
   executors: [server]
   resource_class: heavy
   input_schema:
@@ -471,6 +475,8 @@
   description: "Записать текстовый файл в рабочую папку песочницы текущего чата, чтобы затем выполнить или прочитать его через run_python. Путь относительный, выход за пределы папки запрещён. Требует подтверждения. Файлы хранятся только в изолированной песочнице и между чатами не смешиваются."
   danger: confirm
   tier: base
+  # S4 (Part J): [server] is the Platform default; a bound user skill's "device"
+  # executors marker can redirect this code key to the device's "skill.run".
   executors: [server]
   resource_class: heavy
   input_schema:
@@ -496,6 +502,8 @@
   description: "Прочитать текстовый файл из рабочей папки песочницы текущего чата (например, чтобы увидеть результат предыдущей записи или сгенерированный код). Путь относительный."
   danger: safe
   tier: base
+  # S4 (Part J): [server] is the Platform default; a bound user skill's "device"
+  # executors marker can redirect this code key to the device's "skill.run".
   executors: [server]
   resource_class: heavy
   input_schema:

@@ -19,7 +19,7 @@ from app.schemas.user_skills import (
 )
 from app.services.errors import ConflictError, NotFoundError, ValidationError
 from app.services.skill_md import SkillImportError, fetch_skill_md, parse_skill_md
-from app.skills.registry import load_skills
+from app.skills.registry import Skill, load_skills
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
@@ -38,6 +38,7 @@ def user_skill_to_read(skill: UserSkill) -> UserSkillRead:
         role_key=skill.role_key,
         user_role_key=skill.user_role_key,
         tool_allowlist=list(skill.tool_allowlist or []),
+        executors=list(skill.executors or []),
         enabled=skill.enabled,
         created_at=skill.created_at,
         updated_at=skill.updated_at,
@@ -149,6 +150,7 @@ async def create_user_skill(
         user_role_key=payload.user_role_key,
         tool_allowlist=validated_allowlist or None,
         enabled=payload.enabled,
+        executors=payload.executors,
     )
     session.add(skill)
     await session.commit()
@@ -279,6 +281,48 @@ async def user_skill_allowlist(
         if row.tool_allowlist:
             result.update(row.tool_allowlist)
     return result
+
+
+# S4 (skills-platform plan, Part J): catalog skills that carry user/community
+# code. When a bound user skill marks one of these as device-only, the tool loop
+# forwards execution to an online device's ``skill.run`` sandbox instead of the
+# server (Platform-unsafe arbitrary code never runs on the server).
+_DEVICE_CODE_SKILL_KEYS = frozenset({"run_python", "write_file", "read_file"})
+
+
+def is_device_code_skill(skill: Skill, user_skill_executors: list[str] | None) -> bool:
+    """True when a bound user skill asks the device to run a code-carrying skill.
+
+    Forwards user/community code to the device's ``skill.run`` sandbox only when
+    the user skill marks itself device-only (``executors`` contains ``device``
+    and not ``server``) AND the catalog skill is a code-carrying one
+    (``run_python``/``write_file``/``read_file``). Without such a code marker we
+    default to False so unmarked user skills and Platform server skills are never
+    routed to a device.
+    """
+    if not user_skill_executors:
+        return False
+    if skill.key not in _DEVICE_CODE_SKILL_KEYS:
+        return False
+    return "device" in user_skill_executors and "server" not in user_skill_executors
+
+
+async def user_skill_runs_on_device(
+    session: AsyncSession, user_id: uuid.UUID, agent_key: str | None, skill: Skill
+) -> bool:
+    """Whether this chat's bound user skills mark ``skill`` for device execution.
+
+    Resolves the bound user skills' executors alongside ``user_skill_allowlist``
+    (S4): any enabled user skill targeting the chat's agent that declares
+    ``skill`` as a device-only code skill wins. No bound user skill marks it
+    device-only -> False (safer: do not route).
+    """
+    if not agent_key:
+        return False
+    for row in await list_user_skills_for_agent(session, user_id, agent_key):
+        if is_device_code_skill(skill, row.executors):
+            return True
+    return False
 
 
 # --- sync (S3): summary / diff for device and frontend clients ----------------

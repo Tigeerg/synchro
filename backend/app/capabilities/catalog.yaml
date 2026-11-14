@@ -56,3 +56,8 @@
   name: "Предпросмотр веб-приложения"
   description: "Локальный сервер предпросмотра на устройстве."
   executors: [device]
+
+- id: skill.run
+  name: "Локальная песочница скиллов"
+  description: "Исполнение произвольного кода user/community-скиллов на устройстве, в локальной песочнице (network none, read-only, лимиты)."
+  executors: [device]

@@ -52,9 +52,14 @@ async def dispatch_and_wait(
     tool: str,
     arguments: dict,
     *,
+    kind: str = "mcp",
     timeout_seconds: int,
 ) -> dict:
-    """Create a ``kind=mcp`` task on ``device`` and wait for its terminal state.
+    """Create a task on ``device`` and wait for its terminal state.
+
+    ``kind`` selects the task kind created on the device: ``mcp`` (default, the
+    speech-routing path) or ``skill_run`` (S4: execution of user/community code
+    skills on the device sandbox). Both carry ``tool``/``arguments``.
 
     Returns ``{executor, device_id, task_id, status, output, error}``. The task
     lifecycle is the same as any agent task: created in the DB, queued when no
@@ -63,7 +68,7 @@ async def dispatch_and_wait(
     """
     payload = AgentTaskCreate(
         device_id=device.id,
-        kind="mcp",
+        kind=kind,
         tool=tool,
         arguments=arguments,
         timeout_seconds=timeout_seconds,

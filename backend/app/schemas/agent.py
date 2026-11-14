@@ -27,7 +27,7 @@ class AgentTaskRead(BaseModel):
 
 class AgentTaskCreate(BaseModel):
     device_id: uuid.UUID
-    kind: str = Field(default="run", pattern="^(run|mcp)$")
+    kind: str = Field(default="run", pattern="^(run|mcp|skill_run)$")
     argv: list[str] | None = Field(default=None)
     cwd: str | None = Field(default=None, max_length=500)
     tool: str | None = Field(default=None, max_length=120)
@@ -56,17 +56,17 @@ class AgentTaskCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_kind_fields(self) -> AgentTaskCreate:
-        if self.kind == "mcp":
+        if self.kind in ("mcp", "skill_run"):
             if not self.tool:
-                raise ValueError("mcp task requires a tool")
+                raise ValueError(f"{self.kind} task requires a tool")
             if not isinstance(self.arguments, dict):
-                raise ValueError("mcp task requires an arguments object")
+                raise ValueError(f"{self.kind} task requires an arguments object")
             self.argv = []
         else:  # run
             if self.tool is not None:
-                raise ValueError("tool is only valid for mcp tasks")
+                raise ValueError("tool is only valid for mcp/skill_run tasks")
             if self.arguments is not None:
-                raise ValueError("arguments is only valid for mcp tasks")
+                raise ValueError("arguments is only valid for mcp/skill_run tasks")
             normalized = self.argv or []
             if not normalized:
                 raise ValueError("argv must not be empty")

@@ -17,6 +17,7 @@
 mod autostart;
 mod exec;
 mod mcp;
+mod skill;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -32,6 +33,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use synchro_ipc::{now_millis, Status, TaskInfo};
 use tokio::io::{AsyncReadExt, BufReader};
+#[cfg(unix)]
+use tokio::process::unix::CommandExt as _;
 use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{interval, MissedTickBehavior};
@@ -144,6 +147,10 @@ enum TaskKind {
     Run { argv: Vec<String>, cwd: PathBuf },
     /// `kind=mcp`: invoke a local tool via the `synchro-mcp` binary over stdio.
     Mcp { tool: String, arguments: Value },
+    /// `kind=skill_run`: execute user/community skill code in a reduced local
+    /// sandbox (scrubbed env, confined workdir, timeout, truncation, best-effort
+    /// rlimits). The script travels as `arguments.code` (or `arguments.path`).
+    SkillRun { tool: String, arguments: Value },
 }
 
 impl QueuedTask {
@@ -152,6 +159,7 @@ impl QueuedTask {
         match &self.kind {
             TaskKind::Run { argv, .. } => argv.clone(),
             TaskKind::Mcp { tool, .. } => vec![format!("mcp:{tool}")],
+            TaskKind::SkillRun { tool, .. } => vec![format!("skill:{tool}")],
         }
     }
 }
@@ -840,6 +848,13 @@ async fn handle_inbound(
                         timeout,
                     }
                 }
+                "skill_run" => match build_skill_run(&value, cfg, &skill_allowlist()) {
+                    Ok(task) => task,
+                    Err(error) => {
+                        send_task_result(out, &id, "failed", None, None, Some(&error));
+                        return Ok(false);
+                    }
+                },
                 other => {
                     let message = format!("unknown task kind: {other}");
                     send_task_result(out, &id, "failed", None, None, Some(&message));
@@ -891,6 +906,52 @@ async fn handle_inbound(
     }
 
     Ok(false)
+}
+
+/// The allowlist for `skill_run` tasks: the keys of the locally mirrored user
+/// skills (S3). The server only sends runs for skills the user owns, and this
+/// mirror is defense-in-depth so a run can only ever reach a known skill.
+fn skill_allowlist() -> Vec<String> {
+    read_skills_cache(&state_dir())
+        .skills
+        .keys()
+        .cloned()
+        .collect()
+}
+
+/// Parse and validate a `kind=skill_run` frame into a `QueuedTask`.
+///
+/// Only shape is checked at parse time (tool against the skill allowlist); the
+/// script source and interpreter presence are validated later by the runner,
+/// degrading to a clean `task_result` error rather than a panic.
+fn build_skill_run(
+    value: &Value,
+    cfg: &ExecConfig,
+    allow: &[String],
+) -> Result<QueuedTask, String> {
+    let id = value
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let tool = value
+        .get("tool")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    skill::validate_tool(&tool, allow)?;
+    let arguments = value.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let timeout = value
+        .get("timeout_seconds")
+        .and_then(Value::as_i64)
+        .map(exec::clamp_timeout)
+        .unwrap_or(cfg.default_timeout)
+        .clamp(1, MAX_TIMEOUT_SECONDS);
+    Ok(QueuedTask {
+        id,
+        kind: TaskKind::SkillRun { tool, arguments },
+        timeout,
+    })
 }
 
 /// Single-threaded executor: runs at most one task at a time, queueing the rest.
@@ -1009,6 +1070,9 @@ async fn run_task(
         }
         TaskKind::Mcp { tool, arguments } => {
             run_mcp_task(task, tool, arguments, notify, out, control, cfg).await
+        }
+        TaskKind::SkillRun { tool, arguments } => {
+            run_skill_run_task(task, tool, arguments, notify, out, control, cfg).await
         }
     }
 }
@@ -1153,6 +1217,248 @@ async fn run_exec_task(
     } else {
         Some(String::from_utf8_lossy(&captured).into_owned())
     };
+    send_task_result(
+        &out,
+        &task.id,
+        status,
+        exit_code,
+        output.as_deref(),
+        error.as_deref(),
+    );
+    notify_finished(&notify, &task.id);
+}
+
+/// Execute a `kind=skill_run` task: run user/community skill code in a reduced
+/// local sandbox.
+///
+/// Mirrors `run_exec_task` (secret-free env, confined workdir, deadline + kill,
+/// `LimitAccumulator` truncation) but drives an interpreter instead of an
+/// allowlisted CLI command. The script comes from `arguments.code` (or a
+/// caller-supplied path confined to `cfg.root`). A missing Python interpreter
+/// fails fast with a clear message — no silent fallback.
+#[allow(clippy::too_many_arguments)]
+async fn run_skill_run_task(
+    task: &QueuedTask,
+    tool: &str,
+    arguments: &Value,
+    notify: mpsc::UnboundedSender<ExecMsg>,
+    out: mpsc::UnboundedSender<OutMsg>,
+    control: TaskControl,
+    cfg: ExecConfig,
+) {
+    info!(task = %task.id, tool = %tool, "executing skill_run task");
+
+    // Defense in depth: re-check the allowlist (like run_mcp_task) so a queued
+    // task can never run a skill that fell out of the mirrored cache.
+    if let Err(error) = skill::validate_tool(tool, &skill_allowlist()) {
+        send_task_result(&out, &task.id, "failed", None, None, Some(&error));
+        notify_finished(&notify, &task.id);
+        return;
+    }
+
+    // Script source: arguments.code (preferred) or a caller-supplied file path.
+    let script = match skill::script_source(arguments, &cfg.root) {
+        Ok(source) => source,
+        Err(error) => {
+            send_task_result(&out, &task.id, "failed", None, None, Some(&error));
+            notify_finished(&notify, &task.id);
+            return;
+        }
+    };
+
+    // Fail fast when no interpreter is installed — never a silent fallback.
+    let Some(python) = skill::find_python() else {
+        warn!(task = %task.id, "skill.run: no python interpreter on PATH");
+        send_task_result(&out, &task.id, "failed", None, None, Some(skill::NO_PYTHON));
+        notify_finished(&notify, &task.id);
+        return;
+    };
+
+    // A fresh confined temp workdir per run: the child's env is scrubbed and its
+    // cwd is this scratch dir, so it cannot reach the repo/state.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let workdir =
+        std::env::temp_dir().join(format!("synchro-skillrun-{}-{nanos}", std::process::id()));
+    if let Err(error) = std::fs::create_dir_all(&workdir) {
+        let message = format!("skill.run: cannot create workdir: {error}");
+        send_task_result(&out, &task.id, "failed", None, None, Some(&message));
+        notify_finished(&notify, &task.id);
+        return;
+    }
+    let script_path = workdir.join("script.py");
+    // Prelude puts the confined workdir on sys.path under `python -I` (which
+    // otherwise drops it), mirroring code_sandbox.py while staying isolated.
+    let with_prelude =
+        format!("import sys as _s, os as _o; _s.path.insert(0, _o.getcwd())\n{script}");
+    if let Err(error) = std::fs::write(&script_path, with_prelude) {
+        let _ = std::fs::remove_dir_all(&workdir);
+        let message = format!("skill.run: cannot write script: {error}");
+        send_task_result(&out, &task.id, "failed", None, None, Some(&message));
+        notify_finished(&notify, &task.id);
+        return;
+    }
+
+    let mut cmd = Command::new(&python);
+    cmd.arg("-I")
+        .arg("-X")
+        .arg("utf8")
+        .arg(&script_path)
+        .current_dir(&workdir)
+        .env_clear()
+        .envs(exec::sanitized_env())
+        .env("PYTHONIOENCODING", "utf-8")
+        .env("PYTHONUTF8", "1")
+        .env("TMP", &workdir)
+        .env("TMPDIR", &workdir)
+        .env("TEMP", &workdir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        // Best-effort POSIX rlimits (CPU time / file size / address space) are
+        // applied inside the child via pre_exec, mirroring code_sandbox.py.
+        cmd.pre_exec(|| {
+            skill::child_limits::apply();
+            Ok(())
+        });
+    }
+    // Make the reduced-sandbox ceiling explicit where rlimits can't be applied.
+    #[cfg(not(unix))]
+    {
+        warn!(
+            task = %task.id,
+            "skill.run: hard rlimits unavailable on this OS; sandbox relies on timeout + truncation"
+        );
+    }
+
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            let _ = std::fs::remove_dir_all(&workdir);
+            send_task_result(
+                &out,
+                &task.id,
+                "failed",
+                None,
+                None,
+                Some(&error.to_string()),
+            );
+            notify_finished(&notify, &task.id);
+            return;
+        }
+    };
+
+    let mut stdout = match child.stdout.take() {
+        Some(stream) => stream,
+        None => {
+            control.store_child(child);
+            let _ = std::fs::remove_dir_all(&workdir);
+            send_task_result(&out, &task.id, "failed", None, None, Some("no stdout pipe"));
+            notify_finished(&notify, &task.id);
+            return;
+        }
+    };
+    let mut stderr = match child.stderr.take() {
+        Some(stream) => stream,
+        None => {
+            control.store_child(child);
+            let _ = std::fs::remove_dir_all(&workdir);
+            send_task_result(&out, &task.id, "failed", None, None, Some("no stderr pipe"));
+            notify_finished(&notify, &task.id);
+            return;
+        }
+    };
+    control.store_child(child);
+
+    let deadline = Instant::now() + Duration::from_secs(task.timeout);
+    let mut limiter = exec::LimitAccumulator::new(cfg.max_output);
+    let mut seq: u64 = 0;
+    let mut sent_any_log = false;
+    let mut timed_out = false;
+    let mut captured: Vec<u8> = Vec::new();
+    let mut out_eof = false;
+    let mut err_eof = false;
+    let mut buf_out = [0u8; 4096];
+    let mut buf_err = [0u8; 4096];
+
+    loop {
+        if out_eof && err_eof {
+            break;
+        }
+        if control.is_canceled() || limiter.truncated() || timed_out {
+            break;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            timed_out = true;
+            control.kill();
+            break;
+        }
+
+        tokio::select! {
+            read = stdout.read(&mut buf_out), if !out_eof => {
+                match read {
+                    Ok(0) | Err(_) => out_eof = true,
+                    Ok(n) => forward_chunk(&buf_out[..n], &out, &task.id, "stdout", &mut limiter, &mut captured, &mut seq, &mut sent_any_log),
+                }
+            }
+            read = stderr.read(&mut buf_err), if !err_eof => {
+                match read {
+                    Ok(0) | Err(_) => err_eof = true,
+                    Ok(n) => forward_chunk(&buf_err[..n], &out, &task.id, "stderr", &mut limiter, &mut captured, &mut seq, &mut sent_any_log),
+                }
+            }
+            _ = tokio::time::sleep(remaining) => {
+                timed_out = true;
+                control.kill();
+            }
+        }
+    }
+
+    let mut child = control.take_child().expect("child is stored");
+    if control.is_canceled() || timed_out {
+        let _ = child.start_kill();
+    }
+    let wait_result = tokio::time::timeout(REAP_GRACE, child.wait()).await;
+
+    let canceled = control.is_canceled();
+    let exit_code = wait_result
+        .as_ref()
+        .ok()
+        .and_then(|res| res.as_ref().ok())
+        .and_then(|status| status.code());
+
+    let (status, error) = if canceled {
+        ("cancelled", Some("cancelled".to_string()))
+    } else if timed_out {
+        ("failed", Some("timeout".to_string()))
+    } else {
+        match wait_result {
+            Ok(Ok(status)) if status.success() => ("ok", None),
+            Ok(Ok(_)) => (
+                "failed",
+                Some(
+                    exit_code
+                        .map(|c| format!("exit code {c}"))
+                        .unwrap_or_else(|| "non-zero exit".to_string()),
+                ),
+            ),
+            _ => ("failed", Some("process did not exit".to_string())),
+        }
+    };
+
+    info!(task = %task.id, status, exit_code, "skill_run finished");
+
+    let output = if sent_any_log {
+        None
+    } else {
+        Some(String::from_utf8_lossy(&captured).into_owned())
+    };
+    let _ = std::fs::remove_dir_all(&workdir);
     send_task_result(
         &out,
         &task.id,
@@ -1590,5 +1896,72 @@ mod tests {
         assert!(cache.skills.contains_key("only"));
         // A server_time is still adopted when present.
         assert_eq!(cache.server_time.as_deref(), Some("2026-11-15T00:00:02Z"));
+    }
+
+    fn test_cfg() -> ExecConfig {
+        ExecConfig {
+            root: PathBuf::from("."),
+            allow: vec![],
+            allow_mcp: vec![],
+            max_output: 4096,
+            default_timeout: 60,
+        }
+    }
+
+    #[test]
+    fn skill_run_parses_into_skill_run_task_kind() {
+        let frame = json!({
+            "type": "task",
+            "id": "t1",
+            "kind": "skill_run",
+            "tool": "run_python",
+            "arguments": {"code": "print(1)"},
+            "timeout_seconds": 30,
+        });
+        let task = build_skill_run(&frame, &test_cfg(), &["run_python".to_string()])
+            .expect("well-formed skill_run parses");
+        match &task.kind {
+            TaskKind::SkillRun { tool, arguments } => {
+                assert_eq!(tool, "run_python");
+                assert_eq!(arguments["code"], "print(1)");
+            }
+            _ => panic!("expected SkillRun variant"),
+        }
+        assert_eq!(task.timeout, 30);
+    }
+
+    #[test]
+    fn skill_run_missing_arguments_still_parses_then_runtime_errors() {
+        // Only `tool` present: argument shape is validated later, at run time.
+        let frame = json!({
+            "type": "task",
+            "id": "t2",
+            "kind": "skill_run",
+            "tool": "run_python",
+        });
+        let task = build_skill_run(&frame, &test_cfg(), &["run_python".to_string()])
+            .expect("tool-only frame parses (arguments default to {})");
+        let TaskKind::SkillRun { arguments, .. } = &task.kind else {
+            panic!("expected SkillRun");
+        };
+        // No code/path: script_source must error rather than panic.
+        let error = skill::script_source(arguments, Path::new(".")).unwrap_err();
+        assert!(error.contains("missing arguments.code"));
+    }
+
+    #[test]
+    fn skill_run_unknown_skill_is_rejected() {
+        let frame = json!({
+            "type": "task",
+            "id": "t3",
+            "kind": "skill_run",
+            "tool": "evil_shell",
+            "arguments": {},
+        });
+        let error = match build_skill_run(&frame, &test_cfg(), &["run_python".to_string()]) {
+            Ok(_) => panic!("expected an error for an unknown skill"),
+            Err(error) => error,
+        };
+        assert_eq!(error, skill::SKILL_NOT_ALLOWED);
     }
 }

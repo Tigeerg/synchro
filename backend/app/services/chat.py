@@ -61,6 +61,10 @@ MAX_TOOL_SUMMARY_CHARS = 200
 MAX_TOOL_MESSAGE_CHARS = 4_000
 MAX_RAW_ARGUMENTS_CHARS = 1_000
 
+# S4 (skills-platform plan, Part J): how long the tool loop waits for an online
+# device's ``skill.run`` sandbox to answer a user/community code-skill dispatch.
+_DEVICE_SKILL_ROUTE_TIMEOUT_SECONDS = 60
+
 # Step 2.7.2: a block of extracted text of attached project files in the system
 # context, capped by Setting.attachment_context_chars.
 ATTACHMENT_CONTEXT_HEADER = "Файлы проекта:"
@@ -929,10 +933,82 @@ async def _execute_tool_call(
         error = f"инструмент {skill.key} требует подтверждения и не выполнен"
         return await _record_error(session, user, conversation, call, arguments, error)
 
-    # Executor availability gate (skill trust-tiers plan, Part G): a skill that
+    # Effective executor resolution (skills-platform plan, Parts G + J). Two
+    # independent signals decide where this call runs:
+    #
+    # 1. ``user_device_code`` (evaluated FIRST, takes priority): a *bound user
+    #    skill's* device-only marker redirects a catalog code key
+    #    (run_python / write_file / read_file) to an online device's ``skill.run``
+    #    sandbox even though the catalog declares executors [server] for Platform
+    #    roles (J.7 #2/#4). Dispatch here gates on the ``skill.run`` capability
+    #    (the mechanism a device exposes), not on the availability gate's
+    #    ``code.compile``.
+    # 2. ``can_run_on_server``: the catalog skill's *own* declared executors. It
+    #    only matters when no user-skill code marker is active: a Platform skill
+    #    with executors [server] short-circuits to the server handler below; a
+    #    skill genuinely declared device-only hits the S1 availability gate
+    #    (``available_executors_for_skill``), which maps code skills to the
+    #    ``code.compile`` capability for the general availability check.
+    from app.services.user_skills import user_skill_runs_on_device
+
+    user_device_code = (
+        await user_skill_runs_on_device(session, user.id, conversation.agent_key, skill)
+        if user is not None
+        else False
+    )
+
+    if user_device_code:
+        # A bound user skill marks this code skill device-only (J.7 #2): the
+        # call MUST go to the device - there is NO server fallback (#4), even if
+        # the catalog entry grants ``server``. Without an online device declaring
+        # ``skill.run`` we report the honest reason and stop.
+        from app.services.agents import online_devices_for_capability
+        from app.services.device_routing import (
+            SpeechDeviceUnavailableError,
+            dispatch_and_wait,
+            pick_device,
+        )
+
+        devices = await online_devices_for_capability(
+            session, user.id, connections or {}, "skill.run"
+        )
+        device = pick_device(devices, None)
+        if device is None:
+            error = f"инструмент {call.name} недоступен: требуется устройство"
+            return await _record_error(session, user, conversation, call, arguments, error)
+        try:
+            result = await dispatch_and_wait(
+                session,
+                user,
+                connections or {},
+                device,
+                tool=skill.key,
+                arguments=arguments,
+                kind="skill_run",
+                timeout_seconds=_DEVICE_SKILL_ROUTE_TIMEOUT_SECONDS,
+            )
+        except SpeechDeviceUnavailableError as exc:
+            # The device did not answer within the routing deadline (e.g. it went
+            # silent past 60s). Surface it as an honest tool error so the SSE
+            # stream does not abort; the model can ask the user to retry later.
+            logger.warning("device skill_run %s did not answer: %s", skill.key, exc)
+            return await _record_error(
+                session,
+                user,
+                conversation,
+                call,
+                arguments,
+                "устройство не ответило, попробуйте позже",
+            )
+        return await _handle_device_skill_result(
+            session, user, conversation, call, arguments, skill, result
+        )
+
+    # Executor availability gate (skill trust-tiers plan, Part G): reached only
+    # when no user-skill device marker redirected the call above. A skill that
     # does not declare the server executor is only dispatchable when one of its
-    # listed executors (cloud/device) is currently available. If none is, we
-    # report the honest reason instead of running it.
+    # listed executors (cloud/device) is currently available; otherwise we report
+    # the honest reason instead of running it.
     if not can_run_on_server(skill):
         if user is None:
             return await _record_error(
@@ -1009,6 +1085,38 @@ async def _execute_tool_call(
         attachment_ids=_attachment_ids_from_payload(result.payload),
         detail=_detail_from_payload(skill.key, result.payload),
     )
+
+
+async def _handle_device_skill_result(
+    session: AsyncSession,
+    user: User,
+    conversation: Conversation,
+    call: ToolCall,
+    arguments: dict[str, Any],
+    skill: Skill,
+    result: dict[str, Any],
+) -> ToolOutcome:
+    """Persist and surface a device ``skill_run`` dispatch outcome (Part J).
+
+    A terminal ``ok`` on the device is recorded as an ``ok`` tool run whose
+    result is the device's stdout; failed/cancelled device statuses become an
+    ``error`` tool run so the model sees an honest explanation instead of a
+    silent absence.
+    """
+    if result.get("status") == "ok" and not result.get("error"):
+        content = result.get("output") or "Инструмент выполнен на устройстве."
+        await _persist(
+            session,
+            user,
+            conversation,
+            skill_key=skill.key,
+            arguments=arguments,
+            status="ok",
+            result=content,
+        )
+        return ToolOutcome(status="ok", content=content, summary="Выполнено на устройстве")
+    error = result.get("error") or "устройство не завершило выполнение инструмента"
+    return await _record_error(session, user, conversation, call, arguments, str(error))
 
 
 async def _record_error(

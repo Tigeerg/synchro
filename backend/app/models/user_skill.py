@@ -38,6 +38,11 @@ class UserSkill(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Catalog skill keys allowed to run for the bound agent; null/empty = no
     # extra restriction.
     tool_allowlist: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # S4 (skills-platform plan, Part J): executors declared by the user skill.
+    # A user/community code skill that sets ``["device"]`` is forwarded to an
+    # online device's ``skill.run`` sandbox instead of the server; null/empty
+    # preserves default (server) behavior and never routes to a device.
+    executors: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )

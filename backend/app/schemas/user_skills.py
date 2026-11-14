@@ -16,6 +16,8 @@ MAX_DESCRIPTION = 4_000
 
 _KEY_PATTERN = re.compile(r"^[a-z0-9_]{1,64}$")
 
+_EXECUTORS_LABELS = frozenset({"server", "cloud", "device"})
+
 
 def _dedupe_strings(values: list[str]) -> list[str]:
     seen: set[str] = set()
@@ -28,6 +30,17 @@ def _dedupe_strings(values: list[str]) -> list[str]:
     return result
 
 
+def _clean_executors(values: list[str] | None) -> list[str] | None:
+    """Normalize a user-skill executors list; ``None``/empty stays ``None``."""
+    if not values:
+        return None
+    cleaned = _dedupe_strings(values)
+    unknown = [value for value in cleaned if value not in _EXECUTORS_LABELS]
+    if unknown:
+        raise ValueError(f"unknown executor(s): {', '.join(unknown)}")
+    return cleaned or None
+
+
 class UserSkillCreate(BaseModel):
     # Optional; when omitted, the service derives a snake/latin key from `name`.
     key: str | None = Field(default=None, min_length=1, max_length=64)
@@ -38,6 +51,7 @@ class UserSkillCreate(BaseModel):
     user_role_key: str | None = Field(default=None, min_length=1, max_length=64)
     tool_allowlist: list[str] = Field(default_factory=list, max_length=MAX_TOOL_ALLOWLIST)
     enabled: bool = True
+    executors: list[str] | None = Field(default=None, max_length=3)
 
     @field_validator("key")
     @classmethod
@@ -72,6 +86,11 @@ class UserSkillCreate(BaseModel):
     def clean_allowlist(cls, value: list[str]) -> list[str]:
         return _dedupe_strings(value)
 
+    @field_validator("executors")
+    @classmethod
+    def clean_executors(cls, value: list[str] | None) -> list[str] | None:
+        return _clean_executors(value)
+
     @model_validator(mode="after")
     def at_most_one_target(self) -> UserSkillCreate:
         if self.role_key is not None and self.user_role_key is not None:
@@ -89,6 +108,7 @@ class UserSkillUpdate(BaseModel):
     user_role_key: str | None = Field(default=None, min_length=1, max_length=64)
     tool_allowlist: list[str] | None = Field(default=None, max_length=MAX_TOOL_ALLOWLIST)
     enabled: bool | None = None
+    executors: list[str] | None = Field(default=None, max_length=3)
 
     @field_validator("name")
     @classmethod
@@ -121,6 +141,11 @@ class UserSkillUpdate(BaseModel):
         if value is None:
             return None
         return _dedupe_strings(value)
+
+    @field_validator("executors")
+    @classmethod
+    def clean_executors(cls, value: list[str] | None) -> list[str] | None:
+        return _clean_executors(value)
 
     @model_validator(mode="after")
     def at_most_one_target(self) -> UserSkillUpdate:
@@ -162,6 +187,7 @@ class UserSkillRead(BaseModel):
     role_key: str | None
     user_role_key: str | None
     tool_allowlist: list[str]
+    executors: list[str]
     enabled: bool
     created_at: datetime
     updated_at: datetime

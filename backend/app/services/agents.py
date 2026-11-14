@@ -195,7 +195,7 @@ def _task_message(task: AgentTask) -> dict:
         "cwd": task.cwd,
         "timeout_seconds": task.timeout_seconds,
     }
-    if task.kind == "mcp":
+    if task.kind in ("mcp", "skill_run"):
         message["tool"] = task.tool
         message["arguments"] = task.arguments
     return message
