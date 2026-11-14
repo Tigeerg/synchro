@@ -35,11 +35,13 @@ from app.services.errors import PayloadTooLargeError
 from app.services.memory import build_context
 from app.services.provider_resolution import resolve_conversation_provider
 from app.services.quotas import check_quota
+from app.services.skills_executors import available_executors_for_skill
 from app.services.tool_runs import record_tool_run
 from app.services.workspace_extract import build_extracted_text
 from app.skills.handlers import SkillContext, SkillError, SkillResult, get_handler
 from app.skills.registry import (
     Skill,
+    can_run_on_server,
     filter_skills_by_tier,
     get_skill,
     load_skills,
@@ -393,6 +395,7 @@ async def stream_reply(
     branch: ConversationBranch | None = None,
     settings: Settings | None = None,
     database: Any = None,
+    connections: dict[str, set] | None = None,
 ) -> AsyncIterator[ChatEvent]:
     meta_data: dict[str, Any] = {
         "conversation_id": prepared.conversation_id,
@@ -582,6 +585,7 @@ async def stream_reply(
                 allowed,
                 call,
                 settings,
+                connections,
             )
             generated_attachment_ids.update(outcome.attachment_ids)
             detail: dict[str, str] = {}
@@ -860,6 +864,7 @@ async def _execute_tool_call(
     allowed: dict[str, Skill],
     call: ToolCall,
     settings: Settings | None = None,
+    connections: dict[str, set] | None = None,
 ) -> ToolOutcome:
     arguments = _safe_arguments(call.arguments)
     skill = allowed.get(call.name)
@@ -880,6 +885,31 @@ async def _execute_tool_call(
     if skill.danger == "confirm" and not _is_confirmed(arguments):
         error = f"инструмент {skill.key} требует подтверждения и не выполнен"
         return await _record_error(session, user, conversation, call, arguments, error)
+
+    # Executor availability gate (skill trust-tiers plan, Part G): a skill that
+    # does not declare the server executor is only dispatchable when one of its
+    # listed executors (cloud/device) is currently available. If none is, we
+    # report the honest reason instead of running it.
+    if not can_run_on_server(skill):
+        if user is None:
+            return await _record_error(
+                session,
+                user,
+                conversation,
+                call,
+                arguments,
+                "не удалось определить пользователя для инструмента",
+            )
+        available = await available_executors_for_skill(
+            session,
+            user,
+            connections or {},
+            skill,
+            settings,
+        )
+        if not available:
+            error = f"инструмент {call.name} недоступен: требуется устройство"
+            return await _record_error(session, user, conversation, call, arguments, error)
 
     handler = get_handler(skill.key)
     if handler is None:

@@ -15,6 +15,8 @@ SKILLS_PATH = Path(__file__).with_name("catalog.yaml")
 _KEY_PATTERN = re.compile(r"^[a-z0-9_]{1,64}$")
 _DANGER_LEVELS = frozenset({"safe", "confirm", "critical"})
 _SKILL_TIERS = frozenset({"base", "pro"})
+_SKILL_EXECUTORS = frozenset({"server", "cloud", "device"})
+_SKILL_RESOURCE_CLASSES = frozenset({"light", "heavy"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +28,19 @@ class Skill:
     input_schema: dict[str, Any]
     # "base" is always available; "pro" is gated by the product edition.
     tier: str = "base"
+    # Skill trust-tiers plan (docs/design/skills-platform-plan.md, Part G): the set
+    # of executors a skill may run on, a subset of {"server", "cloud", "device"}.
+    # "server" is the default; device/cloud skills are gated in the tool loop by
+    # whether such an executor is currently available.
+    executors: tuple[str, ...] = ("server",)
+    # "light" runs anywhere; "heavy" we reserve for compute-heavy skills (sandbox,
+    # later device/cloud). For S1, heavy stays server-side when server is listed.
+    resource_class: str = "light"
+
+
+def can_run_on_server(skill: Skill) -> bool:
+    """True when the skill may execute on the server executor (Part G)."""
+    return "server" in skill.executors
 
 
 def _read_yaml(path: Path) -> list[dict[str, Any]]:
@@ -84,6 +99,26 @@ def _parse_skills(entries: list[dict[str, Any]]) -> tuple[Skill, ...]:
                 f"expected one of {', '.join(sorted(_SKILL_TIERS))}"
             )
 
+        raw_executors = item.get("executors")
+        if raw_executors is None:
+            executors: tuple[str, ...] = ("server",)
+        else:
+            if not isinstance(raw_executors, list) or not raw_executors:
+                raise RuntimeError(f"skill '{key}' field 'executors' must be a non-empty list")
+            executors = ()
+            for executor in raw_executors:
+                if executor not in _SKILL_EXECUTORS:
+                    raise RuntimeError(f"skill '{key}' has unsupported executor '{executor}'")
+                if executor not in executors:
+                    executors += (executor,)
+
+        resource_class = str(item.get("resource_class") or "light").strip()
+        if resource_class not in _SKILL_RESOURCE_CLASSES:
+            raise RuntimeError(
+                f"skill '{key}' has unknown resource_class '{resource_class}'; "
+                f"expected one of {', '.join(sorted(_SKILL_RESOURCE_CLASSES))}"
+            )
+
         skills.append(
             Skill(
                 key=key,
@@ -92,6 +127,8 @@ def _parse_skills(entries: list[dict[str, Any]]) -> tuple[Skill, ...]:
                 danger=danger,
                 input_schema=schema,
                 tier=tier,
+                executors=executors,
+                resource_class=resource_class,
             )
         )
     return tuple(skills)

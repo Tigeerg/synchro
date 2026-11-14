@@ -122,6 +122,7 @@ async def stream_branch_message(
             branch=branch,
             settings=settings,
             database=request.app.state.db,
+            connections=request.app.state.agent_connections,
         ):
             if await request.is_disconnected():
                 break

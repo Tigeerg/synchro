@@ -62,11 +62,8 @@
 - [docs/design/skills-platform-plan.md](docs/design/skills-platform-plan.md) — план:
   качественные диаграммы с редактированием (единая модель → SVG/.drawio/PDF) и пул
   доверенных скиллов (тиры platform/user/community, маршрутизация, паритет с OpenCode);
-  Часть G — контракт S1 (поле `executors`, гейт по устройству в tool loop).
-- [docs/design/research-drawio-skills.md](docs/design/research-drawio-skills.md) —
-  исследование готовых инструментов draw.io: официальный гайд AI-генерации, валидация
-  `mxfile.xsd`, `#create` URL с автолейаутом, viewer; скилл `drawio-skill` (Diagram IR,
-  Graphviz авто-лейаут, waypoints, edgeports) — что взять в D/S-части.
+  Часть G — контракт S1 (поле `executors`, гейт по устройству в tool loop); часть H —
+  готовые draw.io-инструменты (гайд AI-генерации, `#create` автолейаут, drawio-skill).
 - [docs/design/step-2.9-design.md](docs/design/step-2.9-design.md) — контракт Этапа 2.9: экспорт/импорт
   всех данных.
 - [docs/design/step-2.11-design.md](docs/design/step-2.11-design.md) — контракт Этапа 2.11: диагностика

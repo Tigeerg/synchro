@@ -441,6 +441,11 @@
   description: "Выполнить короткий Python-скрипт в изолированной песочнице (отдельный контейнер-раннер) и вернуть stdout/stderr и код возврата в чат: для расчётов, проверок и валидации. Изоляция: собственный контейнер без выхода в интернет, read-only файловая система, ограничения памяти/CPU, таймаут; окружение очищено от секретов. Требует подтверждения пользователя. Можно вызывать несколько раз подряд (прочитал вывод — уточнил — перезапустил)."
   danger: confirm
   tier: base
+  # Part G (skills-platform-plan): the sandbox stays server-side in S1 but is a
+  # compute-heavy exercise, so its resource class is declared heavy for later
+  # device/cloud offload.
+  executors: [server]
+  resource_class: heavy
   input_schema:
     type: object
     properties:
@@ -466,6 +471,8 @@
   description: "Записать текстовый файл в рабочую папку песочницы текущего чата, чтобы затем выполнить или прочитать его через run_python. Путь относительный, выход за пределы папки запрещён. Требует подтверждения. Файлы хранятся только в изолированной песочнице и между чатами не смешиваются."
   danger: confirm
   tier: base
+  executors: [server]
+  resource_class: heavy
   input_schema:
     type: object
     properties:
@@ -489,6 +496,8 @@
   description: "Прочитать текстовый файл из рабочей папки песочницы текущего чата (например, чтобы увидеть результат предыдущей записи или сгенерированный код). Путь относительный."
   danger: safe
   tier: base
+  executors: [server]
+  resource_class: heavy
   input_schema:
     type: object
     properties:

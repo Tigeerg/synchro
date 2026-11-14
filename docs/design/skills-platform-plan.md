@@ -1,6 +1,7 @@
 # План: качественные диаграммы с редактированием и пул доверенных скиллов
 
-> Статус: план (2026-11-14), контракт не заморожен. Связано:
+> Статус: план (2026-11-14). S1 реализован (0.114.0) и принят; части A,H — план/конспект,
+> контракт D/S2–S6 не заморожен. Связано:
 > `docs/design/skills-internals.md` (как устроены скиллы), `docs/analysis/agent-skills.md`
 > (рейтинг внешних скиллов), `docs/design/step-3.2-agent-mode-design.md` (песочница).
 
@@ -223,8 +224,8 @@ SVG**. Так вид всегда синхронен, а редактирова�
 
 ## Часть G. Контракт S1: тиры скиллов и гейт по устройству (реализация)
 
-> Ниже — конкретный план внедрения по итогам разведки (`docs/design/research-drawio-skills.md`
-> и ревизии кода). Замораживаем интерфейс до реализации.
+> Ниже — конкретный план внедрения по итогам разведки (см. Часть H про готовые
+> draw.io-инструменты и ревизию кода). Замораживаем интерфейс до реализации.
 
 ### G.1. Что есть сегодня (факты из ревизии)
 
@@ -248,7 +249,12 @@ executors: tuple[str, ...]   # подмножество {"server","cloud","devic
 resource_class: str          # "light" | "heavy"  (по умолчанию "light")
 ```
 Валидация: `executors` не пуст; каждый из `{server,cloud,device}`. `resource_class=heavy`
-допускает исполнение **только** на `device`/`cloud`, никогда на `server`.
+допускает исполнение **только** на `device`/`cloud`, никогда на `server` — это **целевая
+политика** для будущих скиллов. Исключение для S1: `run_python/write_file/read_file`
+помечаются `heavy`+`[server]` (см. G.4) — это явно задокументированный переходный шаг,
+потому что сейчас они исполняются в серверной песочнице-контейнере; валидация в
+`_parse_skills` не делает heavy⇒none-server обязательным, чтобы не сломать эту переходную
+метку. Когда device-исполнение готово (S4) — переводим их на `[device]`.
 
 **2. Классификация текущих скиллов (catalog.yaml).**
 - `server` (по умолчанию): все «лёгкие» (чат, поиск, диаграммы, документы, пресеты,
@@ -302,3 +308,69 @@ if "server" not in skill.executors:
 устройство/облако» в tool loop и хелпер доступности. Поведение существующих серверных
 скиллов не меняется; появляется честная маркировка «недоступно» для будущих
 device/cloud-скиллов. Это фундамент под S2–S6.
+
+---
+
+## Часть H. Готовые draw.io-инструменты (конспект)
+
+> Полный разбор жил в `docs/design/research-drawio-skills.md` (удалён как отдельный файл);
+> ключевое перенесено сюда, ссылки сохранены.
+
+### H.1. Официальный гайд «Generate and validate diagrams with AI»
+
+URL: https://drawio.com/docs/reference/diagram-generation/
+
+Канонические правила для генератора/модели:
+1. Обязательны `<mxCell id=\"0\"/>` и `<mxCell id=\"1\" parent=\"0\"/>`.
+2. **Только несжатый XML** (Base64 жрёт токены и не читается человеком).
+3. Ноль XML-комментариев `<!-- -->`.
+4. Все `id` уникальны; `vertex=\"1\"` и `edge=\"1\"` взаимоисключающие.
+5. Стили — `key=value;`; для не-прямоугольных нужен `perimeter=` (напр. `ellipsePerimeter`).
+6. Координаты: (0,0) — верхний левый; x вправо, y вниз.
+7. HTML в `value` экранируется.
+8. Дети групп — относительные координаты.
+
+Упрощённый формат `mxGraphModel`-only — рекомендуемый для AI (draw.io сам обернёт в
+`mxfile`/`diagram`). Валидация — `mxfile.xsd` + Style Reference (+ checklist):
+https://github.com/jgraph/drawio-mcp/blob/main/shared/mxfile.xsd
+
+### H.2. Открытие с автолейаутом по ссылке (`#create`)
+
+Сжатый `.drawio` открывается в редакторе с готовой раскладкой без своего лейаута на
+сервере (`generateDrawioEditUrl`): `encodeURIComponent(xml)` → `pako.deflateRaw` → Base64
+→ `{type:"xml",compressed:true,data:...}` под `#create=`. В JSON можно добавить `layout`
+(пресет: `verticalFlow/horizontalFlow/verticalTree/horizontalTree/radialTree/organic`, или
+массив `[{ "layout":"elkLayered","config":{...} }]`) либо `applyLayouts: true`. Встраивание —
+`viewer-static.min.js` + `data-mxgraph`.
+
+### H.3. Скилл `drawio-skill` (Agents365-ai, MIT)
+
+URL: https://github.com/Agents365-ai/drawio-skill
+
+Ценно и чему соответствует:
+- **Diagram IR** — каноническая JSON-модель (nodes+edges+provenance) → множественные
+  проекции/экспорт. Ровно наш «один источник» из D1.
+- **`autolayout.py` через Graphviz** — координаты через `dot`, рёбра `splines=ortho`
+  «огибают» ноды waypoints'ами (решает наш баг «ребро через блок»).
+- **`edgeports.py`** — разнесение стека рёбер на границе.
+- **`validate.py --score`** — метрики качества (пересечения, клиппинг, оторванные рёбра).
+- **`style-presets` / `style-extraction`** — переиспользуемый house-style.
+- Экспорт `drawio -x -f png|svg|pdf -e`, `repair_png.py`, `drawio2pptx.py`; `derasterize`
+  (растр → редактируемая диаграмма).
+
+Кандидат в S5-пул (MIT): лёгкие `build`/`validate`/`views` — на сервере; Graphviz/экспорт —
+на device. Смежные: https://github.com/gitaroktato/opencode-agents (.opencode/skills/drawio),
+https://github.com/awslabs/diagram-as-code, https://github.com/McMarius11/svgtovisio,
+github/awesome-copilot (draw-io-diagram-generator).
+
+### H.4. Что взять в D
+
+| Идея | Задача | Что взять |
+|---|---|---|
+| diagramctl IR | D1/D2 | структура JSON-модели (nodes/edges/provenance) |
+| Graphviz + waypoints | D1/D5 | убрать «ребро через блок»: ортогональные waypoints |
+| edgeports | D3/D5 | разнесение стека рёбер |
+| validate --score | D1 (тесты) | метрики качества |
+| mxfile.xsd + style-reference | D5 | валидация генерируемых файлов |
+| `#create` URL + layout | D4 | открытие с автолейаутом по ссылке |
+| style-presets/extraction | D5 | наша палитра как пресет |
