@@ -3,6 +3,28 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.119.0] - 2026-11-15
+
+### Новое (S5: курирование пула доверенных скиллов)
+
+- **Поля курирования у `Skill`**: `trust` (platform|user|community), `version`
+  (`X.Y.Z`), `review_status` (draft|reviewed|published) с валидацией в парсере каталога;
+  детерминированным platform-скиллам (`create_diagram`, `create_drawio`, `doc_generate`,
+  `render_svg`, `webapp_generate`) явно проставлено `trust: platform`, `version: 1.0.0`,
+  `review_status: reviewed`.
+- **Golden-тесты** `tests/test_skill_golden.py`: замороженные входы → ожидаемое содержимое
+  (пастельные роли и экранирование SVG, корневые ячейки mxGraph, markdown/html-билдеры,
+  docx/pdf-валидность, санитизация render_svg) — страхуют пул от тихого дрейфа.
+- **Сервис курирования** `services/skill_curation.py`: `check_catalog_integrity`
+  (каталог ↔ обработчики) и `skill_failure_rates` (агрегат отказов по `tool_runs`,
+  scoped по владельцу/периоду, ранжирован по доле ошибок).
+- **Admin-эндпоинты** (owner-only): `GET /admin/skills/integrity` и
+  `GET /admin/skills/coverage`.
+
+### Проверено
+
+- Backend полный **1255 passed** (3 skip — предсуществующие WS-флейки). Ruff чист.
+
 ## [0.118.0] - 2026-11-15
 
 ### Новое (S4: исполнение кода user/community-скиллов на устройстве)

@@ -17,6 +17,9 @@ _DANGER_LEVELS = frozenset({"safe", "confirm", "critical"})
 _SKILL_TIERS = frozenset({"base", "pro"})
 _SKILL_EXECUTORS = frozenset({"server", "cloud", "device"})
 _SKILL_RESOURCE_CLASSES = frozenset({"light", "heavy"})
+_SKILL_TRUST_TIERS = frozenset({"platform", "user", "community"})
+_SKILL_REVIEW_STATUSES = frozenset({"draft", "reviewed", "published"})
+_VERSION_PATTERN = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +39,13 @@ class Skill:
     # "light" runs anywhere; "heavy" we reserve for compute-heavy skills (sandbox,
     # later device/cloud). For S1, heavy stays server-side when server is listed.
     resource_class: str = "light"
+    # Skill pool curation (docs/design/skills-platform-plan.md, Part B S5): the
+    # trust tier (platform = our curated, user = imported, community = external),
+    # a semver version, and a review/publish state. Defaults keep every existing
+    # catalog entry a reviewed "platform" skill at 1.0.0.
+    trust: str = "platform"
+    version: str = "1.0.0"
+    review_status: str = "reviewed"
 
 
 def can_run_on_server(skill: Skill) -> bool:
@@ -119,6 +129,26 @@ def _parse_skills(entries: list[dict[str, Any]]) -> tuple[Skill, ...]:
                 f"expected one of {', '.join(sorted(_SKILL_RESOURCE_CLASSES))}"
             )
 
+        trust = str(item.get("trust") or "platform").strip()
+        if trust not in _SKILL_TRUST_TIERS:
+            raise RuntimeError(
+                f"skill '{key}' has unknown trust '{trust}'; "
+                f"expected one of {', '.join(sorted(_SKILL_TRUST_TIERS))}"
+            )
+
+        review_status = str(item.get("review_status") or "reviewed").strip()
+        if review_status not in _SKILL_REVIEW_STATUSES:
+            raise RuntimeError(
+                f"skill '{key}' has unknown review_status '{review_status}'; "
+                f"expected one of {', '.join(sorted(_SKILL_REVIEW_STATUSES))}"
+            )
+
+        version = str(item.get("version") or "1.0.0").strip()
+        if not _VERSION_PATTERN.match(version):
+            raise RuntimeError(
+                f"skill '{key}' has invalid version '{version}'; expected X.Y.Z (e.g. 1.0.0)"
+            )
+
         skills.append(
             Skill(
                 key=key,
@@ -129,6 +159,9 @@ def _parse_skills(entries: list[dict[str, Any]]) -> tuple[Skill, ...]:
                 tier=tier,
                 executors=executors,
                 resource_class=resource_class,
+                trust=trust,
+                version=version,
+                review_status=review_status,
             )
         )
     return tuple(skills)

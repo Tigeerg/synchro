@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -80,6 +80,7 @@ from app.services.server_settings import (
 from app.services.server_settings import (
     update_settings as update_server_settings,
 )
+from app.services.skill_curation import check_catalog_integrity, skill_failure_rates
 from app.services.user_preset_access import list_preset_access, replace_preset_access
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -531,3 +532,24 @@ async def get_admin_audit(
         for entry in entries
     ]
     return AuditList(items=items, total=total)
+
+
+@router.get("/skills/integrity")
+async def get_admin_skills_integrity(
+    _: User = Depends(get_owner_user),
+) -> dict:
+    """Owner-only: catalog ↔ handler integrity problems (S5 curation)."""
+    problems = await check_catalog_integrity()
+    return {"problems": problems, "ok": not problems}
+
+
+@router.get("/skills/coverage")
+async def get_admin_skills_coverage(
+    since: datetime | None = None,
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Owner-only: production failure rates per skill_key from the tool_runs
+    journal, ordered by failure rate descending (S5 curation signal)."""
+    items = await skill_failure_rates(session, since=since, owner_user_id=user.id)
+    return {"generated_at": datetime.now(UTC).isoformat(), "items": items}

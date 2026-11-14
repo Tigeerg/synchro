@@ -175,6 +175,10 @@
   description: "Строит наглядную блок-схему (SVG) по описанию: заголовок, блоки и связи. Пастельный стиль."
   danger: safe
   tier: base
+  # Curated platform skill (S5): deterministic, byte-reproducible, golden-tested.
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
   input_schema:
     type: object
     properties:
@@ -343,6 +347,10 @@
   description: "Создать настоящий скачиваемый файл (DOCX/XLSX/PDF/Markdown/HTML) по содержимому: документ, таблица или отчёт. Файл появляется вложением в чате. Для DOCX/PDF/Markdown/HTML content — текст (строки с '- ' или '* ' — маркированные списки), для XLSX — строки таблицы (значения через табуляцию или запятую, первая строка — шапка). Markdown и HTML удобны, когда нужно открыть документ с оформлением в браузере."
   danger: safe
   tier: base
+  # Curated platform skill (S5): deterministic (markdown/html golden-tested).
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
   input_schema:
     type: object
     properties:
