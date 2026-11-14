@@ -3,6 +3,17 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.121.0] - 2026-11-15
+
+### Улучшено (аудит скиллов по лучшим практикам)
+
+- Прошёлся по каталогу скиллов и привёл описания/параметры к задаче-центричному виду
+  (чек-лист `skills-internals.md` §9): теперь `description` говорит **когда** применять,
+  **что возвращает** и **чего НЕ делает**, а параметры имеют `description` с форматом и
+  источником. Затронуты: `search_history`, `list_project_chats`, `get_current_time`,
+  `list_presets`, `list_models`. Каталог валиден (31 скилл), golden/registration-тесты
+  зелёные.
+
 ## [0.120.0] - 2026-11-15
 
 ### Новое (S6: паритет-харнесс с OpenCode)
