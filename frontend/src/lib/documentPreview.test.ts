@@ -68,7 +68,66 @@ describe('documentPreview', () => {
     expect(svg).toContain('<svg')
     expect(svg).toContain('Начало')
     expect(svg).toContain('Конец')
-    expect(svg).toContain('<line')
+    // Edges render as orthogonal polylines, not a bare center-to-center line.
+    expect(svg).not.toContain('<line')
+    expect(svg).toContain('<path d="M')
+    expect(svg).toContain('marker-end="url(#synchro-arrow)')
+  })
+
+  it('renders an orthogonal edge path with a midpoint label halo', () => {
+    const xml = `<mxfile><diagram id="d" name="D"><mxGraphModel><root>
+      <mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="n0" value="A" vertex="1" parent="1"><mxGeometry x="20" y="50" width="100" height="40" as="geometry"/></mxCell>
+      <mxCell id="n1" value="B" vertex="1" parent="1"><mxGeometry x="300" y="50" width="100" height="40" as="geometry"/></mxCell>
+      <mxCell id="e0" value="да" edge="1" parent="1" source="n0" target="n1"><mxGeometry relative="1" as="geometry"/></mxCell>
+    </root></mxGraphModel></diagram></mxfile>`
+    const svg = drawioToSvg(xml)!
+    // Side-by-side nodes route horizontally: exit the right side of A, enter the
+    // left side of B, so the vertical segment sits at the middle gap (x=220).
+    expect(svg).toContain('M120,70 L210,70 L210,70 L300,70')
+    expect(svg).toContain('>да<')
+    expect(svg).toContain('paint-order="stroke"')
+    // The label sits on the straight middle segment with a white halo for clarity.
+    expect(svg).toContain('x="210" y="70" text-anchor="middle"')
+  })
+
+  it('renders an orthogonal edge going downward between stacked nodes', () => {
+    const xml = `<mxfile><diagram id="d" name="D"><mxGraphModel><root>
+      <mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="n0" value="A" vertex="1" parent="1"><mxGeometry x="40" y="20" width="100" height="40" as="geometry"/></mxCell>
+      <mxCell id="n1" value="B" vertex="1" parent="1"><mxGeometry x="40" y="200" width="100" height="40" as="geometry"/></mxCell>
+      <mxCell id="e0" value="дальше" edge="1" parent="1" source="n0" target="n1"><mxGeometry relative="1" as="geometry"/></mxCell>
+    </root></mxGraphModel></diagram></mxfile>`
+    const svg = drawioToSvg(xml)!
+    // Stacked nodes route vertically: exit the bottom of A (y=60), enter the top
+    // of B (y=200), with a horizontal segment across the middle gap (y=130).
+    expect(svg).toContain('M90,60 L90,130 L90,130 L90,200')
+    expect(svg).toContain('paint-order="stroke"')
+  })
+
+  it('applies node fill from style and rounds a terminator pill', () => {
+    const xml = `<mxfile><diagram id="d" name="D"><mxGraphModel><root>
+      <mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="n0" value="Начало" style="rounded=1;fillColor=#d1e9ff;" vertex="1" parent="1"><mxGeometry x="20" y="20" width="140" height="60" as="geometry"/></mxCell>
+      <mxCell id="n1" value="Шаг" style="rounded=1;fillColor=#cbf1d8;" vertex="1" parent="1"><mxGeometry x="240" y="20" width="140" height="60" as="geometry"/></mxCell>
+    </root></mxGraphModel></diagram></mxfile>`
+    const svg = drawioToSvg(xml)!
+    // Terminator uses a full pill: rx = min(140,60)/2 = 30.
+    expect(svg).toContain('fill="#d1e9ff"')
+    expect(svg).toContain('rx="30"')
+    // Ordinary rounded step keeps the 12px radius.
+    expect(svg).toContain('fill="#cbf1d8"')
+    expect(svg).toContain('rx="12"')
+  })
+
+  it('adds a single drop-shadow filter to node rects', () => {
+    const xml = `<mxfile><diagram id="d" name="D"><mxGraphModel><root>
+      <mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="n0" value="A" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="50" as="geometry"/></mxCell>
+    </root></mxGraphModel></diagram></mxfile>`
+    const svg = drawioToSvg(xml)!
+    expect(svg).toContain('<feDropShadow')
+    expect(svg).toContain('filter="url(#synchro-shadow)"')
   })
 
   it('returns raw data for docx (rendered by docx-preview)', async () => {
@@ -98,9 +157,11 @@ describe('documentPreview', () => {
     }
   })
 
-  it('decodes a compressed draw.io diagram', async () => {
+  it('decodes a compressed draw.io diagram and renders nodes and edges', async () => {
     const inner = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
-      <mxCell id="n0" value="Сжатая" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="50" as="geometry"/></mxCell>
+      <mxCell id="n0" value="Сжатая" style="rounded=1;fillColor=#d1e9ff;" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="50" as="geometry"/></mxCell>
+      <mxCell id="n1" value="Шаг" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="260" y="20" width="120" height="50" as="geometry"/></mxCell>
+      <mxCell id="e0" value="далее" edge="1" parent="1" source="n0" target="n1"><mxGeometry relative="1" as="geometry"/></mxCell>
       </root></mxGraphModel>`
     const encoded = encodeURIComponent(inner)
     const compressed = deflateRawSync(Buffer.from(encoded, 'utf-8')).toString('base64')
@@ -109,6 +170,18 @@ describe('documentPreview', () => {
     expect(svg).not.toBeNull()
     expect(svg).toContain('<svg')
     expect(svg).toContain('Сжатая')
+    expect(svg).toContain('Шаг')
+    expect(svg).toContain('<path d="M')
+  })
+
+  it('still renders a plain (uncompressed) diagram', () => {
+    const xml = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="n0" value="Плоско" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="50" as="geometry"/></mxCell>
+      </root></mxGraphModel>`
+    const svg = drawioToSvg(xml)
+    expect(svg).not.toBeNull()
+    expect(svg).toContain('Плоско')
+    expect(svg).toContain('<feDropShadow')
   })
 
   it('returns a pdf object URL and revokes it', async () => {

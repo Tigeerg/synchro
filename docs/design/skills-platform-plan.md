@@ -218,3 +218,87 @@ SVG**. Так вид всегда синхронен, а редактирова�
 - если скилл требует кода — он привязывается к десктоп/MCP, и в вебе просто недоступен.
 
 То есть наша модель **совместима** с OpenCode и при этом безопаснее.
+
+---
+
+## Часть G. Контракт S1: тиры скиллов и гейт по устройству (реализация)
+
+> Ниже — конкретный план внедрения по итогам разведки (`docs/design/research-drawio-skills.md`
+> и ревизии кода). Замораживаем интерфейс до реализации.
+
+### G.1. Что есть сегодня (факты из ревизии)
+
+- `Skill` (`backend/app/skills/registry.py:20`) имеет только `key/name/description/danger/
+  input_schema/tier`. **Нет** исполнителей.
+- Tool loop `_execute_tool_call` (`backend/app/services/chat.py:856-938`) проверяет только
+  роль, `danger`/`confirm` и наличие обработчика. **Нет** ветки «недоступен: требуется
+  устройство».
+- `run_python/write_file/read_file` исполняются **на сервере** в песочнице-контейнере
+  (`app.services.code_sandbox`) и **не** привязаны к устройству.
+- `speech.stt/tts` в скилл-каталоге **нет** — работают только через `/speech/device/*`.
+- Механизмы для гейтинга уже есть: capabilities (`capabilities/registry.py`,
+  `services/capabilities.py`), онлайн-устройство (`services/agents.py::online_devices_for_capability`),
+  маршрутизация `pick_device/dispatch_and_wait` (`services/device_routing.py`).
+
+### G.2. Изменения
+
+**1. Поле `executors` у `Skill` (registry.py + catalog.yaml).**
+```
+executors: tuple[str, ...]   # подмножество {"server","cloud","device"}
+resource_class: str          # "light" | "heavy"  (по умолчанию "light")
+```
+Валидация: `executors` не пуст; каждый из `{server,cloud,device}`. `resource_class=heavy`
+допускает исполнение **только** на `device`/`cloud`, никогда на `server`.
+
+**2. Классификация текущих скиллов (catalog.yaml).**
+- `server` (по умолчанию): все «лёгкие» (чат, поиск, диаграммы, документы, пресеты,
+  `list_*`, `web_search`, `send_file`).
+- `heavy` + `[device]`: `run_python`, `write_file`, `read_file` (сейчас серверные — см.
+  G.4 про миграцию на устройство).
+- Будущие device-скиллы (`code.compile`, `llm.local`, `mcp.run`, `webapp.deploy`) и
+  `speech.stt/tts` — добавятся в G.4, не в этом коммите.
+
+**3. Гейт в tool loop (`_execute_tool_call`)** — между проверкой роли/confirm и вызовом
+обработчика:
+```
+if "server" not in skill.executors:
+    # нужно онлайн-устройство или облачный исполнитель
+    available = await available_executors_for_skill(session, user, connections, skill)
+    if not available:
+        error = "инструмент <key> недоступен: требуется подключённое устройство"
+        _record_error(...); continue
+    # при наличии и device, и cloud — выбрать cloud, иначе device (детали в G.3)
+```
+Хелпер `available_executors_for_skill` — в `services/skills_executors.py`: для каждого
+исполнителя из `skill.executors` проверить (а) `server` → всегда true; (б) `cloud` → через
+`resolve_capabilities`/`_cloud_available`; (в) `device` → `online_devices_for_capability`.
+
+**4. Маппинг скилл → capability.** Нужна таблица соответствия `skill.key → capability id`
+(не у всех скиллов есть capability). Для `run_python` введём capability `code.compile`
+(уже есть, `[device, cloud]`). Маппинг держать в коде (`services/skills_executors.py`),
+не переусложнять каталог.
+
+### G.3. Правило выбора исполнителя (политика)
+
+Порядок для `executors`:
+- если есть `server` → сервер (лёгкие). 
+- иначе если есть `cloud` и облако готово → облако.
+- иначе если есть онлайн-устройство с нужной capability → устройство.
+- иначе → «недоступно: требуется устройство/облако». Это только **фильтр/маркировка** на
+  этапе до диспатча; исполнение на устройстве через `dispatch_and_wait` останется в
+  dedicated-роутах (`/speech/device/*`), а для `run_python` на устройстве — отдельная
+  задача (G.4).
+
+### G.4. Чего НЕ делаем в S1 (границы)
+
+- `run_python` на **устройство** в S1 НЕ переносим (нужна capability `skill.run` на десктопе,
+  WS-диспатч задач — это S4). В S1 `run_python/write_file/read_file` остаются `[server]`
+  (`server` в executors), т.е. поведение не меняется, а новый гейт их не трогает.
+- `speech.stt/tts`, `code.compile`, `llm.local`, `webapp.deploy` в скилл-каталог НЕ добавляем
+  в S1 (они живут в capabilities и dedicated-роутах).
+- Импорт пользовательских скиллов (S2), синхронизация (S3), пул (S5), паритет (S6) — позже.
+
+**Итог S1:** добавляем поле `executors`/`resource_class`, валидацию, гейт «нужно
+устройство/облако» в tool loop и хелпер доступности. Поведение существующих серверных
+скиллов не меняется; появляется честная маркировка «недоступно» для будущих
+device/cloud-скиллов. Это фундамент под S2–S6.

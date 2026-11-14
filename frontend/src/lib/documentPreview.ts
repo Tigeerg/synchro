@@ -87,10 +87,82 @@ interface DrawioNode {
   rounded: boolean
 }
 
+/** Transition angle for an orthogonal edge between two node rects. */
+interface OrthoResult {
+  d: string
+  labelX: number
+  labelY: number
+}
+
+/**
+ * Build a right-angle (orthogonal) polyline from node `a` to node `b`, matching
+ * the direction of travel: horizontal-then-vertical when the nodes sit mostly
+ * side by side, vertical-then-horizontal when they sit mostly above each other.
+ * The label lands on the straight middle segment at its midpoint.
+ */
+function orthogonalPath(a: DrawioNode, b: DrawioNode): OrthoResult {
+  const { w: aw, h: ah } = a
+  const { w: bw, h: bh } = b
+  const cx1 = a.x + aw / 2
+  const cy1 = a.y + ah / 2
+  const cx2 = b.x + bw / 2
+  const cy2 = b.y + bh / 2
+  const dx = cx2 - cx1
+  const dy = cy2 - cy1
+
+  let p0x: number
+  let p0y: number
+  let p3x: number
+  let p3y: number
+
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    // Horizontal dogleg: exit the right/left side of `a`, enter the left/right
+    // side of `b`, with a vertical segment crossing the middle gap.
+    if (dx >= 0) {
+      p0x = a.x + aw
+      p3x = b.x
+    } else {
+      p0x = a.x
+      p3x = b.x + bw
+    }
+    p0y = cy1
+    p3y = cy2
+    const midX = (p0x + p3x) / 2
+    const d = `M${p0x},${p0y} L${midX},${p0y} L${midX},${p3y} L${p3x},${p3y}`
+    return { d, labelX: midX, labelY: (p0y + p3y) / 2 }
+  } else {
+    // Vertical dogleg: exit the bottom/top of `a`, enter the top/bottom of `b`.
+    if (dy >= 0) {
+      p0y = a.y + ah
+      p3y = b.y
+    } else {
+      p0y = a.y
+      p3y = b.y + bh
+    }
+    p0x = cx1
+    p3x = cx2
+    const midY = (p0y + p3y) / 2
+    const d = `M${p0x},${p0y} L${p0x},${midY} L${p3x},${midY} L${p3x},${p3y}`
+    return { d, labelX: (p0x + p3x) / 2, labelY: midY }
+  }
+}
+
+/** True when the fill matches the backend terminator pill (blue pastel). */
+function isTerminator(fill: string): boolean {
+  return fill.trim().toLowerCase() === '#d1e9ff'
+}
+
+/** Corner radius for a node, honouring `rounded` and the pill terminator. */
+function cornerRadius(n: DrawioNode): number {
+  if (isTerminator(n.fill)) return Math.min(n.w, n.h) / 2
+  return n.rounded ? 12 : 4
+}
+
 /**
  * Render a draw.io / mxGraph XML document to an inline SVG. Handles the subset
  * our `create_drawio` skill produces plus generic vertices/edges: rectangles,
- * labels and arrows. Returns null when there is nothing to draw.
+ * labels and orthogonal arrows with drop shadows, matching the house style.
+ * Returns null when there is nothing to draw.
  */
 export function drawioToSvg(xml: string): string | null {
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
@@ -146,34 +218,38 @@ export function drawioToSvg(xml: string): string | null {
       `width="${width}" height="${height}" font-family="ui-sans-serif, system-ui, sans-serif">`,
   )
   parts.push(
-    '<defs><marker id="synchro-arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" ' +
-      'orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#64748b"/></marker></defs>',
+    '<defs>' +
+      '<marker id="synchro-arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" ' +
+      'orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#64748b"/></marker>' +
+      '<filter id="synchro-shadow" x="-30%" y="-30%" width="160%" height="160%">' +
+      '<feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.15"/>' +
+      '</filter>' +
+      '</defs>',
   )
 
   for (const edge of edges) {
     const a = nodes.get(edge.from)
     const b = nodes.get(edge.to)
     if (!a || !b) continue
-    const ax = a.x + a.w / 2
-    const ay = a.y + a.h / 2
-    const bx = b.x + b.w / 2
-    const by = b.y + b.h / 2
+    const { d, labelX, labelY } = orthogonalPath(a, b)
     parts.push(
-      `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#64748b" ` +
-        'stroke-width="1.5" marker-end="url(#synchro-arrow)"/>',
+      `<path d="${d}" fill="none" stroke="#64748b" stroke-width="1.5" ` +
+        'marker-end="url(#synchro-arrow)"/>',
     )
     if (edge.label) {
       parts.push(
-        `<text x="${(ax + bx) / 2}" y="${(ay + by) / 2 - 4}" text-anchor="middle" ` +
-          `font-size="11" fill="#475569">${esc(edge.label)}</text>`,
+        `<text x="${labelX}" y="${labelY}" text-anchor="middle" dominant-baseline="middle" ` +
+          `font-size="11" fill="#475569" paint-order="stroke" stroke="#ffffff" ` +
+          `stroke-width="4" stroke-linejoin="round">${esc(edge.label)}</text>`,
       )
     }
   }
 
   for (const n of nodes.values()) {
     parts.push(
-      `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${n.rounded ? 12 : 6}" ` +
-        `fill="${esc(n.fill)}" stroke="${esc(n.stroke)}" stroke-width="1.5"/>`,
+      `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${cornerRadius(n)}" ` +
+        `fill="${esc(n.fill)}" stroke="${esc(n.stroke)}" stroke-width="1.5" ` +
+        'filter="url(#synchro-shadow)"/>',
     )
     const maxChars = Math.max(6, Math.floor((n.w - 16) / (n.fontSize * 0.55)))
     const lines = wrapLabel(n.label, maxChars)
