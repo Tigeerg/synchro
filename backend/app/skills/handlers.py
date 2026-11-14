@@ -423,13 +423,17 @@ def _render_diagram_svg(
 ) -> tuple[str, int, int]:
     """Layered, editorial-style SVG (flow top-down, parallel branches side by side)."""
     pal = _CD_PALETTE
-    block_w = _diagram_block_width(nodes)
-    block_h = 64
-    gap_y = 46
-    gap_x = 40
-    margin = 40
+    # Same geometry constants as create_drawio so both formats align exactly.
+    block_w = _DIO_BLOCK_W
+    block_h = _DIO_BLOCK_H
+    gap_y = _DIO_GAP_Y
+    gap_x = _DIO_GAP_X
+    margin = _DIO_MARGIN
     title_area = 56
     horizontal = direction == "horizontal"
+    has_explicit = any(
+        isinstance(n.get("x"), int) and isinstance(n.get("y"), int) for n in nodes
+    )
 
     layout = _drawio_layers(nodes, edges)
     layer_cols: dict[int, int] = {}
@@ -439,7 +443,6 @@ def _render_diagram_svg(
     max_layer = max(layer_cols) if layer_cols else 0
 
     if horizontal:
-        # Layers run left-to-right; items within a layer stack top-to-bottom.
         content_w = (max_layer + 1) * (block_w + gap_x) - gap_x
         content_h = max_cols * (block_h + gap_y) - gap_y
     else:
@@ -448,13 +451,20 @@ def _render_diagram_svg(
     width = max(content_w + margin * 2, 360)
     height = title_area + margin + content_h + margin
 
+    if has_explicit:
+        # Explicit coordinates: canvas hugs the placed blocks (same as drawio).
+        max_x = max(int(n.get("x", 0)) + block_w for n in nodes)
+        max_y = max(int(n.get("y", 0)) + block_h for n in nodes)
+        width = max(width, max_x + margin)
+        height = max(title_area + margin + block_h, max_y + margin)
+
     # Reserve room on the right for back-edge lanes so loops never leave the canvas.
     back_edges = 0
     for edge in edges:
         src, dst = str(edge["from"]), str(edge["to"])
         if src in layout and dst in layout and layout[dst][0] <= layout[src][0] and src != dst:
             back_edges += 1
-    if not horizontal and back_edges:
+    if not horizontal and back_edges and not has_explicit:
         width += 24 + back_edges * 16
 
     order = {str(n["id"]): i for i, n in enumerate(nodes)}
@@ -462,6 +472,9 @@ def _render_diagram_svg(
     boxes: dict[str, dict[str, int]] = {}
     for node in nodes:
         node_id = str(node["id"])
+        if isinstance(node.get("x"), int) and isinstance(node.get("y"), int):
+            boxes[node_id] = {"x": int(node["x"]), "y": int(node["y"])}
+            continue
         layer_index, col = layout[node_id]
         cols_in_layer = layer_cols[layer_index]
         if horizontal:
@@ -642,7 +655,12 @@ async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> Sk
         group = _string_arg(raw, "group")
         if group is not None and len(group) > 40:
             raise SkillError(f"node '{node_id}' group must be at most 40 characters")
-        nodes.append({"id": node_id, "label": label, "group": group})
+        entry: dict[str, object] = {"id": node_id, "label": label, "group": group}
+        for key in ("x", "y", "w", "h"):
+            value = raw.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 5000:
+                entry[key] = value
+        nodes.append(entry)
 
     raw_edges = data.get("edges") or []
     if not isinstance(raw_edges, list):

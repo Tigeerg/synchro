@@ -210,6 +210,26 @@
               minLength: 0
               maxLength: 40
               description: "Название группирующей рамки (можно с несколькими блоками)"
+            x:
+              type: integer
+              minimum: 0
+              maximum: 5000
+              description: "Явная координата X (необязательно; для точной геометрии)"
+            y:
+              type: integer
+              minimum: 0
+              maximum: 5000
+              description: "Явная координата Y (необязательно)"
+            w:
+              type: integer
+              minimum: 40
+              maximum: 2000
+              description: "Ширина (необязательно; по умолчанию 240)"
+            h:
+              type: integer
+              minimum: 30
+              maximum: 2000
+              description: "Высота (необязательно; по умолчанию 70)"
           additionalProperties: false
       edges:
         type: array

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 440" width="100%" role="img" font-family="'Inter','Segoe UI',system-ui,sans-serif">
+  <defs>
+    <marker id="a1" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L9,3 L0,6 Z" fill="#64748b"/></marker>
+    <filter id="sh1" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#a0b0c0" flood-opacity="0.18"/></filter>
+  </defs>
+  <rect x="0" y="0" width="1040" height="440" rx="12" fill="#f9fafb"/>
+  <text x="520" y="34" text-anchor="middle" font-size="19" font-weight="600" fill="#0f172a">Два мира «скиллов»</text>
+
+  <!-- left panel -->
+  <rect x="40" y="64" width="460" height="340" rx="14" fill="#eef6fb" stroke="#c7dcec" stroke-dasharray="6,4"/>
+  <text x="270" y="92" text-anchor="middle" font-size="15" font-weight="600" fill="#00477a">Агентные скиллы (OpenCode)</text>
+  <text x="270" y="114" text-anchor="middle" font-size="12" fill="#334155">инструкции для агента-разработчика</text>
+  <rect x="80" y="134" width="380" height="54" rx="10" fill="#d1e9ff" stroke="#9fc6e8" filter="url(#sh1)"/>
+  <text x="270" y="166" text-anchor="middle" font-size="13" fill="#00477a">SKILL.md — текст (name, description, шаги)</text>
+  <rect x="80" y="204" width="380" height="54" rx="10" fill="#d1e9ff" stroke="#9fc6e8" filter="url(#sh1)"/>
+  <text x="270" y="236" text-anchor="middle" font-size="13" fill="#00477a">грузится в контекст модели лениво</text>
+  <rect x="80" y="274" width="380" height="54" rx="10" fill="#d1e9ff" stroke="#9fc6e8" filter="url(#sh1)"/>
+  <text x="270" y="306" text-anchor="middle" font-size="13" fill="#00477a">живёт в .opencode/skills/</text>
+  <text x="270" y="360" text-anchor="middle" font-size="12" fill="#475569">«как вести себя»</text>
+
+  <!-- right panel -->
+  <rect x="540" y="64" width="460" height="340" rx="14" fill="#effaf3" stroke="#cbe9d6" stroke-dasharray="6,4"/>
+  <text x="770" y="92" text-anchor="middle" font-size="15" font-weight="600" fill="#0e5927">Продуктовые скиллы (Synchro)</text>
+  <text x="770" y="114" text-anchor="middle" font-size="12" fill="#334155">функции, которые вызывает ассистент в чате</text>
+  <rect x="580" y="134" width="380" height="54" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#sh1)"/>
+  <text x="770" y="166" text-anchor="middle" font-size="13" fill="#0e5927">catalog.yaml — схема аргументов</text>
+  <rect x="580" y="204" width="380" height="54" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#sh1)"/>
+  <text x="770" y="236" text-anchor="middle" font-size="13" fill="#0e5927">handlers.py — Python-обработчик</text>
+  <rect x="580" y="274" width="380" height="54" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#sh1)"/>
+  <text x="770" y="306" text-anchor="middle" font-size="13" fill="#0e5927">function calling + tool loop</text>
+  <text x="770" y="360" text-anchor="middle" font-size="12" fill="#475569">«что сделать»</text>
+</svg>

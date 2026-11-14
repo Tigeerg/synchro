@@ -3,6 +3,19 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.111.0] - 2026-11-14
+
+### Изменено
+
+- **`create_diagram` выровнен с `create_drawio`.** Оба используют одни размеры/отступы
+  (240×70, gap 60/50) и один алгоритм слоёв; `create_diagram` теперь принимает явные
+  `x`/`y`/`w`/`h`. При одинаковых входных данных блоки располагаются одинаково.
+  Точное совпадение «пиксель в пиксель» между SVG и `.drawio` невозможно (разные
+  рендеры: наш SVG vs движок draw.io), но **геометрия совпадает**.
+- **В `docs/design/skills-internals.md` схемы перерисованы в аккуратные SVG**
+  (`docs/assets/skills.two-worlds.svg`, `skills.opencode-flow.svg`,
+  `skills.synchro-flow.svg`) вместо ASCII-блоков — пастельный стиль, тени, стрелки.
+
 ## [0.110.0] - 2026-11-14
 
 ### Добавлено
