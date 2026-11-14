@@ -59,6 +59,9 @@
 - [docs/design/skills-internals.md](docs/design/skills-internals.md) — как устроены скиллы
   в OpenCode и в Synchro (термины, progressive disclosure, tool loop, пресеты/роли,
   песочница, безопасность пользовательских скиллов); объяснительная записка.
+- [docs/design/skills-platform-plan.md](docs/design/skills-platform-plan.md) — план:
+  качественные диаграммы с редактированием (единая модель → SVG/.drawio/PDF) и пул
+  доверенных скиллов (тиры platform/user/community, маршрутизация, паритет с OpenCode).
 - [docs/design/step-2.9-design.md](docs/design/step-2.9-design.md) — контракт Этапа 2.9: экспорт/импорт
   всех данных.
 - [docs/design/step-2.11-design.md](docs/design/step-2.11-design.md) — контракт Этапа 2.11: диагностика

@@ -20,6 +20,9 @@
 
 - **`docs/design/skills-internals.md` дополнен схемами**: уровни опасности, песочница,
   пресет→роль→скилл, слои защиты при импорте скиллов (`docs/assets/skills.*.svg`).
+- **`docs/design/skills-platform-plan.md`** — план: диаграммы с редактированием (единая
+  модель → SVG/.drawio/PDF) и пул доверенных скиллов (тиры platform/user/community,
+  маршрутизация, паритет с OpenCode); схемы `skills.tiers.svg`, `diagrams.pipeline.svg`.
 
 ## [0.111.0] - 2026-11-14
 
