@@ -3,6 +3,60 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.117.0] - 2026-11-15
+
+### Новое (S3: синхронизация пользовательских скиллов между устройствами)
+
+- **Уведомления устройств.** Новый хелпер `push_to_user_devices` рассылает `skills_changed`
+  онлайн-устройствам владельца после create/update/delete/import скилла (best-effort,
+  сбой не роняет запрос).
+- **WS-путь для устройства.** Десктоп-агент по `skills_changed` шлёт `get_diff`; сервер
+  отвечает `skills_diff` (added/updated/removed/server_time) — прямо по существующему
+  авторизованному WS, без нового HTTP-пути. Ответ без `instruction_body`.
+- **HTTP для фронта:** `GET /user-skills/summary` (`{items:[{key,updated_at}]}`) и
+  `GET /user-skills/diff?since=` (`{added,updated,removed,server_time}`), строго скоуп по
+  `user_id`.
+- **Десктоп (Rust):** кэш `user_skills-cache.json` (key+version) в `state_dir`, армы
+  `skills_changed`/`skills_diff` + merge/prune, полный refetch при подключении. Код —
+  только в `desktop/agent/src/main.rs`.
+- **Фронт:** «Мои скиллы» автообновляются каждые 5 с и при возврате на вкладку
+  (`visibilitychange`), с in-flight guard; изменения с другого устройства подхватываются
+  без ручного обновления.
+
+### Проверено
+
+- Backend полный **1231 passed** (3 skip — предсуществующие WS-флейки Windows).
+- Desktop `cargo fmt/clippy/test/build` зелёные (44 теста).
+- Frontend typecheck + vitest зелёные.
+
+## [0.116.0] - 2026-11-15
+
+### Новое (S2: пользовательские скиллы из SKILL.md)
+
+- **«Мои скиллы»** — пользователь/владелец импортирует `SKILL.md` (вставкой текста или по
+  GitHub-ссылке) как пользовательский скилл: имя, тело-инструкция, привязка к роли,
+  белый список инструментов, вкл/выкл.
+- Таблица `user_skills` (миграция `0055`), CRUD `/user-skills` и `/user-skills/import`.
+  Парсер YAML-фронтматтера; загрузка по URL — SSRF-safe (https-only, allowlist
+  github/raw.githubusercontent, лимит размера и редиректов).
+- **Серверный белый список**: у привязанного скилла с непустым `tool_allowlist` вызов
+  инструмента вне списка блокируется в tool loop до обработчика (модель не может обойти),
+  чат без скилла — no-op.
+- **Оверлей инструкции в промпт**: тело привязанного скилла добавляется отдельным
+  `system`-блоком «[Пользовательский скилл: <name>]» на пути стрима и сжатия; базовые
+  промпты не раскрываются, `instruction_body` клиенту не отдаётся.
+- Фронт: секция «Мои скиллы» на вкладке «Данные» + редактор импорта (вставка/URL), выбор
+  роли и белого списка; при правке существующего скила тело не перезагружается (read-only
+  заметка), PATCH не шлёт тело.
+- Исправление контракта: `instruction_body` опционален в read-типе (бэкенд его не
+  отдаёт), обязателен в write; удалены ложные моки в тестах.
+
+### Тесты
+
+- Бэкенд `test_user_skills.py` (parser, SSRF-safe fetch, CRUD, allowlist-gate, overlay,
+  ownership/422). Фронтенд: `userSkillsApi`, `UserSkillEditorModal`, i18n-parity.
+- Полный бэкенд-прогон **1221 passed**; фронт typecheck + vitest.
+
 ## [0.115.0] - 2026-11-14
 
 ### Изменено (диаграммы: каноническая модель + round-trip, D2/D3/D5)

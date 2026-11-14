@@ -24,6 +24,7 @@ from app.services.agents import (
     get_owned_task,
     list_tasks,
 )
+from app.services.user_skills import build_skill_diff
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
@@ -132,7 +133,7 @@ async def agent_ws(websocket: WebSocket) -> None:
                 last_ping = time.monotonic()
                 continue
             last_activity = time.monotonic()
-            await _handle_client_message(session, msg)
+            await _handle_client_message(session, device, websocket, msg)
     except WebSocketDisconnect:
         pass
     finally:
@@ -162,13 +163,20 @@ async def _authenticate_device(session: AsyncSession, hello: dict) -> DeviceKey 
     )
 
 
-async def _handle_client_message(session: AsyncSession, msg: dict) -> None:
+async def _handle_client_message(
+    session: AsyncSession, device: DeviceKey, ws: WebSocket, msg: dict
+) -> None:
     if not isinstance(msg, dict):
         return
     mtype = msg.get("type")
     if mtype == "pong":
         return
-    if mtype == "task_ack":
+    if mtype == "get_diff":
+        since = msg.get("since")
+        since = since if isinstance(since, str) and since else None
+        diff = await build_skill_diff(session, device.user_id, since)
+        await ws.send_json({"type": "skills_diff", **diff})
+    elif mtype == "task_ack":
         await apply_task_ack(session, msg)
     elif mtype == "task_log":
         await apply_task_log(session, msg)

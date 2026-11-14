@@ -169,3 +169,12 @@ class UserSkillRead(BaseModel):
 
 class UserSkillList(BaseModel):
     items: list[UserSkillRead]
+
+
+class UserSkillSummaryItem(BaseModel):
+    key: str
+    updated_at: datetime
+
+
+class UserSkillSummaryList(BaseModel):
+    items: list[UserSkillSummaryItem]

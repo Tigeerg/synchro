@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -278,3 +279,92 @@ async def user_skill_allowlist(
         if row.tool_allowlist:
             result.update(row.tool_allowlist)
     return result
+
+
+# --- sync (S3): summary / diff for device and frontend clients ----------------
+# Rows are always read WITHOUT ``instruction_body`` (the server keeps the user's
+# markdown body internal; it is never part of a diff/summary payload).
+
+
+async def list_user_skills_summary(session: AsyncSession, user_id: uuid.UUID) -> list[dict]:
+    """Lightweight key/updated_at digest of the user's skills, ordered by key.
+
+    The device uses this as its baseline to prune locally-cached keys that are
+    no longer present server-side (deleted rows leave no tombstone, so removal
+    cannot be derived from a ``since``-delta alone).
+    """
+    rows = (
+        await session.scalars(
+            select(UserSkill)
+            .where(UserSkill.user_id == uuid.UUID(str(user_id)))
+            .order_by(UserSkill.key)
+        )
+    ).all()
+    return [{"key": sk.key, "updated_at": sk.updated_at.isoformat()} for sk in rows]
+
+
+def _utc_naive(value: datetime) -> datetime:
+    """Normalize to a UTC-naive datetime for robust comparisons.
+
+    SQLite returns timezone-aware columns back as naive (already UTC) values
+    while PostgreSQL returns them aware; normalizing both sides keeps the
+    ``since`` comparison correct regardless of the backend.
+    """
+    if value.tzinfo is not None:
+        return value.astimezone(UTC).replace(tzinfo=None)
+    return value
+
+
+def _parse_diff_since(since: str | None) -> datetime | None:
+    """UTC-naive boundary for ``build_skill_diff``; unparseable input → full dump."""
+    if not since:
+        return None
+    try:
+        value = datetime.fromisoformat(since.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return _utc_naive(value)
+
+
+def _skill_diff_item(skill: UserSkill) -> dict:
+    return {
+        "key": skill.key,
+        "name": skill.name,
+        "description": skill.description,
+        "role_key": skill.role_key,
+        "user_role_key": skill.user_role_key,
+        "tool_allowlist": list(skill.tool_allowlist or []),
+        "enabled": skill.enabled,
+        "updated_at": skill.updated_at.isoformat(),
+    }
+
+
+async def build_skill_diff(session: AsyncSession, user_id: uuid.UUID, since: str | None) -> dict:
+    """Return the user's skills changed since ``since`` as an added/updated diff.
+
+    ``since`` may be absent/empty (full dump → everything lands in ``added``) or
+    an ISO8601-UTC string; an unparseable value is treated as a full dump.
+
+    ``removed`` is intentionally left empty: the server is the source of truth
+    and ``user_skills`` has no tombstone, so a deletion cannot be derived from a
+    row timestamp delta. The device instead keeps its own cache and prunes keys
+    that are absent from the ``summary`` (or from a full ``since=None`` refresh),
+    which is what makes removal reliably computable from the device side.
+    """
+    since_dt = _parse_diff_since(since)
+    rows = (
+        await session.scalars(select(UserSkill).where(UserSkill.user_id == uuid.UUID(str(user_id))))
+    ).all()
+    added: list[dict] = []
+    updated: list[dict] = []
+    for skill in rows:
+        if since_dt is None or _utc_naive(skill.created_at) > since_dt:
+            added.append(_skill_diff_item(skill))
+        elif _utc_naive(skill.updated_at) > since_dt:
+            updated.append(_skill_diff_item(skill))
+    return {
+        "added": added,
+        "updated": updated,
+        "removed": [],
+        "server_time": datetime.now(UTC).isoformat(),
+    }

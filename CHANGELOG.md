@@ -3,6 +3,32 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.117.0] - 2026-11-15
+
+### Новое (S3: синхронизация пользовательских скиллов между устройствами)
+
+- **Уведомления устройств.** Новый хелпер `push_to_user_devices` рассылает `skills_changed`
+  онлайн-устройствам владельца после create/update/delete/import скилла (best-effort,
+  сбой не роняет запрос).
+- **WS-путь для устройства.** Десктоп-агент по `skills_changed` шлёт `get_diff`; сервер
+  отвечает `skills_diff` (added/updated/removed/server_time) — прямо по существующему
+  авторизованному WS, без нового HTTP-пути. Ответ без `instruction_body`.
+- **HTTP для фронта:** `GET /user-skills/summary` (`{items:[{key,updated_at}]}`) и
+  `GET /user-skills/diff?since=` (`{added,updated,removed,server_time}`), строго скоуп по
+  `user_id`.
+- **Десктоп (Rust):** кэш `user_skills-cache.json` (key+version) в `state_dir`, армы
+  `skills_changed`/`skills_diff` + merge/prune, полный refetch при подключении. Код —
+  только в `desktop/agent/src/main.rs`.
+- **Фронт:** «Мои скиллы» автообновляются каждые 5 с и при возврате на вкладку
+  (`visibilitychange`), с in-flight guard; изменения с другого устройства подхватываются
+  без ручного обновления.
+
+### Проверено
+
+- Backend полный **1231 passed** (3 skip — предсуществующие WS-флейки Windows).
+- Desktop `cargo fmt/clippy/test/build` зелёные (44 теста).
+- Frontend typecheck + vitest зелёные.
+
 ## [0.116.0] - 2026-11-15
 
 ### Новое (S2: пользовательские скиллы из SKILL.md)

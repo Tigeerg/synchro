@@ -247,3 +247,30 @@ async def _send_to_sockets(sockets: set, message: dict) -> None:
             dead.append(ws)
     for ws in dead:
         sockets.discard(ws)
+
+
+async def push_to_user_devices(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    connections: dict[str, set] | None,
+    message: dict,
+) -> None:
+    """Best-effort notify of ``message`` to every online, non-revoked device.
+
+    In-memory ``agent_connections`` keyed by ``str(device_id)`` is the liveness
+    source of truth; DB rows are re-fetched to scope by the current user and
+    exclude revoked devices. No-op when ``connections`` is None or no device of
+    the user is currently connected.
+    """
+    if not connections:
+        return
+    rows = await session.scalars(
+        select(DeviceKey).where(
+            DeviceKey.user_id == uuid.UUID(str(user_id)),
+            DeviceKey.revoked_at.is_(None),
+        )
+    )
+    for device in rows:
+        sockets = connections.get(str(device.id))
+        if sockets:
+            await _send_to_sockets(sockets, message)

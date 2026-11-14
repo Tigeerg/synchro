@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_session
@@ -12,18 +12,32 @@ from app.schemas.user_skills import (
     UserSkillImport,
     UserSkillList,
     UserSkillRead,
+    UserSkillSummaryList,
     UserSkillUpdate,
 )
+from app.services.agents import push_to_user_devices
 from app.services.user_skills import (
+    build_skill_diff,
     create_user_skill,
     delete_user_skill,
     get_user_skill,
     import_skill_md,
     list_user_skills,
+    list_user_skills_summary,
     update_user_skill,
 )
 
 router = APIRouter(tags=["user-skills"])
+
+
+async def _notify_skill_changed(request: Request, session: AsyncSession, user: User) -> None:
+    """Best-effort push to the user's online devices; never fails the request."""
+    try:
+        await push_to_user_devices(
+            session, user.id, request.app.state.agent_connections, {"type": "skills_changed"}
+        )
+    except Exception:  # noqa: BLE001 - notification is best-effort
+        pass
 
 
 @router.get("/user-skills", response_model=UserSkillList)
@@ -34,22 +48,43 @@ async def get_user_skills(
     return UserSkillList(items=await list_user_skills(session, user))
 
 
+@router.get("/user-skills/summary", response_model=UserSkillSummaryList)
+async def get_user_skills_summary(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> UserSkillSummaryList:
+    return UserSkillSummaryList(items=await list_user_skills_summary(session, user.id))
+
+
+@router.get("/user-skills/diff")
+async def get_user_skills_diff(
+    since: str | None = Query(default=None),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    return await build_skill_diff(session, user.id, since)
+
+
 @router.post("/user-skills", response_model=UserSkillRead, status_code=201)
 async def post_user_skill(
     payload: UserSkillCreate,
+    request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> UserSkillRead:
-    return await create_user_skill(session, user, payload)
+    result = await create_user_skill(session, user, payload)
+    await _notify_skill_changed(request, session, user)
+    return result
 
 
 @router.post("/user-skills/import", response_model=UserSkillRead, status_code=201)
 async def post_user_skill_import(
     payload: UserSkillImport,
+    request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> UserSkillRead:
-    return await import_skill_md(
+    result = await import_skill_md(
         session,
         user,
         source=payload.source,
@@ -57,6 +92,8 @@ async def post_user_skill_import(
         github_url=payload.github_url,
         name=payload.name,
     )
+    await _notify_skill_changed(request, session, user)
+    return result
 
 
 @router.get("/user-skills/{skill_id}", response_model=UserSkillRead)
@@ -72,16 +109,21 @@ async def get_single_user_skill(
 async def patch_user_skill(
     skill_id: uuid.UUID,
     payload: UserSkillUpdate,
+    request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> UserSkillRead:
-    return await update_user_skill(session, user, skill_id, payload)
+    result = await update_user_skill(session, user, skill_id, payload)
+    await _notify_skill_changed(request, session, user)
+    return result
 
 
 @router.delete("/user-skills/{skill_id}", status_code=204)
 async def remove_user_skill(
     skill_id: uuid.UUID,
+    request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> None:
     await delete_user_skill(session, user, skill_id)
+    await _notify_skill_changed(request, session, user)

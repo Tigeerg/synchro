@@ -18,7 +18,7 @@ mod autostart;
 mod exec;
 mod mcp;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use clap::Parser;
 use futures_util::{SinkExt, StreamExt};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use synchro_ipc::{now_millis, Status, TaskInfo};
 use tokio::io::{AsyncReadExt, BufReader};
@@ -437,6 +437,111 @@ fn read_agent_config(dir: &Path) -> Option<AgentFileConfig> {
     serde_json::from_slice(&bytes).ok()
 }
 
+// ---------------------------------------------------------------------------
+// User skills sync (S3): mirror the user's skills (key + version) into a local
+// JSON cache. The server pushes `skills_changed`; we pull a diff with `get_diff`
+// and persist the reply (`skills_diff`) to `user_skills-cache.json`. Deletions
+// are not sent by the server, so a full refresh (since=null) replaces the cache.
+// ---------------------------------------------------------------------------
+
+/// A single mirrored skill. Only `key` is guaranteed; the rest are optional.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct UserSkill {
+    key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    updated_at: Option<String>,
+}
+
+/// The on-disk user-skills mirror: keyed skills plus the last `server_time`,
+/// used as the next `since` when pulling a diff.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct SkillsCache {
+    #[serde(default)]
+    skills: HashMap<String, UserSkill>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    server_time: Option<String>,
+}
+
+/// Local mirror of the user's skills (key + version only, kept small).
+fn skills_cache_path(dir: &Path) -> PathBuf {
+    dir.join("user_skills-cache.json")
+}
+
+/// Best-effort read of the skills cache. Missing or corrupt file -> empty cache.
+fn read_skills_cache(dir: &Path) -> SkillsCache {
+    let path = skills_cache_path(dir);
+    match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+        Err(_) => SkillsCache::default(),
+    }
+}
+
+/// Persist the skills cache. Best-effort; a failure only logs a warning.
+fn write_skills_cache(dir: &Path, cache: &SkillsCache) {
+    let path = skills_cache_path(dir);
+    let Ok(bytes) = serde_json::to_vec(cache) else {
+        warn!("failed to serialize skills cache");
+        return;
+    };
+    if let Err(error) = std::fs::write(&path, bytes) {
+        warn!(%error, "failed to write skills cache");
+    }
+}
+
+/// Send a `get_diff` frame requesting the user's skills newer than `since`
+/// (None/null -> full refresh). The `skills_diff` reply is handled by the
+/// inbound `handle_inbound` arm; no blocking wait is needed.
+fn pull_skill_diff(out: &mpsc::UnboundedSender<OutMsg>, since: Option<String>) {
+    let request = json!({
+        "type": "get_diff",
+        "since": since,
+    });
+    let _ = out.send(OutMsg::Text(request.to_string()));
+}
+
+/// Extract the list of skill descriptors from an `added`/`updated` array.
+/// Items without a `key` are skipped defensively.
+fn parse_skills(value: Option<&Value>) -> Vec<UserSkill> {
+    let Some(array) = value.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    array
+        .iter()
+        .filter_map(|item| {
+            let key = item.get("key").and_then(Value::as_str)?.to_string();
+            Some(UserSkill {
+                key,
+                name: item.get("name").and_then(Value::as_str).map(String::from),
+                updated_at: item
+                    .get("updated_at")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+            })
+        })
+        .collect()
+}
+
+/// Merge a `skills_diff` frame into the cache. On a `full_refresh` (requested
+/// with since=null) the cache is replaced by the union of `added`/`updated`
+/// (those are all current skills); otherwise keys are merged in place. The
+/// returned `server_time` becomes the next `since`. Pure so it can be unit-tested.
+fn merge_skills_diff(cache: &mut SkillsCache, value: &Value, full_refresh: bool) {
+    if full_refresh {
+        cache.skills.clear();
+    }
+    for skill in parse_skills(value.get("added"))
+        .into_iter()
+        .chain(parse_skills(value.get("updated")))
+    {
+        cache.skills.insert(skill.key.clone(), skill);
+    }
+    if let Some(ts) = value.get("server_time").and_then(Value::as_str) {
+        cache.server_time = Some(ts.to_string());
+    }
+}
+
 /// Update the watch feed with a new connection-level status, preserving tasks.
 async fn set_status(
     status_tx: &watch::Sender<Status>,
@@ -517,6 +622,11 @@ async fn run_session(
 
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<OutMsg>();
     let (exec_tx, exec_rx) = mpsc::unbounded_channel::<ExecMsg>();
+
+    // Tracks whether the in-flight `get_diff` request on this connection was a
+    // full refresh (since=null), so the `skills_diff` reply replaces the cache
+    // instead of merging incrementally.
+    let full_refresh_pending = Arc::new(AtomicBool::new(false));
 
     // Forwarder: drains the outbound queue onto the websocket.
     tokio::spawn(async move {
@@ -605,7 +715,16 @@ async fn run_session(
                 let frame = frame?;
                 match frame {
                     Message::Text(text) => {
-                        if handle_inbound(&text, &out_tx, &exec_tx, &cfg, status_tx).await? {
+                        if handle_inbound(
+                            &text,
+                            &out_tx,
+                            &exec_tx,
+                            &cfg,
+                            status_tx,
+                            &full_refresh_pending,
+                        )
+                        .await?
+                        {
                             return Ok(());
                         }
                     }
@@ -629,6 +748,7 @@ async fn handle_inbound(
     exec: &mpsc::UnboundedSender<ExecMsg>,
     cfg: &ExecConfig,
     status_tx: &watch::Sender<Status>,
+    full_refresh_pending: &Arc<AtomicBool>,
 ) -> Result<bool> {
     let value: Value = match serde_json::from_str(text) {
         Ok(value) => value,
@@ -658,6 +778,10 @@ async fn handle_inbound(
                 Some(device_id),
             )
             .await;
+            // On connect populate the skills cache with a full refresh.
+            info!("requesting initial skills snapshot");
+            full_refresh_pending.store(true, Ordering::SeqCst);
+            pull_skill_diff(out, None);
         }
         Some("task") => {
             let id = value
@@ -738,6 +862,28 @@ async fn handle_inbound(
         Some("shutdown") => {
             info!("server requested shutdown");
             return Ok(true);
+        }
+        // S3 user-skills sync: the server tells us the user's skills changed.
+        Some("skills_changed") => {
+            let dir = state_dir();
+            let since = read_skills_cache(&dir).server_time;
+            info!(since = ?since, "skills changed; pulling diff");
+            // A full refresh (no stored server_time yet) replaces the cache.
+            full_refresh_pending.store(since.is_none(), Ordering::SeqCst);
+            pull_skill_diff(out, since);
+        }
+        // The reply to `get_diff`: merge into the local skills cache and persist.
+        Some("skills_diff") => {
+            let dir = state_dir();
+            let mut cache = read_skills_cache(&dir);
+            let was_full_refresh = full_refresh_pending.swap(false, Ordering::SeqCst);
+            merge_skills_diff(&mut cache, &value, was_full_refresh);
+            write_skills_cache(&dir, &cache);
+            info!(
+                skills = cache.skills.len(),
+                server_time = ?cache.server_time,
+                "skills cache updated"
+            );
         }
         other => {
             warn!(kind = ?other, "unhandled frame");
@@ -1358,5 +1504,91 @@ mod tests {
         assert_eq!(st.state, "connected");
         assert_eq!(st.device_id.as_deref(), Some("d"));
         assert!(!st.tasks.is_empty());
+    }
+
+    #[test]
+    fn skills_diff_incremental_merge_keeps_unrelated_keys() {
+        let mut cache = SkillsCache::default();
+        cache.skills.insert(
+            "alpha".into(),
+            UserSkill {
+                key: "alpha".into(),
+                name: Some("Alpha".into()),
+                updated_at: Some("t0".into()),
+            },
+        );
+
+        let frame = json!({
+            "type": "skills_diff",
+            "added": [{"key": "beta", "name": "Beta"}],
+            "updated": [{"key": "alpha", "updated_at": "t1"}],
+            "removed": [],
+            "server_time": "2026-11-15T00:00:00Z",
+        });
+        merge_skills_diff(&mut cache, &frame, false);
+
+        // Incremental merge never prunes unrelated keys.
+        assert!(cache.skills.contains_key("alpha"));
+        assert!(cache.skills.contains_key("beta"));
+        assert_eq!(cache.skills["alpha"].updated_at.as_deref(), Some("t1"));
+        assert_eq!(cache.skills["beta"].name.as_deref(), Some("Beta"));
+        // server_time becomes the next since.
+        assert_eq!(cache.server_time.as_deref(), Some("2026-11-15T00:00:00Z"));
+    }
+
+    #[test]
+    fn skills_diff_full_refresh_replaces_cache_and_drops_missing() {
+        let mut cache = SkillsCache::default();
+        cache.skills.insert(
+            "stale".into(),
+            UserSkill {
+                key: "stale".into(),
+                name: None,
+                updated_at: None,
+            },
+        );
+
+        // Full refresh (requested with since=null): union replaces the cache,
+        // so keys the server no longer sends are pruned.
+        let frame = json!({
+            "type": "skills_diff",
+            "added": [{"key": "a"}],
+            "updated": [{"key": "b", "name": "B"}],
+            "removed": [],
+            "server_time": "2026-11-15T00:00:01Z",
+        });
+        merge_skills_diff(&mut cache, &frame, true);
+
+        assert_eq!(cache.skills.len(), 2);
+        assert!(cache.skills.contains_key("a"));
+        assert!(cache.skills.contains_key("b"));
+        assert!(!cache.skills.contains_key("stale"));
+    }
+
+    #[test]
+    fn skills_diff_ignores_malformed_arrays() {
+        let mut cache = SkillsCache::default();
+        cache.skills.insert(
+            "only".into(),
+            UserSkill {
+                key: "only".into(),
+                name: None,
+                updated_at: None,
+            },
+        );
+
+        let frame = json!({
+            "type": "skills_diff",
+            "added": "not-an-array",
+            "updated": [{"no_key_here": true}],
+            "server_time": "2026-11-15T00:00:02Z",
+        });
+        merge_skills_diff(&mut cache, &frame, false);
+
+        // Non-array / key-less items are skipped; existing content is untouched.
+        assert_eq!(cache.skills.len(), 1);
+        assert!(cache.skills.contains_key("only"));
+        // A server_time is still adopted when present.
+        assert_eq!(cache.server_time.as_deref(), Some("2026-11-15T00:00:02Z"));
     }
 }

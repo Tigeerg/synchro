@@ -7,6 +7,7 @@ import { Button } from '../ui/Button'
 import { CheckIcon, PencilIcon, PlusIcon, RefreshIcon, SparklesIcon, TrashIcon } from '../ui/Icons'
 import { Spinner } from '../ui/Spinner'
 import { useWorkspace } from '../../workspace/WorkspaceContext'
+import { isDocumentHidden } from '../../lib/visibility'
 import { UserSkillEditorModal } from '../userSkills/UserSkillEditorModal'
 
 /**
@@ -22,6 +23,9 @@ export function MySkillsSection(): JSX.Element {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const requestIdRef = useRef(0)
+  // Guards against overlapping auto-refresh calls: while a fetch is in flight,
+  // the interval/visibility triggers are no-ops so they never stack.
+  const inFlightRef = useRef(false)
 
   const [editorTarget, setEditorTarget] = useState<{ skill: UserSkill | null } | null>(null)
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
@@ -31,6 +35,12 @@ export function MySkillsSection(): JSX.Element {
   const [toggleError, setToggleError] = useState<string | null>(null)
 
   const refresh = useCallback(async (signal?: AbortSignal): Promise<void> => {
+    if (inFlightRef.current) {
+      // A fetch is already running (e.g. the interval fired while a mutation
+      // refetch was in flight): skip to avoid overlapping requests.
+      return
+    }
+    inFlightRef.current = true
     const requestId = requestIdRef.current + 1
     requestIdRef.current = requestId
     setLoading(true)
@@ -48,6 +58,7 @@ export function MySkillsSection(): JSX.Element {
         setError(toUserMessage(caught))
       }
     } finally {
+      inFlightRef.current = false
       if (requestIdRef.current === requestId) {
         setLoading(false)
       }
@@ -58,6 +69,29 @@ export function MySkillsSection(): JSX.Element {
     const controller = new AbortController()
     void refresh(controller.signal)
     return () => controller.abort()
+  }, [refresh])
+
+  // Auto-refresh the list every 5 s, and catch up when the tab becomes visible
+  // again, so skills changed on another device/tab show up without a manual
+  // reload. Skips network polling while the page is hidden (BUG-007).
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (isDocumentHidden()) {
+        return
+      }
+      void refresh()
+    }, 5000)
+    const onVisible = (): void => {
+      if (isDocumentHidden()) {
+        return
+      }
+      void refresh()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [refresh])
 
   async function handleDelete(id: string): Promise<void> {
