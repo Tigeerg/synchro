@@ -1,10 +1,23 @@
 from __future__ import annotations
 
+import hashlib
 import uuid
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, Response, UploadFile
+from anyio import to_thread
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +53,7 @@ from app.services.workspace_extract import (
     page_extracted_text,
     schedule_reconcile,
 )
+from app.skills.diagrams import render_drawio_xml, render_svg_diagram
 
 router = APIRouter(prefix="/conversations", tags=["attachments"])
 
@@ -244,6 +258,156 @@ async def get_attachment_text(
         return Response(status_code=304, headers=cache_headers)
     response.headers.update(cache_headers)
     return page_extracted_text(data, offset, limit)
+
+
+# --- canonical diagram model (D2/D3) --------------------------------------------
+
+
+class DiagramReplaceBody(BaseModel):
+    """Body for POST .../diagram/replace: exactly one of drawio or model."""
+
+    drawio: str | None = None
+    model: dict | None = None
+
+
+async def _get_diagram_file(
+    session: AsyncSession, user: User, conversation_id: uuid.UUID, attachment_id: uuid.UUID
+) -> WorkspaceFile:
+    """Resolve an attached file belonging to the conversation and the user.
+
+    Mirrors ``download_attachment`` ownership: the attachment must belong to the
+    conversation AND the caller, and the underlying file must belong to the
+    caller. Any violation is reported as 404 so an attacker cannot probe.
+    """
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    attachment = await session.scalar(
+        select(ConversationAttachment).where(
+            ConversationAttachment.id == attachment_id,
+            ConversationAttachment.conversation_id == conversation.id,
+            ConversationAttachment.user_id == user.id,
+        )
+    )
+    if attachment is None:
+        raise NotFoundError("attachment not found")
+    file_row = await session.get(WorkspaceFile, attachment.file_id)
+    if file_row is None or file_row.user_id != user.id:
+        raise NotFoundError("file not found")
+    return file_row
+
+
+@router.get("/{conversation_id}/attachments/{attachment_id}/diagram")
+async def get_diagram_model(
+    conversation_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Return the canonical diagram model stored on the attachment's file."""
+    file_row = await _get_diagram_file(session, user, conversation_id, attachment_id)
+    if file_row.diagram_model is None:
+        raise NotFoundError("no diagram model")
+    return file_row.diagram_model
+
+
+@router.get("/{conversation_id}/attachments/{attachment_id}/diagram/svg")
+async def render_diagram_svg(
+    conversation_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """Regenerate the SVG fresh from the stored canonical model."""
+    file_row = await _get_diagram_file(session, user, conversation_id, attachment_id)
+    model = file_row.diagram_model
+    if model is None:
+        raise NotFoundError("no diagram model")
+    svg, _width, _height = render_svg_diagram(
+        str(model.get("title") or "схема"),
+        [dict(node) for node in model.get("nodes") or []],
+        [dict(edge) for edge in model.get("edges") or []],
+        str(model.get("direction") or "vertical"),
+    )
+    return Response(content=svg, media_type="image/svg+xml")
+
+
+@router.get("/{conversation_id}/attachments/{attachment_id}/diagram/drawio")
+async def download_diagram_drawio(
+    conversation_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """Serve a freshly regenerated .drawio from the stored canonical model."""
+    file_row = await _get_diagram_file(session, user, conversation_id, attachment_id)
+    model = file_row.diagram_model
+    if model is None:
+        raise NotFoundError("no diagram model")
+    drawio = render_drawio_xml(
+        str(model.get("title") or "схема"),
+        [dict(node) for node in model.get("nodes") or []],
+        [dict(edge) for edge in model.get("edges") or []],
+    )
+    safe_name = quote(f"{model.get('title') or 'diagram'}.drawio")
+    return Response(
+        content=drawio,
+        media_type="application/vnd.jgraph.mxfile",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{safe_name}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+def _write_file_bytes(path, data: bytes) -> int:
+    path.write_bytes(data)
+    return len(data)
+
+
+@router.post("/{conversation_id}/attachments/{attachment_id}/diagram/replace")
+async def replace_diagram_model(
+    conversation_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    body: DiagramReplaceBody,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Round-trip edits back: replace the stored canonical model in place.
+
+    Accepts ``{drawio: "<xml>"}`` (parsed with ``parse_drawio_to_model``) or
+    ``{model: {canonical}}``. Both are validated against the ``create_drawio``
+    limits, the stored ``diagram_model`` and the file's .drawio bytes are
+    updated, and the canonical model after the round-trip is returned.
+    """
+    file_row = await _get_diagram_file(session, user, conversation_id, attachment_id)
+
+    from app.services.diagram_roundtrip import (
+        DiagramParseError,
+        normalize_model,
+        parse_drawio_to_model,
+    )
+
+    if (body.drawio is not None) == (body.model is not None):
+        raise HTTPException(status_code=422, detail="provide exactly one of 'drawio' or 'model'")
+    try:
+        if body.drawio is not None:
+            canonical = normalize_model(parse_drawio_to_model(body.drawio))
+        else:
+            canonical = normalize_model(body.model)
+    except DiagramParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    # Keep the attachment's .drawio bytes consistent with the canonical source.
+    new_bytes = render_drawio_xml(
+        canonical["title"], canonical["nodes"], canonical["edges"]
+    ).encode("utf-8")
+    file_row.diagram_model = canonical
+    file_row.size_bytes = await to_thread.run_sync(
+        _write_file_bytes, resolve_file_path(settings, file_row), new_bytes
+    )
+    file_row.sha256 = hashlib.sha256(new_bytes).hexdigest()
+    await session.commit()
+    return canonical
 
 
 @router.delete("/{conversation_id}/attachments/{attachment_id}", status_code=204)

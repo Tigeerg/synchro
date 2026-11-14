@@ -3,6 +3,32 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.115.0] - 2026-11-14
+
+### Изменено (диаграммы: каноническая модель + round-trip, D2/D3/D5)
+
+- **Каноническая модель диаграммы.** У сгенерированных схем (SVG и `.drawio`) теперь
+  хранится единый источник истины — JSON-модель `{title, direction, nodes, edges}` в
+  столбце `workspace_files.diagram_model` (миграция `0054`). SVG и `.drawio` всегда
+  пересобираются из неё заново — не расходятся между форматами.
+- **Round-trip редактирования.** Новые эндпоинты: `GET …/diagram` (модель),
+  `GET …/diagram/svg` (свежий SVG), `GET …/diagram/drawio` (редактируемый файл),
+  `POST …/diagram/replace` (приём отредактированного `.drawio` или `model` → обновление
+  модели на месте). Парсер `services/diagram_roundtrip.py` загружает обратно
+  отредактированный `.drawio` идемпотентно.
+- **UI правки/экспорта** в просмотрщике: «Редактировать в draw.io» (сжатый `#create` URL
+  с автолейаутом), «Загрузить правку» (`.drawio` → `replace` → обновить превью),
+  «Скачать .drawio», «Экспорт PNG» (нативный canvas) и «Экспорт PDF» (`jspdf`).
+- **Исправление**: URL замены — теперь `…/diagram/replace` (без `.json`), что совпадает
+  с роутом бэкенда; кнопка «Загрузить правку» снова работает.
+
+### Тесты
+
+- `test_diagram_model.py` (6): хранение модели, round-trip идемпотентность, HTTP-эндпоинты,
+  владение (cross-user 404), валидация (422).
+- Фронтенд: `diagramApi.test.ts`, `AttachmentViewerDialog.test.tsx`, расширения
+  `documentPreview.test.ts`.
+
 ## [0.114.0] - 2026-11-14
 
 ### Изменено (S1: тиры скиллов)

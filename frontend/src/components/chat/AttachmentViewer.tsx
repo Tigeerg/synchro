@@ -1,5 +1,6 @@
 import type { AttachmentRead } from '../../api/types'
-import { attachmentsApi } from '../../api/endpoints'
+import { attachmentsApi, diagramApi } from '../../api/endpoints'
+import { ApiError } from '../../api/errors'
 import { FilePreviewController } from '../preview/FilePreviewController'
 
 interface AttachmentViewerProps {
@@ -35,6 +36,25 @@ export function AttachmentViewer({
       loadText={(offset, limit) =>
         attachmentsApi.text(conversationId, attachment.id, { offset, limit })
       }
+      diagram={{
+        hasModel: () =>
+          diagramApi
+            .model(conversationId, attachment.id)
+            .then(() => true)
+            .catch((error: unknown) => {
+              // 404 → the attachment has no canonical diagram model; any other
+              // failure (network/5xx) is rethrown and handled by the viewer.
+              if (error instanceof ApiError && error.status === 404) {
+                return false
+              }
+              throw error
+            }),
+        svg: () => diagramApi.svg(conversationId, attachment.id),
+        drawio: () => diagramApi.drawio(conversationId, attachment.id).then((blob) => blob.text()),
+        replace: async (drawio: string) => {
+          await diagramApi.replace(conversationId, attachment.id, { drawio })
+        },
+      }}
       onClose={onClose}
       onDownload={() => onDownload(attachment)}
     />

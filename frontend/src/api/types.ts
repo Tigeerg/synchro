@@ -837,6 +837,38 @@ export interface AttachmentList {
   items: AttachmentRead[]
 }
 
+/**
+ * Canonical diagram model (D2/D3): a title, a layout direction and a set of
+ * nodes and edges. The server owns the conversion between this model and the
+ * `.drawio` source attached to a conversation.
+ */
+export interface DiagramNode {
+  id: string
+  label: string
+  group?: string
+  x?: number
+  y?: number
+  w?: number
+  h?: number
+}
+
+export interface DiagramEdge {
+  from: string
+  to: string
+  label?: string
+}
+
+export interface DiagramModel {
+  title: string
+  /** Layout direction, e.g. `vertical` or `horizontal`. */
+  direction: string
+  nodes: DiagramNode[]
+  edges: DiagramEdge[]
+}
+
+/** Body of the `replace.json` endpoint: give either the source XML or a model. */
+export type DiagramReplacePayload = { drawio: string } | { model: DiagramModel }
+
 export interface AnalyticsPeriod {
   days: number
   from: string

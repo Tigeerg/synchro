@@ -31,6 +31,8 @@ import type {
   CreateConversationRequest,
   DeviceKeyCreated,
   DeviceKeyList,
+  DiagramModel,
+  DiagramReplacePayload,
   ExtractedText,
   FlowNoteList,
   ImageModelList,
@@ -609,6 +611,57 @@ export const attachmentsApi = {
       throw await errorFromResponse(response)
     }
     return (await response.json()) as AttachmentRead
+  },
+}
+
+/**
+ * Canonical diagram round-trip (D2/D3): the server owns the `.drawio` source,
+ * regenerates an SVG fresh from the model and accepts `.drawio` edits back.
+ * Every path is scoped to one chat attachment.
+ */
+export const diagramApi = {
+  /** The canonical model; 404 when the attachment has no diagram model. */
+  model(conversationId: string, attachmentId: string, signal?: AbortSignal): Promise<DiagramModel> {
+    return request<DiagramModel>(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/diagram`,
+      signalInit(signal),
+    )
+  },
+
+  /** SVG freshly regenerated from the canonical model (image/svg+xml). */
+  async svg(conversationId: string, attachmentId: string, signal?: AbortSignal): Promise<string> {
+    const response = await authFetch(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/diagram/svg`,
+      signalInit(signal),
+    )
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return response.text()
+  },
+
+  /** The editable `.drawio` source (application/vnd.jgraph.mxfile). */
+  async drawio(conversationId: string, attachmentId: string, signal?: AbortSignal): Promise<Blob> {
+    const response = await authFetch(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/diagram/drawio`,
+      signalInit(signal),
+    )
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return response.blob()
+  },
+
+  /** Replace the diagram from `.drawio` source or a canonical model; returns it. */
+  replace(
+    conversationId: string,
+    attachmentId: string,
+    payload: DiagramReplacePayload,
+  ): Promise<DiagramModel> {
+    return request<DiagramModel>(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/diagram/replace`,
+      jsonBody(payload),
+    )
   },
 }
 

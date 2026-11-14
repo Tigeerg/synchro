@@ -3,7 +3,11 @@ import { useTranslation } from 'react-i18next'
 import type { ExtractedText } from '../../api/types'
 import {
   buildDocumentPreview,
+  compressDrawioCloud,
+  downloadBlob,
   revokePreview,
+  serializeSvgToPng,
+  svgToPdfBlob,
   type DocumentPreview,
 } from '../../lib/documentPreview'
 import {
@@ -21,6 +25,32 @@ export interface PreviewFile extends ViewerFileInfo {
   id: string
 }
 
+/**
+ * Round-trip editing for a canonical diagram attachment (D5). When provided
+ * and the file is a diagram (`.drawio`/`.dio`/`.svg`), the viewer shows the
+ * Edit/Export toolbar and prefers the freshly regenerated SVG over cached bytes
+ * so on-screen edits are reflected immediately.
+ */
+export interface DiagramEditSource {
+  /** Probe whether the attachment has a canonical model (404 → `false`). */
+  hasModel: () => Promise<boolean>
+  /** Fresh SVG regenerated from the model (image/svg+xml). */
+  svg: () => Promise<string>
+  /** The editable `.drawio` source XML. */
+  drawio: () => Promise<string>
+  /** Replace the diagram from a `.drawio` edit; resolves on success. */
+  replace: (drawio: string) => Promise<void>
+}
+
+function isDiagramFile(name: string): boolean {
+  const ext = name.split('.').pop()?.toLowerCase() ?? ''
+  return ext === 'drawio' || ext === 'dio' || ext === 'svg'
+}
+
+function baseExportName(name: string): string {
+  return name.replace(/\.[^.]+$/, '')
+}
+
 interface FilePreviewControllerProps {
   file: PreviewFile
   /** Stable cache key: `att:<conversationId>:<attachmentId>` or `ws:<projectId>:<fileId>`. */
@@ -29,6 +59,8 @@ interface FilePreviewControllerProps {
   loadText: (offset: number, limit: number) => Promise<ExtractedText>
   onClose: () => void
   onDownload: () => void
+  /** When set, shows the Edit/Export toolbar for diagram attachments (D5). */
+  diagram?: DiagramEditSource
 }
 
 /**
@@ -44,16 +76,20 @@ export function FilePreviewController({
   loadText,
   onClose,
   onDownload,
+  diagram,
 }: FilePreviewControllerProps): JSX.Element {
   const { t } = useTranslation()
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
   const isLegacyDoc = ext === 'doc'
+  const isDiagram = Boolean(diagram) && isDiagramFile(file.name)
 
   // Keep the latest loaders in refs so effect dependencies stay stable.
   const loadBytesRef = useRef(loadBytes)
   loadBytesRef.current = loadBytes
   const loadTextRef = useRef(loadText)
   loadTextRef.current = loadText
+  const diagramRef = useRef(diagram)
+  diagramRef.current = diagram
 
   const [preview, setPreview] = useState<DocumentPreview | null>(null)
   const [previewLoading, setPreviewLoading] = useState(true)
@@ -62,9 +98,27 @@ export function FilePreviewController({
   const [textLoadingMore, setTextLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const textRequestedRef = useRef(getCachedText(cacheKey) != null)
+  // Raw bytes of the attached source, so a model-less user `.drawio` can still
+  // be opened/downloaded without re-fetching the file.
+  const rawBytesRef = useRef<ArrayBuffer | null>(null)
+  // Diagram round-trip state (D5).
+  const [diagramHasModel, setDiagramHasModel] = useState(false)
+  const [diagramBusy, setDiagramBusy] = useState(false)
+  const [diagramNote, setDiagramNote] = useState<string | null>(null)
+  const [diagramError, setDiagramError] = useState<string | null>(null)
 
-  // Preview: legacy .doc is text-only; everything else renders from bytes that
-  // are cached so a second open never downloads the file again.
+  // Reset diagram state when switching to another file.
+  useEffect(() => {
+    rawBytesRef.current = null
+    setDiagramHasModel(false)
+    setDiagramNote(null)
+    setDiagramError(null)
+    setDiagramBusy(false)
+  }, [cacheKey, file.name])
+
+  // Preview: legacy .doc is text-only; a model diagram regenerates fresh from
+  // /diagram/svg so edits show immediately; everything else renders from bytes
+  // that are cached so a second open never downloads the file again.
   useEffect(() => {
     let alive = true
     let made: DocumentPreview | null = null
@@ -74,11 +128,29 @@ export function FilePreviewController({
       if (isLegacyDoc) {
         return { kind: 'none' }
       }
+      const source = diagramRef.current
+      if (source && isDiagram) {
+        let hasModel = false
+        try {
+          hasModel = await source.hasModel()
+        } catch {
+          // Network error probing the model: edit is unavailable, but the raw
+          // bytes may still preview fine for a user-uploaded .drawio.
+          hasModel = false
+        }
+        if (alive) {
+          setDiagramHasModel(hasModel)
+        }
+        if (hasModel) {
+          return { kind: 'html', html: await source.svg() }
+        }
+      }
       let bytes = getCachedBytes(cacheKey)
       if (!bytes) {
         bytes = await loadBytesRef.current()
         setCachedBytes(cacheKey, bytes)
       }
+      rawBytesRef.current = bytes
       return buildDocumentPreview(new Blob([bytes]), file.name)
     }
     load()
@@ -106,7 +178,7 @@ export function FilePreviewController({
         revokePreview(made)
       }
     }
-  }, [cacheKey, file.name, isLegacyDoc])
+  }, [cacheKey, file.name, isLegacyDoc, isDiagram])
 
   const ensureText = useCallback(() => {
     if (textRequestedRef.current) {
@@ -164,6 +236,139 @@ export function FilePreviewController({
 
   const hasMore = text?.meta?.has_more === true
 
+  // --- Diagram round-trip (D5) ----------------------------------------------
+
+  // A `.drawio` source exists when the model provides it or the raw file itself
+  // is a draw.io document (user-uploaded without a canonical model).
+  const hasDrawioSource = Boolean(diagramRef.current) && isDiagram && !isLegacyDoc
+  const canEditSource = hasDrawioSource && (diagramHasModel || ext === 'drawio' || ext === 'dio')
+  const canReplace = hasDrawioSource && diagramHasModel
+
+  const currentSvg = useCallback((): string | null => {
+    return preview?.kind === 'html' ? preview.html : null
+  }, [preview])
+
+  const rawDrawioText = useCallback(async (): Promise<string> => {
+    if (ext !== 'drawio' && ext !== 'dio') {
+      throw new Error('no-drawio-source')
+    }
+    let bytes = rawBytesRef.current
+    if (!bytes) {
+      bytes = await loadBytesRef.current()
+      rawBytesRef.current = bytes
+    }
+    return new TextDecoder().decode(bytes)
+  }, [ext])
+
+  const openInDrawio = useCallback(async () => {
+    const source = diagramRef.current
+    if (!source || !canEditSource) {
+      return
+    }
+    setDiagramBusy(true)
+    setDiagramNote(null)
+    setDiagramError(null)
+    try {
+      const xml = diagramHasModel ? await source.drawio() : await rawDrawioText()
+      const url = compressDrawioCloud(xml, { layout: 'verticalFlow' })
+      window.open(url, '_blank')
+    } catch {
+      setDiagramError(t('attach.diagramError'))
+    } finally {
+      setDiagramBusy(false)
+    }
+  }, [canEditSource, diagramHasModel, rawDrawioText, t])
+
+  const uploadReplace = useCallback(
+    async (file: File) => {
+      const source = diagramRef.current
+      if (!source || !canReplace) {
+        return
+      }
+      setDiagramBusy(true)
+      setDiagramNote(null)
+      setDiagramError(null)
+      try {
+        await source.replace(await file.text())
+        const svg = await source.svg()
+        setPreview({ kind: 'html', html: svg })
+        setDiagramHasModel(true)
+        setDiagramNote(t('attach.diagramSaved'))
+      } catch {
+        setDiagramError(t('attach.diagramError'))
+      } finally {
+        setDiagramBusy(false)
+      }
+    },
+    [canReplace, t],
+  )
+
+  const downloadDrawio = useCallback(async () => {
+    const source = diagramRef.current
+    if (!source || !canEditSource) {
+      return
+    }
+    setDiagramBusy(true)
+    setDiagramNote(null)
+    setDiagramError(null)
+    try {
+      const xml = diagramHasModel ? await source.drawio() : await rawDrawioText()
+      downloadBlob(
+        new Blob([xml], { type: 'application/vnd.jgraph.mxfile' }),
+        `${baseExportName(file.name)}.drawio`,
+      )
+    } catch {
+      setDiagramError(t('attach.diagramError'))
+    } finally {
+      setDiagramBusy(false)
+    }
+  }, [canEditSource, diagramHasModel, file.name, rawDrawioText, t])
+
+  const exportPng = useCallback(async () => {
+    const svg = currentSvg()
+    if (!svg) {
+      return
+    }
+    setDiagramBusy(true)
+    setDiagramError(null)
+    try {
+      const png = await serializeSvgToPng(svg)
+      downloadBlob(png, `${baseExportName(file.name)}.png`)
+    } catch {
+      setDiagramError(t('attach.diagramExportError'))
+    } finally {
+      setDiagramBusy(false)
+    }
+  }, [currentSvg, file.name, t])
+
+  const exportPdf = useCallback(async () => {
+    const svg = currentSvg()
+    if (!svg) {
+      return
+    }
+    setDiagramBusy(true)
+    setDiagramError(null)
+    try {
+      const pdf = await svgToPdfBlob(svg)
+      downloadBlob(pdf, `${baseExportName(file.name)}.pdf`)
+    } catch {
+      setDiagramError(t('attach.diagramExportError'))
+    } finally {
+      setDiagramBusy(false)
+    }
+  }, [currentSvg, file.name, t])
+
+  const diagramProps = hasDrawioSource
+    ? {
+        hasModel: diagramHasModel,
+        canEditSource,
+        canReplace,
+        busy: diagramBusy,
+        note: diagramNote,
+        error: diagramError,
+      }
+    : undefined
+
   return (
     <AttachmentViewerDialog
       open
@@ -175,6 +380,12 @@ export function FilePreviewController({
       preview={preview}
       previewLoading={previewLoading}
       error={error}
+      diagram={diagramProps}
+      diagramActions={
+        hasDrawioSource
+          ? { openInDrawio, uploadReplace, downloadDrawio, exportPng, exportPdf }
+          : undefined
+      }
       onClose={onClose}
       onDownload={onDownload}
       onRequestText={ensureText}

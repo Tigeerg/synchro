@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
 import { deflateRawSync } from 'node:zlib'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { inflateRaw } from 'pako'
 import * as XLSX from 'xlsx'
-import { buildDocumentPreview, drawioFileToSvg, drawioToSvg, revokePreview } from './documentPreview'
+import {
+  buildDocumentPreview,
+  canvasToPngBlob,
+  compressDrawioCloud,
+  drawioFileToSvg,
+  drawioToSvg,
+  revokePreview,
+} from './documentPreview'
 
 beforeAll(() => {
   if (typeof URL.createObjectURL !== 'function') {
@@ -199,5 +207,51 @@ describe('documentPreview', () => {
   it('reports none for unsupported files', async () => {
     const preview = await buildDocumentPreview(new Blob(['x']), 'file.bin')
     expect(preview.kind).toBe('none')
+  })
+
+  it('compressDrawioCloud builds a #create URL whose payload decodes back to the XML', () => {
+    const xml = `<mxfile><diagram id="d" name="Схема"><mxGraphModel><root>
+      <mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="n0" value="Старт" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="50" as="geometry"/></mxCell>
+    </root></mxGraphModel></diagram></mxfile>`
+
+    const url = compressDrawioCloud(xml, { layout: 'verticalFlow' })
+
+    expect(url.startsWith('https://app.diagrams.net/?pv=0&grid=0#create=')).toBe(true)
+
+    const fragment = url.split('#create=')[1]
+    const payload = JSON.parse(decodeURIComponent(fragment)) as {
+      type: string
+      compressed: boolean
+      data: string
+      layout?: string
+    }
+    expect(payload.type).toBe('xml')
+    expect(payload.compressed).toBe(true)
+    expect(payload.layout).toBe('verticalFlow')
+
+    // Exactly the reverse pipeline we used to build it: base64 → deflateRaw →
+    // decodeURIComponent must reproduce the source XML byte-for-byte.
+    const binary = atob(payload.data)
+    const bytes = new Uint8Array(binary.length)
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index)
+    }
+    const unwrapped = new TextDecoder().decode(inflateRaw(bytes))
+    expect(decodeURIComponent(unwrapped)).toBe(xml)
+  })
+
+  it('canvasToPngBlob emits a Blob with image/png mime (mock canvas)', async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 10
+    canvas.height = 10
+    canvas.toBlob = ((callback: BlobCallback) => {
+      callback(new Blob(['png-bytes'], { type: 'image/png' }))
+    }) as HTMLCanvasElement['toBlob']
+
+    const blob = await canvasToPngBlob(canvas)
+
+    expect(blob).toBeInstanceOf(Blob)
+    expect(blob.type).toBe('image/png')
   })
 })

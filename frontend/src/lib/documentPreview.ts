@@ -1,5 +1,5 @@
 import DOMPurify from 'dompurify'
-import { inflateRaw } from 'pako'
+import { deflateRaw, inflateRaw } from 'pako'
 import * as XLSX from 'xlsx'
 
 /** What the in-window document tab can render for a file. */
@@ -409,4 +409,127 @@ export function revokePreview(preview: DocumentPreview | null): void {
   if (preview && (preview.kind === 'pdf' || preview.kind === 'image')) {
     URL.revokeObjectURL(preview.url)
   }
+}
+
+export interface DrawioCloudOptions {
+  /** Layout applied when draw.io opens the diagram, e.g. `verticalFlow`. */
+  layout?: string
+}
+
+/**
+ * Build the official draw.io web-editor URL for a `.drawio` source using the
+ * compressed `#create=` fragment: `deflateRaw(encodeURIComponent(xml))` then
+ * base64, wrapped in a `{type:'xml',compressed:true,data}` payload. The reverse
+ * of the decoding in `decodeDiagramText`. Used to open a diagram in a new tab.
+ */
+export function compressDrawioCloud(xml: string, options: DrawioCloudOptions = {}): string {
+  const encoded = encodeURIComponent(xml)
+  let binary = ''
+  for (const byte of deflateRaw(encoded)) {
+    binary += String.fromCharCode(byte)
+  }
+  const payload: Record<string, string | boolean> = {
+    type: 'xml',
+    compressed: true,
+    data: btoa(binary),
+  }
+  if (options.layout) {
+    payload.layout = options.layout
+  }
+  // pv=0 hides the quick-style panel, grid=0 disables the grid so the loaded
+  // diagram reads cleanly; the `#create` fragment carries the compressed XML.
+  return `https://app.diagrams.net/?pv=0&grid=0#create=${encodeURIComponent(JSON.stringify(payload))}`
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('image-load-failed'))
+    image.src = src
+  })
+}
+
+/**
+ * Rasterize an inline SVG string onto an offscreen 2D canvas at `scale`.
+ * The SVG produced by `drawioToSvg` is self-contained (no external resources),
+ * so drawing it needs no network beyond the blob URL we make here.
+ */
+export async function renderSvgToCanvas(svg: string, scale = 2): Promise<HTMLCanvasElement> {
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+  try {
+    const image = await loadImage(url)
+    const width = image.naturalWidth || 0
+    const height = image.naturalHeight || 0
+    if (!width || !height) {
+      throw new Error('svg-no-dimensions')
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(width * scale)
+    canvas.height = Math.round(height * scale)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      throw new Error('canvas-2d-unavailable')
+    }
+    ctx.scale(scale, scale)
+    ctx.drawImage(image, 0, 0)
+    return canvas
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/** Serialize an offscreen canvas to an `image/png` Blob at 2x density already applied. */
+export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('canvas-toBlob-failed'))), 'image/png')
+  })
+}
+
+/** Rasterize an inline SVG to a PNG Blob (browser-native, no new deps). */
+export async function serializeSvgToPng(svg: string, scale = 2): Promise<Blob> {
+  return canvasToPngBlob(await renderSvgToCanvas(svg, scale))
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error ?? new Error('file-read-failed'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+/**
+ * Export an inline SVG as a real PDF blob (A4 page, `jspdf`): rasterize the
+ * diagram to PNG at 2x, fit it centered onto the page, keep the aspect ratio.
+ * Returns a ready-to-download Blob (`application/pdf`).
+ */
+export async function svgToPdfBlob(svg: string, scale = 2): Promise<Blob> {
+  const png = await serializeSvgToPng(svg, scale)
+  const dataUrl = await blobToDataUrl(png)
+  const image = await loadImage(dataUrl)
+  const { jsPDF } = await import('jspdf')
+  const orientation: 'portrait' | 'landscape' =
+    image.naturalHeight >= image.naturalWidth ? 'portrait' : 'landscape'
+  const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4' })
+  const pageWidth = doc.internal.pageSize.getWidth()
+  const pageHeight = doc.internal.pageSize.getHeight()
+  const ratio = Math.min(pageWidth / image.naturalWidth, pageHeight / image.naturalHeight)
+  const width = image.naturalWidth * ratio
+  const height = image.naturalHeight * ratio
+  doc.addImage(dataUrl, 'PNG', (pageWidth - width) / 2, (pageHeight - height) / 2, width, height)
+  return doc.output('blob')
+}
+
+/** Trigger a browser download for a Blob without a page reload. */
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(url)
 }

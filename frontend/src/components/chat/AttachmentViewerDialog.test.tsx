@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import i18n from '../../i18n'
+import { AttachmentViewerDialog, type ViewerDiagramActions } from './AttachmentViewerDialog'
+
+function renderDialog(overrides: {
+  canEditSource?: boolean
+  canReplace?: boolean
+  note?: string | null
+  error?: string | null
+}) {
+  const diagram = {
+    hasModel: true,
+    canEditSource: overrides.canEditSource ?? true,
+    canReplace: overrides.canReplace ?? true,
+    busy: false,
+    note: overrides.note ?? null,
+    error: overrides.error ?? null,
+  }
+  const actions: ViewerDiagramActions = {
+    openInDrawio: vi.fn(),
+    uploadReplace: vi.fn(),
+    downloadDrawio: vi.fn(),
+    exportPng: vi.fn(),
+    exportPdf: vi.fn(),
+  }
+  render(
+    <AttachmentViewerDialog
+      open
+      file={{ name: 'flow.drawio', size_bytes: 120 }}
+      text={null}
+      loading={false}
+      preview={{ kind: 'html', html: '<svg xmlns="http://www.w3.org/2000/svg"/>' }}
+      previewLoading={false}
+      error={null}
+      onClose={() => {}}
+      onDownload={() => {}}
+      diagram={diagram}
+      diagramActions={actions}
+    />,
+  )
+  return { diagram, actions }
+}
+
+function getFileInput(): HTMLInputElement {
+  const input = document.body.querySelector('input[type="file"]') as HTMLInputElement | null
+  if (!input) {
+    throw new Error('file input not found')
+  }
+  return input
+}
+
+function editFile(): File {
+  return new File(['<mxfile/>'], 'edit.drawio', { type: 'application/vnd.jgraph.mxfile' })
+}
+
+describe('AttachmentViewerDialog diagram toolbar', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('renders the Edit/Export toolbar with a .drawio source', () => {
+    renderDialog({})
+    // The use-able .drawio source is offered: edit, upload and download.
+    expect(() => getFileInput()).not.toThrow()
+    expect(document.body.querySelectorAll('button').length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('uploads an edited .drawio file through the hidden input when replace is enabled', async () => {
+    const { actions } = renderDialog({ canReplace: true })
+
+    await act(async () => {
+      fireEvent.change(getFileInput(), { target: { files: [editFile()] } })
+    })
+
+    expect(actions.uploadReplace).toHaveBeenCalledTimes(1)
+    expect(actions.uploadReplace).toHaveBeenCalledWith(expect.any(File))
+  })
+
+  it('does not call uploadReplace when the canonical model is missing', async () => {
+    const { actions } = renderDialog({ canReplace: false })
+
+    await act(async () => {
+      fireEvent.change(getFileInput(), { target: { files: [editFile()] } })
+    })
+
+    expect(actions.uploadReplace).not.toHaveBeenCalled()
+  })
+
+  it('does not render the toolbar when no diagram props are passed', () => {
+    render(
+      <AttachmentViewerDialog
+        open
+        file={{ name: 'notes.txt', size_bytes: 4 }}
+        text={null}
+        loading={false}
+        preview={{ kind: 'none' }}
+        previewLoading={false}
+        error={null}
+        onClose={() => {}}
+        onDownload={() => {}}
+      />,
+    )
+    expect(document.body.querySelector('input[type="file"]')).toBeNull()
+  })
+
+  it('shows the round-trip success note', () => {
+    renderDialog({ note: 'Edit saved', error: null })
+    expect(document.body.textContent).toContain('Edit saved')
+  })
+
+  it('shows the diagram error label', () => {
+    renderDialog({ note: null, error: 'Export failed' })
+    expect(document.body.textContent).toContain('Export failed')
+  })
+})

@@ -6,7 +6,16 @@ import type { ExtractedText } from '../../api/types'
 import type { DocumentPreview } from '../../lib/documentPreview'
 import { formatFileSize } from '../../lib/workspaceFiles'
 import { cn } from '../../lib/cn'
-import { ArrowDownIcon, CloseIcon, EyeIcon } from '../ui/Icons'
+import {
+  ArrowDownIcon,
+  CloseIcon,
+  DownloadIcon,
+  EyeIcon,
+  FileIcon,
+  ImageIcon,
+  PencilIcon,
+  RefreshIcon,
+} from '../ui/Icons'
 import { FileTypeIcon } from '../ui/FileTypeIcon'
 
 /** Minimal file identity the preview dialog needs (attachment or workspace file). */
@@ -14,6 +23,27 @@ export interface ViewerFileInfo {
   name: string
   mime?: string
   size_bytes: number
+}
+
+/** Diagram round-trip state (D5) surfaced onto the header pill. */
+export interface ViewerDiagramInfo {
+  /** The attachment has a canonical model on the server. */
+  hasModel: boolean
+  /** A `.drawio` source is available (model or raw user-uploaded file). */
+  canEditSource: boolean
+  /** Round-trip replace is enabled (only when a canonical model exists). */
+  canReplace: boolean
+  busy: boolean
+  note: string | null
+  error: string | null
+}
+
+export interface ViewerDiagramActions {
+  openInDrawio: () => void
+  uploadReplace: (file: File) => void
+  downloadDrawio: () => void
+  exportPng: () => void
+  exportPdf: () => void
 }
 
 interface AttachmentViewerDialogProps {
@@ -34,6 +64,9 @@ interface AttachmentViewerDialogProps {
   onRequestText?: () => void
   /** Load the next text page. */
   onLoadMore?: () => void
+  /** Diagram Edit/Export toolbar state (D5); omit to hide it. */
+  diagram?: ViewerDiagramInfo
+  diagramActions?: ViewerDiagramActions
 }
 
 const DOC_STYLES =
@@ -118,6 +151,109 @@ function TextSheet({
 }
 
 /**
+ * Diagram Edit/Export controls for the viewer pill (D5): open the `.drawio` in
+ * the draw.io cloud editor, upload an edited `.drawio`, download the editable
+ * source, and export the current SVG natively to PNG/PDF. Round-trip replace
+ * (upload) is only enabled when the server has a canonical model.
+ */
+function DiagramToolbar({
+  diagram,
+  actions,
+}: {
+  diagram: ViewerDiagramInfo
+  actions: ViewerDiagramActions
+}): JSX.Element {
+  const { t } = useTranslation()
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const buttonClass =
+    'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] text-white/80 ' +
+    'transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50 ' +
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
+  return (
+    <>
+      <div className="flex items-center gap-1" role="toolbar" aria-label={t('attach.diagramToolbar')}>
+        {diagram.canEditSource ? (
+          <>
+            <button
+              type="button"
+              onClick={actions.openInDrawio}
+              disabled={diagram.busy}
+              title={t('attach.diagramEditTitle')}
+              className={buttonClass}
+            >
+              <PencilIcon className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">{t('attach.diagramEdit')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={diagram.busy || !diagram.canReplace}
+              title={
+                diagram.canReplace
+                  ? t('attach.diagramUploadTitle')
+                  : t('attach.diagramUploadDisabled')
+              }
+              className={buttonClass}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".drawio,.dio"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0]
+                  if (file && diagram.canReplace) {
+                    actions.uploadReplace(file)
+                  }
+                  event.currentTarget.value = ''
+                }}
+              />
+              <RefreshIcon className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">{t('attach.diagramUpload')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={actions.downloadDrawio}
+              disabled={diagram.busy}
+              title={t('attach.diagramDownloadTitle')}
+              className={buttonClass}
+            >
+              <DownloadIcon className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">{t('attach.diagramDownload')}</span>
+            </button>
+          </>
+        ) : null}
+        <button
+          type="button"
+          onClick={actions.exportPng}
+          disabled={diagram.busy}
+          title={t('attach.diagramPngTitle')}
+          className={buttonClass}
+        >
+          <ImageIcon className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">{t('attach.diagramPng')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={actions.exportPdf}
+          disabled={diagram.busy}
+          title={t('attach.diagramPdfTitle')}
+          className={buttonClass}
+        >
+          <FileIcon className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">{t('attach.diagramPdf')}</span>
+        </button>
+      </div>
+      {diagram.note ? (
+        <span className="text-[11px] text-emerald-300">{diagram.note}</span>
+      ) : diagram.error ? (
+        <span className="text-[11px] text-red-300">{diagram.error}</span>
+      ) : null}
+    </>
+  )
+}
+
+/**
  * Lightweight attachment lightbox: a compact pill (name, size, download, close)
  * floats over a dimmed blurred backdrop; the picture/document itself sits
  * frameless in the middle. Editing (image/diagram/doc) is a separate mode and
@@ -137,6 +273,8 @@ export function AttachmentViewerDialog({
   loadingMore = false,
   onRequestText,
   onLoadMore,
+  diagram,
+  diagramActions,
 }: AttachmentViewerDialogProps): JSX.Element | null {
   const { t } = useTranslation()
   const [tab, setTab] = useState<'doc' | 'text'>('doc')
@@ -189,7 +327,7 @@ export function AttachmentViewerDialog({
       aria-label={file.name}
     >
       {/* Compact pill: file identity + actions. */}
-      <div className="flex w-full max-w-3xl shrink-0 items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1.5 text-white shadow-lg backdrop-blur">
+      <div className="flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1.5 text-white shadow-lg backdrop-blur">
         <FileTypeIcon name={file.name} mime={file.mime} className="text-white/80" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{file.name}</span>
         <span className="hidden shrink-0 text-[11px] text-white/60 sm:inline">
@@ -209,6 +347,12 @@ export function AttachmentViewerDialog({
             <EyeIcon className="h-3.5 w-3.5" />
             {tab === 'text' ? t('attach.viewerTabDocument') : t('attach.viewerTabText')}
           </button>
+        ) : null}
+        {diagram && diagramActions ? (
+          <>
+            <span className="hidden h-4 w-px shrink-0 bg-white/20 sm:block" aria-hidden="true" />
+            <DiagramToolbar diagram={diagram} actions={diagramActions} />
+          </>
         ) : null}
         <button
           type="button"

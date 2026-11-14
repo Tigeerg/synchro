@@ -423,6 +423,15 @@ async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> Sk
     svg, width, height = _render_diagram_svg(title, nodes, edges, direction)
     name = _diagram_svg_filename(title)
     attachment = await _store_generated_attachment(context, svg.encode("utf-8"), name, _CD_MIME)
+    # Persist the full canonical model (geometry + group + direction) so the
+    # diagram endpoints can regen SVG/drawio and round-trip edits.
+    from app.services.diagram_roundtrip import normalize_model
+
+    await _persist_diagram_model(
+        context,
+        attachment,
+        normalize_model({"title": title, "direction": direction, "nodes": nodes, "edges": edges}),
+    )
     summary = f"Схема «{title}»: {len(nodes)} бл., {len(edges)} связ."
     return SkillResult(
         summary=summary,
@@ -814,6 +823,27 @@ async def _store_generated_attachment(
     raise SkillError("не удалось создать файл: имя занято")
 
 
+async def _persist_diagram_model(context: SkillContext, attachment: Any, canonical: dict) -> None:
+    """Store the canonical diagram model on the generated file (D2).
+
+    The bytes placed by ``_store_generated_attachment`` are only a render; the
+    canonical model is the editable single source of truth served by the diagram
+    endpoints. Imported lazily (services -> chat -> skills cycle).
+    """
+    session = context.session
+    user = context.user
+    # Direct unit tests call create_diagram with a bare context and a stub store;
+    # there is no real row to update, so skip silently.
+    if session is None or user is None:
+        return
+    from app.models.workspace import WorkspaceFile
+
+    row = await session.get(WorkspaceFile, attachment.file_id)
+    if row is not None and row.user_id == user.id:
+        row.diagram_model = canonical
+        await session.commit()
+
+
 async def doc_generate(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Build a real DOCX/XLSX/PDF file and expose it as a downloadable attachment."""
     data = _as_object(arguments)
@@ -966,6 +996,15 @@ async def create_drawio(context: SkillContext, arguments: dict[str, Any]) -> Ski
     filename = _string_arg(data, "filename")
     name = _drawio_filename(title, filename)
     attachment = await _store_generated_attachment(context, payload_bytes, name, _DIO_MIME)
+    # Persist the canonical model so the diagram endpoints can serve and
+    # round-trip this diagram (drawio has no direction concept -> "vertical").
+    from app.services.diagram_roundtrip import normalize_model
+
+    await _persist_diagram_model(
+        context,
+        attachment,
+        normalize_model({"title": title, "direction": "vertical", "nodes": nodes, "edges": edges}),
+    )
     return SkillResult(
         summary=f"Создана схема {name}",
         payload={

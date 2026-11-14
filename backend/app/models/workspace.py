@@ -55,6 +55,10 @@ class WorkspaceFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     summary_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Canonical block-diagram model (D2/D3): {title, direction, nodes[], edges[]}.
+    # Single source of truth for a diagram attachment so the SVG/.drawio served
+    # via the diagram endpoints are always regenerated fresh from this JSON.
+    diagram_model: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     __table_args__ = (
         Index("ux_workspace_files_project_path", "project_id", "path", unique=True),
