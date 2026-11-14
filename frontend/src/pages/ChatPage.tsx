@@ -653,16 +653,16 @@ export function ChatPage(): JSX.Element {
 
   const refreshAfterStream = useCallback(
     async (settledConversationId: string): Promise<void> => {
-      // Always refresh the conversation list (title/usage may have changed).
-      // Reload messages/attachments only for the chat that actually settled and
-      // only if it is the one currently on screen; otherwise the tab's hook will
-      // load the final messages when it is opened.
+      // Always refresh the conversation list (title/usage may have changed) and
+      // reload this tab's messages/attachments so files a skill generated during
+      // the reply appear under the assistant message without a manual refresh.
+      // These reloads target the hook's current conversation, so running them
+      // even after a tab switch is harmless.
       await Promise.allSettled([reload(), refreshConversations()])
-      if (settledConversationId === conversationId) {
-        await Promise.allSettled([messages.reload(), attachments.reload()])
-      }
+      await Promise.allSettled([messages.reload(), attachments.reload()])
+      void settledConversationId
     },
-    [attachments.reload, conversationId, messages.reload, refreshConversations, reload],
+    [attachments.reload, messages.reload, refreshConversations, reload],
   )
 
   const performSend = useCallback(
