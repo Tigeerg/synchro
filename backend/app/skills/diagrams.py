@@ -601,18 +601,40 @@ def render_drawio_xml(
             f"</mxCell>"
         )
 
-    # Native draw.io routing (official guidance: don't hand-route edges). Node
-    # positions come from the shared compute_layout, so branch sides match the
-    # SVG; draw.io draws the orthogonal wires itself (no waypoints / no exit-entry
-    # overrides, which draw.io may re-route or render oddly).
+    # Native draw.io routing, but with OUR branch anchors. draw.io's router, left
+    # to itself, attaches every connector to the bottom-centre of a shape, so two
+    # branches out of one rhombus collapse onto the same vertical and merge. We
+    # take the exact exit/entry points the shared plan_edges already computed for
+    # the SVG and pass them as exitX/exitY/entryX/entryY (fractions of the box).
+    # This is the documented "specific geometric intent" case: the route itself is
+    # still drawn natively (orthogonalEdgeStyle), only the endpoints are pinned.
+    geom_by_index = {int(g["index"]): g for g in layout_geom["edge_geom"]}  # type: ignore[index]
     for index, edge in enumerate(edges):
         src, dst = str(edge["from"]), str(edge["to"])
         edge_label = str(edge.get("label") or "")
         value_attr = (
             f' value="{escape_xml(edge_label).replace(chr(10), "&#xa;")}"' if edge_label else ""
         )
+        style = EDGE_STYLE_NATIVE
+        geom = geom_by_index.get(index)
+        points = list(geom["points"]) if geom else []
+        if points and src in boxes and dst in boxes:
+            sb = boxes[src]  # type: ignore[index]
+            db = boxes[dst]  # type: ignore[index]
+            x0, y0 = points[0]
+            xn, yn = points[-1]
+
+            def _rel(value: int, origin: int, size: int) -> float:
+                return round(min(1.0, max(0.0, (value - origin) / size)), 3)
+
+            style += (
+                f"exitX={_rel(x0, int(sb['x']), BLOCK_W)};"
+                f"exitY={_rel(y0, int(sb['y']), BLOCK_H)};"
+                f"entryX={_rel(xn, int(db['x']), BLOCK_W)};"
+                f"entryY={_rel(yn, int(db['y']), BLOCK_H)};"
+            )
         cell_lines.append(
-            f'<mxCell id="e{index}"{value_attr} style="{EDGE_STYLE_NATIVE}" '
+            f'<mxCell id="e{index}"{value_attr} style="{style}" '
             f'edge="1" parent="1" source="{node_to_cell[src]}" '
             f'target="{node_to_cell[dst]}"><mxGeometry relative="1" as="geometry"/></mxCell>'
         )
