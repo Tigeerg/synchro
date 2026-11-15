@@ -15,6 +15,10 @@
   роли.
 - [docs/design/step-2.2-design.md](docs/design/step-2.2-design.md) — контракт Этапа 2.2: скилы и вызов
   инструментов.
+- [docs/design/step-2.2.2-image-generate-design.md](docs/design/step-2.2.2-image-generate-design.md) —
+  контракт Этапа 2.2.2: генерация изображений (заморожен 2026-11-11).
+- [docs/design/step-2.2.3-research-mode-design.md](docs/design/step-2.2.3-research-mode-design.md) —
+  контракт Этапа 2.2.3: режим исследования (заморожен 2026-11-11).
 - [docs/design/presets-and-team.md](docs/design/presets-and-team.md) — объяснительная записка:
   как работают пресеты, роли, скилы и вызов инструментов (с 4 схемами).
 - [docs/design/step-2.4-design.md](docs/design/step-2.4-design.md) — контракт Этапа 2.4: профили API и
@@ -29,6 +33,16 @@
   по ролям проекта.
 - [docs/design/step-2.6.7-design.md](docs/design/step-2.6.7-design.md) — контракт Этапа 2.6.7: очередь
   отправки во время стрима.
+- [docs/design/step-2.6.8-context-window-design.md](docs/design/step-2.6.8-context-window-design.md) —
+  контракт Этапа 2.6.8: индикатор заполнения контекста (заморожен 2026-11-10).
+- [docs/design/step-2.6.9-drawio-projects-design.md](docs/design/step-2.6.9-drawio-projects-design.md) —
+  контракт Этапа 2.6.9: draw.io в проектах (заморожен 2026-11-11).
+- [docs/design/step-2.6.10-project-map-design.md](docs/design/step-2.6.10-project-map-design.md) —
+  контракт Этапа 2.6.10: карта проекта (заморожен 2026-11-11).
+- [docs/design/step-2.6.11-model-preferences-design.md](docs/design/step-2.6.11-model-preferences-design.md) —
+  контракт Этапа 2.6.11: предпочтения моделей (заморожен 2026-11-12).
+- [docs/design/step-2.6.12-profile-category-models-design.md](docs/design/step-2.6.12-profile-category-models-design.md) —
+  контракт Этапа 2.6.12: модели по категориям профиля (заморожен 2026-11-12).
 - [docs/design/step-2.7.2-design.md](docs/design/step-2.7.2-design.md) — контракт Этапа 2.7.2: файлы
   в чате, режимы проекта.
 - [docs/design/step-2.5.2-design.md](docs/design/step-2.5.2-design.md) — контракт Этапа 2.5.2: модель
@@ -47,9 +61,14 @@
 - [docs/analysis/hermes-agent.md](docs/analysis/hermes-agent.md) — разбор Hermes Agent
   (Nous Research): learning loop, мессенджеры, Kanban; пересечение с Synchro и что взять
   (идеи 2.6, 2.7, 7.3).
+- [docs/analysis/optimization-layers.md](docs/analysis/optimization-layers.md) — уровни
+  оптимизации ИИ-системы (RAG, роутинг, semantic cache, CoT/reflection, квантование,
+  LoRA/дистилляция, мультиагентные паттерны): суть, наличие, как интегрировать.
 - [docs/analysis/dev-gateway.md](docs/analysis/dev-gateway.md) — смежный продукт для
   dev-команд: OpenAI-совместимый шлюз под инструментом разработчика, ключница/failover,
   прозрачный учёт расхода; профи-разработчики — не ЦА (2026-11-11).
+- [docs/analysis/context-management.md](docs/analysis/context-management.md) — анализ
+  окон контекста и сжатия (2.6.8/2.7.4), реализация и дальнейшие шаги.
 - [docs/design/step-3.1-voice-design.md](docs/design/step-3.1-voice-design.md) —
   контракт Этапа 3.1, Задача Д (заморожен): маршрутизация речи на устройство
   (`speech.stt`/`speech.tts`), агент `kind=mcp`, облачный фолбэк.
@@ -70,9 +89,12 @@
   сервера и сбор логов.
 - [docs/design/step-2.7.3-design.md](docs/design/step-2.7.3-design.md) — контракт Этапа 2.7.3:
   безопасные документы, ZIP и входное обезличивание.
-- [docs/design/viewer-load-plan.md](docs/design/viewer-load-plan.md) — план снижения нагрузки
-  просмотрщика документов на сервер (предвычисление обезличенного текста, HTTP-кэш,
-  ограничение `.doc`-конвертации), к исполнению.
+- [docs/design/step-2.7.4-large-context-design.md](docs/design/step-2.7.4-large-context-design.md) —
+  контракт Этапа 2.7.4: большие файлы и длинный контекст (реализовано, см.
+  `docs/analysis/context-management.md`).
+- [docs/design/viewer-load-plan.md](docs/design/viewer-load-plan.md) — **выполнен** (0.99.14):
+  снижение нагрузки просмотрщика документов (предвычисление обезличенного текста, HTTP-кэш
+  `/text`, `.doc` без LibreOffice); открыт только лимит частоты (P1.1).
 - [docs/design/step-2.7.5-image-proxy-design.md](docs/design/step-2.7.5-image-proxy-design.md) —
   черновик Этапа 2.7.5: безопасный прокси картинок из ответов модели (скачать на сервер,
   проверить, отдать со своего домена), контракт ещё не заморожен.
@@ -82,6 +104,8 @@
   и проводник.
 - [docs/design/step-2.12-design.md](docs/design/step-2.12-design.md) — черновик Этапа 2.12: голосовое
   устройство (Яндекс Станция Лайт 2 с часами), контракт ещё не заморожен.
+- [docs/design/step-2.12-e0-runbook.md](docs/design/step-2.12-e0-runbook.md) — runbook Этапа 2.12
+  (выполняется).
 - [docs/design/step-2.13-design.md](docs/design/step-2.13-design.md) — черновик Этапа 2.13: умный дом
   хаб (локальное управление устройствами), контракт ещё не заморожен.
 - [docs/design/step-2.9.1-design.md](docs/design/step-2.9.1-design.md) — черновик Этапа 2.9.1: импорт
@@ -93,8 +117,12 @@
   контракт ещё не заморожен.
 - [docs/design/step-2.10.1-invite-design.md](docs/design/step-2.10.1-invite-design.md) — черновик
   Этапа 2.10.1: инвайт-ключи закрытой регистрации и два уровня аккаунтов (`byok`/`managed`).
+- [docs/design/step-2.10-quotas-design.md](docs/design/step-2.10-quotas-design.md) — контракт
+  Этапа 2.10: квоты пользователя (заморожен 2026-11-08).
 - [docs/design/step-2.10.2-managed-keys-design.md](docs/design/step-2.10.2-managed-keys-design.md) —
   черновик Этапа 2.10.2: ключи платформы, назначение API, квоты, пробный режим, доступ к пресетам.
+- [docs/design/task-aitunnel-billing.md](docs/design/task-aitunnel-billing.md) — задача:
+  биллинг AITunnel (заведена).
 - [docs/design/step-2.3.1-agent-customization-design.md](docs/design/step-2.3.1-agent-customization-design.md) —
   черновик Этапа 2.3.1: кастомизация пресетов и скилов агентом.
 - [docs/design/step-3.1-mcp-tools-design.md](docs/design/step-3.1-mcp-tools-design.md) — черновик
@@ -168,7 +196,8 @@ API-провайдеров с зашифрованными ключами) ре�
 тематические чаты) реализован. Вкладки открытых чатов (2.6.2), новый порядок левой панели
 (2.6.3) и расход по открытому чату (2.6.4) реализованы. Этап 2.7.1 (файлы проекта и
 проводник) реализован: загрузка, список, скачивание, удаление, квоты, миграция `0011`.
-Следующий шаг — 2.7.2 (правила, режимы `files/code/rules`, расходы, сжатие сессии).
+Следующий шаг — бета-подготовка (`docs/design/beta-readiness-plan.md`); 2.7.2 закрыт в
+`0.34.0`.
 Мобильный чат (2.6.6) реализован: автопрокрутка, модалка настроек, скрытие вкладок на
 телефоне, цены моделей. В план добавлены 2.6.7 (очередь отправки), 2.14 (аналитика
 бета-тестов), 2.1.1 (модели по ролям проекта) и 2.7.3 (безопасные архивы). Этап 1.1
@@ -313,6 +342,18 @@ SVG-схемы снова показываются миниатюрой в ча�
 В `0.110.0`: дедупликация сгенерированных файлов; документ `docs/design/skills-internals.md`.
 В `0.111.0`: `create_diagram` выровнен с `create_drawio` (общая геометрия, явные
 координаты); схемы в документе перерисованы в SVG.
+В `0.112.0`–`0.112.1`: упоминания файлов в ответе кликабельны (инлайн-код), изоляция файлов
+чатов и их удаление вместе с чатом; фикс регистрации по инвайту.
+В `0.113.0`–`0.115.0`: единый модуль диаграмм (SVG и `.drawio` из одной геометрии),
+каноническая модель `diagram_model` (миграция `0054`) и round-trip-редактирование в просмотрщике.
+В `0.114.0`: тиры скиллов (S1) — `executors`/`resource_class`, гейт «требуется устройство».
+В `0.116.0`–`0.118.0`: пользовательские скиллы из `SKILL.md` (`user_skills`, миграция `0055`),
+синхронизация между устройствами (S3), исполнение кода user/community-скиллов на устройстве
+(S4, задача `skill_run`, миграция `0056`).
+В `0.119.0`–`0.120.0`: курирование пула скиллов (S5: `trust`/`version`/`review_status`,
+admin-эндпоинты) и паритет-харнесс с OpenCode (S6).
+В `0.121.0`–`0.122.0`: описания скиллов по практикам; формы блоков и петли в диаграммах.
+Текущая версия — `0.122.0`.
 В план добавлены 2.10
 (мультиклиентность, биллинг, квоты; частично готово: разделение по `user_id` и второй
 аккаунт), 2.11 (диагностика нагрузки для администратора), 2.5.2 (модель во «Флоу» и
