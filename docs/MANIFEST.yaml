@@ -20,6 +20,138 @@ docs:
     depends_on: []
     updated: 2026-11-15
 
+  - id: branch-00
+    path: docs/00-overview.md
+    title: "00 · Общее описание"
+    audience: [owner, business, newcomer]
+    canonical_for: [product-overview]
+    status: active
+    owner: lead
+    sources: [backend/app/catalog/presets.yaml]
+    depends_on: [branch-01, branch-05]
+    updated: 2026-11-15
+
+  - id: branch-01
+    path: docs/01-business.md
+    title: "01 · Бизнес-стратегия"
+    audience: [owner]
+    canonical_for: [business-summary]
+    status: active
+    owner: lead
+    sources: [backend/app/services/ai/pricing.py]
+    depends_on: [business-model]
+    updated: 2026-11-15
+
+  - id: branch-02
+    path: docs/02-marketing.md
+    title: "02 · Маркетинг и рынок"
+    audience: [owner, business]
+    canonical_for: [marketing-summary]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: [market-go-to-market, branch-01]
+    updated: 2026-11-15
+
+  - id: branch-03
+    path: docs/03-architecture.md
+    title: "03 · Архитектура"
+    audience: [agent, developer]
+    canonical_for: [architecture-summary]
+    status: active
+    owner: lead
+    sources: [backend/app, frontend/src, desktop]
+    depends_on: [architecture, api-contract]
+    updated: 2026-11-15
+
+  - id: branch-04
+    path: docs/04-agents.md
+    title: "04 · Агенты, роли и скиллы"
+    audience: [owner, agent, developer]
+    canonical_for: [agents-summary]
+    status: active
+    owner: lead
+    sources: [backend/app/catalog, backend/app/skills]
+    depends_on: [agents-presets, agents-internals]
+    updated: 2026-11-15
+
+  - id: branch-05
+    path: docs/05-roadmap.md
+    title: "05 · План выполнения и приоритеты"
+    audience: [owner, agent]
+    canonical_for: [roadmap-summary]
+    status: active
+    owner: lead
+    sources: [VERSION, CHANGELOG.md]
+    depends_on: [roadmap, ideas]
+    updated: 2026-11-15
+
+  - id: branch-06
+    path: docs/06-contracts.md
+    title: "06 · Контракты шагов"
+    audience: [agent, developer]
+    canonical_for: [contracts-index]
+    status: active
+    owner: lead
+    sources: [docs/design]
+    depends_on: [branch-03]
+    updated: 2026-11-15
+
+  - id: branch-07
+    path: docs/07-operations.md
+    title: "07 · Эксплуатация"
+    audience: [owner, agent]
+    canonical_for: [operations-summary]
+    status: active
+    owner: lead
+    sources: [docker-compose.yml, scripts]
+    depends_on: [operations]
+    updated: 2026-11-15
+
+  - id: branch-08
+    path: docs/08-quality.md
+    title: "08 · Качество, безопасность и право"
+    audience: [agent, owner]
+    canonical_for: [quality-summary]
+    status: active
+    owner: lead
+    sources: [backend/tests, backend/app/core]
+    depends_on: [process-standards, branch-01]
+    updated: 2026-11-15
+
+  - id: branch-09
+    path: docs/09-process.md
+    title: "09 · Процесс работы"
+    audience: [agent]
+    canonical_for: [process-summary]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: [process-workflow, process-roles, process-standards, process-versioning, process-docs-style]
+    updated: 2026-11-15
+
+  - id: branch-10
+    path: docs/10-changelog.md
+    title: "10 · Версии, релизы и баги"
+    audience: [owner, agent]
+    canonical_for: [changelog-index]
+    status: active
+    owner: lead
+    sources: [VERSION, CHANGELOG.md]
+    depends_on: [changelog, bugs]
+    updated: 2026-11-15
+
+  - id: branch-11
+    path: docs/11-glossary.md
+    title: "11 · Глоссарий"
+    audience: [owner, agent, business, developer]
+    canonical_for: [glossary]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: []
+    updated: 2026-11-15
+
   - id: overview-product
     path: docs/product-overview.md
     title: Витрина продукта
