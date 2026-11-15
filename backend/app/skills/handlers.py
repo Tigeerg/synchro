@@ -957,7 +957,10 @@ async def create_drawio(context: SkillContext, arguments: dict[str, Any]) -> Ski
             raise SkillError(
                 f"node '{node_id}' label must be at most {_DIO_MAX_LABEL_CHARS} characters"
             )
-        entry: dict[str, object] = {"id": node_id, "label": label}
+        group = _string_arg(raw, "group")
+        if group is not None and len(group) > 40:
+            raise SkillError(f"node '{node_id}' group must be at most 40 characters")
+        entry: dict[str, object] = {"id": node_id, "label": label, "group": group}
         for key in ("x", "y", "w", "h"):
             value = raw.get(key)
             if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 5000:

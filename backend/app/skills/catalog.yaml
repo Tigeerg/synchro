@@ -293,6 +293,11 @@
               minLength: 1
               maxLength: 200
               description: "Подпись узла"
+            group:
+              type: string
+              minLength: 0
+              maxLength: 40
+              description: "Название группирующей рамки (необязательно; как в create_diagram)"
             x:
               type: integer
               minimum: 0

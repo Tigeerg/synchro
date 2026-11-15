@@ -47,19 +47,24 @@ ROLE_COLORS: dict[str, tuple[str, str, str]] = {
     "process": ("#cbf1d8", "#9ed4b2", "#0e5927"),
 }
 
-# draw.io cell styles per role (used by render_drawio_xml).
+# draw.io cell styles per role (used by render_drawio_xml). fontFamily keeps the
+# editor's text close to the SVG house style (Inter / system sans).
+_FONT = "fontFamily=Inter, Helvetica, sans-serif;"
 ROLE_STYLE: dict[str, str] = {
     "terminator": (
         "rounded=1;whiteSpace=wrap;html=1;fillColor=#d1e9ff;strokeColor=#9fc6e8;"
         "fontColor=#00477a;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;arcSize=50;"
+        + _FONT
     ),
     "decision": (
         "rhombus;whiteSpace=wrap;html=1;fillColor=#fbeea3;strokeColor=#e3d27a;"
         "fontColor=#7a5900;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;"
+        + _FONT
     ),
     "process": (
         "rounded=1;whiteSpace=wrap;html=1;fillColor=#cbf1d8;strokeColor=#9ed4b2;"
         "fontColor=#0e5927;fontSize=13;align=center;verticalAlign=middle;arcSize=8;"
+        + _FONT
     ),
 }
 
