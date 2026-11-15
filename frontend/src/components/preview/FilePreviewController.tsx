@@ -279,7 +279,11 @@ export function FilePreviewController({
     setDiagramError(null)
     try {
       const xml = diagramHasModel ? await source.drawio() : await rawDrawioText()
-      const url = compressDrawioCloud(xml, { layout: 'verticalFlow' })
+      // Open the diagram EXACTLY as stored: do NOT pass a `layout` option — that
+      // tells draw.io to run its own auto-layout on open, which rearranges nodes
+      // and re-routes edges (the "draw.io rebuilds the scheme" bug). The XML we
+      // send already carries explicit coordinates + waypoints + exit/entry.
+      const url = compressDrawioCloud(xml)
       window.open(url, '_blank')
     } catch {
       setDiagramError(t('attach.diagramError'))
