@@ -82,7 +82,7 @@ EDGE_STYLE = (
 # Edges that carry explicit waypoints (baked route): disable draw.io's own
 # orthogonal router so the editor draws our exact bends; keep rounded corners.
 EDGE_STYLE_WAYPOINTS = (
-    "edgeStyle=orthogonalEdgeStyle;rounded=1;jettySize=auto;html=1;"
+    "edgeStyle=none;rounded=0;html=1;"
     "strokeColor=#64748b;strokeWidth=1.5;endArrow=block;endFill=1;endSize=10;endWidth=8;"
 )
 
