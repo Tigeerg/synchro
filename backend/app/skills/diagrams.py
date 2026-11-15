@@ -361,7 +361,7 @@ def render_svg_diagram(
     marker_id = "cd-arrow"
     out: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
-        f'width="100%" height="auto" role="img" '
+        f'width="{width}" height="{height}" role="img" '
         f"font-family=\"'Inter','Segoe UI',system-ui,sans-serif\">",
         f'<rect x="0" y="0" width="{width}" height="{height}" rx="10" fill="{pal["background"]}"/>',
         "<defs>"

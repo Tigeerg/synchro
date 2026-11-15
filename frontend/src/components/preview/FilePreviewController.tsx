@@ -244,9 +244,18 @@ export function FilePreviewController({
   const canEditSource = hasDrawioSource && (diagramHasModel || ext === 'drawio' || ext === 'dio')
   const canReplace = hasDrawioSource && diagramHasModel
 
-  const currentSvg = useCallback((): string | null => {
-    return preview?.kind === 'html' ? preview.html : null
-  }, [preview])
+  const currentSvg = useCallback(async (): Promise<string | null> => {
+    if (preview?.kind === 'html') {
+      return preview.html
+    }
+    // A model-authored `.svg` is shown as an <img> (blob URL); fetch the text
+    // so PNG/PDF export works for it too (unified with the .drawio preview).
+    if (preview?.kind === 'image' && ext === 'svg') {
+      const response = await fetch(preview.url)
+      return await response.text()
+    }
+    return null
+  }, [preview, ext])
 
   const rawDrawioText = useCallback(async (): Promise<string> => {
     if (ext !== 'drawio' && ext !== 'dio') {
@@ -325,7 +334,7 @@ export function FilePreviewController({
   }, [canEditSource, diagramHasModel, file.name, rawDrawioText, t])
 
   const exportPng = useCallback(async () => {
-    const svg = currentSvg()
+    const svg = await currentSvg()
     if (!svg) {
       return
     }
@@ -342,7 +351,7 @@ export function FilePreviewController({
   }, [currentSvg, file.name, t])
 
   const exportPdf = useCallback(async () => {
-    const svg = currentSvg()
+    const svg = await currentSvg()
     if (!svg) {
       return
     }

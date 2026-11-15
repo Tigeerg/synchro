@@ -69,14 +69,15 @@ interface AttachmentViewerDialogProps {
   diagramActions?: ViewerDiagramActions
 }
 
-const DOC_STYLES =
-  'mx-auto max-h-[86vh] w-full overflow-auto rounded-sm bg-white p-6 text-[13px] leading-6 text-slate-800 shadow-2xl ' +
-  '[&_h1]:mb-3 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:first:mt-0 ' +
-  '[&_h3]:mb-2 [&_h3]:mt-3 [&_h3]:font-semibold [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 ' +
-  '[&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:my-1 [&_table]:my-3 [&_table]:w-full ' +
-  '[&_table]:border-collapse [&_th]:border [&_th]:border-slate-300 [&_th]:bg-slate-100 [&_th]:p-1.5 ' +
-  '[&_th]:text-left [&_td]:border [&_td]:border-slate-300 [&_td]:p-1.5 [&_strong]:font-semibold ' +
-  '[&_a]:text-cyan-700 [&_a]:underline [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full'
+/**
+ * Inner sheet for zoomable diagram previews: same look as the document sheet but
+ * the outer scroll container owns overflow, so the SVG can be grown by width for
+ * zoom (transform-scale would clip and not extend the scroll area).
+ */
+const DOC_INNER =
+  'mx-auto w-full rounded-sm bg-white p-4 text-[13px] leading-6 text-slate-800 shadow-2xl ' +
+  '[&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:w-full'
+
 
 /**
  * Faithful DOCX preview: docx-preview renders the document with its own fonts,
@@ -283,10 +284,15 @@ export function AttachmentViewerDialog({
   const [zoom, setZoom] = useState(1)
   const hasText = Boolean(text?.text)
   const isImage = preview?.kind === 'image'
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+  const isSvgImage = isImage && ext === 'svg'
   // The text tab is offered for any renderable document; loading it is lazy
   // (P1.2) so opening the doc tab makes no text request.
   const showTextToggle = !isImage && preview?.kind !== 'none'
   const isHtmlPreview = preview?.kind === 'html'
+  // Unified zoom for both formats: the `.drawio` preview (html) and a model
+  // `.svg` (image) scale the same way.
+  const showZoom = isHtmlPreview || isSvgImage
 
   // Reset zoom whenever a different file is opened.
   useEffect(() => {
@@ -396,11 +402,23 @@ export function AttachmentViewerDialog({
           previewLoading ? (
             <p className="text-sm text-white/70">{t('attach.viewerPreviewLoading')}</p>
           ) : preview && preview.kind === 'image' ? (
-            <img
-              src={preview.url}
-              alt={file.name}
-              className="max-h-full max-w-full rounded-lg shadow-2xl"
-            />
+            isSvgImage ? (
+              <div className="flex h-full w-full items-start justify-center overflow-auto">
+                <div className="mx-auto" style={{ width: `${zoom * 100}%` }}>
+                  <img
+                    src={preview.url}
+                    alt={file.name}
+                    className="h-auto w-full rounded-lg shadow-2xl"
+                  />
+                </div>
+              </div>
+            ) : (
+              <img
+                src={preview.url}
+                alt={file.name}
+                className="max-h-full max-w-full rounded-lg shadow-2xl"
+              />
+            )
           ) : (
             <p className="text-sm text-white/70">{t('attach.viewerPreviewUnavailable')}</p>
           )
@@ -436,16 +454,15 @@ export function AttachmentViewerDialog({
               className="h-full max-h-[80vh] w-full max-w-3xl rounded-lg bg-white shadow-2xl"
             />
           ) : (
-            <div
-              className={DOC_STYLES}
-              style={
-                isHtmlPreview && zoom !== 1
-                  ? { transform: `scale(${zoom})`, transformOrigin: 'top center' }
-                  : undefined
-              }
-              // Sanitized with DOMPurify in buildDocumentPreview.
-              dangerouslySetInnerHTML={{ __html: preview.html }}
-            />
+            <div className="flex h-full w-full items-start justify-center overflow-auto">
+              <div className="mx-auto" style={{ width: `${zoom * 100}%` }}>
+                <div
+                  className={DOC_INNER}
+                  // Sanitized with DOMPurify in buildDocumentPreview.
+                  dangerouslySetInnerHTML={{ __html: preview.html }}
+                />
+              </div>
+            </div>
           )
         ) : loading ? (
           <p className="text-sm text-white/70">{t('attach.viewerLoading')}</p>
@@ -474,7 +491,7 @@ export function AttachmentViewerDialog({
       </div>
 
       {/* Bottom-centred zoom bar for diagram/HTML previews (like OpenCode). */}
-      {isHtmlPreview && tab === 'doc' && !previewLoading ? (
+      {showZoom && tab === 'doc' && !previewLoading ? (
         <div
           className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-black/60 px-2 py-1 text-white shadow-lg backdrop-blur"
           role="group"

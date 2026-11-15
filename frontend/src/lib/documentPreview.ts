@@ -224,7 +224,7 @@ export function drawioToSvg(xml: string): string | null {
   const parts: string[] = []
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX - pad} ${minY - pad} ${width} ${height}" ` +
-      `width="100%" height="auto" preserveAspectRatio="xMidYMid meet" ` +
+      `width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" ` +
       `font-family="ui-sans-serif, system-ui, sans-serif">`,
   )
   parts.push(

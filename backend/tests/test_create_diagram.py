@@ -83,7 +83,10 @@ async def test_create_diagram_stores_svg_attachment_with_counts(
     root = parsed.documentElement
     assert root.tagName == "svg"
     assert root.getAttribute("viewBox")
-    assert root.getAttribute("width") == "100%"
+    # Explicit intrinsic width/height (not "100%") so <img>/export have real
+    # dimensions; CSS fits it in the viewer.
+    assert root.getAttribute("width").isdigit()
+    assert root.getAttribute("height").isdigit()
     for node in _BASIC_NODES:
         assert node["label"] in data.decode("utf-8")
 
