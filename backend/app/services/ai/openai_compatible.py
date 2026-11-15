@@ -108,15 +108,30 @@ class OpenAICompatibleProvider(ChatProvider):
         prices: Mapping[str, Sequence[float]] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         exact_provider_cost: bool = True,
+        output_limits: Mapping[str, int] | None = None,
     ) -> None:
         self._api_key = (api_key or "").strip()
         self._base_url = base_url.rstrip("/")
         self._timeout = httpx.Timeout(timeout_seconds, connect=15.0)
         self._timeout_seconds = timeout_seconds
         self._max_output_tokens = max_output_tokens
+        # Per-model output caps (keys = exact id or name prefix, longest wins);
+        # unlisted models use `max_output_tokens`. Reasoning tokens count toward
+        # the cap, so reasoning families get a larger limit (OpenCode parity).
+        self._output_limits = dict(output_limits or {})
         self._prices = prices or {}
         self._transport = transport
         self._exact_provider_cost = exact_provider_cost
+
+    def _max_tokens_for(self, model: str) -> int:
+        if model in self._output_limits:
+            return int(self._output_limits[model])
+        for prefix, size in sorted(
+            self._output_limits.items(), key=lambda item: len(item[0]), reverse=True
+        ):
+            if model.startswith(prefix):
+                return int(size)
+        return self._max_output_tokens
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=self._timeout, transport=self._transport)
@@ -139,7 +154,7 @@ class OpenAICompatibleProvider(ChatProvider):
             "model": model,
             "messages": [_serialize_message(item) for item in messages],
             "stream": stream,
-            "max_tokens": self._max_output_tokens,
+            "max_tokens": self._max_tokens_for(model),
         }
         if stream:
             payload["stream_options"] = {"include_usage": True}

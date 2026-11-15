@@ -57,6 +57,21 @@ DEFAULT_MODEL_CONTEXT_WINDOWS: dict[str, int] = {
     "mistral-": 131072,
 }
 
+# Per-model MAX OUTPUT (generated) tokens -- a different knob from the context
+# window. Reasoning tokens count toward this budget, so reasoning models need a
+# larger output limit or they get truncated before emitting an answer. Mirrors
+# OpenCode's per-model `limit.output`. Keys are exact ids or name prefixes (longest
+# wins); unlisted models fall back to `ai_max_output_tokens`. Override with
+# SYNCHRO_MODEL_OUTPUT_TOKENS (JSON map).
+DEFAULT_MODEL_OUTPUT_TOKENS: dict[str, int] = {
+    "deepseek-": 32768,
+    "gemini-": 32768,
+    "claude-": 16384,
+    "gpt-oss-": 16384,
+    "qwen3-": 16384,
+    "mistral-": 16384,
+}
+
 
 class Settings(BaseSettings):
     """Runtime configuration. Every value is read from SYNCHRO_* env variables."""
@@ -65,7 +80,7 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     app_name: str = "Synchro"
-    version: str = "0.125.0"
+    version: str = "0.126.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md ??16???17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -142,6 +157,12 @@ class Settings(BaseSettings):
     # NoDecode lets the validator accept an empty env value like ai_prices.
     model_context_windows: Annotated[dict[str, int], NoDecode] = Field(
         default_factory=lambda: dict(DEFAULT_MODEL_CONTEXT_WINDOWS)
+    )
+    # Per-model max output (generated) tokens. Different from the context window
+    # above: this caps reasoning + answer. Longest-prefix match; unlisted models
+    # fall back to `ai_max_output_tokens`. Override via SYNCHRO_MODEL_OUTPUT_TOKENS.
+    model_output_tokens: Annotated[dict[str, int], NoDecode] = Field(
+        default_factory=lambda: dict(DEFAULT_MODEL_OUTPUT_TOKENS)
     )
     # Safe fallback context-window size for models not listed in
     # model_context_windows. Kept at a conservative 32768 on purpose: it must
@@ -436,6 +457,24 @@ class Settings(BaseSettings):
                 ) from exc
         return value
 
+    @field_validator("model_output_tokens", mode="before")
+    @classmethod
+    def parse_model_output_tokens(cls, value: object) -> object:
+        # Empty/unset keeps the per-family defaults (unlike context windows, where
+        # empty means "no overrides"): the output map carries the reasoning-model
+        # headroom and must not silently vanish.
+        if value in (None, ""):
+            return dict(DEFAULT_MODEL_OUTPUT_TOKENS)
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    'SYNCHRO_MODEL_OUTPUT_TOKENS must be JSON like {"deepseek-": 32768}'
+                ) from exc
+            return parsed if parsed else dict(DEFAULT_MODEL_OUTPUT_TOKENS)
+        return value
+
     @property
     def model_list(self) -> list[str]:
         models = [item.strip() for item in self.available_models.split(",") if item.strip()]
@@ -546,6 +585,23 @@ def context_window_for_model(settings: Settings, model: str) -> int:
         if model.startswith(prefix):
             return size
     return settings.default_context_window
+
+
+def output_tokens_for_model(settings: Settings, model: str) -> int:
+    """Resolve a model's max OUTPUT (generated) tokens.
+
+    Mirrors OpenCode's per-model ``limit.output``: an exact key wins, else the
+    longest matching prefix; unlisted models fall back to ``ai_max_output_tokens``.
+    Reasoning tokens count toward this cap, so reasoning families carry a larger
+    value in ``model_output_tokens`` than the global default.
+    """
+    limits = settings.model_output_tokens
+    if model in limits:
+        return limits[model]
+    for prefix, size in sorted(limits.items(), key=lambda item: len(item[0]), reverse=True):
+        if model.startswith(prefix):
+            return size
+    return settings.ai_max_output_tokens
 
 
 def resolve_context_window(settings: Settings, profile: object | None, model: str) -> int:

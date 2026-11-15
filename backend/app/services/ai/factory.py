@@ -44,6 +44,7 @@ def _from_config(settings: Settings, config: ProviderConfig) -> ChatProvider:
             max_output_tokens=settings.ai_max_output_tokens,
             prices=config.prices,
             exact_provider_cost=settings.exact_provider_cost,
+            output_limits=settings.model_output_tokens,
         )
     if config.kind == "gemini_direct":
         return GeminiDirectProvider(
@@ -81,6 +82,7 @@ def create_provider(settings: Settings, config: ProviderConfig | None = None) ->
             max_output_tokens=settings.ai_max_output_tokens,
             prices=settings.ai_prices,
             exact_provider_cost=settings.exact_provider_cost,
+            output_limits=settings.model_output_tokens,
         )
     if settings.ai_provider == "gemini_direct":
         return GeminiDirectProvider(

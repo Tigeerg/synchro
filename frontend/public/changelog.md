@@ -3,6 +3,25 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.126.0] - 2026-11-15
+
+### Исправлено (обрыв reasoning-моделей по лимиту вывода)
+
+- **Per-model лимит вывода** (как `limit.output` в OpenCode). Раньше все модели
+  использовали один глобальный `SYNCHRO_AI_MAX_OUTPUT_TOKENS`; reasoning-модель (DeepSeek)
+  тратила его на размышление и обрывалась (`finish_reason=length`). Теперь
+  `model_output_tokens` задаёт лимит по семейству (deepseek/gemini — 32768, claude/gpt-oss/
+  qwen3/mistral — 16384), точное совпадение/длиннейший префикс, иначе — глобальный дефолт.
+  Переопределяется `SYNCHRO_MODEL_OUTPUT_TOKENS` (JSON). Провайдер `openai_compatible`
+  берёт `max_tokens` из этой карты.
+- Разведены два разных лимита: **контекстное окно** (~1M, индикатор/сжатие) и **лимит
+  генерации** (`max_tokens`, reasoning+ответ).
+
+### Тесты
+
+- `test_provider_output_tokens.py`: резолв по префиксу, точному ключу, дефолту; `_payload`
+  использует per-model `max_tokens`.
+
 ## [0.125.0] - 2026-11-15
 
 ### Исправлено
