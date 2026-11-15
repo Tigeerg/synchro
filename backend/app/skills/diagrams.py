@@ -81,8 +81,8 @@ EDGE_STYLE = (
 # Edges that carry explicit waypoints (baked route): disable draw.io's own
 # orthogonal router so the editor draws our exact bends; keep rounded corners.
 EDGE_STYLE_WAYPOINTS = (
-    "edgeStyle=none;rounded=1;html=1;strokeColor=#64748b;strokeWidth=2;"
-    "endArrow=block;endFill=1;endSize=8;endWidth=8;"
+    "edgeStyle=orthogonalEdgeStyle;rounded=1;jettySize=auto;html=1;"
+    "strokeColor=#64748b;strokeWidth=1.5;endArrow=block;endFill=1;endSize=8;endWidth=8;"
 )
 
 # Flat SVG palette accents (mapped into PALETTE below so the renderer reads them
@@ -620,7 +620,7 @@ def render_drawio_xml(
         f'<diagram id="diagram-1" name="{escape_xml(title)}">'
         '<mxGraphModel dx="850" dy="800" grid="1" gridSize="10" guides="1" '
         'tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" '
-        'pageWidth="850" pageHeight="1100" math="0" shadow="0">'
+        'pageWidth="850" pageHeight="1100" math="0" shadow="1">'
         f"<root>{root}</root>"
         "</mxGraphModel>"
         "</diagram>"
