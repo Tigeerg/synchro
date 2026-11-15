@@ -20,6 +20,7 @@ from app.core.rate_limit import InMemoryRateLimiter
 from app.services.ai.factory import create_provider
 from app.services.errors import QuotaExceededError, RateLimitError, ServiceError
 from app.services.flow import run_flow_cleanup_loop
+from app.services.health_status import health_payload
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -165,12 +166,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/health", tags=["health"])
     async def root_health() -> dict[str, str]:
-        return {
-            "status": "ok",
-            "version": app_settings.version,
-            "environment": app_settings.environment,
-            "provider": app_settings.ai_provider,
-        }
+        return health_payload(app_settings)
 
     app.include_router(api_router, prefix="/api/v1")
     return app

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import uuid
 from typing import Annotated, Literal
 
@@ -12,6 +11,7 @@ from app.api.deps import get_app_settings, get_current_user, get_session
 from app.core.config import Settings
 from app.models.user import User
 from app.services.errors import NotFoundError
+from app.services.model_names import prettify_model_id
 from app.services.platform_providers import resolve_platform_provider_for_user
 from app.services.provider_models import (
     _is_aitunnel,
@@ -50,14 +50,6 @@ class CatalogModelRead(BaseModel):
 class CatalogModelList(BaseModel):
     category: str
     items: list[CatalogModelRead] = Field(default_factory=list)
-
-
-def _prettify(model_id: str) -> str:
-    """Human-friendly display name: 'gpt-image-1' -> 'Gpt Image 1'."""
-    value = re.sub(r"[-_]+", " ", model_id).strip()
-    if not value:
-        return model_id
-    return value[:1].upper() + value[1:]
 
 
 def _catalog_vision(entry: dict) -> bool:
@@ -165,7 +157,7 @@ def _build_item(
 
     return CatalogModelRead(
         id=model_id,
-        name=_prettify(model_id),
+        name=prettify_model_id(model_id),
         category=category,
         price_unit=price_unit,
         price_from=price_from,

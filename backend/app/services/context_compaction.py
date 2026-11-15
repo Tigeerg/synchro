@@ -4,7 +4,6 @@ import logging
 import math
 import uuid
 from datetime import UTC, datetime
-from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.database import Database
 from app.models.chat import CONVERSATION_MODE_FLOW, Conversation, Message, MessageRole
-from app.models.user import User
 from app.services.ai.base import ChatProvider, ProviderError, ProviderMessage
+from app.services.usage_accrual import accrue_summary_usage
 
 logger = logging.getLogger(__name__)
 
@@ -219,14 +218,7 @@ async def _fold_into_summary(
         )
         return False
 
-    conversation.summary_input_tokens += result.input_tokens
-    conversation.summary_output_tokens += result.output_tokens
-    conversation.summary_cost_rub += _decimal(result.cost_rub)
-    owner = await session.get(User, conversation.user_id)
-    if owner is not None:
-        owner.total_input_tokens += result.input_tokens
-        owner.total_output_tokens += result.output_tokens
-        owner.total_cost_rub += _decimal(result.cost_rub)
+    await accrue_summary_usage(session, conversation, result)
     await session.commit()
 
     if result.finish_reason in {"length", "max_tokens"}:
@@ -275,7 +267,3 @@ def _summary_model(settings: Settings, conversation: Conversation) -> str:
     if settings.compaction_model and settings.compaction_model in settings.model_list:
         return settings.compaction_model
     return conversation.model
-
-
-def _decimal(value: float) -> Decimal:
-    return Decimal(str(round(value, 6)))

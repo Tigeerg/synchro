@@ -29,6 +29,12 @@
 - `rate_limit._attempts` периодически чистит устаревшие ключи (память не растёт).
 - Тесты больше не пишут в реальную `backend/workspace/` (изоляция в `conftest.py`).
 - Добавлен `tests/test_security_hardening.py` (22 теста).
+- Сведены дубли: `_prettify` → `services/model_names.py`; health-ответ →
+  `services/health_status.py`; начисление токенов → `services/usage_accrual.py`; валидация
+  узлов/рёбер диаграмм → общие `_parse_diagram_nodes`/`_parse_diagram_edges`.
+- `MessageList` мемоизирован: ввод в композере не перерисовывает весь список сообщений.
+- i18n: добавлен обратный тест «все ключи используются» (`locales.usage.test.ts`) и
+  вычищены 114 неиспользуемых ключей из RU/EN.
 
 ## [0.144.0] - 2026-11-15
 

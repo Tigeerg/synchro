@@ -7,7 +7,6 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from decimal import Decimal
 from typing import Any, Literal
 
 from sqlalchemy import func, select, update
@@ -36,6 +35,7 @@ from app.services.memory import build_context
 from app.services.quotas import check_quota
 from app.services.skills_executors import available_executors_for_skill
 from app.services.tool_runs import record_tool_run
+from app.services.usage_accrual import accrue_user_totals
 from app.services.workspace_extract import build_extracted_text
 from app.skills.handlers import SkillContext, SkillError, SkillResult, get_handler
 from app.skills.registry import (
@@ -676,9 +676,7 @@ async def stream_reply(
     conversation.updated_at = datetime.now(UTC)
     session.add(assistant)
     # Cumulative counters survive a later chat deletion (overall statistics).
-    resolved_user.total_input_tokens += input_tokens
-    resolved_user.total_output_tokens += output_tokens
-    resolved_user.total_cost_rub += Decimal(str(cost_rub))
+    accrue_user_totals(resolved_user, input_tokens, output_tokens, cost_rub)
     await session.commit()
     await session.refresh(assistant)
     # Step 0.35.0 binding: files a skill generated during the reply belong to

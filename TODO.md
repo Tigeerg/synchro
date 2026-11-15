@@ -59,12 +59,14 @@
 - [x] Мёртвый код бэкенда удалён: `run_extraction`, `_chat_title`, `now_utc_iso`,
       `REASON_NOT_LINKED`, `NODE_STYLE`, `diagram_block_width`/`round_up_10`,
       `app_name`, `sandbox_timeout`.
-- [ ] `MessageList` не `memo` при `draft` в `ChatPage` — отложено (нужна стабилизация
-      всех колбэков, риск для стриминга).
+- [x] `MessageList` мемоизирован (компаратор по данным; повторно не рендерится на ввод в
+      композере).
 - [x] `useChatStream` — типы (`QueuedMessage`) используются, хуки оставлены (тесты).
-- [ ] Дубли: `_prettify` (`catalog_models`/`image_models`), health (`main.py` и
-      `routes/health.py`), начисление токенов (3 места), валидация диаграмм — отложено.
-- [ ] i18n: обратный тест (все ключи используются) и чистка ~90 сирот — отложено.
+- [x] Дубли сведены: `_prettify` → `services/model_names.py`; health → `services/health_status.py`;
+      начисление токенов → `services/usage_accrual.py`; валидация узлов/рёбер диаграмм →
+      `_parse_diagram_nodes`/`_parse_diagram_edges`.
+- [x] i18n: добавлен обратный тест (`locales.usage.test.ts`), вычищены 114 неиспользуемых
+      ключей из RU/EN.
 
 ## Этап 1 (хаб чатов)
 

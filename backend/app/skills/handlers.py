@@ -357,6 +357,81 @@ def _diagram_svg_filename(title: str) -> str:
     return stem[: (120 - len(_CD_EXT))].rstrip(" .") + _CD_EXT
 
 
+def _parse_diagram_nodes(
+    raw_nodes: object,
+    *,
+    max_nodes: int,
+    max_label_chars: int,
+    max_id_chars: int | None = None,
+) -> tuple[list[dict[str, object]], set[str]]:
+    """Validate and normalise the ``nodes`` argument (shared by diagram skills)."""
+    if not isinstance(raw_nodes, list) or not raw_nodes:
+        raise SkillError("argument 'nodes' is required and must be a non-empty array")
+    if len(raw_nodes) > max_nodes:
+        raise SkillError(f"nodes must contain at most {max_nodes} items")
+
+    nodes: list[dict[str, object]] = []
+    node_ids: set[str] = set()
+    for index, raw in enumerate(raw_nodes):
+        if not isinstance(raw, dict):
+            raise SkillError(f"nodes[{index}] must be an object")
+        node_id = _string_arg(raw, "id", required=True)
+        if node_id is None:  # pragma: no cover - _string_arg raises for empty
+            continue
+        if max_id_chars is not None and len(node_id) > max_id_chars:
+            raise SkillError(f"node id '{node_id}' must be at most {max_id_chars} characters")
+        if node_id in node_ids:
+            raise SkillError(f"duplicate node id: '{node_id}'")
+        node_ids.add(node_id)
+        label = _string_arg(raw, "label", required=True)
+        if label is None:  # pragma: no cover - _string_arg raises for empty
+            continue
+        if len(label) > max_label_chars:
+            raise SkillError(f"node '{node_id}' label must be at most {max_label_chars} characters")
+        group = _string_arg(raw, "group")
+        if group is not None and len(group) > 40:
+            raise SkillError(f"node '{node_id}' group must be at most 40 characters")
+        entry: dict[str, object] = {"id": node_id, "label": label, "group": group}
+        for key in ("x", "y", "w", "h"):
+            value = raw.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 5000:
+                entry[key] = value
+        nodes.append(entry)
+    return nodes, node_ids
+
+
+def _parse_diagram_edges(
+    raw_edges: object,
+    node_ids: set[str],
+    *,
+    max_edges: int,
+    max_label_chars: int,
+) -> list[dict[str, object]]:
+    """Validate and normalise the ``edges`` argument (shared by diagram skills)."""
+    if not isinstance(raw_edges, list):
+        raise SkillError("argument 'edges' must be an array")
+    if len(raw_edges) > max_edges:
+        raise SkillError(f"edges must contain at most {max_edges} items")
+
+    edges: list[dict[str, object]] = []
+    for index, raw in enumerate(raw_edges):
+        if not isinstance(raw, dict):
+            raise SkillError(f"edges[{index}] must be an object")
+        from_id = _string_arg(raw, "from", required=True)
+        to_id = _string_arg(raw, "to", required=True)
+        if from_id is None or to_id is None:  # pragma: no cover - _string_arg raises
+            continue
+        if from_id not in node_ids:
+            raise SkillError(f"edge {index} references unknown node 'from': '{from_id}'")
+        if to_id not in node_ids:
+            raise SkillError(f"edge {index} references unknown node 'to': '{to_id}'")
+        label = _string_arg(raw, "label")
+        if label is not None and len(label) > max_label_chars:
+            raise SkillError(f"edge {index} label must be at most {max_label_chars} characters")
+        edges.append({"from": from_id, "to": to_id, "label": label})
+    return edges
+
+
 async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Draw a block diagram as an SVG attachment from a title, nodes and edges."""
     data = _as_object(arguments)
@@ -383,59 +458,10 @@ async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> Sk
             formats.insert(0, "svg")
 
     raw_nodes = data.get("nodes")
-    if not isinstance(raw_nodes, list) or not raw_nodes:
-        raise SkillError("argument 'nodes' is required and must be a non-empty array")
-    if len(raw_nodes) > 20:
-        raise SkillError("nodes must contain at most 20 items")
-
-    nodes: list[dict[str, object]] = []
-    node_ids: set[str] = set()
-    for index, raw in enumerate(raw_nodes):
-        if not isinstance(raw, dict):
-            raise SkillError(f"nodes[{index}] must be an object")
-        node_id = _string_arg(raw, "id", required=True)
-        if node_id is None:  # pragma: no cover - _string_arg raises for empty
-            continue
-        if node_id in node_ids:
-            raise SkillError(f"duplicate node id: '{node_id}'")
-        node_ids.add(node_id)
-        label = _string_arg(raw, "label", required=True)
-        if label is None:  # pragma: no cover - _string_arg raises for empty
-            continue
-        if len(label) > 80:
-            raise SkillError(f"node '{node_id}' label must be at most 80 characters")
-        group = _string_arg(raw, "group")
-        if group is not None and len(group) > 40:
-            raise SkillError(f"node '{node_id}' group must be at most 40 characters")
-        entry: dict[str, object] = {"id": node_id, "label": label, "group": group}
-        for key in ("x", "y", "w", "h"):
-            value = raw.get(key)
-            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 5000:
-                entry[key] = value
-        nodes.append(entry)
+    nodes, node_ids = _parse_diagram_nodes(raw_nodes, max_nodes=20, max_label_chars=80)
 
     raw_edges = data.get("edges") or []
-    if not isinstance(raw_edges, list):
-        raise SkillError("argument 'edges' must be an array")
-    if len(raw_edges) > 40:
-        raise SkillError("edges must contain at most 40 items")
-
-    edges: list[dict[str, object]] = []
-    for index, raw in enumerate(raw_edges):
-        if not isinstance(raw, dict):
-            raise SkillError(f"edges[{index}] must be an object")
-        from_id = _string_arg(raw, "from", required=True)
-        to_id = _string_arg(raw, "to", required=True)
-        if from_id is None or to_id is None:  # pragma: no cover - _string_arg raises
-            continue
-        if from_id not in node_ids:
-            raise SkillError(f"edge {index} references unknown node 'from': '{from_id}'")
-        if to_id not in node_ids:
-            raise SkillError(f"edge {index} references unknown node 'to': '{to_id}'")
-        label = _string_arg(raw, "label")
-        if label is not None and len(label) > 60:
-            raise SkillError(f"edge {index} label must be at most 60 characters")
-        edges.append({"from": from_id, "to": to_id, "label": label})
+    edges = _parse_diagram_edges(raw_edges, node_ids, max_edges=40, max_label_chars=60)
 
     svg, width, height = _render_diagram_svg(title, nodes, edges, direction)
     name = _diagram_svg_filename(title)
@@ -990,67 +1016,17 @@ async def create_drawio(context: SkillContext, arguments: dict[str, Any]) -> Ski
         raise SkillError(f"title не длиннее {_DIO_MAX_TITLE_CHARS} символов")
 
     raw_nodes = data.get("nodes")
-    if not isinstance(raw_nodes, list) or not raw_nodes:
-        raise SkillError("argument 'nodes' is required and must be a non-empty array")
-    if len(raw_nodes) > _DIO_MAX_NODES:
-        raise SkillError(f"nodes must contain at most {_DIO_MAX_NODES} items")
-
-    nodes: list[dict[str, object]] = []
-    node_ids: set[str] = set()
-    for index, raw in enumerate(raw_nodes):
-        if not isinstance(raw, dict):
-            raise SkillError(f"nodes[{index}] must be an object")
-        node_id = _string_arg(raw, "id", required=True)
-        if node_id is None:  # pragma: no cover - _string_arg raises for empty
-            continue
-        if len(node_id) > _DIO_MAX_NODE_CHARS:
-            raise SkillError(
-                f"node id '{node_id}' must be at most {_DIO_MAX_NODE_CHARS} characters"
-            )
-        if node_id in node_ids:
-            raise SkillError(f"duplicate node id: '{node_id}'")
-        node_ids.add(node_id)
-        label = _string_arg(raw, "label", required=True)
-        if label is None:  # pragma: no cover - _string_arg raises for empty
-            continue
-        if len(label) > _DIO_MAX_LABEL_CHARS:
-            raise SkillError(
-                f"node '{node_id}' label must be at most {_DIO_MAX_LABEL_CHARS} characters"
-            )
-        group = _string_arg(raw, "group")
-        if group is not None and len(group) > 40:
-            raise SkillError(f"node '{node_id}' group must be at most 40 characters")
-        entry: dict[str, object] = {"id": node_id, "label": label, "group": group}
-        for key in ("x", "y", "w", "h"):
-            value = raw.get(key)
-            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 5000:
-                entry[key] = value
-        nodes.append(entry)
+    nodes, node_ids = _parse_diagram_nodes(
+        raw_nodes,
+        max_nodes=_DIO_MAX_NODES,
+        max_label_chars=_DIO_MAX_LABEL_CHARS,
+        max_id_chars=_DIO_MAX_NODE_CHARS,
+    )
 
     raw_edges = data.get("edges") or []
-    if not isinstance(raw_edges, list):
-        raise SkillError("argument 'edges' must be an array")
-    if len(raw_edges) > _DIO_MAX_EDGES:
-        raise SkillError(f"edges must contain at most {_DIO_MAX_EDGES} items")
-
-    edges: list[dict[str, object]] = []
-    for index, raw in enumerate(raw_edges):
-        if not isinstance(raw, dict):
-            raise SkillError(f"edges[{index}] must be an object")
-        from_id = _string_arg(raw, "from", required=True)
-        to_id = _string_arg(raw, "to", required=True)
-        if from_id is None or to_id is None:  # pragma: no cover - _string_arg raises
-            continue
-        if from_id not in node_ids:
-            raise SkillError(f"edge {index} references unknown node 'from': '{from_id}'")
-        if to_id not in node_ids:
-            raise SkillError(f"edge {index} references unknown node 'to': '{to_id}'")
-        label = _string_arg(raw, "label")
-        if label is not None and len(label) > _DIO_MAX_EDGE_LABEL_CHARS:
-            raise SkillError(
-                f"edge {index} label must be at most {_DIO_MAX_EDGE_LABEL_CHARS} characters"
-            )
-        edges.append({"from": from_id, "to": to_id, "label": label})
+    edges = _parse_diagram_edges(
+        raw_edges, node_ids, max_edges=_DIO_MAX_EDGES, max_label_chars=_DIO_MAX_EDGE_LABEL_CHARS
+    )
 
     payload_bytes = _render_drawio_xml(title, nodes, edges).encode("utf-8")
     if len(payload_bytes) > _DIO_MAX_BYTES:

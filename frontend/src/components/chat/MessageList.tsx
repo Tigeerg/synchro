@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AttachmentRead, BranchRead, Message, StreamToolEvent } from '../../api/types'
 import { branchesByParentMap } from '../../lib/branches'
@@ -64,7 +64,7 @@ interface MessageListProps {
   readOnly?: boolean
 }
 
-export function MessageList({
+function MessageListImpl({
   messages,
   loading,
   hasMore,
@@ -316,3 +316,29 @@ export function MessageList({
     </div>
   )
 }
+
+/**
+ * Memoised so typing in the composer (which re-renders ChatPage on every
+ * keystroke) does not re-render the whole message list. Callback props are
+ * intentionally ignored in the comparison — they are inline arrows recreated on
+ * every ChatPage render. Every *data* prop the list renders is compared, so a
+ * real change still re-renders (and picks up fresh callbacks).
+ */
+export const MessageList = memo(MessageListImpl, (prev, next) => {
+  const prevKeys = Object.keys(prev) as Array<keyof MessageListProps>
+  const nextKeys = Object.keys(next) as Array<keyof MessageListProps>
+  if (prevKeys.length !== nextKeys.length) {
+    return false
+  }
+  for (const key of prevKeys) {
+    const a = prev[key]
+    const b = next[key]
+    if (typeof a === 'function' || typeof b === 'function') {
+      continue
+    }
+    if (!Object.is(a, b)) {
+      return false
+    }
+  }
+  return true
+})
