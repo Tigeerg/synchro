@@ -345,24 +345,23 @@ def plan_edges(
             # it in SVG, overlapping it in the editor). Detect it and route around
             # via a side lane instead — same idea as a back edge.
             blocked = x1 == x2 and any(
-                bid not in (src, dst)
-                and bx <= x1 <= bx + bw
-                and by < y2 - 1
-                and by + bh > y1 + 1
+                bid not in (src, dst) and bx <= x1 <= bx + bw and by < y2 - 1 and by + bh > y1 + 1
                 for bid, (bx, by, bw, bh) in boxes.items()
             )
             if blocked:
+                # Start from the SIDE face (like a back edge), not the bottom
+                # centre — the branch must visibly leave the rhombus sideways.
                 if dcx >= width // 2:
                     lane = right_lane[0]
                     right_lane[0] += 1
                     lane_x = rightmost + 30 + lane * 16
-                    pts = [(x1, y1), (lane_x, y1), (lane_x, dcy), (dx + dw, dcy)]
+                    pts = [(sx + sw, scy), (lane_x, scy), (lane_x, dcy), (dx + dw, dcy)]
                 else:
                     lane = left_lane[0]
                     left_lane[0] += 1
                     lane_x = max(8, leftmost - 36 - lane * 16)
-                    pts = [(x1, y1), (lane_x, y1), (lane_x, dcy), (dx, dcy)]
-                lx, ly = lane_x, (y1 + dcy) // 2
+                    pts = [(sx, scy), (lane_x, scy), (lane_x, dcy), (dx, dcy)]
+                lx, ly = lane_x, (scy + dcy) // 2
             elif x1 == x2:
                 pts = [(x1, y1), (x2, y2)]
                 lx, ly = x1, (y1 + y2) // 2
@@ -624,13 +623,12 @@ def render_drawio_xml(
             f"</mxCell>"
         )
 
-    # Native draw.io routing, but with OUR branch anchors. draw.io's router, left
-    # to itself, attaches every connector to the bottom-centre of a shape, so two
-    # branches out of one rhombus collapse onto the same vertical and merge. We
-    # take the exact exit/entry points the shared plan_edges already computed for
-    # the SVG and pass them as exitX/exitY/entryX/entryY (fractions of the box).
-    # This is the documented "specific geometric intent" case: the route itself is
-    # still drawn natively (orthogonalEdgeStyle), only the endpoints are pinned.
+    # draw.io with OUR exact branch geometry. We pass the endpoints the shared
+    # plan_edges computed for the SVG as exitX/exitY/entryX/entryY, AND the interior
+    # bend points as explicit waypoints, so draw.io draws the SAME orthogonal route
+    # (same sides, same lane offsets) instead of inventing its own. This is the
+    # documented "specific geometric intent" case; the old "draw.io re-lays out"
+    # bug was the `layout:verticalFlow` param (removed in 0.138), not waypoints.
     geom_by_index = {int(g["index"]): g for g in layout_geom["edge_geom"]}  # type: ignore[index]
     for index, edge in enumerate(edges):
         src, dst = str(edge["from"]), str(edge["to"])
@@ -641,6 +639,7 @@ def render_drawio_xml(
         style = EDGE_STYLE_NATIVE
         geom = geom_by_index.get(index)
         points = list(geom["points"]) if geom else []
+        inner_points: list[tuple[int, int]] = []
         if points and src in boxes and dst in boxes:
             sb = boxes[src]  # type: ignore[index]
             db = boxes[dst]  # type: ignore[index]
@@ -656,10 +655,20 @@ def render_drawio_xml(
                 f"entryX={_rel(xn, int(db['x']), BLOCK_W)};"
                 f"entryY={_rel(yn, int(db['y']), BLOCK_H)};"
             )
+            # Interior bend points only (draw.io derives the ends from exit/entry).
+            inner_points = [(int(px), int(py)) for px, py in points[1:-1]]
+        if inner_points:
+            wp = "".join(f'<mxPoint x="{px}" y="{py}"/>' for px, py in inner_points)
+            geometry = (
+                f'<mxGeometry relative="1" as="geometry">'
+                f'<Array as="points">{wp}</Array></mxGeometry>'
+            )
+        else:
+            geometry = '<mxGeometry relative="1" as="geometry"/>'
         cell_lines.append(
             f'<mxCell id="e{index}"{value_attr} style="{style}" '
             f'edge="1" parent="1" source="{node_to_cell[src]}" '
-            f'target="{node_to_cell[dst]}"><mxGeometry relative="1" as="geometry"/></mxCell>'
+            f'target="{node_to_cell[dst]}">{geometry}</mxCell>'
         )
 
     root = "\n".join(cell_lines)
