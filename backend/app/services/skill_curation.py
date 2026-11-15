@@ -12,7 +12,7 @@ None of this executes user code; it is read-only analytics + integrity.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -113,7 +113,3 @@ async def skill_failure_rates(
         )
     result.sort(key=lambda item: item["error_rate"], reverse=True)
     return result
-
-
-def now_utc_iso() -> str:
-    return datetime.now(UTC).isoformat()

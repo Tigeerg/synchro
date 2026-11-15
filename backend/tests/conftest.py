@@ -27,6 +27,9 @@ async def app(tmp_path) -> AsyncIterator:
         memory_auto_summary=False,
         memory_recent_messages=4,
         memory_summarize_after=2,
+        # Isolate file storage per test so the suite never writes into the real
+        # backend/workspace/ directory (code audit 2026-11-15).
+        workspace_dir=str(tmp_path / "workspace"),
     )
     application = create_app(settings)
     await application.state.db.create_all()

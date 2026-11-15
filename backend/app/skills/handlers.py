@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import csv
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -489,24 +491,51 @@ _SVG_MAX_CHARS = 200_000
 _SVG_FORBIDDEN = (
     "<script",
     "<foreignobject",
+    "<style",
+    "<iframe",
+    "<embed",
+    "<object",
+    "<image",
     "javascript:",
-    " on",
-    'href="http',
-    "href='http",
+    "vbscript:",
+    "@import",
+    "data:",
+    "<!--",
     'xlink:href="http',
     "xlink:href='http",
-    "<image",
+    'xlink:href="//',
+    "xlink:href='//",
+    'href="http',
+    "href='http",
+    'href="//',
+    "href='//",
 )
+# Event handlers look like `onload=`, `/onclick=`, ` onmouseover =`; catch them
+# regardless of the preceding whitespace/slash so `<svg/onload=...>` is blocked.
+_SVG_EVENT_HANDLER = re.compile(r"(?i)(?:^|[\s/])on[a-z]+\s*=")
+# `url(...)` is allowed only for same-document paint/gradient refs (`url(#id)`);
+# anything else (http(s), data:, javascript:, protocol-relative) is rejected.
+_SVG_URL_NONFRAGMENT = re.compile(r"(?i)url\(\s*['\"]?\s*(?!#)")
 
 
 def _sanitize_svg(svg: str) -> str:
-    """Reject SVG that could script or phone home; keep pure vector markup."""
+    """Reject SVG that could script or phone home; keep pure vector markup.
+
+    Denylist plus regexes close the holes the plain substring scan left open:
+    ``<style>`` blocks (CSS ``url()``/``@import``), event handlers (``on*=``),
+    ``data:`` URIs and protocol-relative/absolute external references. Same-
+    document ``url(#gradient)`` references stay allowed.
+    """
     low = svg.lower()
     if "<svg" not in low:
         raise SkillError("SVG должен содержать корневой элемент <svg>")
     for token in _SVG_FORBIDDEN:
         if token in low:
             raise SkillError("SVG содержит недопустимый элемент или ссылку")
+    if _SVG_EVENT_HANDLER.search(low):
+        raise SkillError("SVG содержит недопустимый обработчик события")
+    if _SVG_URL_NONFRAGMENT.search(low):
+        raise SkillError("SVG содержит внешнюю ссылку")
     return svg
 
 
@@ -1074,7 +1103,8 @@ async def run_python(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     timeout_seconds = _int_arg(data, "timeout_seconds", default=5, minimum=1, maximum=30)
 
     runner_url = context.settings.sandbox_url if context.settings is not None else ""
-    result = run_in_sandbox(
+    result = await asyncio.to_thread(
+        run_in_sandbox,
         code,
         SandboxLimits(timeout_seconds=timeout_seconds),
         runner_url=runner_url,
@@ -1110,7 +1140,9 @@ async def write_file(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     if len(content) > 200_000:
         raise SkillError("содержимое файла слишком большое (максимум 200000 символов)")
     runner_url = context.settings.sandbox_url if context.settings is not None else ""
-    result = write_workspace_file(_sandbox_workspace(context), path, content, runner_url=runner_url)
+    result = await asyncio.to_thread(
+        write_workspace_file, _sandbox_workspace(context), path, content, runner_url=runner_url
+    )
     if result.get("status") != "ok":
         raise SkillError(result.get("error") or "не удалось записать файл")
     return SkillResult(
@@ -1128,7 +1160,9 @@ async def read_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     if path is None:  # pragma: no cover
         raise SkillError("path is required")
     runner_url = context.settings.sandbox_url if context.settings is not None else ""
-    result = read_workspace_file(_sandbox_workspace(context), path, runner_url=runner_url)
+    result = await asyncio.to_thread(
+        read_workspace_file, _sandbox_workspace(context), path, runner_url=runner_url
+    )
     if result.get("status") != "ok":
         raise SkillError(result.get("error") or "не удалось прочитать файл")
     content = result.get("content", "")

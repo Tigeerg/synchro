@@ -384,7 +384,7 @@ function spreadsheetToHtml(workbook: XLSX.WorkBook): string {
 /**
  * Build a rendered preview for a file:
  * - PDF and images use the browser's native rendering (object URL);
- * - DOCX is converted to sanitized HTML with mammoth;
+ * - DOCX is rendered faithfully with docx-preview (its own styles);
  * - XLSX/XLS/ODS become sanitized HTML tables (one per sheet);
  * - draw.io / mxGraph XML becomes an inline SVG;
  * - anything else reports `none` (the user can still download the original).

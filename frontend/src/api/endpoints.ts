@@ -19,7 +19,6 @@ import type {
   AuthResponse,
   BranchList,
   BranchRead,
-  CatalogModelList,
   ConversationContext,
   DiagnosticsHistory,
   DiagnosticsLog,
@@ -225,24 +224,6 @@ export const imageModelsApi = {
     }
     const suffix = params.toString()
     return request<ImageModelList>(`/image-models${suffix ? `?${suffix}` : ''}`, signalInit(signal))
-  },
-}
-
-/**
- * Per-category model catalog (Step 2.6.11). Uses the user's default provider
- * profile when given, otherwise the public (global) catalog.
- */
-export const catalogModelsApi = {
-  list(
-    category: string,
-    providerProfileId?: string | null,
-    signal?: AbortSignal,
-  ): Promise<CatalogModelList> {
-    const params = new URLSearchParams({ category })
-    if (providerProfileId) {
-      params.set('provider_profile_id', providerProfileId)
-    }
-    return request<CatalogModelList>(`/catalog-models?${params.toString()}`, signalInit(signal))
   },
 }
 

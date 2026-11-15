@@ -591,6 +591,7 @@ async def delete_conversation(session: AsyncSession, conversation: Conversation)
     from app.services.workspace import _file_path  # noqa: PLC2701 - internal path helper
 
     settings = get_settings()
+    conversation_id = conversation.id
     rows = (
         await session.execute(
             _select(WorkspaceFile, Project)
@@ -610,6 +611,11 @@ async def delete_conversation(session: AsyncSession, conversation: Conversation)
         await run_in_threadpool(_remove_quietly, disk_path)
     if to_remove:
         await session.commit()
+
+    # Drop the chat's sandbox scratch dir (run_python/write_file/read_file).
+    from app.services.code_sandbox import cleanup_workspace
+
+    await run_in_threadpool(cleanup_workspace, str(conversation_id), settings.sandbox_url)
 
 
 def _remove_quietly(path) -> None:  # pragma: no cover - best effort

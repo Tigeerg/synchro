@@ -19,15 +19,13 @@ from pathlib import Path
 
 from anyio import to_thread
 from sqlalchemy import and_, or_, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.database import Database
-from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.workspace import ExtractedText
 from app.services.anonymize import DEFAULT_POLICY, anonymize
-from app.services.workspace import get_owned_file, resolve_file_path
+from app.services.workspace import resolve_file_path
 
 logger = logging.getLogger(__name__)
 
@@ -129,21 +127,6 @@ def _run_and_store(row: WorkspaceFile, settings: Settings) -> ExtractResult:
     result = _run_subprocess(disk_path, settings, row.name)
     _apply_result(row, result)
     return result
-
-
-async def run_extraction(
-    session: AsyncSession,
-    user: User,
-    settings: Settings,
-    project_id,
-    file_id,
-) -> ExtractedText:
-    """(Re)extract a file now, persist the outcome and return the public view."""
-    row = await get_owned_file(session, user, project_id, file_id)
-    await to_thread.run_sync(_run_and_store, row, settings)
-    await session.commit()
-    await session.refresh(row)
-    return build_extracted_text(row)
 
 
 async def _process_extraction(

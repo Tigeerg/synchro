@@ -29,7 +29,6 @@ OAUTH_REQUEST_TIMEOUT = 10.0
 REASON_INVALID_STATE = "invalid_state"
 REASON_NOT_CONFIGURED = "provider_not_configured"
 REASON_PROVIDER_ERROR = "provider_error"
-REASON_NOT_LINKED = "not_linked"
 REASON_CONFLICT = "conflict"
 
 

@@ -48,10 +48,16 @@ class InMemoryRateLimiter:
         self._now = now or time.monotonic
         self._attempts: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
+        self._calls = 0
 
     def check(self, key: str) -> tuple[bool, int]:
         with self._lock:
             now = self._now()
+            self._calls += 1
+            # Opportunistically drop keys whose window has fully elapsed so the
+            # dict does not grow without bound under many distinct IPs/emails.
+            if self._calls % 256 == 0:
+                self._prune_locked(now)
             window = self._attempts.get(key)
             if window is None:
                 window = deque()
@@ -62,6 +68,15 @@ class InMemoryRateLimiter:
                 return False, self._retry_after_locked(window, now)
             window.append(now)
             return True, 0
+
+    def _prune_locked(self, now: float) -> None:
+        stale = [
+            key
+            for key, window in self._attempts.items()
+            if not window or now - window[-1] >= self.window_seconds
+        ]
+        for key in stale:
+            del self._attempts[key]
 
     def reset(self, key: str) -> None:
         """Drop every recorded attempt for the key (e.g. after a successful login)."""

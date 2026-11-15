@@ -42,15 +42,16 @@ async def list_branches(
             .order_by(ConversationBranch.created_at.asc())
         )
     )
-    items: list[BranchRead] = []
-    for branch in branches:
-        count = (
-            await session.scalar(
-                select(func.count(Message.id)).where(Message.branch_id == branch.id)
-            )
-            or 0
-        )
-        items.append(_to_read(branch, count))
+    if not branches:
+        return BranchList(items=[])
+    # One grouped count query instead of N per-branch queries (avoids N+1).
+    rows = await session.execute(
+        select(Message.branch_id, func.count(Message.id))
+        .where(Message.branch_id.in_([branch.id for branch in branches]))
+        .group_by(Message.branch_id)
+    )
+    counts: dict[uuid.UUID, int] = {branch_id: count for branch_id, count in rows.all()}
+    items = [_to_read(branch, counts.get(branch.id, 0)) for branch in branches]
     return BranchList(items=items)
 
 

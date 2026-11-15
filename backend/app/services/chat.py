@@ -33,7 +33,6 @@ from app.services.context_compaction import compact_conversation, is_context_len
 from app.services.conversations import validate_model
 from app.services.errors import PayloadTooLargeError
 from app.services.memory import build_context
-from app.services.provider_resolution import resolve_conversation_provider
 from app.services.quotas import check_quota
 from app.services.skills_executors import available_executors_for_skill
 from app.services.tool_runs import record_tool_run
@@ -641,14 +640,10 @@ async def stream_reply(
         from app.models.workspace import WorkspaceFile as _WF
 
         file_ids = (
-            await session.scalars(
-                select(_Att.file_id).where(_Att.id.in_(generated_attachment_ids))
-            )
+            await session.scalars(select(_Att.file_id).where(_Att.id.in_(generated_attachment_ids)))
         ).all()
         if file_ids:
-            names = (
-                await session.scalars(select(_WF.name).where(_WF.id.in_(file_ids)))
-            ).all()
+            names = (await session.scalars(select(_WF.name).where(_WF.id.in_(file_ids)))).all()
             missing = [n for n in names if n and n not in final_text]
             if missing:
                 listed = ", ".join(f"`{n}`" for n in missing)
@@ -1310,34 +1305,6 @@ def _title_generation_model(
         if model in candidates:
             return model
     return conversation_model
-
-
-async def _chat_title(
-    session: AsyncSession,
-    settings: Settings,
-    conversation: Conversation,
-    content: str,
-    title_fn: Callable[[str], Awaitable[str]] | None,
-) -> str:
-    """Resolve the auto-title for the first user message of a chat.
-
-    An injected ``title_fn`` (used by tests and callers that already hold a
-    provider) takes precedence. Otherwise the conversation's live provider is
-    resolved and consulted. Nothing here ever raises: any failure falls back to
-    the plain message-prefix title so the reply is never blocked.
-    """
-    if title_fn is not None:
-        return await generate_title_from_message(content, settings, title_fn=title_fn)
-    try:
-        resolved = await resolve_conversation_provider(session, settings, conversation)
-        provider = resolved.provider
-    except Exception:
-        logger.debug("chat title: provider resolution failed; using fallback title", exc_info=True)
-        return _title_from(content)
-    title_model = _title_generation_model(settings, conversation.model, resolved.allowed_models)
-    return await generate_title_from_message(
-        content, settings, provider=provider, model=title_model
-    )
 
 
 async def generate_title_from_message(

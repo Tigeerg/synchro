@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
+import ipaddress
 import logging
+import socket
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -160,27 +164,100 @@ def _ext_for_url(url: str) -> str:
 async def _download_url(
     url: str, *, max_bytes: int, transport: httpx.AsyncBaseTransport | None = None
 ) -> bytes:
+    """Download a provider image URL safely (SSRF-hardened, streamed).
+
+    Only ``https`` is allowed. Redirects are followed manually (max 3) and each
+    hop is re-validated; the resolved host must not be a private/loopback/
+    link-local/reserved address. The body is streamed and aborted once it
+    exceeds ``max_bytes`` so a huge response cannot exhaust memory.
+    """
+    # Tests inject a MockTransport; skip DNS resolution then (no real network),
+    # but still reject non-https and literal private IPs.
+    resolve_dns = transport is None
+    current = url
     try:
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(30.0, connect=15.0),
-            follow_redirects=True,
+            follow_redirects=False,
             headers={"User-Agent": "synchro"},
             transport=transport,
         ) as client:
-            response = await client.get(url)
+            for _ in range(_MAX_REDIRECTS + 1):
+                await _ensure_safe_image_url(current, resolve=resolve_dns)
+                async with client.stream("GET", current) as response:
+                    if response.is_redirect:
+                        location = response.headers.get("location")
+                        if not location:
+                            raise ImageGenerationError(
+                                "не удалось скачать сгенерированное изображение по ссылке"
+                            )
+                        current = str(response.url.join(location))
+                        continue
+                    if response.status_code >= 400:
+                        raise ImageGenerationError(
+                            "не удалось скачать сгенерированное изображение по ссылке"
+                        )
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in response.aiter_bytes():
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise ImageGenerationError("изображение слишком большое")
+                        chunks.append(chunk)
+                    data = b"".join(chunks)
+                    if not data:
+                        raise ImageGenerationError("провайдер вернул пустое изображение")
+                    return data
     except httpx.HTTPError as exc:
         logger.warning("image download network error", exc_info=True)
         raise ImageGenerationError(
             "не удалось скачать сгенерированное изображение по ссылке"
         ) from exc
-    if response.status_code >= 400:
-        raise ImageGenerationError("не удалось скачать сгенерированное изображение по ссылке")
-    data = response.content
-    if len(data) > max_bytes:
-        raise ImageGenerationError("изображение слишком большое")
-    if not data:
-        raise ImageGenerationError("провайдер вернул пустое изображение")
-    return data
+    raise ImageGenerationError("слишком много перенаправлений при скачивании изображения")
+
+
+_MAX_REDIRECTS = 3
+
+
+def _disallowed_ip(value: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(value)
+    except ValueError:
+        return True
+    return (
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+    )
+
+
+async def _ensure_safe_image_url(url: str, *, resolve: bool) -> None:
+    """Reject non-https URLs and hosts pointing at internal addresses (SSRF)."""
+    parts = urlsplit(url)
+    host = parts.hostname
+    if parts.scheme != "https" or not host:
+        raise ImageGenerationError("недопустимый адрес изображения")
+    try:
+        literal = str(ipaddress.ip_address(host))
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if _disallowed_ip(literal):
+            raise ImageGenerationError("недопустимый адрес изображения")
+        return
+    if not resolve:
+        return
+    loop = asyncio.get_running_loop()
+    try:
+        infos = await loop.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ImageGenerationError("адрес изображения не разрешается") from exc
+    for info in infos:
+        if _disallowed_ip(info[4][0]):
+            raise ImageGenerationError("недопустимый адрес изображения")
 
 
 class ImageClient:

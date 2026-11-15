@@ -177,9 +177,9 @@ async def _handle_client_message(
         diff = await build_skill_diff(session, device.user_id, since)
         await ws.send_json({"type": "skills_diff", **diff})
     elif mtype == "task_ack":
-        await apply_task_ack(session, msg)
+        await apply_task_ack(session, msg, device_id=device.id)
     elif mtype == "task_log":
-        await apply_task_log(session, msg)
+        await apply_task_log(session, msg, device_id=device.id)
     elif mtype == "task_result":
         task_id = _parse_uuid(msg.get("id"))
         if task_id is None:
@@ -191,6 +191,7 @@ async def _handle_client_message(
             exit_code=_optional_int(msg.get("exit_code")),
             output=msg.get("output") if isinstance(msg.get("output"), str) else None,
             error=msg.get("error") if isinstance(msg.get("error"), str) else None,
+            device_id=device.id,
         )
 
 

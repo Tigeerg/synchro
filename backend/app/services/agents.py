@@ -127,12 +127,14 @@ async def flush_queued(session: AsyncSession, device_id: uuid.UUID, sockets: set
         await session.commit()
 
 
-async def apply_task_ack(session: AsyncSession, msg: dict) -> None:
+async def apply_task_ack(
+    session: AsyncSession, msg: dict, *, device_id: uuid.UUID | None = None
+) -> None:
     task_id = _task_id_from_msg(msg)
     if task_id is None:
         return
     task = await session.get(AgentTask, task_id)
-    if task is None:
+    if task is None or (device_id is not None and task.device_id != device_id):
         return
     if task.status in ("queued", "sent"):
         task.status = "running"
@@ -140,13 +142,15 @@ async def apply_task_ack(session: AsyncSession, msg: dict) -> None:
         await session.commit()
 
 
-async def apply_task_log(session: AsyncSession, msg: dict) -> None:
+async def apply_task_log(
+    session: AsyncSession, msg: dict, *, device_id: uuid.UUID | None = None
+) -> None:
     task_id = _task_id_from_msg(msg)
     text = msg.get("text")
     if task_id is None or not isinstance(text, str) or not text:
         return
     task = await session.get(AgentTask, task_id)
-    if task is None:
+    if task is None or (device_id is not None and task.device_id != device_id):
         return
     task.output = f"{task.output or ''}{text}"[-MAX_TASK_OUTPUT:]
     task.updated_at = datetime.now(UTC)
@@ -161,9 +165,10 @@ async def apply_task_result(
     exit_code: int | None,
     output: str | None,
     error: str | None,
+    device_id: uuid.UUID | None = None,
 ) -> AgentTask | None:
     task = await session.get(AgentTask, task_id)
-    if task is None:
+    if task is None or (device_id is not None and task.device_id != device_id):
         return None
     task.status = status if status in _TERMINAL_STATUSES else task.status
     task.exit_code = exit_code

@@ -36,36 +36,35 @@
 - [ ] P2: безопасный прокси картинок — отдельный шаг 2.7.5,
       `docs/design/step-2.7.5-image-proxy-design.md`.
 
-## Аудит кода 2026-11-15 (ревью; правки кода — позже)
+## Аудит кода 2026-11-15 (ревью; исправлено в 0.144.1)
 
-Средние (до релиза):
-- [ ] Блокирующие синхронные вызовы в `async def` при одном воркере uvicorn:
-      `run_python`/`write_file`/`read_file` (`skills/handlers.py:1043,1079,1097`) и Piper
-      (`tts.py:369`) — вынести в `to_thread`.
-- [ ] Owner-scoping в WS задач агента: `apply_task_ack/log/result`
-      (`services/agents.py:130-176`) не проверяют `task.device_id`; передать `device`
-      из `routes/agent.py:166`.
-- [ ] SSRF при скачивании картинки: `services/ai/images.py:160-183`
-      (`follow_redirects=True`, без проверки схемы/хоста/приватных IP).
-- [ ] Локальная песочница: квоты на `write_workspace_file` и очистка workspace
-      (`services/code_sandbox.py:134-179`).
-- [ ] `_sanitize_svg` — denylist с дырами (`<style>`, `url(`, `@import`, `data:`, `//host`,
-      `on*`); ужесточить (`skills/handlers.py:458-479`).
+Средние (до релиза) — **исправлены**:
+- [x] Блокирующие синхронные вызовы в `async def` вынесены в `asyncio.to_thread`:
+      `run_python`/`write_file`/`read_file` (`skills/handlers.py`) и Piper (`tts.py`).
+- [x] Owner-scoping в WS задач агента: `apply_task_ack/log/result` проверяют `device_id`,
+      `routes/agent.py` передаёт устройство.
+- [x] SSRF при скачивании картинки: только `https`, ручные редиректы, блок приватных IP,
+      стриминг с лимитом (`services/ai/images.py`).
+- [x] Песочница: квоты на файл/рабочую папку (512 КБ / 8 МБ) и `cleanup_workspace`
+      при удалении чата (`services/code_sandbox.py`, `conversations.py`).
+- [x] `_sanitize_svg` ужесточён (`skills/handlers.py`).
 
-Мелочи и дубли:
-- [ ] 9 мёртвых компонентов (`ChatFilesDialog`, `QueueChips`, `TagPicker`, `ToolActivity`,
-      `AgentChips`, `ExtractStatusBadge`, `ProjectAgentPicker`, `AdminAnalyticsPage`,
-      `AdminDiagnosticsPage`); `src/types/mammoth.d.ts`; зависимость `mammoth`;
-      `catalogModelsApi`; `useChatStream` (только тест).
-- [ ] `MessageList` не `memo` при `draft` в `ChatPage` — перерисовка списка на каждый символ.
-- [ ] Мёртвый код бэкенда: `run_extraction`, `_chat_title`, `now_utc_iso`,
-      `REASON_NOT_LINKED`, `NODE_STYLE`, `diagram_block_width`/`round_up_10`, `app_name`,
-      `sandbox_timeout`.
+Мелочи и дубли — **частично**:
+- [x] Удалены 9 мёртвых компонентов, `catalogModelsApi`, `CatalogModelList`,
+      `mammoth` + `src/types/mammoth.d.ts`.
+- [x] `rate_limit._attempts` чистит устаревшие ключи.
+- [x] N+1 в `list_branches` (один групповой запрос).
+- [x] Тесты изолированы от реальной `backend/workspace/` (`conftest.py`).
+- [x] Добавлен `tests/test_security_hardening.py`.
+- [x] Мёртвый код бэкенда удалён: `run_extraction`, `_chat_title`, `now_utc_iso`,
+      `REASON_NOT_LINKED`, `NODE_STYLE`, `diagram_block_width`/`round_up_10`,
+      `app_name`, `sandbox_timeout`.
+- [ ] `MessageList` не `memo` при `draft` в `ChatPage` — отложено (нужна стабилизация
+      всех колбэков, риск для стриминга).
+- [x] `useChatStream` — типы (`QueuedMessage`) используются, хуки оставлены (тесты).
 - [ ] Дубли: `_prettify` (`catalog_models`/`image_models`), health (`main.py` и
-      `routes/health.py`), начисление токенов (3 места), валидация диаграмм.
-- [ ] N+1 в `list_branches`; `rate_limit._attempts` не чистится.
-- [ ] Тесты пишут в реальный `backend/workspace/` (723 каталога) — изолировать в `conftest.py`.
-- [ ] i18n: добавить обратный тест (все ключи используются) и вычистить ~90 сирот.
+      `routes/health.py`), начисление токенов (3 места), валидация диаграмм — отложено.
+- [ ] i18n: обратный тест (все ключи используются) и чистка ~90 сирот — отложено.
 
 ## Этап 1 (хаб чатов)
 

@@ -14,6 +14,7 @@ isolation; that needs a dedicated locked-down runner container (step A3).
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,9 @@ _MAX_SOURCE_BYTES = 20_000
 # enough that a runaway allocation dies quickly instead of swapping the VDS.
 _MEMORY_LIMIT_BYTES = 256 * 1024 * 1024
 _FSIZE_LIMIT_BYTES = 1024 * 1024
+# Per-chat sandbox workspace quotas (prevent a chat from filling the disk).
+_MAX_WORKSPACE_FILE_BYTES = 512 * 1024
+_MAX_WORKSPACE_TOTAL_BYTES = 8 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -132,7 +136,14 @@ def _run_remote(code: str, timeout: int, runner_url: str, workspace: str = "") -
 
 
 def write_workspace_file(workspace: str, path: str, content: str, runner_url: str = "") -> dict:
-    """Write a file into the chat's sandbox workspace (runner or local temp dir)."""
+    """Write a file into the chat's sandbox workspace (runner or local temp dir).
+
+    Enforces per-file and per-workspace size quotas so a single chat cannot
+    exhaust disk (the runner applies its own limits in production).
+    """
+    size = len(content.encode("utf-8"))
+    if size > _MAX_WORKSPACE_FILE_BYTES:
+        return {"status": "failed", "error": "файл слишком большой для песочницы"}
     if runner_url.strip():
         import httpx
 
@@ -145,10 +156,15 @@ def write_workspace_file(workspace: str, path: str, content: str, runner_url: st
             )
         except (httpx.HTTPError, ValueError) as exc:
             return {"status": "failed", "error": f"песочница недоступна: {exc}"}
-    target = _local_workspace(workspace) / _safe_rel(path)
+    base = _local_workspace(workspace)
+    target = base / _safe_rel(path)
+    existing = target.stat().st_size if target.is_file() else 0
+    total = sum(item.stat().st_size for item in base.rglob("*") if item.is_file())
+    if total - existing + size > _MAX_WORKSPACE_TOTAL_BYTES:
+        return {"status": "failed", "error": "превышена квота рабочей папки песочницы"}
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
-    return {"status": "ok", "path": path, "bytes": len(content.encode("utf-8"))}
+    return {"status": "ok", "path": path, "bytes": size}
 
 
 def read_workspace_file(workspace: str, path: str, runner_url: str = "") -> dict:
@@ -173,10 +189,25 @@ def read_workspace_file(workspace: str, path: str, runner_url: str = "") -> dict
 
 
 def _local_workspace(workspace: str) -> Path:
-    safe = "".join(ch for ch in workspace if ch.isalnum() or ch in "-_") or "default"
-    base = Path(tempfile.gettempdir()) / "synchro-ws" / safe
+    base = Path(tempfile.gettempdir()) / "synchro-ws" / _workspace_component(workspace)
     base.mkdir(parents=True, exist_ok=True)
     return base
+
+
+def _workspace_component(workspace: str) -> str:
+    return "".join(ch for ch in workspace if ch.isalnum() or ch in "-_") or "default"
+
+
+def cleanup_workspace(workspace: str, runner_url: str = "") -> None:
+    """Delete a chat's sandbox workspace (files + scratch dir). Best effort."""
+    if runner_url.strip():
+        try:
+            _post(runner_url.strip(), "/cleanup", {"workspace": workspace}, 10)
+        except Exception:  # noqa: BLE001 - cleanup must never raise
+            return
+        return
+    base = Path(tempfile.gettempdir()) / "synchro-ws" / _workspace_component(workspace)
+    shutil.rmtree(base, ignore_errors=True)
 
 
 def _safe_rel(path: str) -> Path:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import subprocess
@@ -366,4 +367,5 @@ async def synthesize_with_type(
             settings, voice_id, stripped, http_client, on_synthesized, speed
         )
         return audio, _YANDEX_FORMAT_CONTENT_TYPE[settings.yandex_tts_format]
-    return _piper_bytes(settings, voice_id, stripped, runner, speed), "audio/wav"
+    audio = await asyncio.to_thread(_piper_bytes, settings, voice_id, stripped, runner, speed)
+    return audio, "audio/wav"

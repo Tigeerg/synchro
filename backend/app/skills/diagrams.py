@@ -71,12 +71,6 @@ def _drawio_role_style(role: str) -> str:
 
 ROLE_STYLE: dict[str, str] = {role: _drawio_role_style(role) for role in ROLE_COLORS}
 
-# Node style referenced by callers that want the plain default (kept for parity
-# with the historical _DIO_NODE_STYLE; the renderer itself uses ROLE_STYLE).
-NODE_STYLE = (
-    "rounded=1;whiteSpace=wrap;html=1;fillColor=#cbf1d8;strokeColor=#9ed4b2;"
-    "fontColor=#0e5927;fontSize=14;align=center;verticalAlign=middle;arcSize=8;"
-)
 EDGE_STYLE = (
     "edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;"
     "html=1;strokeColor=#64748b;strokeWidth=2;"
@@ -139,17 +133,6 @@ def escape_xml(text: str) -> str:
     return (
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
     )
-
-
-def round_up_10(value: int) -> int:
-    return ((value + 9) // 10) * 10
-
-
-def diagram_block_width(nodes: list[dict[str, object]]) -> int:
-    label_len = 0
-    for node in nodes:
-        label_len = max(label_len, len(str(node["label"])))
-    return max(200, min(360, round_up_10(label_len * 8 + 56)))
 
 
 def wrap_label(label: str, per_line: int = 24) -> list[str]:

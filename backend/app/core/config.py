@@ -79,8 +79,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="SYNCHRO_", extra="ignore")
 
     environment: Literal["development", "test", "production"] = "development"
-    app_name: str = "Synchro"
-    version: str = "0.144.0"
+    version: str = "0.144.1"
 
     # Product edition / feature-set seam (docs/step-3-design.md ??16???17).
     # `business` (default) enables everything (beta). DIY editions (community,
@@ -279,7 +278,6 @@ class Settings(BaseSettings):
     # the isolated runner container), run_python executes code there over HTTP;
     # otherwise it falls back to the in-process isolated subprocess (dev/tests).
     sandbox_url: str = ""
-    sandbox_timeout: float = 35.0
 
     # Server diagnostics (Step 2.11). The diagnostics_dir points at the read-only
     # directory filled by scripts/diagnostics_snapshot.py; in Docker it is mounted

@@ -55,12 +55,6 @@ export interface CatalogModel {
   outputs?: string[]
 }
 
-/** Response of `GET /catalog-models?category=...`. */
-export interface CatalogModelList {
-  category: string
-  items: CatalogModel[]
-}
-
 export interface Tokens {
   access_token: string
   refresh_token: string

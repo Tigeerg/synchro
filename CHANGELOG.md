@@ -3,6 +3,33 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.144.1] - 2026-11-15
+
+### Исправлено (аудит кода 2026-11-15, средние)
+
+- **Блокирующие вызовы в `async def`**: `run_python`/`write_file`/`read_file` и Piper-TTS
+  вынесены в `asyncio.to_thread`, чтобы не блокировать единственный event loop.
+- **Owner-scoping задач агента**: `apply_task_ack/log/result` проверяют `device_id`; WS-роут
+  передаёт устройство, поэтому одно устройство не может менять задачи другого.
+- **SSRF при скачивании картинок**: только `https`, ручные редиректы (≤3) с повторной
+  проверкой, блок приватных/loopback/link-local/reserved адресов, стриминг с лимитом.
+- **Песочница**: квоты на файл (512 КБ) и рабочую папку (8 МБ); `cleanup_workspace`
+  удаляет папку чата при удалении чата.
+- **`_sanitize_svg` ужесточён**: блок `<style>`/`@import`/`data:`/`javascript:`/протокол-
+  относительных ссылок и `on*`-обработчиков; `url(#gradient)` разрешён.
+
+### Изменено (аудит кода 2026-11-15, мелочи)
+
+- Удалены 9 мёртвых компонентов, `catalogModelsApi`, тип `CatalogModelList`, `mammoth` и
+  `src/types/mammoth.d.ts`.
+- Удалён мёртвый код бэкенда: `run_extraction`, `_chat_title`, `now_utc_iso`,
+  `REASON_NOT_LINKED`, `NODE_STYLE`, `diagram_block_width`/`round_up_10`, поля `app_name`,
+  `sandbox_timeout`.
+- `list_branches` — один групповой запрос вместо N+1.
+- `rate_limit._attempts` периодически чистит устаревшие ключи (память не растёт).
+- Тесты больше не пишут в реальную `backend/workspace/` (изоляция в `conftest.py`).
+- Добавлен `tests/test_security_hardening.py` (22 теста).
+
 ## [0.144.0] - 2026-11-15
 
 ### Исправлено (выход ветки из грани + точный путь в draw.io)
