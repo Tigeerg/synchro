@@ -588,7 +588,7 @@ def render_drawio_xml(
         box = boxes[node_id]  # type: ignore[index]
         x = int(box["x"])  # type: ignore[index]
         y = int(box["y"])  # type: ignore[index]
-        label = escape_xml(str(node["label"]))
+        label = escape_xml(str(node["label"])).replace("\n", "&#xa;")
         role = node_role(str(node["label"]), order, int(total))  # type: ignore[arg-type]
         style = ROLE_STYLE[role]
         cell_lines.append(
@@ -606,7 +606,9 @@ def render_drawio_xml(
     for index, edge in enumerate(edges):
         src, dst = str(edge["from"]), str(edge["to"])
         edge_label = str(edge.get("label") or "")
-        value_attr = f' value="{escape_xml(edge_label)}"' if edge_label else ""
+        value_attr = (
+            f' value="{escape_xml(edge_label).replace(chr(10), "&#xa;")}"' if edge_label else ""
+        )
         cell_lines.append(
             f'<mxCell id="e{index}"{value_attr} style="{EDGE_STYLE_NATIVE}" '
             f'edge="1" parent="1" source="{node_to_cell[src]}" '
