@@ -85,6 +85,8 @@ interface DrawioNode {
   fontColor: string
   fontSize: number
   rounded: boolean
+  /** "rhombus" (decision) or "ellipse" when the mxGraph style says so. */
+  shape: 'rect' | 'rhombus' | 'ellipse'
 }
 
 /** Transition angle for an orthogonal edge between two node rects. */
@@ -177,7 +179,13 @@ export function drawioToSvg(xml: string): string | null {
     if (cell.getAttribute('vertex') === '1') {
       const geo = cell.getElementsByTagName('mxGeometry')[0]
       if (!geo) continue
-      const style = parseStyle(cell.getAttribute('style') ?? '')
+      const rawStyle = cell.getAttribute('style') ?? ''
+      const style = parseStyle(rawStyle)
+      const shape: DrawioNode['shape'] = /\brhombus\b/.test(rawStyle)
+        ? 'rhombus'
+        : /\bellipse\b/.test(rawStyle)
+          ? 'ellipse'
+          : 'rect'
       nodes.set(id, {
         x: Number(geo.getAttribute('x') ?? 0) || 0,
         y: Number(geo.getAttribute('y') ?? 0) || 0,
@@ -189,6 +197,7 @@ export function drawioToSvg(xml: string): string | null {
         fontColor: style.fontColor ?? '#0f172a',
         fontSize: Number(style.fontSize ?? 12) || 12,
         rounded: style.rounded === '1',
+        shape,
       })
     } else if (cell.getAttribute('edge') === '1') {
       const source = cell.getAttribute('source')
@@ -215,7 +224,8 @@ export function drawioToSvg(xml: string): string | null {
   const parts: string[] = []
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX - pad} ${minY - pad} ${width} ${height}" ` +
-      `width="${width}" height="${height}" font-family="ui-sans-serif, system-ui, sans-serif">`,
+      `width="100%" height="auto" preserveAspectRatio="xMidYMid meet" ` +
+      `font-family="ui-sans-serif, system-ui, sans-serif">`,
   )
   parts.push(
     '<defs>' +
@@ -246,13 +256,29 @@ export function drawioToSvg(xml: string): string | null {
   }
 
   for (const n of nodes.values()) {
-    parts.push(
-      `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${cornerRadius(n)}" ` +
-        `fill="${esc(n.fill)}" stroke="${esc(n.stroke)}" stroke-width="1.5" ` +
-        'filter="url(#synchro-shadow)"/>',
-    )
+    if (n.shape === 'rhombus') {
+      const cx = n.x + n.w / 2
+      const cy = n.y + n.h / 2
+      parts.push(
+        `<polygon points="${cx},${n.y} ${n.x + n.w},${cy} ${cx},${n.y + n.h} ${n.x},${cy}" ` +
+          `fill="${esc(n.fill)}" stroke="${esc(n.stroke)}" stroke-width="1.5" ` +
+          'filter="url(#synchro-shadow)"/>',
+      )
+    } else if (n.shape === 'ellipse') {
+      parts.push(
+        `<ellipse cx="${n.x + n.w / 2}" cy="${n.y + n.h / 2}" rx="${n.w / 2}" ry="${n.h / 2}" ` +
+          `fill="${esc(n.fill)}" stroke="${esc(n.stroke)}" stroke-width="1.5" ` +
+          'filter="url(#synchro-shadow)"/>',
+      )
+    } else {
+      parts.push(
+        `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${cornerRadius(n)}" ` +
+          `fill="${esc(n.fill)}" stroke="${esc(n.stroke)}" stroke-width="1.5" ` +
+          'filter="url(#synchro-shadow)"/>',
+      )
+    }
     const maxChars = Math.max(6, Math.floor((n.w - 16) / (n.fontSize * 0.55)))
-    const lines = wrapLabel(n.label, maxChars)
+    const lines = wrapLabel(n.label, n.shape === 'rect' ? maxChars : Math.floor(maxChars * 0.7))
     const lineHeight = n.fontSize * 1.25
     const startY = n.y + n.h / 2 - ((lines.length - 1) * lineHeight) / 2
     lines.forEach((line, index) => {

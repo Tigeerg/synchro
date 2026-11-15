@@ -278,11 +278,20 @@ export function AttachmentViewerDialog({
 }: AttachmentViewerDialogProps): JSX.Element | null {
   const { t } = useTranslation()
   const [tab, setTab] = useState<'doc' | 'text'>('doc')
+  // Zoom applies to HTML previews (diagrams). 1 = fit width (default); the SVG
+  // is emitted with width=100% so it fits the dialog like the compact preview.
+  const [zoom, setZoom] = useState(1)
   const hasText = Boolean(text?.text)
   const isImage = preview?.kind === 'image'
   // The text tab is offered for any renderable document; loading it is lazy
   // (P1.2) so opening the doc tab makes no text request.
   const showTextToggle = !isImage && preview?.kind !== 'none'
+  const isHtmlPreview = preview?.kind === 'html'
+
+  // Reset zoom whenever a different file is opened.
+  useEffect(() => {
+    setZoom(1)
+  }, [file.name, open])
 
   // Lazy text: fetch when the user first opens the "Text" tab.
   useEffect(() => {
@@ -429,6 +438,11 @@ export function AttachmentViewerDialog({
           ) : (
             <div
               className={DOC_STYLES}
+              style={
+                isHtmlPreview && zoom !== 1
+                  ? { transform: `scale(${zoom})`, transformOrigin: 'top center' }
+                  : undefined
+              }
               // Sanitized with DOMPurify in buildDocumentPreview.
               dangerouslySetInnerHTML={{ __html: preview.html }}
             />
@@ -458,6 +472,44 @@ export function AttachmentViewerDialog({
           <p className="text-sm text-white/70">{t('attach.viewerUnavailable')}</p>
         )}
       </div>
+
+      {/* Bottom-centred zoom bar for diagram/HTML previews (like OpenCode). */}
+      {isHtmlPreview && tab === 'doc' && !previewLoading ? (
+        <div
+          className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-black/60 px-2 py-1 text-white shadow-lg backdrop-blur"
+          role="group"
+          aria-label={t('attach.viewerZoom')}
+        >
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
+            disabled={zoom <= 0.5}
+            title={t('attach.viewerZoomOut')}
+            aria-label={t('attach.viewerZoomOut')}
+            className="rounded-full px-2 py-0.5 text-sm leading-none text-white/80 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-40"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom(1)}
+            title={t('attach.viewerZoomReset')}
+            className="min-w-[3.2rem] rounded-full px-1 py-0.5 text-center text-[11px] font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))}
+            disabled={zoom >= 3}
+            title={t('attach.viewerZoomIn')}
+            aria-label={t('attach.viewerZoomIn')}
+            className="rounded-full px-2 py-0.5 text-sm leading-none text-white/80 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-40"
+          >
+            +
+          </button>
+        </div>
+      ) : null}
     </div>,
     document.body,
   )

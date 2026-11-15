@@ -54,8 +54,8 @@ ROLE_STYLE: dict[str, str] = {
         "fontColor=#00477a;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;arcSize=50;"
     ),
     "decision": (
-        "rounded=1;whiteSpace=wrap;html=1;fillColor=#fbeea3;strokeColor=#e3d27a;"
-        "fontColor=#7a5900;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;arcSize=8;"
+        "rhombus;whiteSpace=wrap;html=1;fillColor=#fbeea3;strokeColor=#e3d27a;"
+        "fontColor=#7a5900;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;"
     ),
     "process": (
         "rounded=1;whiteSpace=wrap;html=1;fillColor=#cbf1d8;strokeColor=#9ed4b2;"
@@ -352,9 +352,11 @@ def render_svg_diagram(
         return boxes[node_id]["y"] + block_h
 
     rightmost = max(boxes[n]["x"] + block_w for n in boxes)
+    leftmost = min(boxes[n]["x"] for n in boxes)
 
-    # Lane bookkeeping so several back-loops on the same side never overlap.
+    # Lane bookkeeping so several back-loops on either side never overlap.
     right_lane = [0]
+    left_lane = [0]
 
     marker_id = "cd-arrow"
     out: list[str] = [
@@ -406,13 +408,27 @@ def render_svg_diagram(
                 mid = (y1 + y2) // 2
                 d = rounded_path([(x1, y1), (x1, mid), (x2, mid), (x2, y2 - 4)])
                 lx, ly = (x1 + x2) // 2, mid
-        else:  # back edge / same layer: orthogonal lane on the right side
-            lane = right_lane[0]
-            right_lane[0] += 1
-            lane_x = rightmost + 20 + lane * 16
-            x1, y1 = boxes[src]["x"] + block_w, cy(src)
-            x2, y2 = boxes[dst]["x"] + block_w, cy(dst)
-            d = rounded_path([(x1, y1), (lane_x, y1), (lane_x, y2), (x2 + 4, y2)])
+        else:  # back edge / same layer: orthogonal lane on the nearer side
+            # Route the loop on the side closest to the target so the return
+            # path stays short (no long tail across the whole canvas).
+            # Route the loop on the side where the source block sits: a source in
+            # the left half loops left, one in the right half loops right. Keeps
+            # the return path short and avoids crossing sibling blocks.
+            go_right = (boxes[src]["x"] + block_w // 2) > (width // 2)
+            if go_right:
+                lane = right_lane[0]
+                right_lane[0] += 1
+                lane_x = rightmost + 20 + lane * 16
+                x1, y1 = boxes[src]["x"] + block_w, cy(src)
+                x2, y2 = boxes[dst]["x"] + block_w, cy(dst)
+                d = rounded_path([(x1, y1), (lane_x, y1), (lane_x, y2), (x2 + 4, y2)])
+            else:
+                lane = left_lane[0]
+                left_lane[0] += 1
+                lane_x = max(8, leftmost - 20 - lane * 16)
+                x1, y1 = boxes[src]["x"], cy(src)
+                x2, y2 = boxes[dst]["x"], cy(dst)
+                d = rounded_path([(x1, y1), (lane_x, y1), (lane_x, y2), (x2 - 4, y2)])
             lx, ly = lane_x, (y1 + y2) // 2
         out.append(
             f'<path d="{d}" fill="none" stroke="{pal["arrow"]}" stroke-width="1.6" '
@@ -432,17 +448,34 @@ def render_svg_diagram(
         x, y = boxes[node_id]["x"], boxes[node_id]["y"]
         role = node_role(str(node["label"]), order[node_id], total)
         fill, stroke, text_color = ROLE_COLORS[role]
-        out.append(
-            f'<rect x="{x}" y="{y}" width="{block_w}" height="{block_h}" rx="12" '
-            f'fill="{fill}" stroke="{stroke}" stroke-width="1.5" filter="url(#cd-shadow)"/>'
-        )
-        lines = wrap_label(str(node["label"]))
+        cx_mid = x + block_w // 2
+        cy_mid = y + block_h // 2
+        if role == "decision":
+            # Diamond (rhombus) so it matches the draw.io `rhombus` shape.
+            points = f"{cx_mid},{y} {x + block_w},{cy_mid} {cx_mid},{y + block_h} {x},{cy_mid}"
+            out.append(
+                f'<polygon points="{points}" fill="{fill}" stroke="{stroke}" '
+                f'stroke-width="1.5" filter="url(#cd-shadow)"/>'
+            )
+        elif role == "terminator":
+            # Full pill (arcSize=50 in draw.io): radius = half the block height.
+            out.append(
+                f'<rect x="{x}" y="{y}" width="{block_w}" height="{block_h}" '
+                f'rx="{block_h // 2}" '
+                f'fill="{fill}" stroke="{stroke}" stroke-width="1.5" filter="url(#cd-shadow)"/>'
+            )
+        else:
+            out.append(
+                f'<rect x="{x}" y="{y}" width="{block_w}" height="{block_h}" rx="12" '
+                f'fill="{fill}" stroke="{stroke}" stroke-width="1.5" filter="url(#cd-shadow)"/>'
+            )
+        lines = wrap_label(str(node["label"]), per_line=20 if role == "decision" else 24)
         line_h = 18
         start_y = y + block_h // 2 - (len(lines) - 1) * line_h // 2 + 4
         bold = ' font-weight="600"' if role == "decision" else ""
         for i, line in enumerate(lines):
             out.append(
-                f'<text x="{x + block_w // 2}" y="{start_y + i * line_h}" text-anchor="middle" '
+                f'<text x="{cx_mid}" y="{start_y + i * line_h}" text-anchor="middle" '
                 f'font-size="13" fill="{text_color}"{bold}>{escape_xml(line)}</text>'
             )
 

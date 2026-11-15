@@ -55,20 +55,40 @@ def test_decision_loop_back_edge_is_ignored_for_layering() -> None:
     assert layout["c"][0] == 2
 
 
+def _role_fills() -> set[str]:
+    return {color[0] for color in ROLE_COLORS.values()}
+
+
 def _node_boxes(svg: str) -> list[tuple[int, int, int, int]]:
-    """Locate node rects (rx="12") in SVG output, in document (node) order."""
+    """Bounding boxes of node shapes (pastel rects/pills/polygons), doc order.
+
+    Process nodes are rounded rects (rx=12), terminators are full pills
+    (rx=height/2), decisions are polygons. We select by the role fill colour so
+    the background rect (no role fill) is skipped.
+    """
     doc = minidom.parseString(svg)
+    fills = _role_fills()
     boxes: list[tuple[int, int, int, int]] = []
-    for rect in doc.getElementsByTagName("rect"):
-        if rect.getAttribute("rx") == "12":
+    for shape in doc.getElementsByTagName("*"):
+        if shape.getAttribute("fill") not in fills:
+            continue
+        if shape.tagName == "rect":
             boxes.append(
                 (
-                    int(rect.getAttribute("x")),
-                    int(rect.getAttribute("y")),
-                    int(rect.getAttribute("width")),
-                    int(rect.getAttribute("height")),
+                    int(shape.getAttribute("x")),
+                    int(shape.getAttribute("y")),
+                    int(shape.getAttribute("width")),
+                    int(shape.getAttribute("height")),
                 )
             )
+        elif shape.tagName == "polygon":
+            pts = [
+                tuple(int(v) for v in pair.split(","))
+                for pair in shape.getAttribute("points").split()
+            ]
+            xs = [p[0] for p in pts]
+            ys = [p[1] for p in pts]
+            boxes.append((min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)))
     return boxes
 
 
@@ -127,13 +147,19 @@ def test_svg_contains_svg_marker_and_role_fills() -> None:
     markers = doc.getElementsByTagName("marker")
     assert markers and markers[0].getAttribute("id")
 
-    rects = [r for r in doc.getElementsByTagName("rect") if r.getAttribute("rx") == "12"]
-    assert len(rects) == len(nodes)
-    fills = {rect.getAttribute("fill") for rect in rects}
-    # terminator / decision / process fills all make it into the SVG.
-    assert ROLE_COLORS["terminator"][0] in fills  # #d1e9ff
-    assert ROLE_COLORS["decision"][0] in fills  # #fbeea3
-    assert ROLE_COLORS["process"][0] in fills  # #cbf1d8
+    # All node shapes (rects + the decision polygon) carry a role fill.
+    boxes = _node_boxes(svg)
+    assert len(boxes) == len(nodes)
+    fills = _role_fills()
+    shape_fills: set[str] = set()
+    for shape in doc.getElementsByTagName("*"):
+        if shape.getAttribute("fill") in fills and shape.tagName in ("rect", "polygon"):
+            shape_fills.add(shape.getAttribute("fill"))
+    assert ROLE_COLORS["terminator"][0] in shape_fills  # #d1e9ff
+    assert ROLE_COLORS["decision"][0] in shape_fills  # #fbeea3 (polygon)
+    assert ROLE_COLORS["process"][0] in shape_fills  # #cbf1d8
+    # Decision is a diamond (polygon), not a rect.
+    assert doc.getElementsByTagName("polygon")
 
 
 def test_drawio_is_well_formed_with_matching_counts() -> None:

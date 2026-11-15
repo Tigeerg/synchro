@@ -85,14 +85,14 @@ async def test_create_diagram_golden_fill_colors_and_escape(fake_store: dict) ->
     svg = fake_store["data"].decode("utf-8")
     parsed = md.parseString(svg)
     assert parsed.documentElement.tagName == "svg"
-    fills = {
-        el.getAttribute("fill")
-        for el in parsed.getElementsByTagName("rect")
-        if el.getAttribute("fill")
-    }
-    assert "#d1e9ff" in fills  # terminator (Начало / Конец)
-    assert "#fbeea3" in fills  # decision (Условие? )
-    assert "#cbf1d8" in fills  # process (Обработать)
+    shape_fills = set()
+    for shape in parsed.getElementsByTagName("*"):
+        if shape.tagName in ("rect", "polygon") and shape.getAttribute("fill"):
+            shape_fills.add(shape.getAttribute("fill"))
+    assert "#d1e9ff" in shape_fills  # terminator (Начало / Конец)
+    assert "#fbeea3" in shape_fills  # decision (Условие? -> polygon)
+    assert "#cbf1d8" in shape_fills  # process (Обработать)
+    assert parsed.getElementsByTagName("polygon")  # decision is a diamond
     assert "A &amp; B" in svg  # title escaped
 
 
