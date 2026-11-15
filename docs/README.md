@@ -5,6 +5,18 @@
 
 ![Карта документации: что читать и за что отвечает файл](assets/documentation-map.svg)
 
+## Ревизия и порядок (в работе)
+
+Документация приводится к единой структуре и стилю:
+
+- [`design/docs-revision-plan.md`](design/docs-revision-plan.md) — план ревизии, целевые ветки
+  и карта миграции файлов;
+- [`MANIFEST.yaml`](MANIFEST.yaml) — машинная карта: документы, владельцы, источники, маршруты
+  «код → документы»;
+- [`process/docs-style.md`](process/docs-style.md) — единый стиль и DoD документов.
+
+Проверки: `python scripts/docs/check_links.py`, `check_manifest.py`, `build_pdf.py`.
+
 ## Если вы владелец или новый человек — начните отсюда
 
 1. [`product-overview.md`](product-overview.md) — **витрина продукта простыми словами**:

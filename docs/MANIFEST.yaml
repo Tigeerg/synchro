@@ -1,0 +1,301 @@
+# Карта документации Synchro (машиночитаемая).
+# Агент читает её перед правкой; CI валидирует (scripts/docs/check_manifest.py).
+# status: active | draft | archive
+# owner:  роль, которая отвечает за актуальность (lead | builder | product-ux | verifier)
+version: 1
+updated: 2026-11-15
+revision_plan: docs/design/docs-revision-plan.md
+style_guide: docs/process/docs-style.md
+
+# Канонические документы: у темы один дом. Другие документы ссылаются, а не копируют.
+docs:
+  - id: docs-map
+    path: docs/README.md
+    title: Карта документации
+    audience: [owner, agent, newcomer]
+    canonical_for: [navigation]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: []
+    updated: 2026-11-15
+
+  - id: overview-product
+    path: docs/product-overview.md
+    title: Витрина продукта
+    audience: [owner, business, newcomer]
+    canonical_for: [product-description, use-cases]
+    status: active
+    owner: lead
+    sources: [backend/app/catalog/presets.yaml]
+    depends_on: [overview-charter, business-model]
+    updated: 2026-11-15
+
+  - id: overview-charter
+    path: docs/charter.md
+    title: Устав проекта
+    audience: [owner, agent]
+    canonical_for: [mission, principles, non-goals, risks]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: []
+    updated: 2026-11-15
+
+  - id: business-model
+    path: docs/business-model.md
+    title: Бизнес-модель
+    audience: [owner]
+    canonical_for: [segments, tariff-pool, unit-economics, break-even, strategy-review]
+    status: active
+    owner: lead
+    sources: [backend/app/services/ai/pricing.py]
+    depends_on: [go-to-market, packages]
+    updated: 2026-11-15
+
+  - id: market-go-to-market
+    path: docs/go-to-market.md
+    title: Рынок и позиционирование
+    audience: [owner, business]
+    canonical_for: [market, competitors, positioning, messaging]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: [business-model]
+    updated: 2026-11-15
+
+  - id: packages
+    path: docs/packages.md
+    title: Пакеты готовых решений
+    audience: [owner, business]
+    canonical_for: [product-packages]
+    status: active
+    owner: lead
+    sources: [backend/app/catalog/presets.yaml]
+    depends_on: [business-model]
+    updated: 2026-11-15
+
+  - id: architecture
+    path: docs/architecture.md
+    title: Архитектура
+    audience: [agent, developer]
+    canonical_for: [components, data-model, adr, stack]
+    status: active
+    owner: lead
+    sources: [backend/app, frontend/src, desktop]
+    depends_on: [api-contract]
+    updated: 2026-11-15
+
+  - id: api-contract
+    path: docs/api-contract.md
+    title: Контракт API
+    audience: [agent, developer]
+    canonical_for: [http-api]
+    status: active
+    owner: lead
+    sources: [backend/app/api, backend/app/schemas]
+    depends_on: []
+    updated: 2026-11-15
+
+  - id: agents-presets
+    path: docs/design/presets-and-team.md
+    title: Пресеты и команда
+    audience: [owner, agent, developer]
+    canonical_for: [presets, roles, skills-overview, tool-loop]
+    status: active
+    owner: lead
+    sources: [backend/app/catalog, backend/app/skills]
+    depends_on: [architecture]
+    updated: 2026-11-15
+
+  - id: agents-internals
+    path: docs/design/skills-internals.md
+    title: "Скиллы: внутреннее устройство"
+    audience: [agent, developer]
+    canonical_for: [skills-internals]
+    status: active
+    owner: lead
+    sources: [backend/app/skills]
+    depends_on: [agents-presets]
+    updated: 2026-11-15
+
+  - id: roadmap
+    path: docs/roadmap.md
+    title: План работ
+    audience: [owner, agent]
+    canonical_for: [phases, milestones, priorities]
+    status: active
+    owner: lead
+    sources: [VERSION, CHANGELOG.md]
+    depends_on: [ideas]
+    updated: 2026-11-15
+
+  - id: ideas
+    path: docs/ideas.md
+    title: Бэклог идей
+    audience: [owner, agent]
+    canonical_for: [backlog, idea-priorities]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: [roadmap, business-model]
+    updated: 2026-11-15
+
+  - id: operations
+    path: docs/ops/operations.md
+    title: Эксплуатация
+    audience: [owner, agent]
+    canonical_for: [deploy, backup, access, incident]
+    status: active
+    owner: lead
+    sources: [docker-compose.yml, scripts]
+    depends_on: []
+    updated: 2026-11-15
+
+  - id: performance
+    path: docs/ops/performance.md
+    title: Производительность
+    audience: [agent, developer]
+    canonical_for: [performance]
+    status: active
+    owner: lead
+    sources: [backend/app]
+    depends_on: []
+    updated: 2026-11-15
+
+  - id: design-system
+    path: docs/ops/design-system.md
+    title: Дизайн-система
+    audience: [agent, developer]
+    canonical_for: [ui-theme, palette, accessibility]
+    status: active
+    owner: product-ux
+    sources: [frontend/src]
+    depends_on: []
+    updated: 2026-11-15
+
+  - id: process-workflow
+    path: docs/process/workflow.md
+    title: Протокол работы
+    audience: [agent]
+    canonical_for: [workflow, gates, roles-hierarchy]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: [process-roles, process-standards, process-versioning]
+    updated: 2026-11-15
+
+  - id: process-roles
+    path: docs/process/roles.md
+    title: Роли и словарь
+    audience: [agent, owner]
+    canonical_for: [roles-cheatsheet, glossary-base]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: [process-workflow]
+    updated: 2026-11-15
+
+  - id: process-standards
+    path: docs/process/standards.md
+    title: Стандарты
+    audience: [agent]
+    canonical_for: [code-data-security-git-standards]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: []
+    updated: 2026-11-15
+
+  - id: process-versioning
+    path: docs/process/versioning.md
+    title: Версии и журнал
+    audience: [agent]
+    canonical_for: [versioning, release-checks]
+    status: active
+    owner: lead
+    sources: [VERSION, CHANGELOG.md]
+    depends_on: []
+    updated: 2026-11-15
+
+  - id: process-docs-style
+    path: docs/process/docs-style.md
+    title: Стиль документации
+    audience: [agent]
+    canonical_for: [doc-style, doc-templates]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: [process-standards]
+    updated: 2026-11-15
+
+  - id: changelog
+    path: CHANGELOG.md
+    title: Журнал изменений
+    audience: [owner, agent]
+    canonical_for: [release-notes]
+    status: active
+    owner: lead
+    sources: [VERSION]
+    depends_on: []
+    updated: 2026-11-15
+
+  - id: bugs
+    path: docs/process/bugs.md
+    title: Журнал багов
+    audience: [agent]
+    canonical_for: [bug-log]
+    status: active
+    owner: lead
+    sources: []
+    depends_on: []
+    updated: 2026-11-15
+
+# Группы: много однотипных файлов, общий владелец/статус.
+groups:
+  - id: step-contracts
+    glob: docs/design/step-*.md
+    title: Контракты шагов
+    audience: [agent, developer]
+    status: mixed
+    owner: lead
+    note: реализованные помечаются «реализовано в X» и переносятся в archive после 1.0.0
+
+  - id: design-notes
+    glob: docs/design/*.md
+    exclude: [docs/design/step-*.md]
+    title: Дизайн-записки и планы
+    audience: [agent, developer]
+    status: mixed
+    owner: lead
+
+  - id: analysis
+    glob: docs/analysis/*.md
+    title: Аналитические записки
+    audience: [owner, agent]
+    status: mixed
+    owner: lead
+
+  - id: archive
+    glob: docs/archive/*.md
+    title: История
+    audience: [owner, agent]
+    status: archive
+    owner: lead
+
+# Маршрутизация: что менять при изменении кода (используется агентом и CI).
+routing:
+  - sources: [backend/app/api, backend/app/schemas]
+    docs: [api-contract, architecture]
+  - sources: [backend/app/catalog, backend/app/skills]
+    docs: [agents-presets, agents-internals]
+  - sources: [backend/app/services/ai, backend/app/core/config.py]
+    docs: [architecture, operations]
+  - sources: [backend/app/models, backend/alembic]
+    docs: [architecture]
+  - sources: [frontend/src]
+    docs: [design-system]
+  - sources: [VERSION, CHANGELOG.md]
+    docs: [roadmap, changelog]
+  - sources: [docs/business-model.md]
+    docs: [overview-product, market-go-to-market]

@@ -438,6 +438,37 @@ cargo build --release
   `docs/`. Эта папка не идёт в git и не уезжает на сервер. Мусор в корне репозитория —
   нарушение; чистить за вами.
 
+## Документация: карта, стиль, гейты
+
+Ревизия и целевая структура — `docs/design/docs-revision-plan.md`. Машинная карта —
+`docs/MANIFEST.yaml`. Стиль — `docs/process/docs-style.md`.
+
+Перед правкой документации:
+1. Найди документ в `docs/MANIFEST.yaml` (владелец, источники, зависимости).
+2. Соблюдай «один канонический дом»: не копируй таблицы/определения — ссылайся.
+3. Заполни шапку (статус, аудитория, покрывает/не покрывает).
+
+**Матрица «код → документы»** (обязательно при изменении):
+
+| Меняешь | Обнови |
+|---|---|
+| `backend/app/api`, `backend/app/schemas` | `docs/api-contract.md`, `docs/architecture.md` |
+| `backend/app/catalog`, `backend/app/skills` | `docs/design/presets-and-team.md`, `skills-internals.md` |
+| `backend/app/services/ai`, `backend/app/core/config.py` | `docs/architecture.md`, `docs/ops/operations.md` |
+| `backend/app/models`, `backend/alembic` | `docs/architecture.md` |
+| `frontend/src` | `docs/ops/design-system.md` |
+| `VERSION`, `CHANGELOG.md` | `docs/roadmap.md` |
+| `docs/business-model.md` | `docs/product-overview.md`, `docs/go-to-market.md` |
+
+**Проверки перед коммитом:**
+- `python scripts/docs/check_links.py` → 0 битых;
+- `backend/.venv/Scripts/python.exe scripts/docs/check_manifest.py` → 0 проблем;
+- `python scripts/docs/build_pdf.py <док> <out>` — если менялись документ с PDF или схемы;
+- `python .opencode/skills/drawio/scripts/audit_arrows.py <svg>` → `TOTAL: 0`.
+
+**Definition of Done.** Задача не закрыта без обновления затронутых документов и
+`CHANGELOG`/`VERSION` (или явной пометки, почему версия не поднимается).
+
 ## Удалённые команды (SSH через PowerShell)
 
 Терминал здесь — PowerShell на Windows. Вложенные кавычки для внутренней (bash/ssh)
