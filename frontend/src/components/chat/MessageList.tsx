@@ -24,6 +24,8 @@ interface MessageListProps {
   onRetry: () => void
   onLoadOlder: () => void
   optimisticUser: Message | null
+  /** Whether the optimistic user bubble still shows "sending" (not yet acked). */
+  optimisticPending?: boolean
   streaming: boolean
   streamText: string
   /** Model's separate reasoning/thinking stream (shown collapsed). */
@@ -71,6 +73,7 @@ export function MessageList({
   onRetry,
   onLoadOlder,
   optimisticUser,
+  optimisticPending = true,
   streaming,
   streamText,
   reasoning = '',
@@ -208,7 +211,7 @@ export function MessageList({
         {optimisticUser ? (
           <MessageBubble
             message={optimisticUser}
-            pending
+            pending={optimisticPending}
             attachments={pendingAttachments}
             conversationId={conversationId ?? optimisticUser.conversation_id}
             onViewAttachment={onViewAttachment}

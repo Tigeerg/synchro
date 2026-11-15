@@ -977,6 +977,7 @@ export function ChatPage(): JSX.Element {
             onRetry={() => void messages.reload()}
             onLoadOlder={() => void messages.loadOlder()}
             optimisticUser={stream.optimisticUser}
+            optimisticPending={!stream.acknowledged}
             streaming={stream.streaming}
             streamText={stream.text}
             reasoning={stream.reasoning}

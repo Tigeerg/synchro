@@ -25,6 +25,8 @@ export interface ChatStreamData {
   tool: StreamToolEvent | null
   tools: StreamToolEvent[]
   optimisticUser: Message | null
+  /** True once the server acknowledged the user message (meta event). */
+  acknowledged: boolean
   error: string | null
   errorCode: string | null
   stopped: boolean
@@ -57,6 +59,7 @@ interface InternalState {
   tool: StreamToolEvent | null
   tools: StreamToolEvent[]
   optimisticUser: Message | null
+  acknowledged: boolean
   error: string | null
   errorCode: string | null
   stopped: boolean
@@ -80,6 +83,7 @@ const INITIAL_STATE: InternalState = {
   tool: null,
   tools: [],
   optimisticUser: null,
+  acknowledged: false,
   error: null,
   errorCode: null,
   stopped: false,
@@ -179,6 +183,7 @@ export function useChatStreams(): ChatStreamsApi {
         tool: null,
         tools: [],
         optimisticUser,
+        acknowledged: false,
         error: null,
         errorCode: null,
         stopped: false,
@@ -227,6 +232,7 @@ export function useChatStreams(): ChatStreamsApi {
               }
               patchState(id, (current) => ({
                 ...current,
+                acknowledged: true,
                 optimisticUser: current.optimisticUser
                   ? {
                       ...current.optimisticUser,
@@ -324,6 +330,7 @@ export function useChatStreams(): ChatStreamsApi {
           patchState(id, (current) => ({
             ...current,
             optimisticUser: null,
+            acknowledged: false,
             text: completed && !streamError ? '' : current.text,
             reasoning: completed && !streamError ? '' : current.reasoning,
             tool: completed && !streamError ? null : current.tool,
