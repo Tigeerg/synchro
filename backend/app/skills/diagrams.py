@@ -370,20 +370,21 @@ def plan_edges(
     return result
 
 
-def render_svg_diagram(
-    title: str,
+def compute_layout(
     nodes: list[dict[str, object]],
     edges: list[dict[str, object]],
     direction: str,
-) -> tuple[str, int, int]:
-    """Layered, editorial-style SVG (flow top-down, parallel branches side by side)."""
-    pal = PALETTE
-    # Same geometry constants as render_drawio_xml so both formats align exactly.
-    block_w = BLOCK_W
-    block_h = BLOCK_H
-    gap_y = GAP_Y
-    gap_x = GAP_X
-    margin = MARGIN
+) -> dict[str, object]:
+    """Compute the diagram geometry ONCE, in one coordinate space.
+
+    Returns width/height, node boxes ({id: {x,y}}), order/total, the layout map
+    and the edge geometry (from the shared `plan_edges`). BOTH renderers consume
+    this so SVG and .drawio get identical node positions, branch sides and edge
+    route (previously each computed its own space -> different "да/нет" sides,
+    positions and touch points).
+    """
+    block_w, block_h = BLOCK_W, BLOCK_H
+    gap_x, gap_y, margin = GAP_X, GAP_Y, MARGIN
     title_area = 56
     horizontal = direction == "horizontal"
     has_explicit = any(isinstance(n.get("x"), int) and isinstance(n.get("y"), int) for n in nodes)
@@ -405,13 +406,11 @@ def render_svg_diagram(
     height = title_area + margin + content_h + margin
 
     if has_explicit:
-        # Explicit coordinates: canvas hugs the placed blocks (same as drawio).
         max_x = max(int(n.get("x", 0)) + block_w for n in nodes)
         max_y = max(int(n.get("y", 0)) + block_h for n in nodes)
         width = max(width, max_x + margin)
         height = max(title_area + margin + block_h, max_y + margin)
 
-    # Reserve room on the right for back-edge lanes so loops never leave the canvas.
     back_edges = 0
     for edge in edges:
         src, dst = str(edge["from"]), str(edge["to"])
@@ -440,17 +439,42 @@ def render_svg_diagram(
             y = title_area + margin + layer_index * (block_h + gap_y)
         boxes[node_id] = {"x": x, "y": y}
 
-    def cx(node_id: str) -> int:
-        return boxes[node_id]["x"] + block_w // 2
+    edge_geom = plan_edges(
+        {nid: (b["x"], b["y"], block_w, block_h) for nid, b in boxes.items()},
+        layout,
+        edges,
+        direction,
+        width,
+    )
+    return {
+        "width": width,
+        "height": height,
+        "boxes": boxes,
+        "order": order,
+        "total": total,
+        "layout": layout,
+        "edge_geom": edge_geom,
+        "horizontal": horizontal,
+    }
 
-    def cy(node_id: str) -> int:
-        return boxes[node_id]["y"] + block_h // 2
 
-    def top(node_id: str) -> int:
-        return boxes[node_id]["y"]
-
-    def bottom(node_id: str) -> int:
-        return boxes[node_id]["y"] + block_h
+def render_svg_diagram(
+    title: str,
+    nodes: list[dict[str, object]],
+    edges: list[dict[str, object]],
+    direction: str,
+) -> tuple[str, int, int]:
+    """Layered, editorial-style SVG (flow top-down, parallel branches side by side)."""
+    pal = PALETTE
+    block_w = BLOCK_W
+    block_h = BLOCK_H
+    geom = compute_layout(nodes, edges, direction)
+    width = int(geom["width"])
+    height = int(geom["height"])
+    boxes = geom["boxes"]
+    order = geom["order"]
+    total = geom["total"]
+    edge_geom = geom["edge_geom"]
 
     marker_id = "cd-arrow"
     out: list[str] = [
@@ -468,14 +492,7 @@ def render_svg_diagram(
         "</defs>",
     ]
 
-    # Edges first (behind blocks): shared `plan_edges` computes the route.
-    edge_geom = plan_edges(
-        {nid: (b["x"], b["y"], block_w, block_h) for nid, b in boxes.items()},
-        layout,
-        edges,
-        direction,
-        width,
-    )
+    # Edges first (behind blocks): geometry from the shared compute_layout.
     for item in edge_geom:
         d = rounded_path(item["points"])  # type: ignore[arg-type]
         out.append(
@@ -551,48 +568,35 @@ def render_drawio_xml(
     cell_lines.append('<mxCell id="0"/>')
     cell_lines.append('<mxCell id="1" parent="0"/>')
 
-    layout = layered_layout(nodes, edges)
-    layer_cols: dict[int, int] = {}
-    for layer_index, col in layout.values():
-        layer_cols[layer_index] = max(layer_cols.get(layer_index, 0), col + 1)
-    total_cols = max(layer_cols.values()) if layer_cols else 1
-    diagram_width = MARGIN * 2 + total_cols * BLOCK_W + (total_cols - 1) * GAP_X
+    # SAME geometry as the SVG renderer (one source): identical node positions,
+    # branch sides and edge route, only the serialization differs.
+    layout_geom = compute_layout(nodes, edges, "vertical")
+    boxes = layout_geom["boxes"]  # {id: {x, y}}
+    order_map = layout_geom["order"]
+    total = layout_geom["total"]
+    edge_geom = layout_geom["edge_geom"]
 
-    total = len(nodes)
-    boxes: dict[str, tuple[int, int, int, int]] = {}
-    for order, node in enumerate(nodes):
+    for node in nodes:
         node_id = str(node["id"])
+        order = int(order_map[node_id])  # type: ignore[index]
         cell_id = f"n{order}"
         node_to_cell[node_id] = cell_id
-        has_xy = isinstance(node.get("x"), int) and isinstance(node.get("y"), int)
-        width = int(node["w"]) if isinstance(node.get("w"), int) else BLOCK_W
-        height = int(node["h"]) if isinstance(node.get("h"), int) else BLOCK_H
-        if has_xy:
-            # Explicit geometry from the model: exact, editable positions.
-            x = int(node["x"])
-            y = int(node["y"])
-        else:
-            layer_index, col = layout[node_id]
-            cols_in_layer = layer_cols[layer_index]
-            row_width = cols_in_layer * BLOCK_W + (cols_in_layer - 1) * GAP_X
-            x = MARGIN + (diagram_width - MARGIN * 2 - row_width) // 2 + col * (BLOCK_W + GAP_X)
-            y = MARGIN + layer_index * (BLOCK_H + GAP_Y)
-        boxes[node_id] = (x, y, width, height)
+        box = boxes[node_id]  # type: ignore[index]
+        x = int(box["x"])  # type: ignore[index]
+        y = int(box["y"])  # type: ignore[index]
         label = escape_xml(str(node["label"]))
-        role = node_role(str(node["label"]), order, total)
+        role = node_role(str(node["label"]), order, int(total))  # type: ignore[arg-type]
         style = ROLE_STYLE[role]
         cell_lines.append(
             f'<mxCell id="{cell_id}" value="{label}" style="{style}" '
             f'vertex="1" parent="1">'
-            f'<mxGeometry x="{x}" y="{y}" width="{width}" '
-            f'height="{height}" as="geometry"/>'
+            f'<mxGeometry x="{x}" y="{y}" width="{BLOCK_W}" '
+            f'height="{BLOCK_H}" as="geometry"/>'
             f"</mxCell>"
         )
 
-    # Bake our orthogonal edge route (SHARED `plan_edges`) as explicit waypoints
-    # so draw.io draws the SAME bends as our SVG instead of re-routing.
-    edge_geom = plan_edges(boxes, layout, edges, "vertical", diagram_width)
-    geom_by_index = {int(g["index"]): g for g in edge_geom}
+    # Bake the SHARED edge route as explicit waypoints (drawio draws our bends).
+    geom_by_index = {int(g["index"]): g for g in edge_geom}  # type: ignore[index]
 
     for index, edge in enumerate(edges):
         src, dst = str(edge["from"]), str(edge["to"])
