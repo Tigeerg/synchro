@@ -9,6 +9,7 @@ import {
   compressDrawioCloud,
   drawioFileToSvg,
   drawioToSvg,
+  normalizeSvgSize,
   revokePreview,
 } from './documentPreview'
 
@@ -253,5 +254,36 @@ describe('documentPreview', () => {
 
     expect(blob).toBeInstanceOf(Blob)
     expect(blob.type).toBe('image/png')
+  })
+})
+
+describe('drawio shapes and export normalization', () => {
+  it('renders rhombus as a polygon and arcSize>=40 as a pill', () => {
+    const xml =
+      '<mxfile><diagram name="d"><mxGraphModel><root>' +
+      '<mxCell id="0"/><mxCell id="1" parent="0"/>' +
+      '<mxCell id="a" value="start" style="rounded=1;arcSize=50;fillColor=#d1e9ff;strokeColor=#9fc6e8;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="60" as="geometry"/></mxCell>' +
+      '<mxCell id="b" value="cond?" style="rhombus;fillColor=#fbeea3;strokeColor=#e3d27a;" vertex="1" parent="1"><mxGeometry x="0" y="100" width="200" height="80" as="geometry"/></mxCell>' +
+      '<mxCell id="c" value="old" style="rounded=1;arcSize=50;fillColor=#eef2f7;strokeColor=#cbd5e1;" vertex="1" parent="1"><mxGeometry x="0" y="220" width="200" height="60" as="geometry"/></mxCell>' +
+      '</root></mxGraphModel></diagram></mxfile>'
+    const svg = drawioToSvg(xml)
+    expect(svg).toBeTruthy()
+    // decision -> polygon (diamond)
+    expect(svg!).toContain('<polygon points=')
+    // all three nodes are pills (start by fill, old by arcSize) -> rx = h/2 (30)
+    expect((svg!.match(/rx="30"/g) ?? []).length).toBe(2)
+    // explicit intrinsic size (not width="100%")
+    expect(svg!).toMatch(/width="\d+"/)
+    expect(svg!).not.toContain('width="100%"')
+  })
+
+  it('normalizeSvgSize injects width/height from viewBox', () => {
+    const raw = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect/></svg>'
+    const out = normalizeSvgSize(raw)
+    expect(out).toContain('width="400"')
+    expect(out).toContain('height="300"')
+    // idempotent: an SVG that already has sizes is unchanged
+    const sized = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20" viewBox="0 0 10 20"></svg>'
+    expect(normalizeSvgSize(sized)).toBe(sized)
   })
 })
