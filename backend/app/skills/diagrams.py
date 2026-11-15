@@ -81,7 +81,8 @@ EDGE_STYLE = (
 # Edges that carry explicit waypoints (baked route): disable draw.io's own
 # orthogonal router so the editor draws our exact bends; keep rounded corners.
 EDGE_STYLE_WAYPOINTS = (
-    "edgeStyle=none;rounded=1;html=1;strokeColor=#64748b;strokeWidth=2;endArrow=block;endFill=1;"
+    "edgeStyle=none;rounded=1;html=1;strokeColor=#64748b;strokeWidth=2;"
+    "endArrow=block;endFill=1;endSize=8;endWidth=8;"
 )
 
 # Flat SVG palette accents (mapped into PALETTE below so the renderer reads them
@@ -319,10 +320,10 @@ def plan_edges(
                 x2 = dx
                 mid = (x1 + x2) // 2
                 if y1 == dcy:
-                    pts = [(x1, y1), (x2 - 2, dcy)]
+                    pts = [(x1, y1), (x2, dcy)]
                     lx, ly = mid, y1
                 else:
-                    pts = [(x1, y1), (mid, y1), (mid, dcy), (x2 - 2, dcy)]
+                    pts = [(x1, y1), (mid, y1), (mid, dcy), (x2, dcy)]
                     lx, ly = mid, (y1 + dcy) // 2
             else:
                 lane = right_lane[0]
@@ -330,17 +331,17 @@ def plan_edges(
                 exit_y = bottommost + 16 + lane * 16
                 x1, y1 = scx, sbot
                 x2, y2 = dcx, dy + dh
-                pts = [(x1, y1), (x1, exit_y), (x2, exit_y), (x2, y2 + 2)]
+                pts = [(x1, y1), (x1, exit_y), (x2, exit_y), (x2, y2)]
                 lx, ly = (x1 + x2) // 2, exit_y + 12
         elif forward:
             x1, y1 = scx, sbot
             x2, y2 = dcx, dy
             if x1 == x2:
-                pts = [(x1, y1), (x2, y2 - 4)]
+                pts = [(x1, y1), (x2, y2)]
                 lx, ly = x1, (y1 + y2) // 2
             else:
                 mid = (y1 + y2) // 2
-                pts = [(x1, y1), (x1, mid), (x2, mid), (x2, y2 - 4)]
+                pts = [(x1, y1), (x1, mid), (x2, mid), (x2, y2)]
                 lx, ly = (x1 + x2) // 2, mid
         else:  # back edge / same layer: short lane on the source's side
             go_right = scx > width // 2
@@ -458,9 +459,9 @@ def render_svg_diagram(
         f"font-family=\"'Inter','Segoe UI',system-ui,sans-serif\">",
         f'<rect x="0" y="0" width="{width}" height="{height}" rx="10" fill="{pal["background"]}"/>',
         "<defs>"
-        f'<marker id="{marker_id}" markerWidth="10" markerHeight="10" refX="9" refY="3" '
+        f'<marker id="{marker_id}" markerWidth="16" markerHeight="16" refX="13" refY="4" '
         f'orient="auto" markerUnits="userSpaceOnUse">'
-        f'<path d="M0,0 L9,3 L0,6 Z" fill="{pal["arrow"]}"/></marker>'
+        f'<path d="M0,0 L13,4 L0,8 Z" fill="{pal["arrow"]}"/></marker>'
         '<filter id="cd-shadow" x="-20%" y="-20%" width="140%" height="140%">'
         '<feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#a0b0c0" '
         'flood-opacity="0.18"/></filter>'
