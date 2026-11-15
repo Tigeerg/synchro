@@ -633,6 +633,27 @@ async def stream_reply(
         )
         return
 
+    # Ensure generated files are referenced by name in the reply text so the
+    # client's mention-linkifier turns them into clickable links. Models often
+    # write "two files above" without naming them; append the missing names.
+    if generated_attachment_ids and final_text:
+        from app.models.attachment import ConversationAttachment as _Att
+        from app.models.workspace import WorkspaceFile as _WF
+
+        file_ids = (
+            await session.scalars(
+                select(_Att.file_id).where(_Att.id.in_(generated_attachment_ids))
+            )
+        ).all()
+        if file_ids:
+            names = (
+                await session.scalars(select(_WF.name).where(_WF.id.in_(file_ids)))
+            ).all()
+            missing = [n for n in names if n and n not in final_text]
+            if missing:
+                listed = ", ".join(f"`{n}`" for n in missing)
+                final_text = f"{final_text.rstrip()}\n\nФайлы: {listed}"
+
     last_sequence = (
         await session.scalar(
             select(func.max(Message.sequence)).where(
@@ -842,13 +863,24 @@ def _attachment_ids_from_payload(
     """
     if not payload:
         return ()
+    ids: list[uuid.UUID] = []
     raw = payload.get("attachment_id")
-    if raw is None:
-        return ()
-    try:
-        return (uuid.UUID(str(raw)),)
-    except (AttributeError, TypeError, ValueError):
-        return ()
+    if raw is not None:
+        try:
+            ids.append(uuid.UUID(str(raw)))
+        except (AttributeError, TypeError, ValueError):
+            pass
+    # Multi-file skills (create_diagram with formats=["svg","drawio"]) list every
+    # generated attachment in `files`; bind them all to the assistant message.
+    files = payload.get("files")
+    if isinstance(files, list):
+        for item in files:
+            if isinstance(item, dict) and item.get("attachment_id") is not None:
+                try:
+                    ids.append(uuid.UUID(str(item["attachment_id"])))
+                except (AttributeError, TypeError, ValueError):
+                    continue
+    return tuple(dict.fromkeys(ids))
 
 
 def _detail_from_payload(skill_key: str, payload: dict[str, Any] | None) -> str | None:

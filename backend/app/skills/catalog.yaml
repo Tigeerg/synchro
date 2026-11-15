@@ -175,7 +175,7 @@
 
 - key: create_diagram
   name: "Нарисовать схему"
-  description: "Строит наглядную блок-схему (SVG) по описанию: заголовок, блоки и связи. Пастельный стиль."
+  description: "Строит наглядную блок-схему по описанию: заголовок, блоки и связи. По умолчанию — SVG; передай formats: [svg, drawio], чтобы за ОДИН вызов получить и SVG, и редактируемый .drawio из одной и той же модели (структура и изгибы совпадут). Пастельный стиль."
   danger: safe
   tier: base
   # Curated platform skill (S5): deterministic, byte-reproducible, golden-tested.
@@ -195,6 +195,14 @@
         enum: [vertical, horizontal]
         default: vertical
         description: "Раскладка: вертикальный столбец или горизонтальный ряд"
+      formats:
+        type: array
+        items:
+          type: string
+          enum: [svg, drawio]
+        minItems: 1
+        maxItems: 2
+        description: "Какие файлы создать. [svg] (по умолчанию) или [svg, drawio] — оба из одной модели (рекомендуется, когда нужен и просмотр, и редактирование)."
       nodes:
         type: array
         minItems: 1

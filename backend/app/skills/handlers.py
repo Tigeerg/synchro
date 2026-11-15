@@ -364,6 +364,21 @@ async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> Sk
     direction = _string_arg(data, "direction") or "vertical"
     if direction not in ("vertical", "horizontal"):
         raise SkillError("direction must be 'vertical' or 'horizontal'")
+    # Emit both SVG and .drawio from ONE model so the two files are guaranteed
+    # identical (same nodes/edges/geometry, no separate authoring per format).
+    raw_formats = data.get("formats")
+    formats: list[str] = ["svg"]
+    if raw_formats is not None:
+        if not isinstance(raw_formats, list) or not raw_formats:
+            raise SkillError("formats must be a non-empty array of 'svg'/'drawio'")
+        formats = []
+        for item in raw_formats:
+            if item not in ("svg", "drawio"):
+                raise SkillError("formats may contain only 'svg' and 'drawio'")
+            if item not in formats:
+                formats.append(item)
+        if "svg" not in formats:
+            formats.insert(0, "svg")
 
     raw_nodes = data.get("nodes")
     if not isinstance(raw_nodes, list) or not raw_nodes:
@@ -432,12 +447,28 @@ async def create_diagram(context: SkillContext, arguments: dict[str, Any]) -> Sk
         attachment,
         normalize_model({"title": title, "direction": direction, "nodes": nodes, "edges": edges}),
     )
+    files: list[dict[str, str]] = [{"attachment_id": str(attachment.id), "filename": name}]
+    if "drawio" in formats:
+        drawio_xml = _render_drawio_xml(title, nodes, edges)
+        drawio_name = _drawio_filename(title, None)
+        drawio_attachment = await _store_generated_attachment(
+            context, drawio_xml.encode("utf-8"), drawio_name, _DIO_MIME
+        )
+        await _persist_diagram_model(
+            context,
+            drawio_attachment,
+            normalize_model(
+                {"title": title, "direction": "vertical", "nodes": nodes, "edges": edges}
+            ),
+        )
+        files.append({"attachment_id": str(drawio_attachment.id), "filename": drawio_name})
     summary = f"Схема «{title}»: {len(nodes)} бл., {len(edges)} связ."
     return SkillResult(
         summary=summary,
         payload={
             "attachment_id": str(attachment.id),
             "filename": name,
+            "files": files,
             "width": width,
             "height": height,
             "title": title,
