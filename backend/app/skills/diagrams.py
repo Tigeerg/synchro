@@ -340,7 +340,30 @@ def plan_edges(
         elif forward:
             x1, y1 = scx, sbot
             x2, y2 = dcx, dy
-            if x1 == x2:
+            # A forward edge that skips a layer in the same column would draw a
+            # straight line straight THROUGH the intermediate block (hidden behind
+            # it in SVG, overlapping it in the editor). Detect it and route around
+            # via a side lane instead — same idea as a back edge.
+            blocked = x1 == x2 and any(
+                bid not in (src, dst)
+                and bx <= x1 <= bx + bw
+                and by < y2 - 1
+                and by + bh > y1 + 1
+                for bid, (bx, by, bw, bh) in boxes.items()
+            )
+            if blocked:
+                if dcx >= width // 2:
+                    lane = right_lane[0]
+                    right_lane[0] += 1
+                    lane_x = rightmost + 30 + lane * 16
+                    pts = [(x1, y1), (lane_x, y1), (lane_x, dcy), (dx + dw, dcy)]
+                else:
+                    lane = left_lane[0]
+                    left_lane[0] += 1
+                    lane_x = max(8, leftmost - 36 - lane * 16)
+                    pts = [(x1, y1), (lane_x, y1), (lane_x, dcy), (dx, dcy)]
+                lx, ly = lane_x, (y1 + dcy) // 2
+            elif x1 == x2:
                 pts = [(x1, y1), (x2, y2)]
                 lx, ly = x1, (y1 + y2) // 2
             else:
@@ -357,7 +380,7 @@ def plan_edges(
             else:
                 lane = left_lane[0]
                 left_lane[0] += 1
-                lane_x = max(8, leftmost - 20 - lane * 16)
+                lane_x = max(8, leftmost - 40 - lane * 16)
                 pts = [(sx, scy), (lane_x, scy), (lane_x, dcy), (dx, dcy)]
             lx, ly = lane_x, (scy + dcy) // 2
 
