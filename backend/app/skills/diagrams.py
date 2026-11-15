@@ -47,26 +47,26 @@ ROLE_COLORS: dict[str, tuple[str, str, str]] = {
     "process": ("#cbf1d8", "#9ed4b2", "#0e5927"),
 }
 
-# draw.io cell styles per role (used by render_drawio_xml). fontFamily keeps the
-# editor's text close to the SVG house style (Inter / system sans).
+# draw.io cell styles per role (used by render_drawio_xml), DERIVED from the same
+# ROLE_COLORS as the SVG renderer — so changing a colour in one place (ROLE_COLORS)
+# updates BOTH formats. fontFamily keeps the editor text close to the SVG style.
 _FONT = "fontFamily=Inter, Helvetica, sans-serif;"
-ROLE_STYLE: dict[str, str] = {
-    "terminator": (
-        "rounded=1;whiteSpace=wrap;html=1;fillColor=#d1e9ff;strokeColor=#9fc6e8;"
-        "fontColor=#00477a;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;arcSize=50;"
-        + _FONT
-    ),
-    "decision": (
-        "rhombus;whiteSpace=wrap;html=1;fillColor=#fbeea3;strokeColor=#e3d27a;"
-        "fontColor=#7a5900;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;"
-        + _FONT
-    ),
-    "process": (
-        "rounded=1;whiteSpace=wrap;html=1;fillColor=#cbf1d8;strokeColor=#9ed4b2;"
-        "fontColor=#0e5927;fontSize=13;align=center;verticalAlign=middle;arcSize=8;"
-        + _FONT
-    ),
-}
+
+
+def _drawio_role_style(role: str) -> str:
+    fill, stroke, text = ROLE_COLORS[role]
+    body = (
+        f"whiteSpace=wrap;html=1;fillColor={fill};strokeColor={stroke};"
+        f"fontColor={text};fontSize=13;align=center;verticalAlign=middle;"
+    )
+    if role == "terminator":
+        return "rounded=1;arcSize=50;fontStyle=1;" + body + _FONT
+    if role == "decision":
+        return "rhombus;fontStyle=1;" + body + _FONT
+    return "rounded=1;arcSize=8;" + body + _FONT
+
+
+ROLE_STYLE: dict[str, str] = {role: _drawio_role_style(role) for role in ROLE_COLORS}
 
 # Node style referenced by callers that want the plain default (kept for parity
 # with the historical _DIO_NODE_STYLE; the renderer itself uses ROLE_STYLE).
@@ -81,8 +81,7 @@ EDGE_STYLE = (
 # Edges that carry explicit waypoints (baked route): disable draw.io's own
 # orthogonal router so the editor draws our exact bends; keep rounded corners.
 EDGE_STYLE_WAYPOINTS = (
-    "edgeStyle=none;rounded=1;html=1;strokeColor=#64748b;strokeWidth=2;"
-    "endArrow=block;endFill=1;"
+    "edgeStyle=none;rounded=1;html=1;strokeColor=#64748b;strokeWidth=2;endArrow=block;endFill=1;"
 )
 
 # Flat SVG palette accents (mapped into PALETTE below so the renderer reads them
@@ -280,6 +279,96 @@ def node_role(label: str, order: int, total: int) -> str:
 
 
 # --- SVG renderer ---------------------------------------------------------------
+def plan_edges(
+    boxes: dict[str, tuple[int, int, int, int]],
+    layout: dict[str, tuple[int, int]],
+    edges: list[dict[str, object]],
+    direction: str,
+    width: int,
+) -> list[dict[str, object]]:
+    """Single source of edge geometry for BOTH renderers.
+
+    Returns, per edge, the orthogonal polyline points (absolute coordinates) and
+    the label anchor. `render_svg_diagram` draws these points as a rounded path;
+    `render_drawio_xml` bakes them as explicit draw.io waypoints. Changing the
+    routing here (one place) affects SVG and .drawio identically.
+    """
+    horizontal = direction == "horizontal"
+    rightmost = max((x + w for (x, _y, w, _h) in boxes.values()), default=width)
+    leftmost = min((x for (x, _y, _w, _h) in boxes.values()), default=0)
+    bottommost = max((y + h for (_x, y, _w, h) in boxes.values()), default=0)
+    right_lane = [0]
+    left_lane = [0]
+    result: list[dict[str, object]] = []
+
+    for index, edge in enumerate(edges):
+        src, dst = str(edge["from"]), str(edge["to"])
+        if src not in boxes or dst not in boxes or src not in layout or dst not in layout:
+            continue
+        label = str(edge.get("label") or "")
+        sx, sy, sw, sh = boxes[src]
+        dx, dy, dw, dh = boxes[dst]
+        scx, scy = sx + sw // 2, sy + sh // 2
+        dcx, dcy = dx + dw // 2, dy + dh // 2
+        sbot = sy + sh
+        forward = layout[dst][0] > layout[src][0]
+
+        if horizontal:
+            if forward:
+                x1, y1 = sx + sw, scy
+                x2 = dx
+                mid = (x1 + x2) // 2
+                if y1 == dcy:
+                    pts = [(x1, y1), (x2 - 2, dcy)]
+                    lx, ly = mid, y1
+                else:
+                    pts = [(x1, y1), (mid, y1), (mid, dcy), (x2 - 2, dcy)]
+                    lx, ly = mid, (y1 + dcy) // 2
+            else:
+                lane = right_lane[0]
+                right_lane[0] += 1
+                exit_y = bottommost + 16 + lane * 16
+                x1, y1 = scx, sbot
+                x2, y2 = dcx, dy + dh
+                pts = [(x1, y1), (x1, exit_y), (x2, exit_y), (x2, y2 + 2)]
+                lx, ly = (x1 + x2) // 2, exit_y + 12
+        elif forward:
+            x1, y1 = scx, sbot
+            x2, y2 = dcx, dy
+            if x1 == x2:
+                pts = [(x1, y1), (x2, y2 - 4)]
+                lx, ly = x1, (y1 + y2) // 2
+            else:
+                mid = (y1 + y2) // 2
+                pts = [(x1, y1), (x1, mid), (x2, mid), (x2, y2 - 4)]
+                lx, ly = (x1 + x2) // 2, mid
+        else:  # back edge / same layer: short lane on the source's side
+            go_right = scx > width // 2
+            if go_right:
+                lane = right_lane[0]
+                right_lane[0] += 1
+                lane_x = rightmost + 20 + lane * 16
+                pts = [(sx + sw, scy), (lane_x, scy), (lane_x, dcy), (dx + dw, dcy)]
+            else:
+                lane = left_lane[0]
+                left_lane[0] += 1
+                lane_x = max(8, leftmost - 20 - lane * 16)
+                pts = [(sx, scy), (lane_x, scy), (lane_x, dcy), (dx, dcy)]
+            lx, ly = lane_x, (scy + dcy) // 2
+
+        result.append(
+            {
+                "index": index,
+                "src": src,
+                "dst": dst,
+                "points": pts,
+                "label": label,
+                "label_xy": (lx, ly),
+            }
+        )
+    return result
+
+
 def render_svg_diagram(
     title: str,
     nodes: list[dict[str, object]],
@@ -362,13 +451,6 @@ def render_svg_diagram(
     def bottom(node_id: str) -> int:
         return boxes[node_id]["y"] + block_h
 
-    rightmost = max(boxes[n]["x"] + block_w for n in boxes)
-    leftmost = min(boxes[n]["x"] for n in boxes)
-
-    # Lane bookkeeping so several back-loops on either side never overlap.
-    right_lane = [0]
-    left_lane = [0]
-
     marker_id = "cd-arrow"
     out: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
@@ -385,67 +467,23 @@ def render_svg_diagram(
         "</defs>",
     ]
 
-    # Edges first (behind blocks).
-    for edge in edges:
-        src, dst = str(edge["from"]), str(edge["to"])
-        label = str(edge.get("label") or "")
-        forward = layout[dst][0] > layout[src][0]
-        if horizontal:
-            if forward:
-                x1, y1 = boxes[src]["x"] + block_w, cy(src)
-                x2 = boxes[dst]["x"]
-                mid = (x1 + x2) // 2
-                if y1 == cy(dst):
-                    d = f"M{x1},{y1} L{x2 - 2},{cy(dst)}"
-                    lx, ly = mid, y1
-                else:
-                    d = rounded_path([(x1, y1), (mid, y1), (mid, cy(dst)), (x2 - 2, cy(dst))])
-                    lx, ly = mid, (y1 + cy(dst)) // 2
-            else:
-                lane = right_lane[0]
-                right_lane[0] += 1
-                exit_y = max(bottom(n) for n in boxes) + 16 + lane * 16
-                x1, y1 = cx(src), bottom(src)
-                x2, y2 = cx(dst), bottom(dst)
-                d = rounded_path([(x1, y1), (x1, exit_y), (x2, exit_y), (x2, y2 + 2)])
-                lx, ly = (x1 + x2) // 2, exit_y + 12
-        elif forward:
-            x1, y1 = cx(src), bottom(src)
-            x2, y2 = cx(dst), top(dst)
-            if x1 == x2:
-                d = f"M{x1},{y1} L{x2},{y2 - 4}"
-                lx, ly = x1, (y1 + y2) // 2
-            else:
-                mid = (y1 + y2) // 2
-                d = rounded_path([(x1, y1), (x1, mid), (x2, mid), (x2, y2 - 4)])
-                lx, ly = (x1 + x2) // 2, mid
-        else:  # back edge / same layer: orthogonal lane on the nearer side
-            # Route the loop on the side closest to the target so the return
-            # path stays short (no long tail across the whole canvas).
-            # Route the loop on the side where the source block sits: a source in
-            # the left half loops left, one in the right half loops right. Keeps
-            # the return path short and avoids crossing sibling blocks.
-            go_right = (boxes[src]["x"] + block_w // 2) > (width // 2)
-            if go_right:
-                lane = right_lane[0]
-                right_lane[0] += 1
-                lane_x = rightmost + 20 + lane * 16
-                x1, y1 = boxes[src]["x"] + block_w, cy(src)
-                x2, y2 = boxes[dst]["x"] + block_w, cy(dst)
-                d = rounded_path([(x1, y1), (lane_x, y1), (lane_x, y2), (x2 + 4, y2)])
-            else:
-                lane = left_lane[0]
-                left_lane[0] += 1
-                lane_x = max(8, leftmost - 20 - lane * 16)
-                x1, y1 = boxes[src]["x"], cy(src)
-                x2, y2 = boxes[dst]["x"], cy(dst)
-                d = rounded_path([(x1, y1), (lane_x, y1), (lane_x, y2), (x2 - 4, y2)])
-            lx, ly = lane_x, (y1 + y2) // 2
+    # Edges first (behind blocks): shared `plan_edges` computes the route.
+    edge_geom = plan_edges(
+        {nid: (b["x"], b["y"], block_w, block_h) for nid, b in boxes.items()},
+        layout,
+        edges,
+        direction,
+        width,
+    )
+    for item in edge_geom:
+        d = rounded_path(item["points"])  # type: ignore[arg-type]
         out.append(
             f'<path d="{d}" fill="none" stroke="{pal["arrow"]}" stroke-width="1.6" '
             f'marker-end="url(#{marker_id})"/>'
         )
+        label = item["label"]
         if label:
+            lx, ly = item["label_xy"]  # type: ignore[misc]
             out.append(
                 f'<text x="{lx}" y="{ly - 6}" text-anchor="middle" font-size="11.5" '
                 f'fill="{pal["edge_text"]}" stroke="{pal["background"]}" stroke-width="3" '
@@ -550,54 +588,19 @@ def render_drawio_xml(
             f"</mxCell>"
         )
 
-    # Bake our orthogonal edge route as explicit waypoints so draw.io draws the
-    # SAME bends as our SVG instead of re-routing with its own edge router.
-    rightmost = max((bx + bw for (bx, _by, bw, _bh) in boxes.values()), default=diagram_width)
-    leftmost = min((bx for (bx, _by, _bw, _bh) in boxes.values()), default=0)
-    diagram_center = diagram_width // 2
-    right_lane = [0]
-    left_lane = [0]
-
-    def _geom(box: tuple[int, int, int, int]) -> tuple[int, int, int, int, int, int]:
-        bx, by, bw, bh = box
-        return bx, by, bw, bh, bx + bw // 2, by + bh // 2
+    # Bake our orthogonal edge route (SHARED `plan_edges`) as explicit waypoints
+    # so draw.io draws the SAME bends as our SVG instead of re-routing.
+    edge_geom = plan_edges(boxes, layout, edges, "vertical", diagram_width)
+    geom_by_index = {int(g["index"]): g for g in edge_geom}
 
     for index, edge in enumerate(edges):
         src, dst = str(edge["from"]), str(edge["to"])
         edge_label = str(edge.get("label") or "")
         value_attr = f' value="{escape_xml(edge_label)}"' if edge_label else ""
-        points: list[tuple[int, int]] = []
-        src_box = boxes.get(src)
-        dst_box = boxes.get(dst)
-        if src_box is not None and dst_box is not None and src in layout and dst in layout:
-            sx, sy, sw, sh, scx, scy = _geom(src_box)
-            dx, dy, dw, dh, dcx, dcy = _geom(dst_box)
-            forward = layout[dst][0] > layout[src][0]
-            if forward:
-                x1, y1 = scx, sy + sh
-                x2, y2 = dcx, dy
-                if x1 == x2:
-                    points = []
-                else:
-                    mid = (y1 + y2) // 2
-                    points = [(x1, y1), (x1, mid), (x2, mid), (x2, y2)]
-            else:
-                # Back/same-layer loop: short lane on the source's side.
-                go_right = scx > diagram_center
-                if go_right:
-                    lane = right_lane[0]
-                    right_lane[0] += 1
-                    lane_x = rightmost + 20 + lane * 16
-                    points = [(sx + sw, scy), (lane_x, scy), (lane_x, dcy), (dx + dw, dcy)]
-                else:
-                    lane = left_lane[0]
-                    left_lane[0] += 1
-                    lane_x = max(8, leftmost - 20 - lane * 16)
-                    points = [(sx, scy), (lane_x, scy), (lane_x, dcy), (dx, dcy)]
+        geom = geom_by_index.get(index)
+        points = list(geom["points"]) if geom else []
         if points:
-            waypoints = "".join(
-                f'<mxPoint x="{px}" y="{py}"/>' for px, py in points
-            )
+            waypoints = "".join(f'<mxPoint x="{px}" y="{py}"/>' for px, py in points)
             geometry = (
                 f'<mxGeometry relative="1" as="geometry">'
                 f'<Array as="points">{waypoints}</Array></mxGeometry>'
