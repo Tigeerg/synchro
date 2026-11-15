@@ -608,6 +608,24 @@ def render_drawio_xml(
         value_attr = f' value="{escape_xml(edge_label)}"' if edge_label else ""
         geom = geom_by_index.get(index)
         points = list(geom["points"]) if geom else []
+        style = EDGE_STYLE_WAYPOINTS
+        if points and src in boxes and dst in boxes:
+            # Pin the connection points to OUR points so draw.io doesn't pick a
+            # different perimeter anchor (that made branch arrows land elsewhere).
+            sb = boxes[src]  # type: ignore[index]
+            db = boxes[dst]  # type: ignore[index]
+            x0, y0 = points[0]
+            xn, yn = points[-1]
+
+            def _rel(value: int, origin: int, size: int) -> float:
+                return round(min(1.0, max(0.0, (value - origin) / size)), 3)
+
+            style += (
+                f"exitX={_rel(x0, int(sb['x']), BLOCK_W)};"
+                f"exitY={_rel(y0, int(sb['y']), BLOCK_H)};"
+                f"entryX={_rel(xn, int(db['x']), BLOCK_W)};"
+                f"entryY={_rel(yn, int(db['y']), BLOCK_H)};"
+            )
         if points:
             waypoints = "".join(f'<mxPoint x="{px}" y="{py}"/>' for px, py in points)
             geometry = (
@@ -617,7 +635,7 @@ def render_drawio_xml(
         else:
             geometry = '<mxGeometry relative="1" as="geometry"/>'
         cell_lines.append(
-            f'<mxCell id="e{index}"{value_attr} style="{EDGE_STYLE_WAYPOINTS}" '
+            f'<mxCell id="e{index}"{value_attr} style="{style}" '
             f'edge="1" parent="1" source="{node_to_cell[src]}" '
             f'target="{node_to_cell[dst]}">{geometry}</mxCell>'
         )
