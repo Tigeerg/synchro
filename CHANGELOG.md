@@ -3,6 +3,21 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.130.0] - 2026-11-15
+
+### Исправлено
+
+- **Round-trip правки не портит SVG-вложение.** `POST /diagram/replace` раньше всегда
+  перезаписывал байты файла как `.drawio` XML — даже если вложение было `.svg` (имя `.svg`,
+  а содержимое drawio → сломанный просмотр/скачивание). Теперь формат сохраняется по
+  расширению: `.svg`-вложение перегенерируется в **свежий SVG** из модели, `.drawio` —
+  в drawio XML. Превью SVG и так строится на лету из модели (`GET /diagram/svg`).
+
+### Тесты
+
+- `test_replace_on_svg_attachment_keeps_valid_svg_bytes`: после `replace` SVG-вложение
+  остаётся валидным SVG (нет `<mxfile`).
+
 ## [0.129.0] - 2026-11-15
 
 ### Изменено

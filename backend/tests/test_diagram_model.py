@@ -346,3 +346,43 @@ async def test_http_diagram_ownership_and_validation(app, owner, client, tmp_pat
         headers=owner["headers"],
     )
     assert none_given.status_code == 422
+
+
+async def test_replace_on_svg_attachment_keeps_valid_svg_bytes(
+    app, owner, client, tmp_path
+) -> None:
+    from app.skills.handlers import create_diagram
+
+    _scratch_dir(app, tmp_path)
+    context = await _conversation(app, owner)
+    result = await create_diagram(context, {"title": "Before", "nodes": _BASIC_NODES, "edges": []})
+    assert result.payload is not None
+    conv_id = str(context.conversation.id)
+    attachment_id = result.payload["attachment_id"]
+    original = await client.get(
+        f"/api/v1/conversations/{conv_id}/attachments/{attachment_id}/download",
+        headers=owner["headers"],
+    )
+    assert b"<svg" in original.content
+
+    new_drawio = _render(
+        {
+            "title": "After",
+            "direction": "vertical",
+            "nodes": [{"id": "x", "label": "X"}, {"id": "y", "label": "Y"}],
+            "edges": [{"from": "x", "to": "y"}],
+        }
+    )
+    replaced = await client.post(
+        f"/api/v1/conversations/{conv_id}/attachments/{attachment_id}/diagram/replace",
+        json={"drawio": new_drawio},
+        headers=owner["headers"],
+    )
+    assert replaced.status_code == 200, replaced.text
+
+    after = await client.get(
+        f"/api/v1/conversations/{conv_id}/attachments/{attachment_id}/download",
+        headers=owner["headers"],
+    )
+    assert b"<svg" in after.content
+    assert b"<mxfile" not in after.content

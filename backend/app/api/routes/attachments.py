@@ -397,10 +397,23 @@ async def replace_diagram_model(
     except DiagramParseError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    # Keep the attachment's .drawio bytes consistent with the canonical source.
-    new_bytes = render_drawio_xml(
-        canonical["title"], canonical["nodes"], canonical["edges"]
-    ).encode("utf-8")
+    # Keep the attachment's bytes consistent with the canonical source AND with
+    # its own format: a `.svg` attachment must stay a real SVG (regenerated), a
+    # `.drawio` attachment stays drawio XML. Writing drawio XML into a .svg file
+    # would corrupt the image on download/preview.
+    name = (file_row.name or "").lower()
+    if name.endswith(".svg"):
+        svg, _w, _h = render_svg_diagram(
+            canonical["title"],
+            canonical["nodes"],
+            canonical["edges"],
+            canonical.get("direction") or "vertical",
+        )
+        new_bytes = svg.encode("utf-8")
+    else:
+        new_bytes = render_drawio_xml(
+            canonical["title"], canonical["nodes"], canonical["edges"]
+        ).encode("utf-8")
     file_row.diagram_model = canonical
     file_row.size_bytes = await to_thread.run_sync(
         _write_file_bytes, resolve_file_path(settings, file_row), new_bytes
