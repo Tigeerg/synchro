@@ -79,11 +79,12 @@ EDGE_STYLE = (
     "edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;"
     "html=1;strokeColor=#64748b;strokeWidth=2;"
 )
-# Edges that carry explicit waypoints (baked route): disable draw.io's own
-# orthogonal router so the editor draws our exact bends; keep rounded corners.
-EDGE_STYLE_WAYPOINTS = (
-    "edgeStyle=none;rounded=0;html=1;"
-    "strokeColor=#64748b;strokeWidth=1.5;endArrow=block;endFill=1;endSize=10;endWidth=8;"
+# Native draw.io connector style (official guidance for flowcharts): let draw.io
+# route the orthogonal wires; label background cuts the line (page shows through).
+EDGE_STYLE_NATIVE = (
+    "edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#64748b;"
+    "strokeWidth=1.5;endArrow=block;endFill=1;endSize=10;endWidth=8;"
+    "labelBackgroundColor=default;defaultLabelBackgroundColor=page;"
 )
 
 # Flat SVG palette accents (mapped into PALETTE below so the renderer reads them
@@ -578,7 +579,6 @@ def render_drawio_xml(
     boxes = layout_geom["boxes"]  # {id: {x, y}}
     order_map = layout_geom["order"]
     total = layout_geom["total"]
-    edge_geom = layout_geom["edge_geom"]
 
     for node in nodes:
         node_id = str(node["id"])
@@ -599,45 +599,18 @@ def render_drawio_xml(
             f"</mxCell>"
         )
 
-    # Bake the SHARED edge route as explicit waypoints (drawio draws our bends).
-    geom_by_index = {int(g["index"]): g for g in edge_geom}  # type: ignore[index]
-
+    # Native draw.io routing (official guidance: don't hand-route edges). Node
+    # positions come from the shared compute_layout, so branch sides match the
+    # SVG; draw.io draws the orthogonal wires itself (no waypoints / no exit-entry
+    # overrides, which draw.io may re-route or render oddly).
     for index, edge in enumerate(edges):
         src, dst = str(edge["from"]), str(edge["to"])
         edge_label = str(edge.get("label") or "")
         value_attr = f' value="{escape_xml(edge_label)}"' if edge_label else ""
-        geom = geom_by_index.get(index)
-        points = list(geom["points"]) if geom else []
-        style = EDGE_STYLE_WAYPOINTS
-        if points and src in boxes and dst in boxes:
-            # Pin the connection points to OUR points so draw.io doesn't pick a
-            # different perimeter anchor (that made branch arrows land elsewhere).
-            sb = boxes[src]  # type: ignore[index]
-            db = boxes[dst]  # type: ignore[index]
-            x0, y0 = points[0]
-            xn, yn = points[-1]
-
-            def _rel(value: int, origin: int, size: int) -> float:
-                return round(min(1.0, max(0.0, (value - origin) / size)), 3)
-
-            style += (
-                f"exitX={_rel(x0, int(sb['x']), BLOCK_W)};"
-                f"exitY={_rel(y0, int(sb['y']), BLOCK_H)};"
-                f"entryX={_rel(xn, int(db['x']), BLOCK_W)};"
-                f"entryY={_rel(yn, int(db['y']), BLOCK_H)};"
-            )
-        if points:
-            waypoints = "".join(f'<mxPoint x="{px}" y="{py}"/>' for px, py in points)
-            geometry = (
-                f'<mxGeometry relative="1" as="geometry">'
-                f'<Array as="points">{waypoints}</Array></mxGeometry>'
-            )
-        else:
-            geometry = '<mxGeometry relative="1" as="geometry"/>'
         cell_lines.append(
-            f'<mxCell id="e{index}"{value_attr} style="{style}" '
+            f'<mxCell id="e{index}"{value_attr} style="{EDGE_STYLE_NATIVE}" '
             f'edge="1" parent="1" source="{node_to_cell[src]}" '
-            f'target="{node_to_cell[dst]}">{geometry}</mxCell>'
+            f'target="{node_to_cell[dst]}"><mxGeometry relative="1" as="geometry"/></mxCell>'
         )
 
     root = "\n".join(cell_lines)
