@@ -78,6 +78,12 @@ EDGE_STYLE = (
     "edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;"
     "html=1;strokeColor=#64748b;strokeWidth=2;"
 )
+# Edges that carry explicit waypoints (baked route): disable draw.io's own
+# orthogonal router so the editor draws our exact bends; keep rounded corners.
+EDGE_STYLE_WAYPOINTS = (
+    "edgeStyle=none;rounded=1;html=1;strokeColor=#64748b;strokeWidth=2;"
+    "endArrow=block;endFill=1;"
+)
 
 # Flat SVG palette accents (mapped into PALETTE below so the renderer reads them
 # by key, exactly as the historical _CD_PALETTE did).
@@ -514,11 +520,14 @@ def render_drawio_xml(
     diagram_width = MARGIN * 2 + total_cols * BLOCK_W + (total_cols - 1) * GAP_X
 
     total = len(nodes)
+    boxes: dict[str, tuple[int, int, int, int]] = {}
     for order, node in enumerate(nodes):
         node_id = str(node["id"])
         cell_id = f"n{order}"
         node_to_cell[node_id] = cell_id
         has_xy = isinstance(node.get("x"), int) and isinstance(node.get("y"), int)
+        width = int(node["w"]) if isinstance(node.get("w"), int) else BLOCK_W
+        height = int(node["h"]) if isinstance(node.get("h"), int) else BLOCK_H
         if has_xy:
             # Explicit geometry from the model: exact, editable positions.
             x = int(node["x"])
@@ -529,11 +538,10 @@ def render_drawio_xml(
             row_width = cols_in_layer * BLOCK_W + (cols_in_layer - 1) * GAP_X
             x = MARGIN + (diagram_width - MARGIN * 2 - row_width) // 2 + col * (BLOCK_W + GAP_X)
             y = MARGIN + layer_index * (BLOCK_H + GAP_Y)
+        boxes[node_id] = (x, y, width, height)
         label = escape_xml(str(node["label"]))
         role = node_role(str(node["label"]), order, total)
         style = ROLE_STYLE[role]
-        width = int(node["w"]) if isinstance(node.get("w"), int) else BLOCK_W
-        height = int(node["h"]) if isinstance(node.get("h"), int) else BLOCK_H
         cell_lines.append(
             f'<mxCell id="{cell_id}" value="{label}" style="{style}" '
             f'vertex="1" parent="1">'
@@ -542,15 +550,64 @@ def render_drawio_xml(
             f"</mxCell>"
         )
 
+    # Bake our orthogonal edge route as explicit waypoints so draw.io draws the
+    # SAME bends as our SVG instead of re-routing with its own edge router.
+    rightmost = max((bx + bw for (bx, _by, bw, _bh) in boxes.values()), default=diagram_width)
+    leftmost = min((bx for (bx, _by, _bw, _bh) in boxes.values()), default=0)
+    diagram_center = diagram_width // 2
+    right_lane = [0]
+    left_lane = [0]
+
+    def _geom(box: tuple[int, int, int, int]) -> tuple[int, int, int, int, int, int]:
+        bx, by, bw, bh = box
+        return bx, by, bw, bh, bx + bw // 2, by + bh // 2
+
     for index, edge in enumerate(edges):
+        src, dst = str(edge["from"]), str(edge["to"])
         edge_label = str(edge.get("label") or "")
         value_attr = f' value="{escape_xml(edge_label)}"' if edge_label else ""
+        points: list[tuple[int, int]] = []
+        src_box = boxes.get(src)
+        dst_box = boxes.get(dst)
+        if src_box is not None and dst_box is not None and src in layout and dst in layout:
+            sx, sy, sw, sh, scx, scy = _geom(src_box)
+            dx, dy, dw, dh, dcx, dcy = _geom(dst_box)
+            forward = layout[dst][0] > layout[src][0]
+            if forward:
+                x1, y1 = scx, sy + sh
+                x2, y2 = dcx, dy
+                if x1 == x2:
+                    points = []
+                else:
+                    mid = (y1 + y2) // 2
+                    points = [(x1, y1), (x1, mid), (x2, mid), (x2, y2)]
+            else:
+                # Back/same-layer loop: short lane on the source's side.
+                go_right = scx > diagram_center
+                if go_right:
+                    lane = right_lane[0]
+                    right_lane[0] += 1
+                    lane_x = rightmost + 20 + lane * 16
+                    points = [(sx + sw, scy), (lane_x, scy), (lane_x, dcy), (dx + dw, dcy)]
+                else:
+                    lane = left_lane[0]
+                    left_lane[0] += 1
+                    lane_x = max(8, leftmost - 20 - lane * 16)
+                    points = [(sx, scy), (lane_x, scy), (lane_x, dcy), (dx, dcy)]
+        if points:
+            waypoints = "".join(
+                f'<mxPoint x="{px}" y="{py}"/>' for px, py in points
+            )
+            geometry = (
+                f'<mxGeometry relative="1" as="geometry">'
+                f'<Array as="points">{waypoints}</Array></mxGeometry>'
+            )
+        else:
+            geometry = '<mxGeometry relative="1" as="geometry"/>'
         cell_lines.append(
-            f'<mxCell id="e{index}"{value_attr} style="{EDGE_STYLE}" '
-            f'edge="1" parent="1" source="{node_to_cell[str(edge["from"])]}" '
-            f'target="{node_to_cell[str(edge["to"])]}">'
-            f'<mxGeometry relative="1" as="geometry"/>'
-            f"</mxCell>"
+            f'<mxCell id="e{index}"{value_attr} style="{EDGE_STYLE_WAYPOINTS}" '
+            f'edge="1" parent="1" source="{node_to_cell[src]}" '
+            f'target="{node_to_cell[dst]}">{geometry}</mxCell>'
         )
 
     root = "\n".join(cell_lines)
