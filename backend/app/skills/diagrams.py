@@ -63,7 +63,8 @@ def _drawio_role_style(role: str) -> str:
         return "rounded=1;arcSize=50;fontStyle=1;" + body + _FONT
     if role == "decision":
         return "rhombus;fontStyle=1;" + body + _FONT
-    return "rounded=1;arcSize=8;" + body + _FONT
+    # arcSize≈17% of the 70px height ~= 12px radius, matching the SVG rx=12.
+    return "rounded=1;arcSize=17;" + body + _FONT
 
 
 ROLE_STYLE: dict[str, str] = {role: _drawio_role_style(role) for role in ROLE_COLORS}
@@ -82,7 +83,7 @@ EDGE_STYLE = (
 # orthogonal router so the editor draws our exact bends; keep rounded corners.
 EDGE_STYLE_WAYPOINTS = (
     "edgeStyle=orthogonalEdgeStyle;rounded=1;jettySize=auto;html=1;"
-    "strokeColor=#64748b;strokeWidth=1.5;endArrow=block;endFill=1;endSize=8;endWidth=8;"
+    "strokeColor=#64748b;strokeWidth=1.5;endArrow=block;endFill=1;endSize=10;endWidth=8;"
 )
 
 # Flat SVG palette accents (mapped into PALETTE below so the renderer reads them
@@ -536,7 +537,10 @@ def render_svg_diagram(
                 f'<rect x="{x}" y="{y}" width="{block_w}" height="{block_h}" rx="12" '
                 f'fill="{fill}" stroke="{stroke}" stroke-width="1.5" filter="url(#cd-shadow)"/>'
             )
-        lines = wrap_label(str(node["label"]), per_line=20 if role == "decision" else 24)
+        lines = wrap_label(
+            str(node["label"]),
+            per_line=max(8, int((block_w - 16) / (13 * (0.62 if role == "decision" else 0.55)))),
+        )
         line_h = 18
         start_y = y + block_h // 2 - (len(lines) - 1) * line_h // 2 + 4
         bold = ' font-weight="600"' if role == "decision" else ""
@@ -624,7 +628,7 @@ def render_drawio_xml(
         f'<diagram id="diagram-1" name="{escape_xml(title)}">'
         '<mxGraphModel dx="850" dy="800" grid="1" gridSize="10" guides="1" '
         'tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" '
-        'pageWidth="850" pageHeight="1100" math="0" shadow="1">'
+        'pageWidth="850" pageHeight="1100" math="0" shadow="0">'
         f"<root>{root}</root>"
         "</mxGraphModel>"
         "</diagram>"
