@@ -62,7 +62,9 @@ def _drawio_role_style(role: str) -> str:
     if role == "terminator":
         return "rounded=1;arcSize=50;fontStyle=1;" + body + _FONT
     if role == "decision":
-        return "rhombus;fontStyle=1;" + body + _FONT
+        # Explicit perimeter (per the draw.io reference) so connector anchors
+        # land on the rhombus boundary, not the bounding box.
+        return "rhombus;perimeter=rhombusPerimeter;fontStyle=1;" + body + _FONT
     # arcSize≈17% of the 70px height ~= 12px radius, matching the SVG rx=12.
     return "rounded=1;arcSize=17;" + body + _FONT
 
