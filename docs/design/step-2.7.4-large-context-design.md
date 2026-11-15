@@ -1,6 +1,7 @@
 # Большие файлы и длинный контекст без потерь и сбоев (OpenCode-style compaction)
 
-> Статус: **черновик контракта**, 2026-11-10. Опирается на подход OpenCode
+> Статус: **реализован** (черновик контракта от 2026-11-10; реализация — 0.61+/0.99+).
+> Опирается на подход OpenCode
 > (https://opencode.ai/docs/compaction/). Связано: индикатор контекста
 > `docs/design/step-2.6.8-context-window-design.md` (даёт лимиты моделей), память
 > (`memory.summarize_if_needed`), большие файлы (`file_summary`), Флоу (`flow.compress_*`).

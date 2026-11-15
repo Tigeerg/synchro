@@ -80,7 +80,7 @@
 - [`design/presets-and-team.md`](design/presets-and-team.md) — **как работают пресеты,
   роли, скилы и вызов инструментов** простыми словами, с 4 схемами.
 - [`design/step-3-design.md`](design/step-3-design.md) — рамки Шага 3: настольный агент
-  и клиент на Rust, Tauri, MCP (разделы 9–17 — черновик 3.1).
+  и клиент на Rust, Tauri, MCP (разделы 9–15 — черновик 3.1).
 
 ## Процесс работы (`process/`)
 
