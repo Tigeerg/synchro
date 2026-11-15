@@ -87,6 +87,8 @@ interface DrawioNode {
   rounded: boolean
   /** "rhombus" (decision) or "ellipse" when the mxGraph style says so. */
   shape: 'rect' | 'rhombus' | 'ellipse'
+  /** True for full-pill terminators (arcSize≈50 or the pastel blue terminator fill). */
+  pill: boolean
 }
 
 /** Transition angle for an orthogonal edge between two node rects. */
@@ -149,14 +151,11 @@ function orthogonalPath(a: DrawioNode, b: DrawioNode): OrthoResult {
   }
 }
 
-/** True when the fill matches the backend terminator pill (blue pastel). */
-function isTerminator(fill: string): boolean {
-  return fill.trim().toLowerCase() === '#d1e9ff'
-}
-
-/** Corner radius for a node, honouring `rounded` and the pill terminator. */
+/**
+ * Corner radius for a node, honouring `rounded` and the pill terminator.
+ */
 function cornerRadius(n: DrawioNode): number {
-  if (isTerminator(n.fill)) return Math.min(n.w, n.h) / 2
+  if (n.pill) return Math.min(n.w, n.h) / 2
   return n.rounded ? 12 : 4
 }
 
@@ -186,18 +185,21 @@ export function drawioToSvg(xml: string): string | null {
         : /\bellipse\b/.test(rawStyle)
           ? 'ellipse'
           : 'rect'
+      const fill = style.fillColor ?? '#e0f2fe'
+      const arcSize = Number(style.arcSize ?? '0') || 0
       nodes.set(id, {
         x: Number(geo.getAttribute('x') ?? 0) || 0,
         y: Number(geo.getAttribute('y') ?? 0) || 0,
         w: Number(geo.getAttribute('width') ?? 120) || 120,
         h: Number(geo.getAttribute('height') ?? 60) || 60,
         label: value,
-        fill: style.fillColor ?? '#e0f2fe',
+        fill,
         stroke: style.strokeColor ?? '#0e7490',
         fontColor: style.fontColor ?? '#0f172a',
         fontSize: Number(style.fontSize ?? 12) || 12,
         rounded: style.rounded === '1',
         shape,
+        pill: fill.trim().toLowerCase() === '#d1e9ff' || arcSize >= 40,
       })
     } else if (cell.getAttribute('edge') === '1') {
       const source = cell.getAttribute('source')
@@ -477,16 +479,62 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
+ * Ensure the root `<svg>` has integer `width`/`height` so rasterization gets a
+ * non-zero intrinsic size. Model-authored SVGs often carry only `viewBox`, which
+ * makes `naturalWidth` 0 in some browsers (export would fail or crop). We derive
+ * the size from `viewBox` (fallback 1024x768) and inject it when missing.
+ */
+export function normalizeSvgSize(svg: string): string {
+  const open = svg.match(/<svg\b[^>]*>/i)
+  if (!open) {
+    return svg
+  }
+  const tag = open[0]
+  const hasW = /\bwidth\s*=\s*["'][\d.]/i.test(tag)
+  const hasH = /\bheight\s*=\s*["'][\d.]/i.test(tag)
+  if (hasW && hasH) {
+    return svg
+  }
+  let w = 1024
+  let h = 768
+  const vb = svg.match(/viewBox\s*=\s*["']([^"']+)["']/i)
+  if (vb) {
+    const parts = vb[1]
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number)
+    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+      w = Math.round(parts[2])
+      h = Math.round(parts[3])
+    }
+  }
+  const rebuilt = tag
+    .replace(/\bwidth\s*=\s*["'][^"']*["']/i, '')
+    .replace(/\bheight\s*=\s*["'][^"']*["']/i, '')
+    .replace(/^<svg\b/i, `<svg width="${w}" height="${h}"`)
+  return svg.replace(open[0], rebuilt)
+}
+
+/**
  * Rasterize an inline SVG string onto an offscreen 2D canvas at `scale`.
  * The SVG produced by `drawioToSvg` is self-contained (no external resources),
  * so drawing it needs no network beyond the blob URL we make here.
  */
 export async function renderSvgToCanvas(svg: string, scale = 2): Promise<HTMLCanvasElement> {
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+  const normalized = normalizeSvgSize(svg)
+  const url = URL.createObjectURL(new Blob([normalized], { type: 'image/svg+xml' }))
   try {
     const image = await loadImage(url)
-    const width = image.naturalWidth || 0
-    const height = image.naturalHeight || 0
+    let width = image.naturalWidth || 0
+    let height = image.naturalHeight || 0
+    if (!width || !height) {
+      // Last-resort: read the injected size back from the string.
+      const m = normalized.match(/<svg\b[^>]*width="(\d+)"[^>]*height="(\d+)"/i)
+      if (m) {
+        width = Number(m[1])
+        height = Number(m[2])
+      }
+    }
     if (!width || !height) {
       throw new Error('svg-no-dimensions')
     }
