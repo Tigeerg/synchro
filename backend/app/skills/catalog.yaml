@@ -1312,6 +1312,22 @@
     properties: {}
     additionalProperties: false
 
+- key: extract_promises
+  name: "Обещания в тексте"
+  description: "Найти обещания в тексте пользователя или переписки («созвонимся в среду», «пришлю отчёт завтра», «оплачу до пятницы») и вернуть фрагменты с типом (task/event) и датой. Используй, чтобы предложить создать дело или событие; само создание — create_task/create_event (confirm)."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      text:
+        type: string
+        minLength: 1
+        maxLength: 8000
+        description: "Текст для анализа (одно или несколько предложений)"
+    required: [text]
+    additionalProperties: false
+
 - key: list_news
   name: "Новости"
   description: "Показать ленту новостей пользователя (последние собранные). Можно фильтровать по теме и показывать только непрочитанные. Используй, когда спрашивают «что нового», «последние новости»."

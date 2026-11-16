@@ -526,6 +526,10 @@ type Device = {
 | DELETE | `/notes/{id}` | — | `204` |
 | GET | `/agenda/today` | — | `{date, tasks_today, tasks_overdue, events_today}` |
 
+Скилы роли «Секретарь» включают `extract_promises` — детектор обещаний в тексте
+(«созвонимся в среду», «пришлю завтра»): возвращает фрагменты с типом `task`/`event` и датой,
+а создание дела/события идёт отдельно через `create_task`/`create_event` (confirm).
+
 ## Новости (Этап 4.5, Э2)
 
 Все эндпоинты требуют вход и скоупятся по `user_id`. Источники — RSS/Atom (другие

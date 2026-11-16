@@ -2433,6 +2433,30 @@ async def assistant_delete_note(context: SkillContext, arguments: dict[str, Any]
     return SkillResult(summary="Заметка удалена", payload={"deleted": True})
 
 
+async def assistant_extract_promises(
+    context: SkillContext, arguments: dict[str, Any]
+) -> SkillResult:
+    from app.services.promises import extract_promises
+
+    data = _as_object(arguments)
+    text = _string_arg(data, "text", required=True)
+    hits = extract_promises(text)
+    return SkillResult(
+        summary=f"Найдено обещаний: {len(hits)}",
+        payload={
+            "items": [
+                {
+                    "text": hit.text,
+                    "kind": hit.kind,
+                    "due_at": hit.due_at,
+                    "due_hint": hit.due_hint,
+                }
+                for hit in hits
+            ]
+        },
+    )
+
+
 async def assistant_daily_digest(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     from app.services import assistant as service
     from app.services import news as news_service
@@ -2511,6 +2535,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "daily_digest": assistant_daily_digest,
     "create_task_list": assistant_create_task_list,
     "list_task_lists": assistant_list_task_lists,
+    "extract_promises": assistant_extract_promises,
     "list_news": assistant_list_news,
     "news_digest": assistant_news_digest,
     "add_news_source": assistant_add_news_source,

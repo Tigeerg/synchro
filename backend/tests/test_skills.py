@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 54
-    assert len({skill.key for skill in skills}) == 54
+    assert len(skills) == 55
+    assert len({skill.key for skill in skills}) == 55
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -118,6 +118,7 @@ def test_catalog_loads_valid_skills() -> None:
         "news_digest",
         "add_news_source",
         "remove_news_source",
+        "extract_promises",
     }
     for skill in skills:
         assert skill.input_schema["type"] == "object"
@@ -168,7 +169,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "54"
+    assert result.stdout.strip() == "55"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -202,6 +203,7 @@ def test_agent_skill_references_resolve() -> None:
         "news_digest",
         "add_news_source",
         "remove_news_source",
+        "extract_promises",
     }
     assert skills_for_agent(None) == ()
     assert skills_for_agent("unknown_agent") == ()
@@ -285,6 +287,7 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "news_digest",
         "add_news_source",
         "remove_news_source",
+        "extract_promises",
     }
     assert all(item["danger"] in ("safe", "confirm") for item in items)
     assert all(item["input_schema"]["type"] == "object" for item in items)
