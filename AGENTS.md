@@ -11,9 +11,9 @@
   работы бэкенда и фронтенда.
 - [docs/07-operations/operations.md](docs/07-operations/operations.md) — запуск, доступ, обновление и резервные копии
   на сервере.
-- [docs/06-contracts/step-2-design.md](docs/06-contracts/step-2-design.md) — контракт Этапа 2.1: проекты, пресеты,
+- [docs/archive/contracts/step-2-design.md](docs/archive/contracts/step-2-design.md) — контракт Этапа 2.1: проекты, пресеты,
   роли.
-- [docs/06-contracts/step-2.2-design.md](docs/06-contracts/step-2.2-design.md) — контракт Этапа 2.2: скилы и вызов
+- [docs/archive/contracts/step-2.2-design.md](docs/archive/contracts/step-2.2-design.md) — контракт Этапа 2.2: скилы и вызов
   инструментов.
 - [docs/06-contracts/step-2.2.2-image-generate-design.md](docs/06-contracts/step-2.2.2-image-generate-design.md) —
   контракт Этапа 2.2.2: генерация изображений (заморожен 2026-11-11).
@@ -21,11 +21,11 @@
   контракт Этапа 2.2.3: режим исследования (заморожен 2026-11-11).
 - [docs/04-agents/presets-and-team.md](docs/04-agents/presets-and-team.md) — объяснительная записка:
   как работают пресеты, роли, скилы и вызов инструментов (с 4 схемами).
-- [docs/06-contracts/step-2.4-design.md](docs/06-contracts/step-2.4-design.md) — контракт Этапа 2.4: профили API и
+- [docs/archive/contracts/step-2.4-design.md](docs/archive/contracts/step-2.4-design.md) — контракт Этапа 2.4: профили API и
   шифрование ключей.
 - [docs/06-contracts/step-2.5-design.md](docs/06-contracts/step-2.5-design.md) — контракт Этапа 2.5: режим «Флоу»,
   короткая память, голос и перенос в проект.
-- [docs/06-contracts/step-2.6-design.md](docs/06-contracts/step-2.6-design.md) — контракт Этапа 2.6: плоский сайдбар,
+- [docs/archive/contracts/step-2.6-design.md](docs/archive/contracts/step-2.6-design.md) — контракт Этапа 2.6: плоский сайдбар,
   пресеты, проекты-фильтры и тематические чаты.
 - [docs/06-contracts/step-1.1-design.md](docs/06-contracts/step-1.1-design.md) — контракт Этапа 1.1: OAuth-вход
   через Яндекс, Mail.ru и Google.
@@ -92,7 +92,7 @@
 - [docs/06-contracts/step-2.7.4-large-context-design.md](docs/06-contracts/step-2.7.4-large-context-design.md) —
   контракт Этапа 2.7.4: большие файлы и длинный контекст (реализовано, см.
   `docs/analysis/context-management.md`).
-- [docs/06-contracts/viewer-load-plan.md](docs/06-contracts/viewer-load-plan.md) — **выполнен** (0.99.14):
+- [docs/archive/contracts/viewer-load-plan.md](docs/archive/contracts/viewer-load-plan.md) — **выполнен** (0.99.14):
   снижение нагрузки просмотрщика документов (предвычисление обезличенного текста, HTTP-кэш
   `/text`, `.doc` без LibreOffice); открыт только лимит частоты (P1.1).
 - [docs/06-contracts/step-2.7.5-image-proxy-design.md](docs/06-contracts/step-2.7.5-image-proxy-design.md) —

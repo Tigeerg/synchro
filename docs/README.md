@@ -36,9 +36,11 @@
 
 ## PDF (`pdf/`)
 
-Печатные версии крупных документов: `product-overview`, `business-model`, `roadmap`,
-`go-to-market`, `charter`, `workflow`, `roles`, `operations`, `design-system`, `packages`,
-`presets-and-team`. Сборка: `python scripts/docs/build_pdf.py <док> <out>`
+- **Ветки:** `pdf/00-overview.pdf` … `pdf/11-glossary.pdf` (каждая — со схемами).
+- **Крупные документы:** `product-overview`, `business-model`, `roadmap`, `go-to-market`,
+  `charter`, `workflow`, `roles`, `operations`, `design-system`, `packages`,
+  `presets-and-team`.
+- Сборка: `python scripts/docs/build_pdf.py <док> <out>`
 
 ## Ревизия и порядок
 
