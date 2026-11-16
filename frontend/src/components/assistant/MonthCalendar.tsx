@@ -142,7 +142,7 @@ export function MonthCalendar({
                   ? 'border-line bg-surface/50 hover:border-accent/40 hover:bg-surface'
                   : 'border-transparent bg-transparent text-content-muted/50',
                 holiday && inMonth
-                  ? 'border-amber-500/30 bg-amber-500/[0.12] hover:border-amber-500/50'
+                  ? 'border-warning/40 bg-warning/[0.12] hover:border-warning/60'
                   : '',
                 isSelected
                   ? 'border-accent bg-accent/10 ring-1 ring-accent/50'
@@ -160,7 +160,7 @@ export function MonthCalendar({
               </span>
               <span className="space-y-0.5">
                 {holiday && inMonth ? (
-                  <span className="block truncate px-1 text-[10px] font-medium leading-3 text-amber-300">
+                  <span className="block truncate px-1 text-[10px] font-semibold leading-3 text-warning">
                     {holiday.label}
                   </span>
                 ) : null}

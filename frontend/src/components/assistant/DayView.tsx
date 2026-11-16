@@ -48,7 +48,7 @@ export function DayView({
             )}
           </h3>
           {holiday ? (
-            <span className="mt-0.5 inline-block rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+            <span className="mt-0.5 inline-block rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning">
               {holiday.label}
             </span>
           ) : null}
