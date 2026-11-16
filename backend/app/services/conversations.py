@@ -87,6 +87,7 @@ def conversation_to_read(conversation: Conversation, message_count: int) -> Conv
         style_prompt=conversation.style_prompt,
         image_model=conversation.image_model,
         research_mode=conversation.research_mode,
+        hidden=conversation.hidden,
     )
 
 
@@ -260,6 +261,7 @@ async def create_conversation(
         agent_key=agent_key,
         preset_key=preset_key,
         provider_profile_id=profile.id if profile is not None else None,
+        hidden=payload.hidden,
         # Snapshot the account's default image model so the chat carries it even
         # if the user changes their default later. NULL keeps the platform default.
         # A per-category images default (Step 2.6.11) wins over default_image_model.
@@ -293,7 +295,11 @@ async def list_conversations(
     limit = max(1, min(limit, MAX_PAGE_SIZE))
     offset = max(0, offset)
 
-    conditions = [Conversation.user_id == user.id, Conversation.archived == archived]
+    conditions = [
+        Conversation.user_id == user.id,
+        Conversation.archived == archived,
+        Conversation.hidden.is_(False),
+    ]
     if not include_flow:
         # Flow is a single dedicated screen; do not duplicate it in the hub list.
         conditions.append(Conversation.mode != CONVERSATION_MODE_FLOW)

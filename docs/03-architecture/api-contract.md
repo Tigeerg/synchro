@@ -272,6 +272,8 @@ type Conversation = {
   provider_profile_id: string | null;
   preset_key: string | null;
   mode: "standard" | "flow";
+  /** Hidden system chat: excluded from `/conversations`, still reachable by id. */
+  hidden: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -280,10 +282,10 @@ type Conversation = {
 | Method | Path | Body / query | Response |
 |---|---|---|---|
 | GET | `/conversations` | `q?, pinned?, archived?, tag_id?, model?, project_id?, unassigned?, limit?, offset?` | `{items: Conversation[], total: number}` |
-| POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?, preset_key?, provider_profile_id?}` | `201 Conversation` |
+| POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?, preset_key?, provider_profile_id?, hidden?}` | `201 Conversation` |
 | GET | `/conversations/{id}` | — | `Conversation` |
 | GET | `/conversations/{id}/usage` | — | `UsageRead` |
-| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?}` | `Conversation` |
+| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?, hidden?}` | `Conversation` |
 | DELETE | `/conversations/{id}` | — | `204` |
 | PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
 | PUT | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
@@ -293,6 +295,10 @@ type Conversation = {
 to `false`; pass `archived=true` to see the archive. `pinned=true` filters pinned only.
 `unassigned=true` returns only chats without a project; combining it with `project_id` is
 `422`.
+
+`hidden=true` marks a **system chat** (e.g. the embedded assistant chat that lives only inside
+the Assistant section): it is excluded from the `/conversations` list but remains reachable by
+id via `GET /conversations/{id}`. Set it on create or switch it later with `PATCH`.
 
 For a project conversation the server always composes `system_prompt` from the project
 preset and role: a client-supplied `system_prompt` is ignored on create and PATCH, and

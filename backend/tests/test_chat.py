@@ -39,6 +39,40 @@ async def create_conversation(
     return response.json()
 
 
+async def test_hidden_conversation_excluded_from_list(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    """A hidden system chat stays out of the hub list but is reachable by id."""
+    visible = await create_conversation(client, owner["headers"])
+    hidden = await client.post(
+        "/api/v1/conversations",
+        json={"model": "test-model", "hidden": True},
+        headers=owner["headers"],
+    )
+    assert hidden.status_code == 201, hidden.text
+    hidden_body = hidden.json()
+    assert hidden_body["hidden"] is True
+
+    listed = await client.get("/api/v1/conversations", headers=owner["headers"])
+    assert listed.status_code == 200
+    ids = {item["id"] for item in listed.json()["items"]}
+    assert visible["id"] in ids
+    assert hidden_body["id"] not in ids
+
+    by_id = await client.get(f"/api/v1/conversations/{hidden_body['id']}", headers=owner["headers"])
+    assert by_id.status_code == 200
+    assert by_id.json()["hidden"] is True
+
+    # Migrating an existing chat: PATCH hidden hides it too.
+    patched = await client.patch(
+        f"/api/v1/conversations/{visible['id']}",
+        json={"hidden": True},
+        headers=owner["headers"],
+    )
+    assert patched.status_code == 200
+    assert patched.json()["hidden"] is True
+
+
 async def test_conversation_crud_and_ownership(client: httpx.AsyncClient, owner: dict) -> None:
     conversation = await create_conversation(client, owner["headers"])
     assert conversation["title"] == "New chat"

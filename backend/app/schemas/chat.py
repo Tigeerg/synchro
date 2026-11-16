@@ -76,6 +76,8 @@ class ConversationRead(BaseModel):
     image_model: str | None = None
     # "Исследователь" research mode (Step 2.2.3).
     research_mode: bool = False
+    # Hidden system chats (e.g. the embedded assistant chat) live outside the hub list.
+    hidden: bool = False
 
 
 class ConversationCreate(BaseModel):
@@ -90,6 +92,9 @@ class ConversationCreate(BaseModel):
     # Chat-level API snapshot; without it the chat inherits the project's
     # provider, else the user default / global provider.
     provider_profile_id: uuid.UUID | None = None
+    # Hidden system chats (e.g. the embedded assistant chat) stay out of the
+    # hub conversation list but remain reachable by id.
+    hidden: bool = False
 
 
 class ConversationUpdate(BaseModel):
@@ -114,6 +119,8 @@ class ConversationUpdate(BaseModel):
     image_model: str | None = Field(default=None, max_length=120)
     # "Исследователь" research mode (Step 2.2.3).
     research_mode: bool | None = None
+    # Hide/show a system chat in the hub list (e.g. the embedded assistant chat).
+    hidden: bool | None = None
 
     @field_validator("title")
     @classmethod

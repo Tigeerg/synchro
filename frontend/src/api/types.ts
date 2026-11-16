@@ -543,6 +543,8 @@ export interface Conversation {
   image_model: string | null
   /** Multi-step web research (Step 2.2.3 «Исследователь»): several searches and a cited report. */
   research_mode: boolean
+  /** Hidden system chat (e.g. the embedded assistant chat): not in the hub list. */
+  hidden?: boolean
   created_at: string
   updated_at: string
 }
@@ -577,6 +579,8 @@ export interface CreateConversationRequest {
   project_id?: string
   agent_key?: string
   preset_key?: string
+  /** Hidden system chat: kept out of the hub list, reachable by id. */
+  hidden?: boolean
 }
 
 export interface UpdateConversationRequest {
@@ -597,6 +601,8 @@ export interface UpdateConversationRequest {
   image_model?: string | null
   /** Multi-step web research (Step 2.2.3 «Исследователь»). */
   research_mode?: boolean
+  /** Hide/show a system chat in the hub list (e.g. the embedded assistant chat). */
+  hidden?: boolean
 }
 
 export interface Message {

@@ -41,7 +41,17 @@ export function AssistantChat({
     const stored = localStorage.getItem(STORAGE_KEY)
     if (stored) {
       try {
-        return await conversationsApi.get(stored)
+        const existing = await conversationsApi.get(stored)
+        // Migrate chats created before the hidden flag existed, so the embedded
+        // assistant chat stays out of the hub conversation list.
+        if (!existing.hidden) {
+          try {
+            return await conversationsApi.update(stored, { hidden: true })
+          } catch {
+            return existing
+          }
+        }
+        return existing
       } catch {
         // Deleted or inaccessible: create a fresh one below.
       }
@@ -50,6 +60,7 @@ export function AssistantChat({
       title: t('assistant.chatConversationTitle'),
       preset_key: 'personal_assistant',
       agent_key: 'secretary',
+      hidden: true,
     })
     localStorage.setItem(STORAGE_KEY, created.id)
     return created
