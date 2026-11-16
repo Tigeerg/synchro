@@ -16,17 +16,18 @@ afterAll(() => {
 })
 
 describe('MonthCalendar holidays', () => {
-  it('labels a national holiday with a readable warning-tinted cell', () => {
+  it('labels a national holiday with its name and a readable warning-tinted cell', () => {
     render(<MonthCalendar events={[]} selectedDay={null} onSelectDay={vi.fn()} />)
 
-    // 4 November is a fixed national holiday and must carry a short label.
-    const label = screen.getByText('4 ноя')
+    // 4 November is a fixed national holiday: the cell must say WHICH holiday.
+    const label = screen.getByText('День единства')
     expect(label).toBeTruthy()
     expect(label.className).toContain('text-warning')
+    expect(label.getAttribute('title')).toBe('День народного единства')
 
     const cell = label.closest('button')
     expect(cell).not.toBeNull()
     expect(cell?.className).toContain('bg-warning')
-    expect(cell?.getAttribute('aria-label')).toMatch(/4 ноября/i)
+    expect(cell?.getAttribute('aria-label')).toMatch(/День народного единства/i)
   })
 })

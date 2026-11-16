@@ -148,7 +148,11 @@ export function MonthCalendar({
                   ? 'border-accent bg-accent/10 ring-1 ring-accent/50'
                   : '',
               )}
-              aria-label={new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(date)}
+              aria-label={
+                holiday
+                  ? `${new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(date)}, ${holiday.fullName}`
+                  : new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(date)
+              }
             >
               <span
                 className={cn(
@@ -160,8 +164,11 @@ export function MonthCalendar({
               </span>
               <span className="space-y-0.5">
                 {holiday && inMonth ? (
-                  <span className="block truncate px-1 text-[10px] font-semibold leading-3 text-warning">
-                    {holiday.label}
+                  <span
+                    className="block px-1 text-[9px] font-medium leading-3 text-warning line-clamp-2"
+                    title={holiday.fullName}
+                  >
+                    {holiday.name}
                   </span>
                 ) : null}
                 {dayEvents.slice(0, 1).map((event) => (
