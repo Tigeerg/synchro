@@ -91,6 +91,9 @@
   сервера и сбор логов.
 - [docs/06-contracts/step-2.7.3-design.md](docs/06-contracts/step-2.7.3-design.md) — контракт Этапа 2.7.3:
   безопасные документы, ZIP и входное обезличивание.
+- [docs/06-contracts/step-2.7.3.1-deidentification-design.md](docs/06-contracts/step-2.7.3.1-deidentification-design.md) —
+  черновик Этапа 2.7.3.1: деидентификация (защита от угадывания компании), уровни L1–L3,
+  ресурсы локальной деидентификации (правила/NER/LLM) для desktop/MCP.
 - [docs/06-contracts/step-2.7.4-large-context-design.md](docs/06-contracts/step-2.7.4-large-context-design.md) —
   контракт Этапа 2.7.4: большие файлы и длинный контекст (реализовано, см.
   `docs/analysis/context-management.md`).
