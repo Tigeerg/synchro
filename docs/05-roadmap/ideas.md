@@ -335,7 +335,8 @@ Cloud.ru, Timeweb (S3-совместимые). Запись/загрузка —
 подтверждения; почта/календарь — OAuth-мост (3.2, ADR-0013); локальные данные — на
 устройстве; журнал и «стоп-кран»; никаких авто-отправок.
 **Статус.** Не начато. **Связано / план.** 4.5/4.5.1, 3.2, 2.5 (голос), Этап 3;
-разбор — [`analysis/hermes-agent.md`](../analysis/hermes-agent.md) (механики), OpenClaw-кейс;
+разбор — [`analysis/openclaw.md`](../analysis/openclaw.md) (кейс секретаря),
+[`analysis/hermes-agent.md`](../analysis/hermes-agent.md) (механики);
 контракт — [`step-4.5-secretary-design.md`](../06-contracts/step-4.5-secretary-design.md).
 
 ---

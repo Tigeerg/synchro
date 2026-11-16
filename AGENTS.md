@@ -61,6 +61,8 @@
 - [docs/analysis/hermes-agent.md](docs/analysis/hermes-agent.md) — разбор Hermes Agent
   (Nous Research): learning loop, мессенджеры, Kanban; пересечение с Synchro и что взять
   (идеи 2.6, 2.7, 7.3).
+- [docs/analysis/openclaw.md](docs/analysis/openclaw.md) — разбор OpenClaw («Коготь») и Cline:
+  локальный gateway, каналы, память, скиллы, кейс секретаря (обещания/сводка), что подсмотреть.
 - [docs/analysis/optimization-layers.md](docs/analysis/optimization-layers.md) — уровни
   оптимизации ИИ-системы (RAG, роутинг, semantic cache, CoT/reflection, квантование,
   LoRA/дистилляция, мультиагентные паттерны): суть, наличие, как интегрировать.
