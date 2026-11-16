@@ -13,6 +13,7 @@ import { assistantApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
 import { useShell } from '../components/layout/ShellContext'
 import { AssistantChat } from '../components/assistant/AssistantChat'
+import { MonthCalendar } from '../components/assistant/MonthCalendar'
 import { Tabs, tabButtonId, tabPanelId } from '../components/ui/Tabs'
 import { EventDialog, GoalDialog, NoteDialog, TaskDialog } from '../components/tasks/AssistantDialogs'
 import { Button } from '../components/ui/Button'
@@ -57,6 +58,7 @@ export function AssistantPage(): JSX.Element {
   })
   const [goalOpen, setGoalOpen] = useState(false)
   const [eventOpen, setEventOpen] = useState(false)
+  const [eventDate, setEventDate] = useState<Date | null>(null)
   const [noteOpen, setNoteOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -524,11 +526,14 @@ export function AssistantPage(): JSX.Element {
       )
     }
     if (tab === 'calendar') {
-      const sortedEvents = [...events].sort((a, b) => a.starts_at.localeCompare(b.starts_at))
-      return sortedEvents.length > 0 ? (
-        <ul className="space-y-2">{sortedEvents.map(renderEvent)}</ul>
-      ) : (
-        <EmptyState compact title={t('assistant.emptyCalendar')} />
+      return (
+        <MonthCalendar
+          events={events}
+          onCreate={(date) => {
+            setEventDate(date)
+            setEventOpen(true)
+          }}
+        />
       )
     }
     if (tab === 'mail') {
@@ -613,8 +618,15 @@ export function AssistantPage(): JSX.Element {
         <Button variant="ghost" size="icon" onClick={() => void load()} aria-label={t('common.retry')}>
           <RefreshIcon />
         </Button>
-        {tab === 'today' || tab === 'calendar' ? (
-          <Button variant="secondary" size="sm" onClick={() => setEventOpen(true)}>
+        {tab === 'today' ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setEventDate(null)
+              setEventOpen(true)
+            }}
+          >
             {t('tasks.newEvent')}
           </Button>
         ) : null}
@@ -664,7 +676,15 @@ export function AssistantPage(): JSX.Element {
         onSaved={() => void load()}
       />
       <GoalDialog open={goalOpen} onClose={() => setGoalOpen(false)} onSaved={() => void load()} />
-      <EventDialog open={eventOpen} onClose={() => setEventOpen(false)} onSaved={() => void load()} />
+      <EventDialog
+        open={eventOpen}
+        initialDate={eventDate}
+        onClose={() => {
+          setEventOpen(false)
+          setEventDate(null)
+        }}
+        onSaved={() => void load()}
+      />
       <NoteDialog open={noteOpen} onClose={() => setNoteOpen(false)} onSaved={() => void load()} />
       <ConfirmDialog
         open={deleteTarget !== null}

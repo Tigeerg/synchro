@@ -317,10 +317,12 @@ export function GoalDialog({
 /** Create a calendar event. */
 export function EventDialog({
   open,
+  initialDate = null,
   onClose,
   onSaved,
 }: {
   open: boolean
+  initialDate?: Date | null
   onClose: () => void
   onSaved: () => void
 }): JSX.Element {
@@ -335,7 +337,7 @@ export function EventDialog({
   useEffect(() => {
     if (open) {
       setTitle('')
-      setStartsAt(toLocalInput(new Date().toISOString()))
+      setStartsAt(toLocalInput((initialDate ?? new Date()).toISOString()))
       setLocation('')
       setNote('')
       setError(null)

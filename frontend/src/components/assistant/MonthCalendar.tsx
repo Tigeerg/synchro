@@ -1,0 +1,170 @@
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { CalendarEvent } from '../../api/types'
+import { cn } from '../../lib/cn'
+import { Button } from '../ui/Button'
+import { ChevronLeftIcon } from '../ui/Icons'
+
+function dayKey(date: Date): string {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+}
+
+function startOfGrid(year: number, month: number): Date {
+  const first = new Date(year, month, 1)
+  // Monday-first grid.
+  const offset = (first.getDay() + 6) % 7
+  return new Date(year, month, 1 - offset)
+}
+
+/**
+ * Classic month calendar: weekday header, 6-week grid, events per day.
+ * Clicking a day calls `onCreate` (the caller opens the event dialog prefilled).
+ */
+export function MonthCalendar({
+  events,
+  onCreate,
+}: {
+  events: CalendarEvent[]
+  onCreate?: (date: Date) => void
+}): JSX.Element {
+  const { t, i18n } = useTranslation()
+  const locale = i18n.language?.startsWith('en') ? 'en-US' : 'ru-RU'
+  const today = new Date()
+  const [cursor, setCursor] = useState({ year: today.getFullYear(), month: today.getMonth() })
+
+  const byDay = useMemo(() => {
+    const map = new Map<string, CalendarEvent[]>()
+    for (const event of events) {
+      const date = new Date(event.starts_at)
+      if (Number.isNaN(date.getTime())) {
+        continue
+      }
+      const key = dayKey(date)
+      const bucket = map.get(key)
+      if (bucket) {
+        bucket.push(event)
+      } else {
+        map.set(key, [event])
+      }
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+    }
+    return map
+  }, [events])
+
+  const weekdayLabels = useMemo(() => {
+    const monday = new Date(2024, 0, 1) // 2024-01-01 is a Monday
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(monday)
+      date.setDate(monday.getDate() + index)
+      return new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date)
+    })
+  }, [locale])
+
+  const monthLabel = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(
+    new Date(cursor.year, cursor.month, 1),
+  )
+
+  const gridStart = startOfGrid(cursor.year, cursor.month)
+  const days = Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(gridStart)
+    date.setDate(gridStart.getDate() + index)
+    return date
+  })
+
+  function shift(delta: number): void {
+    setCursor((current) => {
+      const next = new Date(current.year, current.month + delta, 1)
+      return { year: next.getFullYear(), month: next.getMonth() }
+    })
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => shift(-1)}
+          aria-label={t('assistant.prevMonth')}
+        >
+          <ChevronLeftIcon className="h-4 w-4" />
+        </Button>
+        <p className="min-w-0 flex-1 text-center text-sm font-semibold capitalize text-content">
+          {monthLabel}
+        </p>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => shift(1)}
+          aria-label={t('assistant.nextMonth')}
+        >
+          <ChevronLeftIcon className="h-4 w-4 rotate-180" />
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => setCursor({ year: today.getFullYear(), month: today.getMonth() })}
+        >
+          {t('assistant.today')}
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium uppercase tracking-wide text-content-muted">
+        {weekdayLabels.map((label) => (
+          <div key={label} className="py-1">
+            {label}
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-7 gap-1">
+        {days.map((date) => {
+          const key = dayKey(date)
+          const inMonth = date.getMonth() === cursor.month
+          const isToday = key === dayKey(today)
+          const dayEvents = byDay.get(key) ?? []
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onCreate?.(date)}
+              className={cn(
+                'flex min-h-[76px] flex-col items-stretch rounded-xl border p-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                inMonth
+                  ? 'border-line bg-surface/50 hover:border-accent/40 hover:bg-surface'
+                  : 'border-transparent bg-transparent text-content-muted/50',
+              )}
+              aria-label={new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(date)}
+            >
+              <span
+                className={cn(
+                  'mb-1 inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] tabular-nums',
+                  isToday ? 'bg-accent text-ink-950 font-semibold' : 'text-content-muted',
+                )}
+              >
+                {date.getDate()}
+              </span>
+              <span className="space-y-0.5">
+                {dayEvents.slice(0, 2).map((event) => (
+                  <span
+                    key={event.id}
+                    className="block truncate rounded bg-accent/15 px-1 py-0.5 text-[10px] leading-4 text-accent-soft"
+                  >
+                    {event.title}
+                  </span>
+                ))}
+                {dayEvents.length > 2 ? (
+                  <span className="block px-1 text-[10px] text-content-muted">
+                    +{dayEvents.length - 2}
+                  </span>
+                ) : null}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
