@@ -34,6 +34,12 @@
 - **Разработчик** → [03 · Архитектура](03-architecture/README.md), [04 · Агенты](04-agents/README.md).
 - **Бизнес** → [01 · Бизнес](01-business/README.md), [02 · Маркетинг](02-marketing/README.md).
 
+## PDF (`pdf/`)
+
+Печатные версии крупных документов: `product-overview`, `business-model`, `roadmap`,
+`go-to-market`, `charter`, `workflow`, `roles`, `operations`, `design-system`, `packages`,
+`presets-and-team`. Сборка: `python scripts/docs/build_pdf.py <док> <out>`
+
 ## Ревизия и порядок
 
 - [`09-process/docs-revision-plan.md`](09-process/docs-revision-plan.md) — план ревизии и карта миграции.
