@@ -40,9 +40,9 @@ export function SidebarActions({
       </Button>
 
       <Button
-        variant="secondary"
+        variant="assistant"
         size="sm"
-        className="shrink-0 border-violet-400/30 bg-violet-500/10 px-2.5 text-violet-200 hover:border-violet-400/50 hover:bg-violet-500/20 hover:text-violet-100"
+        className="shrink-0 px-2.5"
         onClick={() => navigate('/assistant')}
         icon={<SparklesIcon className="h-4 w-4" />}
         aria-label={t('assistant.title')}

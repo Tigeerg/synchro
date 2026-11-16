@@ -2,7 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 import { Spinner } from './Spinner'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle'
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle' | 'assistant'
 export type ButtonSize = 'sm' | 'md' | 'icon'
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -21,6 +21,8 @@ const variantClasses: Record<ButtonVariant, string> = {
   danger:
     'border border-red-500/25 bg-red-500/10 text-red-200 hover:border-red-500/40 hover:bg-red-500/20',
   subtle: 'border border-line bg-elevated/[0.06] text-content hover:bg-elevated/[0.1]',
+  assistant:
+    'border border-assistant/40 bg-assistant text-assistant-fg shadow-[0_8px_24px_-14px_rgba(99,102,241,0.8)] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-assistant/50',
 }
 
 const sizeClasses: Record<ButtonSize, string> = {

@@ -36,6 +36,10 @@ const config: Config = {
           soft: 'rgb(var(--mint-soft) / <alpha-value>)',
           deep: '#059669',
         },
+        assistant: {
+          DEFAULT: 'rgb(var(--assistant) / <alpha-value>)',
+          fg: 'rgb(var(--assistant-fg) / <alpha-value>)',
+        },
         warning: 'rgb(var(--warning) / <alpha-value>)',
         danger: 'rgb(var(--danger) / <alpha-value>)',
       },
