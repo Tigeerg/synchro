@@ -25,7 +25,7 @@
   <rect x="370" y="240" width="240" height="54" rx="12" fill="#eef2f7" stroke="#cbd5e1" filter="url(#shs)"/>
   <text x="490" y="272" text-anchor="middle" font-size="13" fill="#334155">Чат: tools = скиллы роли</text>
 
-  <path d="M280,150 L368,150" stroke="#64748b" stroke-width="1.6" marker-end="url(#sa)"/>
-  <path d="M610,150 L698,150" stroke="#64748b" stroke-width="1.6" marker-end="url(#sa)"/>
-  <path d="M490,210 L490,238" stroke="#64748b" stroke-width="1.6" marker-end="url(#sa)"/>
+  <path d="M280,150 L359.5,150" stroke="#64748b" stroke-width="1.6" marker-end="url(#sa)"/>
+  <path d="M610,150 L689.5,150" stroke="#64748b" stroke-width="1.6" marker-end="url(#sa)"/>
+  <path d="M490,210 L490,229.5" stroke="#64748b" stroke-width="1.6" marker-end="url(#sa)"/>
 </svg>

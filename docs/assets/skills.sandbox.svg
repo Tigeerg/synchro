@@ -28,7 +28,7 @@
   <text x="845" y="178" text-anchor="middle" font-size="11" fill="#334155">пути относительные</text>
   <text x="845" y="198" text-anchor="middle" font-size="11" fill="#334155">выход за папку запрещён</text>
 
-  <path d="M270,180 L358,180" stroke="#64748b" stroke-width="1.6" marker-end="url(#sb)"/>
-  <path d="M680,180 L738,180" stroke="#64748b" stroke-width="1.6" marker-end="url(#sb)"/>
+  <path d="M270,180 L349.5,180" stroke="#64748b" stroke-width="1.6" marker-end="url(#sb)"/>
+  <path d="M680,180 L729.5,180" stroke="#64748b" stroke-width="1.6" marker-end="url(#sb)"/>
   <text x="705" y="170" font-size="10" fill="#5b6570">cwd</text>
 </svg>

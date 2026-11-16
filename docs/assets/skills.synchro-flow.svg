@@ -56,11 +56,11 @@
 
   <!-- arrows -->
   <path d="M340,105 L410,150" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)" fill="none"/>
-  <path d="M340,205 L520,300 C560,315 570,315 575,318" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)" fill="none"/>
-  <path d="M340,338 L418,270" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)" fill="none"/>
-  <path d="M720,210 L788,193" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)" fill="none"/>
-  <path d="M720,380 L788,325" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)" fill="none"/>
-  <path d="M720,400 L788,455" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)" fill="none"/>
-  <path d="M570,440 L570,498" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)"/>
-  <path d="M900,380 L900,418" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)"/>
+  <path d="M340,205 L520,300 C560,315 570,315 568.49,309.5" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)" fill="none"/>
+  <path d="M340,338 L411.59,275.59" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)" fill="none"/>
+  <path d="M720,210 L779.75,195.06" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)" fill="none"/>
+  <path d="M720,380 L780.25,331.27" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)" fill="none"/>
+  <path d="M720,400 L780.25,448.73" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)" fill="none"/>
+  <path d="M570,440 L570,489.5" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)"/>
+  <path d="M900,380 L900,409.5" stroke="#64748b" stroke-width="1.6" marker-end="url(#a3)"/>
 </svg>

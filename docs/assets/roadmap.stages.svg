@@ -58,8 +58,8 @@
   </g>
 
   <!-- arrows row1 -->
-  <path d="M360,152 L411,152" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <path d="M745,152 L796,152" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M360,152 L404.5,152" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M745,152 L789.5,152" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>
 
   <!-- ================= ROW 2: stages 3.5..6 ================= -->
   <!-- Stage 3.5 -->
@@ -92,10 +92,10 @@
   <text x="988" y="350" font-size="10.5" fill="#64748b">Android/iOS</text>
 
   <!-- arrows row2 -->
-  <path d="M250,335 L276,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M480,335 L506,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M750,335 L776,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
-  <path d="M940,335 L966,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M250,335 L269.5,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M480,335 L499.5,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M750,335 L769.5,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M940,335 L959.5,335" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrow)"/>
 
   <!-- connector from row1 to row2 (3 -> 3.5) -->
   <path d="M965,220 L965,250 C 965,270 200,270 140,290" fill="none" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
