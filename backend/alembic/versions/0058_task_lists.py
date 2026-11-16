@@ -49,9 +49,7 @@ def upgrade() -> None:
             sa.Column("kind", sa.String(length=16), nullable=False, server_default="item")
         )
         batch.add_column(sa.Column("list_id", sa.Uuid(), nullable=True))
-        batch.add_column(
-            sa.Column("position", sa.Integer(), nullable=False, server_default="0")
-        )
+        batch.add_column(sa.Column("position", sa.Integer(), nullable=False, server_default="0"))
         batch.create_foreign_key(
             "fk_tasks_list_id", "task_lists", ["list_id"], ["id"], ondelete="CASCADE"
         )
