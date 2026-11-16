@@ -48,6 +48,7 @@ export function AssistantChat({
     }
     const created = await conversationsApi.create({
       title: t('assistant.chatConversationTitle'),
+      preset_key: 'personal_assistant',
       agent_key: 'secretary',
     })
     localStorage.setItem(STORAGE_KEY, created.id)
