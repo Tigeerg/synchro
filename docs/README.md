@@ -11,34 +11,34 @@
 
 | # | Ветка | О чём | Детали |
 |---|---|---|---|
-| 00 | [Общее описание](00-overview.md) | что это, для кого, боли, отличия | `product-overview.md`, `charter.md` |
-| 01 | [Бизнес-стратегия](01-business.md) | сегменты, тарифный пул, экономика | `business-model.md`, `packages.md` |
-| 02 | [Маркетинг и рынок](02-marketing.md) | конкуренты, позиционирование, упаковка | `go-to-market.md` |
-| 03 | [Архитектура](03-architecture.md) | компоненты, данные, потоки, ADR | `architecture.md`, `api-contract.md` |
-| 04 | [Агенты и скиллы](04-agents.md) | пресеты, роли, скиллы, tool loop | `design/presets-and-team.md`, `design/skills-internals.md` |
-| 05 | [План выполнения](05-roadmap.md) | этапы, приоритеты, бэклог | `roadmap.md`, `ideas.md` |
-| 06 | [Контракты шагов](06-contracts.md) | контракты реализации и их статусы | `design/step-*.md` |
-| 07 | [Эксплуатация](07-operations.md) | деплой, бэкапы, диагностика, инциденты | `ops/operations.md` |
-| 08 | [Качество и право](08-quality.md) | тесты, безопасность, 152-ФЗ, лицензии | `process/standards.md` |
-| 09 | [Процесс](09-process.md) | роли, цикл задачи, ворота, стиль docs | `process/workflow.md`, `process/docs-style.md` |
-| 10 | [Версии и баги](10-changelog.md) | релиз-ноты и журнал багов | `CHANGELOG.md`, `process/bugs.md` |
-| 11 | [Глоссарий](11-glossary.md) | термины — единственный дом | — |
+| 00 | [Общее описание](00-overview/README.md) | что это, для кого, боли, отличия | `product-overview.md`, `charter.md` |
+| 01 | [Бизнес-стратегия](01-business/README.md) | сегменты, тарифный пул, экономика | `business-model.md`, `packages.md` |
+| 02 | [Маркетинг и рынок](02-marketing/README.md) | конкуренты, позиционирование, упаковка | `go-to-market.md` |
+| 03 | [Архитектура](03-architecture/README.md) | компоненты, данные, потоки, ADR | `architecture.md`, `api-contract.md` |
+| 04 | [Агенты и скиллы](04-agents/README.md) | пресеты, роли, скиллы, tool loop | `04-agents/presets-and-team.md`, `04-agents/skills-internals.md` |
+| 05 | [План выполнения](05-roadmap/README.md) | этапы, приоритеты, бэклог | `roadmap.md`, `ideas.md` |
+| 06 | [Контракты шагов](06-contracts/README.md) | контракты реализации и их статусы | `06-contracts/step-*.md` |
+| 07 | [Эксплуатация](07-operations/README.md) | деплой, бэкапы, диагностика, инциденты | `07-operations/operations.md` |
+| 08 | [Качество и право](08-quality/README.md) | тесты, безопасность, 152-ФЗ, лицензии | `09-process/standards.md` |
+| 09 | [Процесс](09-process/README.md) | роли, цикл задачи, ворота, стиль docs | `09-process/workflow.md`, `09-process/docs-style.md` |
+| 10 | [Версии и баги](10-changelog/README.md) | релиз-ноты и журнал багов | `CHANGELOG.md`, `10-changelog/bugs.md` |
+| 11 | [Глоссарий](11-glossary/README.md) | термины — единственный дом | — |
 
 Архив (реализованные контракты и старые планы) — `archive/`.
 
 ## С чего начать
 
-- **Владелец / новый человек** → [00 · Общее описание](00-overview.md), затем
-  [05 · План](05-roadmap.md).
-- **Агент** → `AGENTS.md`, [09 · Процесс](09-process.md), `MANIFEST.yaml`.
-- **Разработчик** → [03 · Архитектура](03-architecture.md), [04 · Агенты](04-agents.md).
-- **Бизнес** → [01 · Бизнес](01-business.md), [02 · Маркетинг](02-marketing.md).
+- **Владелец / новый человек** → [00 · Общее описание](00-overview/README.md), затем
+  [05 · План](05-roadmap/README.md).
+- **Агент** → `AGENTS.md`, [09 · Процесс](09-process/README.md), `MANIFEST.yaml`.
+- **Разработчик** → [03 · Архитектура](03-architecture/README.md), [04 · Агенты](04-agents/README.md).
+- **Бизнес** → [01 · Бизнес](01-business/README.md), [02 · Маркетинг](02-marketing/README.md).
 
 ## Ревизия и порядок
 
-- [`design/docs-revision-plan.md`](design/docs-revision-plan.md) — план ревизии и карта миграции.
+- [`09-process/docs-revision-plan.md`](09-process/docs-revision-plan.md) — план ревизии и карта миграции.
 - [`MANIFEST.yaml`](MANIFEST.yaml) — машинная карта: владельцы, источники, маршруты «код → документы».
-- [`process/docs-style.md`](process/docs-style.md) — единый стиль и DoD.
+- [`09-process/docs-style.md`](09-process/docs-style.md) — единый стиль и DoD.
 
 Проверки: `python scripts/docs/check_links.py`, `check_manifest.py`, `build_pdf.py`.
 

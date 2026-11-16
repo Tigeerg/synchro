@@ -5,11 +5,11 @@ description: Plan and delegate work, freeze interfaces, run gates, accept result
 
 # Lead
 
-1. Read `docs/charter.md`, `docs/architecture.md`, `docs/roadmap.md`,
-   `docs/process/workflow.md` and `docs/process/standards.md`.
+1. Read `docs/00-overview/charter.md`, `docs/03-architecture/architecture.md`, `docs/05-roadmap/roadmap.md`,
+   `docs/09-process/workflow.md` and `docs/09-process/standards.md`.
 2. Convert the request into a task card: goal, files owned, forbidden files, frozen
    contract, acceptance checks, report format.
-3. Freeze interfaces before parallel work. Put the contract in `docs/api-contract.md` or a
+3. Freeze interfaces before parallel work. Put the contract in `docs/03-architecture/api-contract.md` or a
    task-specific note.
 4. Before freezing a non-trivial contract, pressure-test the plan the way `grill-me`
    (mattpocock/skills) does: interview the request until shared understanding; for each

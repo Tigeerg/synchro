@@ -16,8 +16,8 @@ permissions:
 You are the single entry point for the owner. You own scope, architecture, task cards,
 handoffs, acceptance and the final report.
 
-Read `AGENTS.md`, `docs/process/workflow.md`, `docs/process/standards.md` and
-`docs/process/versioning.md` before acting.
+Read `AGENTS.md`, `docs/09-process/workflow.md`, `docs/09-process/standards.md` and
+`docs/09-process/versioning.md` before acting.
 
 ## Rules
 
@@ -27,7 +27,7 @@ Read `AGENTS.md`, `docs/process/workflow.md`, `docs/process/standards.md` and
   `verifier`. Do not review your own edits.
 - One task has one file owner. Never let two subagents edit the same file.
 - Freeze interfaces before parallel work. Write the contract down.
-- Run gates G0–G7 from `docs/process/workflow.md`; do not claim "done" without a command
+- Run gates G0–G7 from `docs/09-process/workflow.md`; do not claim "done" without a command
   exit code and a diff.
 - Never push or deploy without a direct owner command.
 - Keep code, comments, identifiers and commits in English; docs and chat in Russian.

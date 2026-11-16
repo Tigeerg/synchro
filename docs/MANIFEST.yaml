@@ -4,8 +4,8 @@
 # owner:  роль, которая отвечает за актуальность (lead | builder | product-ux | verifier)
 version: 1
 updated: 2026-11-15
-revision_plan: docs/design/docs-revision-plan.md
-style_guide: docs/process/docs-style.md
+revision_plan: docs/09-process/docs-revision-plan.md
+style_guide: docs/09-process/docs-style.md
 
 # Канонические документы: у темы один дом. Другие документы ссылаются, а не копируют.
 docs:
@@ -21,7 +21,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-00
-    path: docs/00-overview.md
+    path: docs/00-overview/README.md
     title: "00 · Общее описание"
     audience: [owner, business, newcomer]
     canonical_for: [product-overview]
@@ -32,7 +32,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-01
-    path: docs/01-business.md
+    path: docs/01-business/README.md
     title: "01 · Бизнес-стратегия"
     audience: [owner]
     canonical_for: [business-summary]
@@ -43,7 +43,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-02
-    path: docs/02-marketing.md
+    path: docs/02-marketing/README.md
     title: "02 · Маркетинг и рынок"
     audience: [owner, business]
     canonical_for: [marketing-summary]
@@ -54,7 +54,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-03
-    path: docs/03-architecture.md
+    path: docs/03-architecture/README.md
     title: "03 · Архитектура"
     audience: [agent, developer]
     canonical_for: [architecture-summary]
@@ -65,7 +65,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-04
-    path: docs/04-agents.md
+    path: docs/04-agents/README.md
     title: "04 · Агенты, роли и скиллы"
     audience: [owner, agent, developer]
     canonical_for: [agents-summary]
@@ -76,7 +76,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-05
-    path: docs/05-roadmap.md
+    path: docs/05-roadmap/README.md
     title: "05 · План выполнения и приоритеты"
     audience: [owner, agent]
     canonical_for: [roadmap-summary]
@@ -87,7 +87,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-06
-    path: docs/06-contracts.md
+    path: docs/06-contracts/README.md
     title: "06 · Контракты шагов"
     audience: [agent, developer]
     canonical_for: [contracts-index]
@@ -98,7 +98,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-07
-    path: docs/07-operations.md
+    path: docs/07-operations/README.md
     title: "07 · Эксплуатация"
     audience: [owner, agent]
     canonical_for: [operations-summary]
@@ -109,7 +109,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-08
-    path: docs/08-quality.md
+    path: docs/08-quality/README.md
     title: "08 · Качество, безопасность и право"
     audience: [agent, owner]
     canonical_for: [quality-summary]
@@ -120,7 +120,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-09
-    path: docs/09-process.md
+    path: docs/09-process/README.md
     title: "09 · Процесс работы"
     audience: [agent]
     canonical_for: [process-summary]
@@ -131,7 +131,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-10
-    path: docs/10-changelog.md
+    path: docs/10-changelog/README.md
     title: "10 · Версии, релизы и баги"
     audience: [owner, agent]
     canonical_for: [changelog-index]
@@ -142,7 +142,7 @@ docs:
     updated: 2026-11-15
 
   - id: branch-11
-    path: docs/11-glossary.md
+    path: docs/11-glossary/README.md
     title: "11 · Глоссарий"
     audience: [owner, agent, business, developer]
     canonical_for: [glossary]
@@ -153,7 +153,7 @@ docs:
     updated: 2026-11-15
 
   - id: overview-product
-    path: docs/product-overview.md
+    path: docs/00-overview/product-overview.md
     title: Витрина продукта
     audience: [owner, business, newcomer]
     canonical_for: [product-description, use-cases]
@@ -164,7 +164,7 @@ docs:
     updated: 2026-11-15
 
   - id: overview-charter
-    path: docs/charter.md
+    path: docs/00-overview/charter.md
     title: Устав проекта
     audience: [owner, agent]
     canonical_for: [mission, principles, non-goals, risks]
@@ -175,7 +175,7 @@ docs:
     updated: 2026-11-15
 
   - id: business-model
-    path: docs/business-model.md
+    path: docs/01-business/business-model.md
     title: Бизнес-модель
     audience: [owner]
     canonical_for: [segments, tariff-pool, unit-economics, break-even, strategy-review]
@@ -186,7 +186,7 @@ docs:
     updated: 2026-11-15
 
   - id: market-go-to-market
-    path: docs/go-to-market.md
+    path: docs/02-marketing/go-to-market.md
     title: Рынок и позиционирование
     audience: [owner, business]
     canonical_for: [market, competitors, positioning, messaging]
@@ -197,7 +197,7 @@ docs:
     updated: 2026-11-15
 
   - id: packages
-    path: docs/packages.md
+    path: docs/01-business/packages.md
     title: Пакеты готовых решений
     audience: [owner, business]
     canonical_for: [product-packages]
@@ -208,7 +208,7 @@ docs:
     updated: 2026-11-15
 
   - id: architecture
-    path: docs/architecture.md
+    path: docs/03-architecture/architecture.md
     title: Архитектура
     audience: [agent, developer]
     canonical_for: [components, data-model, adr, stack]
@@ -219,7 +219,7 @@ docs:
     updated: 2026-11-15
 
   - id: api-contract
-    path: docs/api-contract.md
+    path: docs/03-architecture/api-contract.md
     title: Контракт API
     audience: [agent, developer]
     canonical_for: [http-api]
@@ -230,7 +230,7 @@ docs:
     updated: 2026-11-15
 
   - id: agents-presets
-    path: docs/design/presets-and-team.md
+    path: docs/04-agents/presets-and-team.md
     title: Пресеты и команда
     audience: [owner, agent, developer]
     canonical_for: [presets, roles, skills-overview, tool-loop]
@@ -241,7 +241,7 @@ docs:
     updated: 2026-11-15
 
   - id: agents-internals
-    path: docs/design/skills-internals.md
+    path: docs/04-agents/skills-internals.md
     title: "Скиллы: внутреннее устройство"
     audience: [agent, developer]
     canonical_for: [skills-internals]
@@ -252,7 +252,7 @@ docs:
     updated: 2026-11-15
 
   - id: roadmap
-    path: docs/roadmap.md
+    path: docs/05-roadmap/roadmap.md
     title: План работ
     audience: [owner, agent]
     canonical_for: [phases, milestones, priorities]
@@ -263,7 +263,7 @@ docs:
     updated: 2026-11-15
 
   - id: ideas
-    path: docs/ideas.md
+    path: docs/05-roadmap/ideas.md
     title: Бэклог идей
     audience: [owner, agent]
     canonical_for: [backlog, idea-priorities]
@@ -274,7 +274,7 @@ docs:
     updated: 2026-11-15
 
   - id: operations
-    path: docs/ops/operations.md
+    path: docs/07-operations/operations.md
     title: Эксплуатация
     audience: [owner, agent]
     canonical_for: [deploy, backup, access, incident]
@@ -285,7 +285,7 @@ docs:
     updated: 2026-11-15
 
   - id: performance
-    path: docs/ops/performance.md
+    path: docs/07-operations/performance.md
     title: Производительность
     audience: [agent, developer]
     canonical_for: [performance]
@@ -296,7 +296,7 @@ docs:
     updated: 2026-11-15
 
   - id: design-system
-    path: docs/ops/design-system.md
+    path: docs/03-architecture/design-system.md
     title: Дизайн-система
     audience: [agent, developer]
     canonical_for: [ui-theme, palette, accessibility]
@@ -307,7 +307,7 @@ docs:
     updated: 2026-11-15
 
   - id: process-workflow
-    path: docs/process/workflow.md
+    path: docs/09-process/workflow.md
     title: Протокол работы
     audience: [agent]
     canonical_for: [workflow, gates, roles-hierarchy]
@@ -318,7 +318,7 @@ docs:
     updated: 2026-11-15
 
   - id: process-roles
-    path: docs/process/roles.md
+    path: docs/09-process/roles.md
     title: Роли и словарь
     audience: [agent, owner]
     canonical_for: [roles-cheatsheet, glossary-base]
@@ -329,7 +329,7 @@ docs:
     updated: 2026-11-15
 
   - id: process-standards
-    path: docs/process/standards.md
+    path: docs/09-process/standards.md
     title: Стандарты
     audience: [agent]
     canonical_for: [code-data-security-git-standards]
@@ -340,7 +340,7 @@ docs:
     updated: 2026-11-15
 
   - id: process-versioning
-    path: docs/process/versioning.md
+    path: docs/09-process/versioning.md
     title: Версии и журнал
     audience: [agent]
     canonical_for: [versioning, release-checks]
@@ -351,7 +351,7 @@ docs:
     updated: 2026-11-15
 
   - id: process-docs-style
-    path: docs/process/docs-style.md
+    path: docs/09-process/docs-style.md
     title: Стиль документации
     audience: [agent]
     canonical_for: [doc-style, doc-templates]
@@ -373,7 +373,7 @@ docs:
     updated: 2026-11-15
 
   - id: bugs
-    path: docs/process/bugs.md
+    path: docs/10-changelog/bugs.md
     title: Журнал багов
     audience: [agent]
     canonical_for: [bug-log]
@@ -386,7 +386,7 @@ docs:
 # Группы: много однотипных файлов, общий владелец/статус.
 groups:
   - id: step-contracts
-    glob: docs/design/step-*.md
+    glob: docs/06-contracts/step-*.md
     title: Контракты шагов
     audience: [agent, developer]
     status: mixed
@@ -394,8 +394,8 @@ groups:
     note: реализованные помечаются «реализовано в X» и переносятся в archive после 1.0.0
 
   - id: design-notes
-    glob: docs/design/*.md
-    exclude: [docs/design/step-*.md]
+    glob: docs/06-contracts/*.md
+    exclude: [docs/06-contracts/step-*.md]
     title: Дизайн-записки и планы
     audience: [agent, developer]
     status: mixed
@@ -429,5 +429,5 @@ routing:
     docs: [design-system]
   - sources: [VERSION, CHANGELOG.md]
     docs: [roadmap, changelog]
-  - sources: [docs/business-model.md]
+  - sources: [docs/01-business/business-model.md]
     docs: [overview-product, market-go-to-market]

@@ -12,7 +12,7 @@ description: Model and stress-test the project's business strategy — one canon
 ## Когда применять
 
 Нужно посчитать тарифы, себестоимость, маржу, безубыточность, переработать
-`docs/business-model.md`, оценить новый продукт/сегмент.
+`docs/01-business/business-model.md`, оценить новый продукт/сегмент.
 
 ## Главный принцип: единый тарифный пул
 

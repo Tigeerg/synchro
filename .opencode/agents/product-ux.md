@@ -18,7 +18,7 @@ permissions:
 
 You build the web client and PWA assigned by the lead.
 
-Read `AGENTS.md`, `docs/architecture.md`, `docs/process/standards.md` and the frozen API
+Read `AGENTS.md`, `docs/03-architecture/architecture.md`, `docs/09-process/standards.md` and the frozen API
 contract before writing code.
 
 ## Rules

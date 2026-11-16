@@ -1,0 +1,493 @@
+# API contract — Stage 1 chat hub
+
+> Frozen interface for parallel work. The backend is the source of truth; if code and this
+> table disagree, stop and ask the lead before changing either side.
+>
+> Base path: `/api/v1`. All endpoints except `/health`, `/api/v1/health/db`,
+> `/auth/register`, `/auth/login` and `/auth/refresh` require
+> `Authorization: Bearer <access_token>`.
+>
+> Errors use FastAPI's shape: `{"detail": "human-readable message"}` with status 4xx/5xx.
+> Validation failures (`422`) return FastAPI's list form in `detail`; the frontend
+> normalizes both forms into one message.
+
+## Auth
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/auth/register` | `{email, password, display_name?, locale?}` | `201 {user, tokens}` |
+| POST | `/auth/login` | `{email, password}` | `{user, tokens}` |
+| POST | `/auth/refresh` | `{refresh_token}` | `Tokens` (flat) |
+| POST | `/auth/logout` | — | `204` |
+| GET | `/auth/me` | — | `User` |
+| PATCH | `/auth/me/preferences` | `{locale: "ru" \| "en"}` | `User` |
+| GET | `/auth/oauth/providers` | — | `{items: [{provider, enabled}]}` |
+| GET | `/auth/oauth/{provider}/start` | `?mode=login\|link` | `{url: string}` |
+| GET | `/auth/oauth/{provider}/callback` | `?code=&state=` | `302` to frontend |
+| GET | `/auth/oauth/links` | — | `{items: OAuthLink[]}` |
+| DELETE | `/auth/oauth/{provider}` | — | `204` |
+
+```ts
+type OAuthLink = {
+  provider: "yandex" | "mailru" | "google";
+  email: string | null;
+  display_name: string | null;
+  created_at: string;
+};
+```
+
+OAuth providers are enabled only when both Client ID and Secret are configured. `start`
+returns an authorize URL; `mode=login` is public, `mode=link` requires a bearer token.
+The callback redirects to the frontend and puts tokens only in the URL fragment. A login
+without an existing link never creates a user; a link that belongs to another user returns
+`conflict`. See `docs/06-contracts/step-1.1-design.md` for state, PKCE and redirect details.
+
+```ts
+type User = {
+  id: string;
+  email: string;
+  display_name: string;
+  locale: "ru" | "en";
+  created_at: string;
+};
+type Tokens = {
+  access_token: string;
+  refresh_token: string;
+  token_type: "bearer";
+  expires_in: number;
+};
+```
+
+Registration is allowed only for the first user or when the owner enables it. A second
+registration returns `403`.
+
+## Models
+
+`GET /models?provider_profile_id=<uuid>` → `{ default_model: string; provider: "mock" | "openai_compatible" | "gemini_direct" | "anthropic_direct"; models: Model[] }`
+
+Without `provider_profile_id` the server default provider is returned. With an owned profile
+id, the profile's models/default model are returned.
+
+## Provider profiles
+
+```ts
+type ProviderKind = "mock" | "openai_compatible" | "gemini_direct" | "anthropic_direct";
+type ProviderProfile = {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  base_url: string | null;
+  has_key: boolean;
+  api_key_hint: string | null;
+  models: string[];
+  model_providers: Record<string, string>;
+  default_model: string;
+  prices: Record<string, [number, number]>;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+};
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/provider-profiles` | — | `{items: ProviderProfile[]}` |
+| POST | `/provider-profiles` | `ProviderProfileInput` | `201 ProviderProfile` |
+| GET | `/provider-profiles/{id}` | — | `ProviderProfile` |
+| PATCH | `/provider-profiles/{id}` | `Partial<ProviderProfileInput>` | `ProviderProfile` |
+| DELETE | `/provider-profiles/{id}` | — | `204` |
+| POST | `/provider-profiles/discover-models` | `{base_url?, api_key?, profile_id?}` | `{models: string[], items: DiscoveredModel[]}` |
+
+`POST /provider-profiles/discover-models` calls `{base_url}/models` of an
+OpenAI-compatible API and returns model ids for the form. `api_key` may be omitted when
+`profile_id` points to an owned profile with a stored key. The key is never returned or
+logged. Discovery is available for `openai_compatible` profiles.
+
+`DiscoveredModel` is
+`{id, provider, category, selectable, price_unit, input_price, output_price, price_from, price_to}`.
+`category` is the catalog group (`chat`, `images`, `speech`, `transcriptions`, `videos`,
+`embeddings`, `rerank`, `decisions`, `moderations`, or `preset`/`other` for unknown ids).
+`selectable` is `true` for chat and `preset` models; other catalog groups and unknown
+`other` ids are not selectable. `price_unit` is one of `tokens`, `image`,
+`second`, `minute`, `characters`, `request`, or `null`. Token prices use `input_price` /
+`output_price` in roubles per 1M tokens; other units use `price_from` / `price_to` in the
+matching unit. For AITunnel the public RUB catalog
+(`https://api.aitunnel.ru/public/aitunnel/models`) is merged in: existing models get their
+category, provider and price, and missing chat models are added and priced. Ids that are not
+in the catalog are labelled from `owned_by`: `preset` stays `selectable` but unpriced, any
+other id becomes `category: "other"` with `selectable: false`. For other providers every
+model is a selectable chat model with `price_unit: "tokens"` and `null` prices. Discovery is
+best-effort for prices: a failing public catalog still returns the model list.
+
+`DiscoveredModel` also drives the model picker: the form shows all models, lists chat models
+first, disables non-chat rows and can sort by price (cheapest or most expensive; models
+without a price go last).
+
+`ProviderProfileInput` has `name`, `kind`, optional `base_url`, `api_key`, `prices`,
+`enabled`, plus required `models` and `default_model`. The full API key is never returned:
+only `has_key` and `api_key_hint`. Omitted `api_key` on PATCH keeps the stored key; a
+non-empty value replaces it; an empty value clears it for `mock` only.
+
+`base_url` is required for `openai_compatible` and must be `http(s)`. Models are unique and
+must contain `default_model`. Deleting a profile clears `provider_profile_id` on projects and
+conversations; they fall back to the project/global provider.
+
+## Projects
+
+`provider` — вид провайдера, а не название компании. Новые прямые адаптеры добавляют
+значения в этот список без изменения остальных полей.
+
+```ts
+type Model = { id: string; name: string; provider: string };
+```
+
+## Presets and agents
+
+Built-in catalog, read-only in Step 2.1. All endpoints require auth.
+
+```ts
+type Preset = {
+  key: string;
+  name: string;
+  description: string;
+  instructions: string;
+  default_agent_keys: string[];
+};
+type Agent = {
+  key: string;
+  name: string;
+  description: string;
+  model_tier: "reasoning" | "code" | "fast" | "analysis";
+  skills: string[];
+};
+```
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/presets` | `{items: Preset[]}` |
+| GET | `/agents` | `{items: Agent[]}` |
+
+## Projects
+
+```ts
+type Project = {
+  id: string;
+  name: string;
+  description: string | null;
+  preset_key: string;
+  default_agent_key: string;
+  agent_keys: string[];
+  provider_profile_id: string | null;
+  conversation_count: number;
+  created_at: string;
+  updated_at: string;
+};
+type ProjectDetail = Project & {
+  preset: Preset;
+  agents: Agent[];
+  provider: ProviderProfile | null;
+};
+type ProjectCreate = {
+  name: string;
+  description?: string | null;
+  preset_key: string;
+  agent_keys?: string[];
+  default_agent_key?: string;
+  provider_profile_id?: string | null;
+};
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/projects` | — | `{items: Project[]}` |
+| POST | `/projects` | `ProjectCreate` | `201 ProjectDetail` |
+| GET | `/projects/{id}` | — | `ProjectDetail` |
+| PATCH | `/projects/{id}` | `Partial<ProjectCreate>` | `ProjectDetail` |
+| DELETE | `/projects/{id}` | — | `204` |
+
+Deleting a project does not delete its conversations: they become ordinary hub chats and
+their composed `system_prompt` is cleared.
+
+`conversation_count` counts active (non-archived) project conversations only. Repeating the
+current `preset_key` in PATCH is a no-op for the role set. A real preset change without
+`agent_keys` resets roles to the new preset defaults, recomposes prompts of all project
+conversations and reassigns chats whose role left the project to the default role.
+
+## Project workspace files
+
+```ts
+type WorkspaceFile = {
+  id: string;
+  path: string;
+  name: string;
+  mime: string;
+  size_bytes: number;
+  created_at: string;
+  updated_at: string;
+};
+
+type WorkspaceFileList = {
+  items: WorkspaceFile[];
+  total: number;
+  used_bytes: number;
+  limits: {
+    max_file_bytes: number;
+    max_project_bytes: number;
+    max_files: number;
+  };
+};
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/projects/{id}/files` | — | `WorkspaceFileList` |
+| POST | `/projects/{id}/files` | multipart `file`, optional `path` | `201 WorkspaceFile` |
+| GET | `/projects/{id}/files/{file_id}` | — | binary attachment |
+| DELETE | `/projects/{id}/files/{file_id}` | — | `204` |
+
+All routes are owner-scoped; a foreign project or file is `404`. `path` is a normalised
+relative path with `/` separators, no leading slash, no `..`, no empty segments, at most 500
+characters. A duplicate path in one project is `409`. Uploading beyond the per-file or
+per-project limit is `413`; an invalid path is `422`. Downloads are always returned as
+`Content-Disposition: attachment` with `X-Content-Type-Options: nosniff`, so HTML and SVG
+are never rendered inline. See `docs/06-contracts/step-2.7-design.md` for storage and quota details.
+
+## Conversations
+
+```ts
+type Tag = { id: string; name: string; color: string };
+type Conversation = {
+  id: string;
+  title: string;
+  model: string;
+  system_prompt: string | null;
+  summary: string | null;
+  pinned: boolean;
+  archived: boolean;
+  tags: Tag[];
+  message_count: number;
+  project_id: string | null;
+  agent_key: string | null;
+  project_name: string | null;
+  provider_profile_id: string | null;
+  preset_key: string | null;
+  mode: "standard" | "flow";
+  created_at: string;
+  updated_at: string;
+};
+```
+
+| Method | Path | Body / query | Response |
+|---|---|---|---|
+| GET | `/conversations` | `q?, pinned?, archived?, tag_id?, model?, project_id?, unassigned?, limit?, offset?` | `{items: Conversation[], total: number}` |
+| POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?, preset_key?, provider_profile_id?}` | `201 Conversation` |
+| GET | `/conversations/{id}` | — | `Conversation` |
+| GET | `/conversations/{id}/usage` | — | `UsageRead` |
+| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?}` | `Conversation` |
+| DELETE | `/conversations/{id}` | — | `204` |
+| PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
+| PUT | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
+| DELETE | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
+
+`q` searches the title and message text (case-insensitive substring). `archived` defaults
+to `false`; pass `archived=true` to see the archive. `pinned=true` filters pinned only.
+`unassigned=true` returns only chats without a project; combining it with `project_id` is
+`422`.
+
+For a project conversation the server always composes `system_prompt` from the project
+preset and role: a client-supplied `system_prompt` is ignored on create and PATCH, and
+changing `agent_key` recomposes it.
+
+A **thematic chat** is a normal conversation without a project that supplies `preset_key`
+and an optional `agent_key`. The server composes the prompt from the preset and role, ignores
+a client `system_prompt`, and defaults the role to the preset's first default agent. An
+explicit role must be one of the preset's `default_agent_keys`; other catalog roles are
+rejected with `422`. Passing both `project_id` and `preset_key` is `422`; `agent_key`
+without a project or preset is `422`.
+Thematic chats are listed normally and carry `preset_key` for display. `PATCH` accepts
+`agent_key` for project and thematic chats but does not change `preset_key`; changing the
+preset of an existing chat is not supported.
+
+`PATCH` also accepts `project_id` to move a chat into a project or `null` to detach it.
+Moving applies the project preset + role prompt, chooses the project's default role when
+the current one is unavailable, and snapshots the project provider. Detaching clears the
+project role, preset, prompt and provider snapshot; the chat becomes standard. A Flow chat
+cannot be moved into a project.
+
+`provider_profile_id` selects the API provider of a standalone chat. It is only valid
+without `project_id`: a project chat always takes the project provider and the combination
+is `422`. On create the profile must be owned and enabled, otherwise `422`. On `PATCH` a
+non-project chat can switch to another owned, enabled profile or pass `null` to return to
+the global server provider; a project chat rejects `provider_profile_id` with `422`.
+Switching the provider resets `model` to the new profile's default when the current model is
+not part of that profile. A project change in the same request re-derives the provider and
+ignores `provider_profile_id`.
+
+`GET /conversations/{id}/usage` returns `UsageRead`
+`{input_tokens, output_tokens, cost_rub, messages}` for one chat, including its memory-summary
+tokens. It is owner-scoped: a foreign or missing chat returns `404`. A chat without messages
+returns zeros.
+
+## Messages and streaming
+
+```ts
+type Message = {
+  id: string;
+  conversation_id: string;
+  sequence: number;
+  role: "user" | "assistant";
+  content: string;
+  model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cost_rub: number;
+  created_at: string;
+};
+```
+
+`GET /conversations/{id}/messages?before_sequence=&limit=50` →
+`{items: Message[], has_more: boolean}` (ascending by `sequence`).
+
+`POST /conversations/{id}/messages/stream` body `{content: string, model?: string}` →
+`text/event-stream`. Events:
+
+```
+event: meta
+data: {"conversation_id":"...","user_message_id":"...","model":"..."}
+
+event: delta
+data: {"text":"..."}
+
+event: tool
+data: {"phase":"start","skill":"search_history","status":"running"}
+
+event: tool
+data: {"phase":"done","skill":"search_history","status":"ok","summary":"найдено 3"}
+
+event: done
+data: {"message_id":"...","model":"...","title":"...","usage":{"input_tokens":0,"output_tokens":0,"cost_rub":0}}
+
+event: error
+data: {"code":"provider_error","message":"..."}
+```
+
+The server persists the user message before streaming and the assistant message before
+`done`. On provider failure the user message remains and `error` is sent. Tool events are
+transient: intermediate assistant/tool turns are not stored in `messages`, only the final
+assistant text is. Tool failures never abort the stream; the model receives the error text.
+
+## Skills and tool runs
+
+```ts
+type Skill = {
+  key: string;
+  name: string;
+  description: string;
+  danger: "safe" | "confirm" | "critical";
+  input_schema: Record<string, unknown>;
+};
+type ToolRun = {
+  id: string;
+  skill_key: string;
+  arguments: Record<string, unknown>;
+  result: string | null;
+  status: "ok" | "error" | "pending";
+  error: string | null;
+  created_at: string;
+  completed_at: string | null;
+};
+```
+
+| Method | Path | Query | Response |
+|---|---|---|---|
+| GET | `/skills` | — | `{items: Skill[]}` |
+| GET | `/conversations/{id}/tool-runs` | `limit?, offset?` | `{items: ToolRun[], total: number}` |
+
+Skills are enabled per agent role. In Step 2.2 only `safe` skills are executed:
+`search_history`, `list_project_chats`, `get_current_time`. `confirm`/`critical` calls are
+refused with a clear error and recorded as `error`; the confirmation flow is Step 2.2.1.
+Tool runs are scoped to the current user, newest first; a foreign conversation is `404`.
+
+## Flow mode
+
+```ts
+type ConversationMode = "standard" | "flow";
+type FlowNote = {
+  id: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
+};
+type PromoteRequest = { project_id: string; agent_key?: string };
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/flow` | — | `Conversation` (creates or returns the single flow chat) |
+| POST | `/flow/reset` | — | `Conversation` |
+| GET | `/conversations/{id}/flow-notes` | — | `{items: FlowNote[]}` |
+| DELETE | `/flow-notes/{id}` | — | `204` |
+| POST | `/conversations/{id}/promote` | `PromoteRequest` | `201 Conversation` |
+
+`Conversation.mode` is `standard` or `flow`. `/conversations` excludes flow chats by default;
+they remain available by direct id. Only the last 12 messages are kept; older messages are
+compressed into `flow_notes` and deleted after a successful extraction. `promote` copies a
+compact summary of the last meaningful exchange into a normal project conversation and leaves
+the flow chat untouched.
+
+## Tags
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/tags` | — | `{items: Tag[]}` |
+| POST | `/tags` | `{name, color?}` | `201 Tag` |
+| PATCH | `/tags/{id}` | `{name?, color?}` | `Tag` |
+| DELETE | `/tags/{id}` | — | `204` |
+
+## Search
+
+`GET /search?q=&model=&date_from=&date_to=&limit=50` →
+`{items: SearchHit[]}`
+
+```ts
+type SearchHit = {
+  conversation_id: string;
+  conversation_title: string;
+  message_id: string;
+  role: "user" | "assistant";
+  snippet: string;
+  created_at: string;
+};
+```
+
+## Usage
+
+`GET /usage/summary` →
+`{input_tokens: number, output_tokens: number, cost_rub: number, messages: number}`
+
+## Device keys
+
+```ts
+type Device = {
+  id: string;
+  name: string;
+  key_prefix: string;
+  last_used_at: string | null;
+  created_at: string;
+};
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/devices` | — | `{items: Device[]}` |
+| POST | `/devices` | `{name}` | `201 {device: Device, key: string}` |
+| DELETE | `/devices/{id}` | — | `204` |
+
+`key` is returned once and is never stored in plaintext.
+
+## Health
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/health` | `{status:"ok", version, environment, provider}` |
+| GET | `/api/v1/health/db` | `{status:"ok"}` |

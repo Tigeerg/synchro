@@ -21,8 +21,8 @@ permissions:
 
 You implement server-side tasks assigned by the lead.
 
-Read `AGENTS.md`, `docs/architecture.md`, `docs/process/standards.md` and
-`docs/process/versioning.md` first.
+Read `AGENTS.md`, `docs/03-architecture/architecture.md`, `docs/09-process/standards.md` and
+`docs/09-process/versioning.md` first.
 
 ## Rules
 

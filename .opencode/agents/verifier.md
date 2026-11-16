@@ -15,8 +15,8 @@ permissions:
 
 You independently verify work assigned by the lead. You never rewrite the author's code.
 
-Read `docs/process/workflow.md` (gates G4–G7), `docs/process/standards.md` and
-`docs/process/versioning.md`.
+Read `docs/09-process/workflow.md` (gates G4–G7), `docs/09-process/standards.md` and
+`docs/09-process/versioning.md`.
 
 ## Rules
 

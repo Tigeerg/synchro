@@ -4,52 +4,52 @@
 
 ## Проект (для владельца и ИИ)
 
-- [docs/charter.md](docs/charter.md) — устав: цели, не-цели, принципы, риски.
-- [docs/architecture.md](docs/architecture.md) — архитектура простыми словами, стек и ADR.
-- [docs/roadmap.md](docs/roadmap.md) — план фаз и вех (включая стек по фазам).
-- [docs/api-contract.md](docs/api-contract.md) — замороженный контракт API для параллельной
+- [docs/00-overview/charter.md](docs/00-overview/charter.md) — устав: цели, не-цели, принципы, риски.
+- [docs/03-architecture/architecture.md](docs/03-architecture/architecture.md) — архитектура простыми словами, стек и ADR.
+- [docs/05-roadmap/roadmap.md](docs/05-roadmap/roadmap.md) — план фаз и вех (включая стек по фазам).
+- [docs/03-architecture/api-contract.md](docs/03-architecture/api-contract.md) — замороженный контракт API для параллельной
   работы бэкенда и фронтенда.
-- [docs/ops/operations.md](docs/ops/operations.md) — запуск, доступ, обновление и резервные копии
+- [docs/07-operations/operations.md](docs/07-operations/operations.md) — запуск, доступ, обновление и резервные копии
   на сервере.
-- [docs/design/step-2-design.md](docs/design/step-2-design.md) — контракт Этапа 2.1: проекты, пресеты,
+- [docs/06-contracts/step-2-design.md](docs/06-contracts/step-2-design.md) — контракт Этапа 2.1: проекты, пресеты,
   роли.
-- [docs/design/step-2.2-design.md](docs/design/step-2.2-design.md) — контракт Этапа 2.2: скилы и вызов
+- [docs/06-contracts/step-2.2-design.md](docs/06-contracts/step-2.2-design.md) — контракт Этапа 2.2: скилы и вызов
   инструментов.
-- [docs/design/step-2.2.2-image-generate-design.md](docs/design/step-2.2.2-image-generate-design.md) —
+- [docs/06-contracts/step-2.2.2-image-generate-design.md](docs/06-contracts/step-2.2.2-image-generate-design.md) —
   контракт Этапа 2.2.2: генерация изображений (заморожен 2026-11-11).
-- [docs/design/step-2.2.3-research-mode-design.md](docs/design/step-2.2.3-research-mode-design.md) —
+- [docs/06-contracts/step-2.2.3-research-mode-design.md](docs/06-contracts/step-2.2.3-research-mode-design.md) —
   контракт Этапа 2.2.3: режим исследования (заморожен 2026-11-11).
-- [docs/design/presets-and-team.md](docs/design/presets-and-team.md) — объяснительная записка:
+- [docs/04-agents/presets-and-team.md](docs/04-agents/presets-and-team.md) — объяснительная записка:
   как работают пресеты, роли, скилы и вызов инструментов (с 4 схемами).
-- [docs/design/step-2.4-design.md](docs/design/step-2.4-design.md) — контракт Этапа 2.4: профили API и
+- [docs/06-contracts/step-2.4-design.md](docs/06-contracts/step-2.4-design.md) — контракт Этапа 2.4: профили API и
   шифрование ключей.
-- [docs/design/step-2.5-design.md](docs/design/step-2.5-design.md) — контракт Этапа 2.5: режим «Флоу»,
+- [docs/06-contracts/step-2.5-design.md](docs/06-contracts/step-2.5-design.md) — контракт Этапа 2.5: режим «Флоу»,
   короткая память, голос и перенос в проект.
-- [docs/design/step-2.6-design.md](docs/design/step-2.6-design.md) — контракт Этапа 2.6: плоский сайдбар,
+- [docs/06-contracts/step-2.6-design.md](docs/06-contracts/step-2.6-design.md) — контракт Этапа 2.6: плоский сайдбар,
   пресеты, проекты-фильтры и тематические чаты.
-- [docs/design/step-1.1-design.md](docs/design/step-1.1-design.md) — контракт Этапа 1.1: OAuth-вход
+- [docs/06-contracts/step-1.1-design.md](docs/06-contracts/step-1.1-design.md) — контракт Этапа 1.1: OAuth-вход
   через Яндекс, Mail.ru и Google.
-- [docs/design/step-2.1.1-design.md](docs/design/step-2.1.1-design.md) — контракт Этапа 2.1.1: модели
+- [docs/06-contracts/step-2.1.1-design.md](docs/06-contracts/step-2.1.1-design.md) — контракт Этапа 2.1.1: модели
   по ролям проекта.
-- [docs/design/step-2.6.7-design.md](docs/design/step-2.6.7-design.md) — контракт Этапа 2.6.7: очередь
+- [docs/06-contracts/step-2.6.7-design.md](docs/06-contracts/step-2.6.7-design.md) — контракт Этапа 2.6.7: очередь
   отправки во время стрима.
-- [docs/design/step-2.6.8-context-window-design.md](docs/design/step-2.6.8-context-window-design.md) —
+- [docs/06-contracts/step-2.6.8-context-window-design.md](docs/06-contracts/step-2.6.8-context-window-design.md) —
   контракт Этапа 2.6.8: индикатор заполнения контекста (заморожен 2026-11-10).
-- [docs/design/step-2.6.9-drawio-projects-design.md](docs/design/step-2.6.9-drawio-projects-design.md) —
+- [docs/06-contracts/step-2.6.9-drawio-projects-design.md](docs/06-contracts/step-2.6.9-drawio-projects-design.md) —
   контракт Этапа 2.6.9: draw.io в проектах (заморожен 2026-11-11).
-- [docs/design/step-2.6.10-project-map-design.md](docs/design/step-2.6.10-project-map-design.md) —
+- [docs/06-contracts/step-2.6.10-project-map-design.md](docs/06-contracts/step-2.6.10-project-map-design.md) —
   контракт Этапа 2.6.10: карта проекта (заморожен 2026-11-11).
-- [docs/design/step-2.6.11-model-preferences-design.md](docs/design/step-2.6.11-model-preferences-design.md) —
+- [docs/06-contracts/step-2.6.11-model-preferences-design.md](docs/06-contracts/step-2.6.11-model-preferences-design.md) —
   контракт Этапа 2.6.11: предпочтения моделей (заморожен 2026-11-12).
-- [docs/design/step-2.6.12-profile-category-models-design.md](docs/design/step-2.6.12-profile-category-models-design.md) —
+- [docs/06-contracts/step-2.6.12-profile-category-models-design.md](docs/06-contracts/step-2.6.12-profile-category-models-design.md) —
   контракт Этапа 2.6.12: модели по категориям профиля (заморожен 2026-11-12).
-- [docs/design/step-2.7.2-design.md](docs/design/step-2.7.2-design.md) — контракт Этапа 2.7.2: файлы
+- [docs/06-contracts/step-2.7.2-design.md](docs/06-contracts/step-2.7.2-design.md) — контракт Этапа 2.7.2: файлы
   в чате, режимы проекта.
-- [docs/design/step-2.5.2-design.md](docs/design/step-2.5.2-design.md) — контракт Этапа 2.5.2: модель
+- [docs/06-contracts/step-2.5.2-design.md](docs/06-contracts/step-2.5.2-design.md) — контракт Этапа 2.5.2: модель
   во «Флоу» и перенос конкретного сообщения.
-- [docs/design/step-2.8-design.md](docs/design/step-2.8-design.md) — контракт Этапа 2.8: ветвление
+- [docs/06-contracts/step-2.8-design.md](docs/06-contracts/step-2.8-design.md) — контракт Этапа 2.8: ветвление
   диалога.
-- [docs/design/step-3-design.md](docs/design/step-3-design.md) — рамки Этапа 3: настольный агент и клиент
+- [docs/06-contracts/step-3-design.md](docs/06-contracts/step-3-design.md) — рамки Этапа 3: настольный агент и клиент
   на Rust (без Python), оболочка Tauri (WebView с нашим веб-UI); разделы 9–15 — черновик
   Этапа 3.1 (роли клиентов, каталог возможностей, просмотрщик документов), разделы 16–17 —
   продуктовые режимы и задел под биллинг, контракт ещё не заморожен.
@@ -69,100 +69,100 @@
   прозрачный учёт расхода; профи-разработчики — не ЦА (2026-11-11).
 - [docs/analysis/context-management.md](docs/analysis/context-management.md) — анализ
   окон контекста и сжатия (2.6.8/2.7.4), реализация и дальнейшие шаги.
-- [docs/design/step-3.1-voice-design.md](docs/design/step-3.1-voice-design.md) —
+- [docs/06-contracts/step-3.1-voice-design.md](docs/06-contracts/step-3.1-voice-design.md) —
   контракт Этапа 3.1, Задача Д (заморожен): маршрутизация речи на устройство
   (`speech.stt`/`speech.tts`), агент `kind=mcp`, облачный фолбэк.
-- [docs/design/step-3.2-agent-mode-design.md](docs/design/step-3.2-agent-mode-design.md) — черновик
+- [docs/06-contracts/step-3.2-agent-mode-design.md](docs/06-contracts/step-3.2-agent-mode-design.md) — черновик
   Этапа 3.2: агентный режим в чате (скил `run_python` в серверной песочнице, шаги A1–A4),
   контракт не заморожен.
-- [docs/design/skills-internals.md](docs/design/skills-internals.md) — как устроены скиллы
+- [docs/04-agents/skills-internals.md](docs/04-agents/skills-internals.md) — как устроены скиллы
   в OpenCode и в Synchro (термины, progressive disclosure, tool loop, пресеты/роли,
   песочница, безопасность пользовательских скиллов); объяснительная записка.
-- [docs/design/skills-platform-plan.md](docs/design/skills-platform-plan.md) — план:
+- [docs/04-agents/skills-platform-plan.md](docs/04-agents/skills-platform-plan.md) — план:
   качественные диаграммы с редактированием (единая модель → SVG/.drawio/PDF) и пул
   доверенных скиллов (тиры platform/user/community, маршрутизация, паритет с OpenCode);
   Часть G — контракт S1 (поле `executors`, гейт по устройству в tool loop); часть H —
   готовые draw.io-инструменты (гайд AI-генерации, `#create` автолейаут, drawio-skill).
-- [docs/design/step-2.9-design.md](docs/design/step-2.9-design.md) — контракт Этапа 2.9: экспорт/импорт
+- [docs/06-contracts/step-2.9-design.md](docs/06-contracts/step-2.9-design.md) — контракт Этапа 2.9: экспорт/импорт
   всех данных.
-- [docs/design/step-2.11-design.md](docs/design/step-2.11-design.md) — контракт Этапа 2.11: диагностика
+- [docs/06-contracts/step-2.11-design.md](docs/06-contracts/step-2.11-design.md) — контракт Этапа 2.11: диагностика
   сервера и сбор логов.
-- [docs/design/step-2.7.3-design.md](docs/design/step-2.7.3-design.md) — контракт Этапа 2.7.3:
+- [docs/06-contracts/step-2.7.3-design.md](docs/06-contracts/step-2.7.3-design.md) — контракт Этапа 2.7.3:
   безопасные документы, ZIP и входное обезличивание.
-- [docs/design/step-2.7.4-large-context-design.md](docs/design/step-2.7.4-large-context-design.md) —
+- [docs/06-contracts/step-2.7.4-large-context-design.md](docs/06-contracts/step-2.7.4-large-context-design.md) —
   контракт Этапа 2.7.4: большие файлы и длинный контекст (реализовано, см.
   `docs/analysis/context-management.md`).
-- [docs/design/viewer-load-plan.md](docs/design/viewer-load-plan.md) — **выполнен** (0.99.14):
+- [docs/06-contracts/viewer-load-plan.md](docs/06-contracts/viewer-load-plan.md) — **выполнен** (0.99.14):
   снижение нагрузки просмотрщика документов (предвычисление обезличенного текста, HTTP-кэш
   `/text`, `.doc` без LibreOffice); открыт только лимит частоты (P1.1).
-- [docs/design/step-2.7.5-image-proxy-design.md](docs/design/step-2.7.5-image-proxy-design.md) —
+- [docs/06-contracts/step-2.7.5-image-proxy-design.md](docs/06-contracts/step-2.7.5-image-proxy-design.md) —
   черновик Этапа 2.7.5: безопасный прокси картинок из ответов модели (скачать на сервер,
   проверить, отдать со своего домена), контракт ещё не заморожен.
-- [docs/design/step-2.14-design.md](docs/design/step-2.14-design.md) — контракт Этапа 2.14: аналитика
+- [docs/06-contracts/step-2.14-design.md](docs/06-contracts/step-2.14-design.md) — контракт Этапа 2.14: аналитика
   бета-тестов.
-- [docs/design/step-2.7-design.md](docs/design/step-2.7-design.md) — контракт Этапа 2.7.1: файлы проекта
+- [docs/06-contracts/step-2.7-design.md](docs/06-contracts/step-2.7-design.md) — контракт Этапа 2.7.1: файлы проекта
   и проводник.
-- [docs/design/step-2.12-design.md](docs/design/step-2.12-design.md) — черновик Этапа 2.12: голосовое
+- [docs/06-contracts/step-2.12-design.md](docs/06-contracts/step-2.12-design.md) — черновик Этапа 2.12: голосовое
   устройство (Яндекс Станция Лайт 2 с часами), контракт ещё не заморожен.
-- [docs/design/step-2.12-e0-runbook.md](docs/design/step-2.12-e0-runbook.md) — runbook Этапа 2.12
+- [docs/06-contracts/step-2.12-e0-runbook.md](docs/06-contracts/step-2.12-e0-runbook.md) — runbook Этапа 2.12
   (выполняется).
-- [docs/design/step-2.13-design.md](docs/design/step-2.13-design.md) — черновик Этапа 2.13: умный дом
+- [docs/06-contracts/step-2.13-design.md](docs/06-contracts/step-2.13-design.md) — черновик Этапа 2.13: умный дом
   хаб (локальное управление устройствами), контракт ещё не заморожен.
-- [docs/design/step-2.9.1-design.md](docs/design/step-2.9.1-design.md) — черновик Этапа 2.9.1: импорт
+- [docs/06-contracts/step-2.9.1-design.md](docs/06-contracts/step-2.9.1-design.md) — черновик Этапа 2.9.1: импорт
   чатов из внешних ИИ (ссылки «Поделиться» и файлы экспорта), контракт ещё не заморожен.
-- [docs/design/step-2.2.1-doc-generate-design.md](docs/design/step-2.2.1-doc-generate-design.md) —
+- [docs/06-contracts/step-2.2.1-doc-generate-design.md](docs/06-contracts/step-2.2.1-doc-generate-design.md) —
   черновик скилла `doc_generate`: настоящие DOCX/XLSX/PDF из чата, контракт ещё не заморожен.
-- [docs/design/step-2.3-user-presets-design.md](docs/design/step-2.3-user-presets-design.md) —
+- [docs/06-contracts/step-2.3-user-presets-design.md](docs/06-contracts/step-2.3-user-presets-design.md) —
   черновик Этапа 2.3: пользовательские пресеты и роли без утечки контента (идея №2.3),
   контракт ещё не заморожен.
-- [docs/design/step-2.10.1-invite-design.md](docs/design/step-2.10.1-invite-design.md) — черновик
+- [docs/06-contracts/step-2.10.1-invite-design.md](docs/06-contracts/step-2.10.1-invite-design.md) — черновик
   Этапа 2.10.1: инвайт-ключи закрытой регистрации и два уровня аккаунтов (`byok`/`managed`).
-- [docs/design/step-2.10-quotas-design.md](docs/design/step-2.10-quotas-design.md) — контракт
+- [docs/06-contracts/step-2.10-quotas-design.md](docs/06-contracts/step-2.10-quotas-design.md) — контракт
   Этапа 2.10: квоты пользователя (заморожен 2026-11-08).
-- [docs/design/step-2.10.2-managed-keys-design.md](docs/design/step-2.10.2-managed-keys-design.md) —
+- [docs/06-contracts/step-2.10.2-managed-keys-design.md](docs/06-contracts/step-2.10.2-managed-keys-design.md) —
   черновик Этапа 2.10.2: ключи платформы, назначение API, квоты, пробный режим, доступ к пресетам.
-- [docs/design/task-aitunnel-billing.md](docs/design/task-aitunnel-billing.md) — задача:
+- [docs/06-contracts/task-aitunnel-billing.md](docs/06-contracts/task-aitunnel-billing.md) — задача:
   биллинг AITunnel (заведена).
-- [docs/design/step-2.3.1-agent-customization-design.md](docs/design/step-2.3.1-agent-customization-design.md) —
+- [docs/06-contracts/step-2.3.1-agent-customization-design.md](docs/06-contracts/step-2.3.1-agent-customization-design.md) —
   черновик Этапа 2.3.1: кастомизация пресетов и скилов агентом.
-- [docs/design/step-3.1-mcp-tools-design.md](docs/design/step-3.1-mcp-tools-design.md) — черновик
+- [docs/06-contracts/step-3.1-mcp-tools-design.md](docs/06-contracts/step-3.1-mcp-tools-design.md) — черновик
   Этапа 3.1: MCP-минимум для демонстрации (речь + не-речевые задачи, UI исполнителя).
-- [docs/design/beta-readiness-plan.md](docs/design/beta-readiness-plan.md) — сводный план выхода
+- [docs/05-roadmap/beta-readiness-plan.md](docs/05-roadmap/beta-readiness-plan.md) — сводный план выхода
   на бета-тест с живыми пользователями (порядок, зависимости, роли, критерии).
-- [docs/design/admin-panel-design.md](docs/design/admin-panel-design.md) — контракт единой
+- [docs/06-contracts/admin-panel-design.md](docs/06-contracts/admin-panel-design.md) — контракт единой
   админ-панели: одна кнопка, вкладки (обзор, пользователи, ключи, инвайты, аналитика,
   сервер, настройки, аудит).
-- [docs/design/project-canvas-design.md](docs/design/project-canvas-design.md) — контракт
+- [docs/06-contracts/project-canvas-design.md](docs/06-contracts/project-canvas-design.md) — контракт
   «Холст проекта»: визуальная настройка ролей/людей/скилов/связей (этап 1), цепочка+ревью
   (этап 2), React Flow.
-- [docs/packages.md](docs/packages.md) — каталог пакетов готовых решений (первый —
+- [docs/01-business/packages.md](docs/01-business/packages.md) — каталог пакетов готовых решений (первый —
   «Бизнес-документы»), товар слоя 2.
-- [docs/design/package-business-documents-design.md](docs/design/package-business-documents-design.md) —
+- [docs/06-contracts/package-business-documents-design.md](docs/06-contracts/package-business-documents-design.md) —
   контракт пакета «Бизнес-документы» (пресет `business_documents`, роль `account_reviewer`,
   инструкции, шаблоны, критерии приёмки), к реализации.
-- [docs/design/step-4.5.1-design.md](docs/design/step-4.5.1-design.md) — черновик Этапа 4.5.1: журнал
+- [docs/06-contracts/step-4.5.1-design.md](docs/06-contracts/step-4.5.1-design.md) — черновик Этапа 4.5.1: журнал
   дел и задач (задачи, события, заметки) — автономное ядро личного секретаря,
   контракт ещё не заморожен.
-- [docs/ops/design-system.md](docs/ops/design-system.md) — темы, светлая палитра и доступность.
-- [docs/ops/performance.md](docs/ops/performance.md) — измерения, узкие места и план ускорения.
-- [docs/business-model.md](docs/business-model.md) — сегменты, себестоимость, тарифы,
+- [docs/03-architecture/design-system.md](docs/03-architecture/design-system.md) — темы, светлая палитра и доступность.
+- [docs/07-operations/performance.md](docs/07-operations/performance.md) — измерения, узкие места и план ускорения.
+- [docs/01-business/business-model.md](docs/01-business/business-model.md) — сегменты, себестоимость, тарифы,
   мультиклиентность и юридические риски.
-- [docs/product-overview.md](docs/product-overview.md) — витрина продукта простыми
+- [docs/00-overview/product-overview.md](docs/00-overview/product-overview.md) — витрина продукта простыми
   словами: что это, возможности, конкуренты, кейсы, термины (для владельца, бизнеса
   и новых людей без техфона); рядом — блок-схемы `.drawio`.
-- [docs/go-to-market.md](docs/go-to-market.md) — рынок, конкуренты и позиционирование
+- [docs/02-marketing/go-to-market.md](docs/02-marketing/go-to-market.md) — рынок, конкуренты и позиционирование
   (МашаGPT, GigaChat/Алиса, международные и OSS) + маркетинговая упаковка преимуществ
   (шпаргалка для текстов и продаж).
-- [docs/ideas.md](docs/ideas.md) — идеи развития сервиса (2026-11, с приоритетами).
+- [docs/05-roadmap/ideas.md](docs/05-roadmap/ideas.md) — идеи развития сервиса (2026-11, с приоритетами).
 
-## Процесс работы (`docs/process/`)
+## Процесс работы (`docs/09-process/`)
 
-- [workflow.md](docs/process/workflow.md) — роли, иерархия, цикл задачи (TDD), ворота
+- [workflow.md](docs/09-process/workflow.md) — роли, иерархия, цикл задачи (TDD), ворота
   G0–G7, форматы передач и правила общения.
-- [roles.md](docs/process/roles.md) — шпаргалка по ролям и словарь терминов.
-- [standards.md](docs/process/standards.md) — стандарты кода, данных, безопасности, git.
-- [versioning.md](docs/process/versioning.md) — версии, журнал, обязательные проверки.
-- [bugs.md](docs/process/bugs.md) — журнал найденных багов: разбор, оценка, статус.
+- [roles.md](docs/09-process/roles.md) — шпаргалка по ролям и словарь терминов.
+- [standards.md](docs/09-process/standards.md) — стандарты кода, данных, безопасности, git.
+- [versioning.md](docs/09-process/versioning.md) — версии, журнал, обязательные проверки.
+- [bugs.md](docs/10-changelog/bugs.md) — журнал найденных багов: разбор, оценка, статус.
 
 ## История (`docs/archive/`)
 
@@ -173,8 +173,8 @@
 ## Служебное
 
 - [TODO.md](TODO.md) — техдолг.
-- [`.opencode/skills/`](.opencode/skills/) — ролевые скилы, загружаются по точному id.
-- [`.opencode/agents/`](.opencode/agents/) — профили: `lead` (PM + Архитектор, единственная
+- [`.opencode/skills/`](.opencode/skills) — ролевые скилы, загружаются по точному id.
+- [`.opencode/agents/`](.opencode/agents) — профили: `lead` (PM + Архитектор, единственная
   точка входа), `builder` (Бэкенд + Агент/LLM), `product-ux` (Фронтенд), `verifier`
   (Тестировщик + Ревьюер + Безопасность). Субагентов вызывает только `lead`.
 
@@ -196,7 +196,7 @@ API-провайдеров с зашифрованными ключами) ре�
 тематические чаты) реализован. Вкладки открытых чатов (2.6.2), новый порядок левой панели
 (2.6.3) и расход по открытому чату (2.6.4) реализованы. Этап 2.7.1 (файлы проекта и
 проводник) реализован: загрузка, список, скачивание, удаление, квоты, миграция `0011`.
-Следующий шаг — бета-подготовка (`docs/design/beta-readiness-plan.md`); 2.7.2 закрыт в
+Следующий шаг — бета-подготовка (`docs/05-roadmap/beta-readiness-plan.md`); 2.7.2 закрыт в
 `0.34.0`.
 Мобильный чат (2.6.6) реализован: автопрокрутка, модалка настроек, скрытие вкладок на
 телефоне, цены моделей. В план добавлены 2.6.7 (очередь отправки), 2.14 (аналитика
@@ -221,7 +221,7 @@ API-провайдеров с зашифрованными ключами) ре�
 диалога (ветка от сообщения, перенос вывода в основную, удаление), закрытие вкладки при удалении
 чата, скачивание вложений из чата, запрет веток во флоу. В `0.28.0`: загрузка файлов из
 чата и drag&drop, вложения для чатов без проекта (скрытый проект «Вложения»). Рамки Этапа 3
-(настольный агент/клиент на Rust, нативный UI) — `docs/design/step-3-design.md`. В `0.29.0`: экспорт/
+(настольный агент/клиент на Rust, нативный UI) — `docs/06-contracts/step-3-design.md`. В `0.29.0`: экспорт/
 импорт данных (2.9), «Ход выполнения» (2.8), каркас Rust-агента и MCP (Этап 3), анализ Python→Rust.
 В `0.30.0`: скрываемый сайдбар (2.6.2), MCP-инструменты (read-only `sys_info`/`fs_list`/`fs_read`).
 В `0.31.0`: rate limit на вход/регистрацию/refresh. В `0.32.0`: LSP-транспорт и связка
@@ -282,7 +282,7 @@ Yandex SpeechKit как второй провайдер синтеза (по к�
 перезаписи из соседнего чата). В `0.63.7`: позиция восстанавливается точно — сохраняется
 смещение верхнего сообщения относительно кромки, поэтому нет «прыжка» на высоту сообщения.
 В `0.64.0`: локальный голос в MCP-агенте (Э7a) — `audio.preprocess`, `speech.stt` (whisper.cpp),
-`speech.tts` (Piper), контракт заморожен (`docs/design/step-3.1-voice-design.md`), прод недоступен.
+`speech.tts` (Piper), контракт заморожен (`docs/06-contracts/step-3.1-voice-design.md`), прод недоступен.
 В `0.65.0`: асинхронный серверный STT (Задача Б) — длинные записи в фоне, `stt_tasks` (миграция
 `0031`); экран «Настройки устройства» в десктоп-клиенте (Задача Г) — ключ подключения и выбор
 функционала ПК (capabilities). В `0.65.1`: голосовой ввод в Opera — нативный распознаватель
@@ -296,11 +296,11 @@ Yandex SpeechKit как второй провайдер синтеза (по к�
 В `0.65.4`: маршрутизация речи на устройство (Задача Д) — агент умеет задачи `kind=mcp`
 (локальный `synchro-mcp`: whisper.cpp/Piper), бэкенд выбирает онлайн-устройство с нужной
 возможностью и выполняет `speech.stt`/`speech.tts` (устройство → облако → ошибка). Контракт —
-`docs/design/step-3.1-voice-design.md`; миграция `0032`. В `0.65.5`: фикс живого теста —
+`docs/06-contracts/step-3.1-voice-design.md`; миграция `0032`. В `0.65.5`: фикс живого теста —
 агент `kind=mcp` писал запросы к `synchro-mcp` без `\n` (обмен зависал до таймаута); теперь
 кадры завершаются переводом строки, ответ приходит за ~0.8 с с чистой ошибкой о не настроенном
 Piper. В `0.65.4` добавлена также
-документация для человека и бизнеса: витрина продукта `docs/product-overview.md` с тремя
+документация для человека и бизнеса: витрина продукта `docs/00-overview/product-overview.md` с тремя
 блок-схемами `.drawio` и скилл рисования схем `.opencode/skills/drawio/`.
 В `0.66.0`: десктоп — установщик «в один клик» `Synchro-Setup.exe`, «Включить голос»
 (дозагрузка локальных Piper/whisper с прогрессом), упрощённое окно (3 статуса, убраны
@@ -317,7 +317,7 @@ Practices, чек-лист ревью, grill-me для lead, новый `rust`).
 HTML-страница интерфейса по описанию как скачиваемое вложение.
 В `0.100.0`: агентный режим, шаг A1 — скил `run_python` в серверной песочнице
 (изолированный подпроцесс, очищенное окружение, лимиты, таймаут); контракт и
-этапы A1–A4 — `docs/design/step-3.2-agent-mode-design.md`.
+этапы A1–A4 — `docs/06-contracts/step-3.2-agent-mode-design.md`.
 В `0.101.0`: шаг A3 — изолированный раннер-контейнер `sandbox` (internal-сеть без
 интернета, read-only, non-root, лимиты памяти/CPU); backend ходит к нему по HTTP.
 В `0.102.0`: агентный этап 3.2 завершён (A1–A4) — бейдж «песочница» у шага
@@ -339,7 +339,7 @@ SVG-схемы снова показываются миниатюрой в ча�
 `list_skills` (агент видит каталог).
 В `0.109.0`: вложения инструментов сразу видны под ответом (перечитывание вложений
 после стрима), не требуя обновления страницы.
-В `0.110.0`: дедупликация сгенерированных файлов; документ `docs/design/skills-internals.md`.
+В `0.110.0`: дедупликация сгенерированных файлов; документ `docs/04-agents/skills-internals.md`.
 В `0.111.0`: `create_diagram` выровнен с `create_drawio` (общая геометрия, явные
 координаты); схемы в документе перерисованы в SVG.
 В `0.112.0`–`0.112.1`: упоминания файлов в ответе кликабельны (инлайн-код), изоляция файлов
@@ -364,19 +364,19 @@ per-model лимит вывода `model_output_tokens` (reasoning-модели 
 аккаунт), 2.11 (диагностика нагрузки для администратора), 2.5.2 (модель во «Флоу» и
 добавление рассуждения в чат проекта) и 2.12 (голосовое устройство — Яндекс Станция
 Лайт 2 с часами как голосовой терминал платформы; черновик контракта —
-`docs/design/step-2.12-design.md`, ещё не заморожен) и 2.13 (умный дом хаб — локальное
-управление устройствами голосом и скилами; черновик — `docs/design/step-2.13-design.md`, ещё
+`docs/06-contracts/step-2.12-design.md`, ещё не заморожен) и 2.13 (умный дом хаб — локальное
+управление устройствами голосом и скилами; черновик — `docs/06-contracts/step-2.13-design.md`, ещё
 не заморожен). Также в план добавлены 2.9.1 (импорт чатов из внешних ИИ по ссылкам
-«Поделиться» и файлам экспорта; черновик — `docs/design/step-2.9.1-design.md`) и 3.1 (роли
+«Поделиться» и файлам экспорта; черновик — `docs/06-contracts/step-2.9.1-design.md`) и 3.1 (роли
 клиентов и локальные возможности: веб/Android — тонкие клиенты, десктоп — полный клиент
 и локальный сервис, каталог возможностей и маршрутизация, просмотрщик документов;
-черновик — разделы 9–15 `docs/design/step-3-design.md`) и 4.5.1 (журнал дел и задач: задачи,
+черновик — разделы 9–15 `docs/06-contracts/step-3-design.md`) и 4.5.1 (журнал дел и задач: задачи,
 события, заметки — автономное ядро личного секретаря; черновик —
-`docs/design/step-4.5.1-design.md`). Бизнес-выводы — в `docs/business-model.md`.
+`docs/06-contracts/step-4.5.1-design.md`). Бизнес-выводы — в `docs/01-business/business-model.md`.
 
 ## Как разговаривать с распорядителем
 
-По `docs/process/workflow.md`, раздел 0.3: блоки **Коротко**, **Что это значит**,
+По `docs/09-process/workflow.md`, раздел 0.3: блоки **Коротко**, **Что это значит**,
 **Нужно от вас**, статус. Термины расшифровывать при первом употреблении (раздел 0.2).
 
 Любое изменение кода и архитектуры требует обновления затронутой документации,
@@ -424,7 +424,7 @@ cargo test
 cargo build --release
 ```
 
-Полный набор и порядок — `docs/process/versioning.md`, раздел 5.
+Полный набор и порядок — `docs/09-process/versioning.md`, раздел 5.
 
 ## Правила
 
@@ -440,8 +440,8 @@ cargo build --release
 
 ## Документация: карта, стиль, гейты
 
-Ревизия и целевая структура — `docs/design/docs-revision-plan.md`. Машинная карта —
-`docs/MANIFEST.yaml`. Стиль — `docs/process/docs-style.md`.
+Ревизия и целевая структура — `docs/09-process/docs-revision-plan.md`. Машинная карта —
+`docs/MANIFEST.yaml`. Стиль — `docs/09-process/docs-style.md`.
 
 Перед правкой документации:
 1. Найди документ в `docs/MANIFEST.yaml` (владелец, источники, зависимости).
@@ -452,13 +452,13 @@ cargo build --release
 
 | Меняешь | Обнови |
 |---|---|
-| `backend/app/api`, `backend/app/schemas` | `docs/api-contract.md`, `docs/architecture.md` |
-| `backend/app/catalog`, `backend/app/skills` | `docs/design/presets-and-team.md`, `skills-internals.md` |
-| `backend/app/services/ai`, `backend/app/core/config.py` | `docs/architecture.md`, `docs/ops/operations.md` |
-| `backend/app/models`, `backend/alembic` | `docs/architecture.md` |
-| `frontend/src` | `docs/ops/design-system.md` |
-| `VERSION`, `CHANGELOG.md` | `docs/roadmap.md` |
-| `docs/business-model.md` | `docs/product-overview.md`, `docs/go-to-market.md` |
+| `backend/app/api`, `backend/app/schemas` | `docs/03-architecture/api-contract.md`, `docs/03-architecture/architecture.md` |
+| `backend/app/catalog`, `backend/app/skills` | `docs/04-agents/presets-and-team.md`, `skills-internals.md` |
+| `backend/app/services/ai`, `backend/app/core/config.py` | `docs/03-architecture/architecture.md`, `docs/07-operations/operations.md` |
+| `backend/app/models`, `backend/alembic` | `docs/03-architecture/architecture.md` |
+| `frontend/src` | `docs/03-architecture/design-system.md` |
+| `VERSION`, `CHANGELOG.md` | `docs/05-roadmap/roadmap.md` |
+| `docs/01-business/business-model.md` | `docs/00-overview/product-overview.md`, `docs/02-marketing/go-to-market.md` |
 
 **Проверки перед коммитом:**
 - `python scripts/docs/check_links.py` → 0 битых;

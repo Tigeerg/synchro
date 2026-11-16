@@ -5,7 +5,7 @@ description: Build and test the repo's FastAPI backend changes with the project 
 
 # Backend
 
-1. Read `docs/process/standards.md` sections 2, 3, 5, 6, 7, 8 and the frozen API contract.
+1. Read `docs/09-process/standards.md` sections 2, 3, 5, 6, 7, 8 and the frozen API contract.
 2. Write a failing test for the agreed behavior before production code.
 3. Keep routes thin: validate input, call a service, return a schema. No SQL in routes.
 4. Scope every query by the current `user_id`. A missing owner filter is a blocker.

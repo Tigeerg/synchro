@@ -14,7 +14,7 @@ OCR) выполняются на агентах ваших устройств.
 > настольный агент на Rust и мобильный PWA. Сейчас включён демо-провайдер `mock`; для
 > реальных моделей нужны base URL и ключ любого совместимого провайдера.
 
-Коротко и по-человечески, с картинками: **[`docs/product-overview.md`](docs/product-overview.md)**
+Коротко и по-человечески, с картинками: **[`docs/00-overview/product-overview.md`](docs/00-overview/product-overview.md)**
 (и печатная версия — [`docs/pdf/product-overview.pdf`](docs/pdf/product-overview.pdf)).
 
 ## Что уже работает
@@ -96,7 +96,7 @@ npm.cmd run build
 - Ubuntu 24.04, Docker Compose, PostgreSQL+pgvector, nginx-фронтенд.
 - Наружу открыт только SSH; веб слушает `127.0.0.1:8080` и доступен через SSH-туннель
   или исходящий туннель.
-- Подробно: [`docs/ops/operations.md`](docs/ops/operations.md).
+- Подробно: [`docs/07-operations/operations.md`](docs/07-operations/operations.md).
 - Обновление: `.\scripts\deploy.ps1`.
 
 ## Документация
@@ -108,31 +108,31 @@ npm.cmd run build
 **Вся карта раздела — [`docs/README.md`](docs/README.md).** Основное:
 
 Для владельца и бизнеса:
-- [`docs/product-overview.md`](docs/product-overview.md) — витрина простыми словами.
-- [`docs/charter.md`](docs/charter.md) — устав: цели, не-цели, принципы, риски.
-- [`docs/architecture.md`](docs/architecture.md) — архитектура, компоненты, ADR, схемы.
-- [`docs/roadmap.md`](docs/roadmap.md) — план фаз и шагов.
-- [`docs/business-model.md`](docs/business-model.md) — сегменты, тарифы, риски.
-- [`docs/go-to-market.md`](docs/go-to-market.md) — конкуренты и позиционирование.
-- [`docs/ideas.md`](docs/ideas.md) — бэклог идей и порядок работ.
+- [`docs/00-overview/product-overview.md`](docs/00-overview/product-overview.md) — витрина простыми словами.
+- [`docs/00-overview/charter.md`](docs/00-overview/charter.md) — устав: цели, не-цели, принципы, риски.
+- [`docs/03-architecture/architecture.md`](docs/03-architecture/architecture.md) — архитектура, компоненты, ADR, схемы.
+- [`docs/05-roadmap/roadmap.md`](docs/05-roadmap/roadmap.md) — план фаз и шагов.
+- [`docs/01-business/business-model.md`](docs/01-business/business-model.md) — сегменты, тарифы, риски.
+- [`docs/02-marketing/go-to-market.md`](docs/02-marketing/go-to-market.md) — конкуренты и позиционирование.
+- [`docs/05-roadmap/ideas.md`](docs/05-roadmap/ideas.md) — бэклог идей и порядок работ.
 
 Для разработки:
-- [`docs/api-contract.md`](docs/api-contract.md) — контракт API.
-- [`docs/ops/operations.md`](docs/ops/operations.md) — запуск, доступ, бэкапы.
-- [`docs/design/`](docs/design/) — контракты шагов (проекты, скилы, файлы, агент и др.).
-- [`docs/ops/design-system.md`](docs/ops/design-system.md) — темы и доступность.
-- [`docs/ops/performance.md`](docs/ops/performance.md) — узкие места и ускорение.
+- [`docs/03-architecture/api-contract.md`](docs/03-architecture/api-contract.md) — контракт API.
+- [`docs/07-operations/operations.md`](docs/07-operations/operations.md) — запуск, доступ, бэкапы.
+- [`docs/06-contracts/`](docs/design) — контракты шагов (проекты, скилы, файлы, агент и др.).
+- [`docs/03-architecture/design-system.md`](docs/03-architecture/design-system.md) — темы и доступность.
+- [`docs/07-operations/performance.md`](docs/07-operations/performance.md) — узкие места и ускорение.
 
 Для ИИ-агентов (процесс):
-- [`docs/process/workflow.md`](docs/process/workflow.md) — роли, ворота G0–G7.
-- [`docs/process/standards.md`](docs/process/standards.md) — стандарты кода и безопасности.
-- [`docs/process/versioning.md`](docs/process/versioning.md) — версии и проверки.
+- [`docs/09-process/workflow.md`](docs/09-process/workflow.md) — роли, ворота G0–G7.
+- [`docs/09-process/standards.md`](docs/09-process/standards.md) — стандарты кода и безопасности.
+- [`docs/09-process/versioning.md`](docs/09-process/versioning.md) — версии и проверки.
 
-История: [`docs/archive/`](docs/archive/).
+История: [`docs/archive/`](docs/archive).
 
 ## План
 
-Проект развивается этапами; подробности и статусы — в [`docs/roadmap.md`](docs/roadmap.md).
+Проект развивается этапами; подробности и статусы — в [`docs/05-roadmap/roadmap.md`](docs/05-roadmap/roadmap.md).
 Номер вида «1.1», «1.2» — это **под-шаг внутри этапа** (целое — этап, с точкой — под-шаг).
 
 1. **Этап 1** — фундамент + единый хаб чатов. ✅
@@ -151,13 +151,13 @@ npm.cmd run build
 7. **Этап 5** — управление программами на ПК (SolidWorks/Photoshop и т.п.). ⬜
 8. **Этап 6** — нативные приложения Android/iOS (PWA уже работает). ⬜
 
-Подробно по каждому — в [`docs/roadmap.md`](docs/roadmap.md). Идеи и порядок работ —
-в [`docs/ideas.md`](docs/ideas.md).
+Подробно по каждому — в [`docs/05-roadmap/roadmap.md`](docs/05-roadmap/roadmap.md). Идеи и порядок работ —
+в [`docs/05-roadmap/ideas.md`](docs/05-roadmap/ideas.md).
 
 ## Статус
 
 Текущее состояние (статусы этапов — в разделе «План» и в
-[`docs/roadmap.md`](docs/roadmap.md)):
+[`docs/05-roadmap/roadmap.md`](docs/05-roadmap/roadmap.md)):
 
 | Что | Состояние |
 |---|---|

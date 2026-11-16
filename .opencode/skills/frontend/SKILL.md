@@ -5,11 +5,11 @@ description: Build React/TypeScript/PWA screens that match the frozen API contra
 
 # Frontend
 
-1. Read `docs/api-contract.md`, `docs/process/standards.md` section 4 and `AGENTS.md`.
+1. Read `docs/03-architecture/api-contract.md`, `docs/09-process/standards.md` section 4 and `AGENTS.md`.
 2. Keep API types in `src/api/types.ts` and network code in `src/api/client.ts`; no `any`.
 3. Streaming uses `fetch` + `ReadableStream`. Check `response.ok` before parsing SSE.
 4. React idioms (reference: Vercel React Best Practices skill, mblode/agent-skills UI
-   audit, synchro design-system in `docs/ops/design-system.md`):
+   audit, synchro design-system in `docs/03-architecture/design-system.md`):
    - avoid new object/function references on every render that defeat memoization
      (inline object/function props create new refs each render → use `useMemo`/`useCallback`);
    - keep components small and presentational; lift state only where needed;

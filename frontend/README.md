@@ -1,7 +1,7 @@
 # Synchro — веб-клиент и PWA
 
 Фронтенд единого хаба диалогов Synchro. React 18, TypeScript (strict), Vite 5,
-Tailwind CSS, PWA через `vite-plugin-pwa`. Контракт API — `docs/api-contract.md`
+Tailwind CSS, PWA через `vite-plugin-pwa`. Контракт API — `docs/03-architecture/api-contract.md`
 (заморожен); типы продублированы в `src/api/types.ts`.
 
 ## Быстрый старт

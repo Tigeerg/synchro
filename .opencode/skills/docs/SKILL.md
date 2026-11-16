@@ -8,7 +8,7 @@ description: Maintain project documentation end-to-end — structure, single sou
 Ведение документации проекта. Скилл помогает писать и **перестраивать** документы так, чтобы
 они читались, не противоречили друг другу и проходили проверки. Адаптирован из
 Anthropic `doc-coauthoring` (Apache-2.0) и правил репозитория (`AGENTS.md`,
-`docs/process/standards.md`, `docs/process/versioning.md`).
+`docs/09-process/standards.md`, `docs/09-process/versioning.md`).
 
 ## Когда применять
 
@@ -72,8 +72,8 @@ python %TEMP%\opencode\build_pdf3.py <md-относительно-docs> <out-nam
 ## Карта документации
 
 - `docs/README.md` — карта раздела; `AGENTS.md` — вход для агента.
-- Контракты шагов — `docs/design/step-*.md`; процесс — `docs/process/*`.
-- Эксплуатация — `docs/ops/*`; аналитика — `docs/analysis/*`.
+- Контракты шагов — `docs/06-contracts/step-*.md`; процесс — `docs/09-process/*`.
+- Эксплуатация — `docs/07-operations/*`; аналитика — `docs/analysis/*`.
 - Графика — `docs/assets/*.svg`; PDF — `docs/pdf/*.pdf`.
 
 ## Шаблон документа
@@ -99,5 +99,5 @@ python %TEMP%\opencode\build_pdf3.py <md-относительно-docs> <out-nam
 
 ## Что читать при сомнениях
 
-`docs/process/standards.md`, `docs/process/versioning.md`, `docs/README.md`,
+`docs/09-process/standards.md`, `docs/09-process/versioning.md`, `docs/README.md`,
 `.opencode/skills/drawio/SKILL.md`.

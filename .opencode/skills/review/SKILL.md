@@ -5,8 +5,8 @@ description: Independently verify changes, security and release gates
 
 # Review
 
-1. Read gates G4–G7 in `docs/process/workflow.md` and all of
-   `docs/process/standards.md`.
+1. Read gates G4–G7 in `docs/09-process/workflow.md` and all of
+   `docs/09-process/standards.md`.
 2. Run the checks yourself; report the actual exit codes. `ENV` is not `PASS`.
 3. Verify owner scoping on every object, secret handling, token lifetimes, input limits,
    SSRF/path traversal and data leakage into logs or external providers.

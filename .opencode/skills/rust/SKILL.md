@@ -28,5 +28,5 @@ clippy lint configuration.
 4. Respect the existing isolation model: allowlists, `SYNCHRO_MCP_ROOT` sandbox,
    subprocess timeouts, no secrets in logs.
 5. Do not add Python into the desktop crates; C is allowed only through FFI where
-   no mature Rust crate exists (per `docs/design/step-3-design.md`).
+   no mature Rust crate exists (per `docs/06-contracts/step-3-design.md`).
 6. Report files changed, commands with exit codes, and any deviation from crate style.
