@@ -210,6 +210,33 @@ async def test_skill_handler_creates_task_and_digest(app, owner: dict) -> None:
         assert [row.title for row in rows] == ["Позвонить в банк"]
 
 
+async def test_skill_handlers_task_lists(app, owner: dict) -> None:
+    """create_task_list/list_task_lists and create_task with list_id/kind work."""
+    from app.models.user import User
+    from app.skills.handlers import HANDLERS, SkillContext
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        context = SkillContext(session=session, user=user, conversation=None)  # type: ignore[arg-type]
+
+        created = await HANDLERS["create_task_list"](context, {"title": "Дела на неделю"})
+        assert "Создан список" in created.summary
+        list_id = created.payload["list"]["id"]
+
+        listed = await HANDLERS["list_task_lists"](context, {})
+        assert listed.payload["items"][0]["title"] == "Дела на неделю"
+
+        item = await HANDLERS["create_task"](
+            context, {"title": "Позвонить", "list_id": list_id, "kind": "item"}
+        )
+        assert "Создано дело" in item.summary
+        heading = await HANDLERS["create_task"](
+            context, {"title": "--- Понедельник ---", "list_id": list_id, "kind": "heading"}
+        )
+        assert "Создано дело" in heading.summary
+
+
 async def test_task_lists_with_headings_and_items(client: httpx.AsyncClient, owner: dict) -> None:
     created = await client.post(
         "/api/v1/task-lists",

@@ -2003,10 +2003,13 @@ async def assistant_create_task(context: SkillContext, arguments: dict[str, Any]
         if value is not None:
             fields[key] = value
     fields["due_at"] = _parse_dt(_string_arg(data, "due_at"))
-    for key in ("goal_id", "event_id"):
+    for key in ("goal_id", "event_id", "list_id"):
         value = _uuid_arg(data, key)
         if value is not None:
             fields[key] = value
+    kind = _string_arg(data, "kind")
+    if kind is not None:
+        fields["kind"] = kind
     try:
         payload = TaskCreate.model_validate(fields)
     except PydanticValidationError as exc:
@@ -2015,6 +2018,45 @@ async def assistant_create_task(context: SkillContext, arguments: dict[str, Any]
     return SkillResult(
         summary=f"Создано дело «{task.title}»",
         payload={"task": _task_summary(task)},
+    )
+
+
+async def assistant_create_task_list(
+    context: SkillContext, arguments: dict[str, Any]
+) -> SkillResult:
+    from app.schemas.assistant import TaskListCreate
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    fields: dict[str, Any] = {"title": _string_arg(data, "title", required=True)}
+    description = _string_arg(data, "description")
+    if description is not None:
+        fields["description"] = description
+    try:
+        payload = TaskListCreate.model_validate(fields)
+    except PydanticValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    row = await service.create_task_list(context.session, context.user, payload)
+    return SkillResult(
+        summary=f"Создан список «{row.title}»",
+        payload={"list": {"id": str(row.id), "title": row.title}},
+    )
+
+
+async def assistant_list_task_lists(
+    context: SkillContext, arguments: dict[str, Any]
+) -> SkillResult:
+    from app.services import assistant as service
+
+    rows = await service.list_task_lists(context.session, context.user)
+    return SkillResult(
+        summary=f"Списков: {len(rows)}",
+        payload={
+            "items": [
+                {"id": str(row.id), "title": row.title, "description": row.description}
+                for row in rows
+            ]
+        },
     )
 
 
@@ -2364,6 +2406,8 @@ HANDLERS: dict[str, SkillHandler] = {
     "update_note": assistant_update_note,
     "delete_note": assistant_delete_note,
     "daily_digest": assistant_daily_digest,
+    "create_task_list": assistant_create_task_list,
+    "list_task_lists": assistant_list_task_lists,
 }
 
 

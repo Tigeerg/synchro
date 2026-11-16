@@ -881,6 +881,13 @@
       event_id:
         type: string
         description: "id события календаря, к которому относится дело"
+      list_id:
+        type: string
+        description: "id списка (создать список — create_task_list)"
+      kind:
+        type: string
+        enum: [item, heading]
+        description: "item — дело с чекбоксом; heading — заголовок-разделитель (например, «Понедельник»)"
     required: [title]
     additionalProperties: false
 
@@ -1269,6 +1276,35 @@
 - key: daily_digest
   name: "Сводка на сегодня"
   description: "Сводка на сегодня: дела со сроком сегодня, просроченные дела и события дня. Используй, когда пользователь спрашивает «что у меня сегодня», «что важного на день»."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false
+
+- key: create_task_list
+  name: "Создать список дел"
+  description: "Создать тематический список дел (как в Google Keep): название и описание. Пункты и заголовки добавляются через create_task с list_id и kind. Создание не требует подтверждения."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      title:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Название списка, например «Дела на неделю»"
+      description:
+        type: string
+        description: "Описание списка (необязательно)"
+    required: [title]
+    additionalProperties: false
+
+- key: list_task_lists
+  name: "Списки дел"
+  description: "Показать тематические списки дел пользователя (id, название, описание). Используй, чтобы выбрать список для create_task/list_tasks с list_id."
   danger: safe
   tier: base
   input_schema:

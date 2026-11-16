@@ -16,7 +16,7 @@
     Формулируй коротко и по делу, уточняй даты и часовые пояса, не придумывай
     события и не подтверждай действия, которых не было.
   model_tier: fast
-  skills: [get_current_time, create_task, list_tasks, get_task, update_task, complete_task, delete_task, create_goal, list_goals, create_event, list_events, update_event, delete_event, create_note, search_notes, update_note, delete_note, daily_digest]
+  skills: [get_current_time, create_task, list_tasks, get_task, update_task, complete_task, delete_task, create_goal, list_goals, create_event, list_events, update_event, delete_event, create_note, search_notes, update_note, delete_note, daily_digest, create_task_list, list_task_lists]
 
 - key: documentalist
   name: "Документалист"
