@@ -1192,11 +1192,12 @@ export interface AdminSettingsEditable {
   /** «Только по инвайтам» — forbid open registration. */
   invite_only: boolean
   default_tier: DefaultTier
-  default_quota_tokens: number
-  default_quota_rub: number
+  /** Leading quota fields are optional; `null` means no limit. */
+  default_quota_tokens: number | null
+  default_quota_rub: number | null
   trial_days: number
-  trial_quota_tokens: number
-  trial_quota_rub: number
+  trial_quota_tokens: number | null
+  trial_quota_rub: number | null
 }
 
 /** Owner-only server settings (Step A5.3): editable + read-only env-derived values. */
@@ -1205,7 +1206,14 @@ export interface AdminSettings {
   read_only: {
     /** Product edition from `SYNCHRO_EDITION` (base/business). */
     edition: string
+    /** `kind` of the default provider (e.g. `openai_compatible`), when configured. */
     default_provider?: string
+    /** Default chat model, when configured. */
+    default_model?: string
+    /** Where the default provider key comes from. */
+    default_provider_source?: 'platform' | 'env'
+    /** Human-readable provider name, when available. */
+    default_provider_name?: string | null
     [key: string]: unknown
   }
 }
@@ -1370,4 +1378,127 @@ export interface SpeechUsage {
 export interface SpeechSttCapabilities {
   enabled: boolean
   sample_rate: number
+}
+
+// --- Personal assistant (Step 4.5.1): tasks / goals / events / notes ---------
+
+export type TaskPriority = 'low' | 'medium' | 'high'
+export type TaskStatus = 'open' | 'in_progress' | 'done'
+export type TaskDueWindow = 'week' | 'month' | 'quarter'
+
+export interface Task {
+  id: string
+  title: string
+  description: string | null
+  priority: TaskPriority
+  due_at: string | null
+  due_window: TaskDueWindow | null
+  due_note: string | null
+  status: TaskStatus
+  category: string | null
+  recurrence: Record<string, unknown> | null
+  goal_id: string | null
+  event_id: string | null
+  project_id: string | null
+  conversation_id: string | null
+  created_at: string
+  updated_at: string
+  completed_at: string | null
+}
+
+export interface TaskList {
+  items: Task[]
+  total: number
+}
+
+export interface TaskInput {
+  title: string
+  description?: string | null
+  priority?: TaskPriority
+  due_at?: string | null
+  due_window?: TaskDueWindow | null
+  due_note?: string | null
+  category?: string | null
+  goal_id?: string | null
+  event_id?: string | null
+}
+
+export type TaskUpdateInput = Partial<TaskInput> & { status?: TaskStatus }
+
+export type GoalHorizon = 'week' | 'month' | 'quarter' | 'year'
+export type GoalStatus = 'active' | 'done' | 'paused'
+
+export interface Goal {
+  id: string
+  title: string
+  description: string | null
+  horizon: GoalHorizon
+  status: GoalStatus
+  project_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface GoalList {
+  items: Goal[]
+}
+
+export interface GoalInput {
+  title: string
+  description?: string | null
+  horizon?: GoalHorizon
+  status?: GoalStatus
+}
+
+export interface CalendarEvent {
+  id: string
+  title: string
+  starts_at: string
+  ends_at: string | null
+  all_day: boolean
+  location: string | null
+  note: string | null
+  reminder_minutes: number | null
+  created_at: string
+  updated_at: string
+}
+
+export interface EventList {
+  items: CalendarEvent[]
+}
+
+export interface EventInput {
+  title: string
+  starts_at: string
+  ends_at?: string | null
+  all_day?: boolean
+  location?: string | null
+  note?: string | null
+  reminder_minutes?: number | null
+}
+
+export interface AssistantNote {
+  id: string
+  title: string | null
+  body: string
+  tags: string[]
+  created_at: string
+  updated_at: string
+}
+
+export interface NoteList {
+  items: AssistantNote[]
+}
+
+export interface NoteInput {
+  title?: string | null
+  body: string
+  tags?: string[]
+}
+
+export interface AgendaToday {
+  date: string
+  tasks_today: Task[]
+  tasks_overdue: Task[]
+  events_today: CalendarEvent[]
 }

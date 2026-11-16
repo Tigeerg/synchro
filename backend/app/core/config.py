@@ -79,7 +79,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="SYNCHRO_", extra="ignore")
 
     environment: Literal["development", "test", "production"] = "development"
-    version: str = "1.0.0"
+    version: str = "1.1.0"
 
     # Product edition / feature-set seam (docs/step-3-design.md ??16???17).
     # `business` (default) enables everything (beta). DIY editions (community,

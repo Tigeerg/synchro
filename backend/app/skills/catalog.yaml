@@ -837,3 +837,441 @@
         description: "id пользовательского пресета"
     required: [preset_id]
     additionalProperties: false
+
+# --- Личный ассистент: дела, планы, события, заметки (Шаг 4.5.1) -------------
+
+- key: create_task
+  name: "Создать дело"
+  description: "Создать личное дело (задачу) пользователя: заголовок, описание, приоритет, точный срок или примерное окно (week/month/quarter) и заметка к сроку. Создание ничего не разрушает и не требует подтверждения. Возвращает id и поля созданного дела. Не путать с задачами агента на ПК."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      title:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Короткое название дела"
+      description:
+        type: string
+        description: "Подробности (необязательно)"
+      priority:
+        type: string
+        enum: [low, medium, high]
+        description: "Приоритет (по умолчанию medium)"
+      due_at:
+        type: string
+        description: "Точный срок в ISO 8601, например 2026-11-20T18:00:00Z"
+      due_window:
+        type: string
+        enum: [week, month, quarter]
+        description: "Примерный срок, если точной даты нет"
+      due_note:
+        type: string
+        maxLength: 120
+        description: "Пояснение к сроку, например «до конца месяца»"
+      category:
+        type: string
+        maxLength: 64
+        description: "Категория: дом, работа, покупки…"
+      goal_id:
+        type: string
+        description: "id плана/цели, к которой относится дело"
+      event_id:
+        type: string
+        description: "id события календаря, к которому относится дело"
+    required: [title]
+    additionalProperties: false
+
+- key: list_tasks
+  name: "Список дел"
+  description: "Показать дела пользователя с фильтрами: статус, категория, поиск по тексту, диапазон срока. Возвращает до limit записей (id, заголовок, статус, приоритет, срок). Используй для «что у меня на неделе», «что просрочено», «покажи дела по дому»."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      status:
+        type: string
+        enum: [open, in_progress, done]
+        description: "Фильтр по статусу"
+      category:
+        type: string
+        description: "Фильтр по категории"
+      q:
+        type: string
+        description: "Поиск по заголовку и описанию"
+      due_from:
+        type: string
+        description: "Нижняя граница срока (ISO 8601)"
+      due_to:
+        type: string
+        description: "Верхняя граница срока (ISO 8601)"
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+        description: "Сколько дел вернуть"
+    additionalProperties: false
+
+- key: get_task
+  name: "Показать дело"
+  description: "Вернуть одно дело по id (все поля). Используй, когда нужно уточнить детали перед изменением."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      task_id:
+        type: string
+        minLength: 1
+        description: "id дела"
+    required: [task_id]
+    additionalProperties: false
+
+- key: update_task
+  name: "Изменить дело"
+  description: "Изменить поля существующего дела (заголовок, описание, приоритет, срок, статус, категория, привязки). Требует подтверждения пользователя."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      task_id:
+        type: string
+        minLength: 1
+        description: "id дела"
+      title:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Новое название"
+      description:
+        type: string
+        description: "Новое описание"
+      priority:
+        type: string
+        enum: [low, medium, high]
+        description: "Новый приоритет"
+      due_at:
+        type: string
+        description: "Новый точный срок (ISO 8601) или null"
+      due_window:
+        type: string
+        enum: [week, month, quarter]
+        description: "Новое примерное окно или null"
+      due_note:
+        type: string
+        maxLength: 120
+        description: "Новая заметка к сроку"
+      status:
+        type: string
+        enum: [open, in_progress, done]
+        description: "Новый статус"
+      category:
+        type: string
+        maxLength: 64
+        description: "Новая категория"
+      goal_id:
+        type: string
+        description: "Новый id плана или null"
+      event_id:
+        type: string
+        description: "Новый id события или null"
+      confirm:
+        type: boolean
+        description: "Подтверждение пользователя (обязательно)"
+    required: [task_id, confirm]
+    additionalProperties: false
+
+- key: complete_task
+  name: "Выполнить дело"
+  description: "Отметить дело выполненным (статус done, время завершения). Требует подтверждения пользователя."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      task_id:
+        type: string
+        minLength: 1
+        description: "id дела"
+      confirm:
+        type: boolean
+        description: "Подтверждение пользователя (обязательно)"
+    required: [task_id, confirm]
+    additionalProperties: false
+
+- key: delete_task
+  name: "Удалить дело"
+  description: "Удалить дело пользователя безвозвратно. Требует подтверждения пользователя."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      task_id:
+        type: string
+        minLength: 1
+        description: "id дела"
+      confirm:
+        type: boolean
+        description: "Подтверждение пользователя (обязательно)"
+    required: [task_id, confirm]
+    additionalProperties: false
+
+- key: create_goal
+  name: "Создать план"
+  description: "Создать план/цель (горизонт week/month/quarter/year), к которому можно привязать дела. Создание не требует подтверждения."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      title:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Название плана"
+      description:
+        type: string
+        description: "Описание"
+      horizon:
+        type: string
+        enum: [week, month, quarter, year]
+        description: "Горизонт плана (по умолчанию month)"
+      status:
+        type: string
+        enum: [active, done, paused]
+        description: "Статус (по умолчанию active)"
+    required: [title]
+    additionalProperties: false
+
+- key: list_goals
+  name: "Список планов"
+  description: "Показать планы/цели пользователя с фильтрами по статусу и горизонту."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      status:
+        type: string
+        enum: [active, done, paused]
+        description: "Фильтр по статусу"
+      horizon:
+        type: string
+        enum: [week, month, quarter, year]
+        description: "Фильтр по горизонту"
+    additionalProperties: false
+
+- key: create_event
+  name: "Создать событие"
+  description: "Создать событие в личном календаре пользователя (начало обязательно, конец/место/заметка/напоминание — по желанию). Создание не требует подтверждения."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      title:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Название события"
+      starts_at:
+        type: string
+        minLength: 1
+        description: "Начало в ISO 8601"
+      ends_at:
+        type: string
+        description: "Конец в ISO 8601 (необязательно)"
+      location:
+        type: string
+        maxLength: 300
+        description: "Место"
+      note:
+        type: string
+        description: "Заметка"
+      reminder_minutes:
+        type: integer
+        minimum: 0
+        maximum: 10080
+        description: "Напомнить за N минут (только хранение)"
+    required: [title, starts_at]
+    additionalProperties: false
+
+- key: list_events
+  name: "Список событий"
+  description: "Показать события календаря за период (from/to в ISO 8601). Используй для «что у меня завтра», «какие встречи на неделе»."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      from:
+        type: string
+        description: "Начало периода (ISO 8601)"
+      to:
+        type: string
+        description: "Конец периода (ISO 8601)"
+    additionalProperties: false
+
+- key: update_event
+  name: "Изменить событие"
+  description: "Изменить событие календаря. Требует подтверждения пользователя."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      event_id:
+        type: string
+        minLength: 1
+        description: "id события"
+      title:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Новое название"
+      starts_at:
+        type: string
+        description: "Новое начало (ISO 8601)"
+      ends_at:
+        type: string
+        description: "Новый конец (ISO 8601) или null"
+      location:
+        type: string
+        maxLength: 300
+        description: "Новое место"
+      note:
+        type: string
+        description: "Новая заметка"
+      reminder_minutes:
+        type: integer
+        minimum: 0
+        maximum: 10080
+        description: "Новое напоминание"
+      confirm:
+        type: boolean
+        description: "Подтверждение пользователя (обязательно)"
+    required: [event_id, confirm]
+    additionalProperties: false
+
+- key: delete_event
+  name: "Удалить событие"
+  description: "Удалить событие календаря безвозвратно. Требует подтверждения пользователя."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      event_id:
+        type: string
+        minLength: 1
+        description: "id события"
+      confirm:
+        type: boolean
+        description: "Подтверждение пользователя (обязательно)"
+    required: [event_id, confirm]
+    additionalProperties: false
+
+- key: create_note
+  name: "Создать заметку"
+  description: "Сохранить заметку (текст обязателен, заголовок и теги — по желанию). Создание не требует подтверждения."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      title:
+        type: string
+        maxLength: 200
+        description: "Заголовок заметки"
+      body:
+        type: string
+        minLength: 1
+        description: "Текст заметки"
+      tags:
+        type: array
+        items:
+          type: string
+        description: "Теги"
+    required: [body]
+    additionalProperties: false
+
+- key: search_notes
+  name: "Найти заметки"
+  description: "Найти заметки по тексту (заголовок/тело) и/или тегу."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      q:
+        type: string
+        description: "Поиск по тексту"
+      tag:
+        type: string
+        description: "Фильтр по тегу"
+    additionalProperties: false
+
+- key: update_note
+  name: "Изменить заметку"
+  description: "Изменить заметку (заголовок, текст, теги). Требует подтверждения пользователя."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      note_id:
+        type: string
+        minLength: 1
+        description: "id заметки"
+      title:
+        type: string
+        maxLength: 200
+        description: "Новый заголовок"
+      body:
+        type: string
+        minLength: 1
+        description: "Новый текст"
+      tags:
+        type: array
+        items:
+          type: string
+        description: "Новые теги"
+      confirm:
+        type: boolean
+        description: "Подтверждение пользователя (обязательно)"
+    required: [note_id, confirm]
+    additionalProperties: false
+
+- key: delete_note
+  name: "Удалить заметку"
+  description: "Удалить заметку безвозвратно. Требует подтверждения пользователя."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      note_id:
+        type: string
+        minLength: 1
+        description: "id заметки"
+      confirm:
+        type: boolean
+        description: "Подтверждение пользователя (обязательно)"
+    required: [note_id, confirm]
+    additionalProperties: false
+
+- key: daily_digest
+  name: "Сводка на сегодня"
+  description: "Сводка на сегодня: дела со сроком сегодня, просроченные дела и события дня. Используй, когда пользователь спрашивает «что у меня сегодня», «что важного на день»."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false

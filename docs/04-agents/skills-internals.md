@@ -501,3 +501,10 @@ async def get_current_time(context, arguments):
 - [ ] Ошибки actionable («исправь на X», а не «400»); read/write раздельно, write — `confirm`
 - [ ] Permissions/identity в коде; каждый вызов в `tool_runs`
 - [ ] Покрыт golden/eval-тестом; выбор инструмента и ошибки аргументов отслеживаются
+
+### Ассистент (роль «Секретарь», Этап 4.5.1)
+
+Скилы ядра дел: `create_task`/`list_tasks`/`get_task`, `create_goal`/`list_goals`,
+`create_event`/`list_events`, `create_note`/`search_notes`, `daily_digest` — `safe`;
+`update_*`/`delete_*`/`complete_task` — `confirm` (запись/удаление по 2.2.1). Данные личные,
+скоуп по `user_id`, каждый вызов — в `tool_runs`; модель получает только запрошенное.

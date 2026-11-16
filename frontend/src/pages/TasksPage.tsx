@@ -1,0 +1,394 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { AgendaToday, AssistantNote, CalendarEvent, Goal, Task } from '../api/types'
+import { assistantApi } from '../api/endpoints'
+import { toUserMessage } from '../api/errors'
+import { useShell } from '../components/layout/ShellContext'
+import { EventDialog, GoalDialog, NoteDialog, TaskDialog } from '../components/tasks/AssistantDialogs'
+import { Button } from '../components/ui/Button'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { EmptyState } from '../components/ui/EmptyState'
+import { AlertIcon, MenuIcon, PlusIcon, RefreshIcon } from '../components/ui/Icons'
+import { Spinner } from '../components/ui/Spinner'
+
+type Tab = 'today' | 'upcoming' | 'done' | 'plans' | 'notes'
+type DeleteTarget = { kind: 'task' | 'goal' | 'note'; id: string; title: string }
+
+function formatDateTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) {
+    return iso
+  }
+  return date.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
+}
+
+const TABS: Tab[] = ['today', 'upcoming', 'done', 'plans', 'notes']
+
+export function TasksPage(): JSX.Element {
+  const { t } = useTranslation()
+  const { openSidebar } = useShell()
+  const [tab, setTab] = useState<Tab>('today')
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [goals, setGoals] = useState<Goal[]>([])
+  const [notes, setNotes] = useState<AssistantNote[]>([])
+  const [agenda, setAgenda] = useState<AgendaToday | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [taskDialog, setTaskDialog] = useState<{ open: boolean; task: Task | null }>({
+    open: false,
+    task: null,
+  })
+  const [goalOpen, setGoalOpen] = useState(false)
+  const [eventOpen, setEventOpen] = useState(false)
+  const [noteOpen, setNoteOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const load = useCallback(async (): Promise<void> => {
+    setError(null)
+    try {
+      const [taskList, goalList, noteList, agendaToday] = await Promise.all([
+        assistantApi.tasks.list({ limit: 500 }),
+        assistantApi.goals.list(),
+        assistantApi.notes.list(),
+        assistantApi.agendaToday(),
+      ])
+      setTasks(taskList.items)
+      setGoals(goalList.items)
+      setNotes(noteList.items)
+      setAgenda(agendaToday)
+    } catch (caught) {
+      setError(toUserMessage(caught))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const upcoming = useMemo(() => {
+    const today = agenda?.date ?? new Date().toISOString().slice(0, 10)
+    return tasks
+      .filter((task) => task.status !== 'done')
+      .filter((task) => !task.due_at || task.due_at.slice(0, 10) > today)
+      .sort((a, b) => (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999'))
+  }, [tasks, agenda])
+
+  const doneTasks = useMemo(
+    () =>
+      tasks
+        .filter((task) => task.status === 'done')
+        .sort((a, b) => (b.completed_at ?? b.updated_at).localeCompare(a.completed_at ?? a.updated_at)),
+    [tasks],
+  )
+
+  async function completeTask(task: Task): Promise<void> {
+    await assistantApi.tasks.complete(task.id)
+    await load()
+  }
+
+  async function handleDelete(): Promise<void> {
+    if (!deleteTarget) {
+      return
+    }
+    setDeleting(true)
+    try {
+      if (deleteTarget.kind === 'task') {
+        await assistantApi.tasks.remove(deleteTarget.id)
+      } else if (deleteTarget.kind === 'goal') {
+        await assistantApi.goals.remove(deleteTarget.id)
+      } else {
+        await assistantApi.notes.remove(deleteTarget.id)
+      }
+      setDeleteTarget(null)
+      await load()
+    } catch (caught) {
+      setError(toUserMessage(caught))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  function handlePrimaryAction(): void {
+    if (tab === 'plans') {
+      setGoalOpen(true)
+    } else if (tab === 'notes') {
+      setNoteOpen(true)
+    } else {
+      setTaskDialog({ open: true, task: null })
+    }
+  }
+
+  function renderTaskRow(task: Task): JSX.Element {
+    return (
+      <li
+        key={task.id}
+        className="flex items-start gap-3 rounded-xl border border-line bg-surface/60 px-3 py-2.5"
+      >
+        <input
+          type="checkbox"
+          className="mt-1 h-4 w-4 shrink-0 accent-accent"
+          checked={task.status === 'done'}
+          onChange={() => void completeTask(task)}
+          aria-label={t('tasks.complete')}
+        />
+        <div className="min-w-0 flex-1">
+          <p className={task.status === 'done' ? 'text-sm text-content-muted line-through' : 'text-sm font-medium text-content'}>
+            {task.title}
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-content-muted">
+            <span className="rounded-full bg-elevated/[0.08] px-2 py-0.5">
+              {t(`tasks.priority.${task.priority}`)}
+            </span>
+            {task.due_at ? <span>{formatDateTime(task.due_at)}</span> : null}
+            {!task.due_at && task.due_window ? (
+              <span>{t(`tasks.dueWindow.${task.due_window}`)}</span>
+            ) : null}
+            {task.category ? <span>· {task.category}</span> : null}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setTaskDialog({ open: true, task })}
+          >
+            {t('tasks.edit')}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setDeleteTarget({ kind: 'task', id: task.id, title: task.title })}
+          >
+            {t('tasks.delete')}
+          </Button>
+        </div>
+      </li>
+    )
+  }
+
+  function renderEvent(event: CalendarEvent): JSX.Element {
+    return (
+      <li key={event.id} className="rounded-xl border border-accent/20 bg-accent/[0.06] px-3 py-2.5">
+        <p className="text-sm font-medium text-content">{event.title}</p>
+        <p className="mt-0.5 text-[11px] text-content-muted">
+          {formatDateTime(event.starts_at)}
+          {event.location ? ` · ${event.location}` : ''}
+        </p>
+      </li>
+    )
+  }
+
+  function renderBody(): JSX.Element {
+    if (loading) {
+      return (
+        <div className="flex justify-center py-10">
+          <Spinner size="sm" label={t('tasks.loading')} />
+        </div>
+      )
+    }
+    if (tab === 'today') {
+      const todayTasks = agenda?.tasks_today ?? []
+      const overdue = agenda?.tasks_overdue ?? []
+      const events = agenda?.events_today ?? []
+      if (todayTasks.length === 0 && overdue.length === 0 && events.length === 0) {
+        return <EmptyState compact title={t('tasks.emptyToday')} description={t('tasks.emptyTodayHint')} />
+      }
+      return (
+        <div className="space-y-5">
+          {overdue.length > 0 ? (
+            <section className="space-y-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-amber-300">
+                {t('tasks.overdue')}
+              </h2>
+              <ul className="space-y-2">{overdue.map(renderTaskRow)}</ul>
+            </section>
+          ) : null}
+          <section className="space-y-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
+              {t('tasks.tasksToday')}
+            </h2>
+            {todayTasks.length > 0 ? (
+              <ul className="space-y-2">{todayTasks.map(renderTaskRow)}</ul>
+            ) : (
+              <p className="text-sm text-content-muted">{t('tasks.emptyTodayTasks')}</p>
+            )}
+          </section>
+          <section className="space-y-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
+              {t('tasks.eventsToday')}
+            </h2>
+            {events.length > 0 ? (
+              <ul className="space-y-2">{events.map(renderEvent)}</ul>
+            ) : (
+              <p className="text-sm text-content-muted">{t('tasks.emptyEventsToday')}</p>
+            )}
+          </section>
+        </div>
+      )
+    }
+    if (tab === 'upcoming') {
+      return upcoming.length > 0 ? (
+        <ul className="space-y-2">{upcoming.map(renderTaskRow)}</ul>
+      ) : (
+        <EmptyState compact title={t('tasks.emptyUpcoming')} />
+      )
+    }
+    if (tab === 'done') {
+      return doneTasks.length > 0 ? (
+        <ul className="space-y-2">{doneTasks.map(renderTaskRow)}</ul>
+      ) : (
+        <EmptyState compact title={t('tasks.emptyDone')} />
+      )
+    }
+    if (tab === 'plans') {
+      return goals.length > 0 ? (
+        <ul className="space-y-2">
+          {goals.map((goal) => (
+            <li
+              key={goal.id}
+              className="flex items-start justify-between gap-3 rounded-xl border border-line bg-surface/60 px-3 py-2.5"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-content">{goal.title}</p>
+                <p className="mt-0.5 text-[11px] text-content-muted">
+                  {t(`tasks.horizon.${goal.horizon}`)} · {t(`tasks.goalStatus.${goal.status}`)}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setDeleteTarget({ kind: 'goal', id: goal.id, title: goal.title })}
+              >
+                {t('tasks.delete')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState compact title={t('tasks.emptyPlans')} />
+      )
+    }
+    return notes.length > 0 ? (
+      <ul className="space-y-2">
+        {notes.map((note) => (
+          <li key={note.id} className="rounded-xl border border-line bg-surface/60 px-3 py-2.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                {note.title ? (
+                  <p className="text-sm font-medium text-content">{note.title}</p>
+                ) : null}
+                <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-content-muted">
+                  {note.body.length > 280 ? `${note.body.slice(0, 280)}…` : note.body}
+                </p>
+                {note.tags.length > 0 ? (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {note.tags.map((tag) => (
+                      <span key={tag} className="rounded-full bg-elevated/[0.08] px-2 py-0.5 text-[10px] text-content-muted">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setDeleteTarget({ kind: 'note', id: note.id, title: note.title ?? note.body.slice(0, 40) })}
+              >
+                {t('tasks.delete')}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <EmptyState compact title={t('tasks.emptyNotes')} />
+    )
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex items-center gap-2 border-b border-line px-3 py-2.5 sm:px-5">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="lg:hidden"
+          onClick={openSidebar}
+          aria-label={t('common.openChats')}
+        >
+          <MenuIcon />
+        </Button>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold text-content">
+          {t('tasks.title')}
+        </h1>
+        <Button variant="ghost" size="icon" onClick={() => void load()} aria-label={t('common.retry')}>
+          <RefreshIcon />
+        </Button>
+        {tab === 'today' ? (
+          <Button variant="secondary" size="sm" onClick={() => setEventOpen(true)}>
+            {t('tasks.newEvent')}
+          </Button>
+        ) : null}
+        <Button variant="primary" size="sm" icon={<PlusIcon className="h-4 w-4" />} onClick={handlePrimaryAction}>
+          {tab === 'plans'
+            ? t('tasks.newGoal')
+            : tab === 'notes'
+              ? t('tasks.newNote')
+              : t('tasks.newTask')}
+        </Button>
+      </header>
+
+      <nav className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2" aria-label={t('tasks.title')}>
+        {TABS.map((item) => (
+          <button
+            key={item}
+            type="button"
+            onClick={() => setTab(item)}
+            aria-pressed={tab === item}
+            className={
+              tab === item
+                ? 'shrink-0 rounded-full bg-accent/15 px-3 py-1.5 text-xs font-medium text-accent-soft'
+                : 'shrink-0 rounded-full px-3 py-1.5 text-xs text-content-muted hover:bg-elevated/[0.06] hover:text-content'
+            }
+          >
+            {t(`tasks.tabs.${item}`)}
+          </button>
+        ))}
+      </nav>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl space-y-4 px-3 py-5 sm:px-6">
+          {error ? (
+            <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+              <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          ) : null}
+          {renderBody()}
+        </div>
+      </div>
+
+      <TaskDialog
+        open={taskDialog.open}
+        task={taskDialog.task}
+        onClose={() => setTaskDialog({ open: false, task: null })}
+        onSaved={() => void load()}
+      />
+      <GoalDialog open={goalOpen} onClose={() => setGoalOpen(false)} onSaved={() => void load()} />
+      <EventDialog open={eventOpen} onClose={() => setEventOpen(false)} onSaved={() => void load()} />
+      <NoteDialog open={noteOpen} onClose={() => setNoteOpen(false)} onSaved={() => void load()} />
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={t('tasks.confirmDeleteTitle')}
+        description={t('tasks.confirmDeleteDescription', { name: deleteTarget?.title ?? '' })}
+        confirmLabel={t('tasks.delete')}
+        loading={deleting}
+        onConfirm={() => void handleDelete()}
+        onClose={() => setDeleteTarget(null)}
+      />
+    </div>
+  )
+}

@@ -102,6 +102,20 @@ import type {
   UserSkillUpdate,
   WorkspaceFile,
   WorkspaceFileList,
+  AgendaToday,
+  AssistantNote,
+  CalendarEvent,
+  EventInput,
+  EventList,
+  Goal,
+  GoalInput,
+  GoalList,
+  NoteInput,
+  NoteList,
+  Task,
+  TaskInput,
+  TaskList,
+  TaskUpdateInput,
 } from './types'
 
 export interface ConversationQuery {
@@ -864,6 +878,109 @@ export const workspaceApi = {
       `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/text${textPageQuery(params)}`,
       signalInit(signal),
     )
+  },
+}
+
+/** Build a query string, skipping empty values. */
+function queryString(params: object): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params) as Array<
+    [string, string | number | boolean | null | undefined]
+  >) {
+    if (value !== undefined && value !== null && value !== '') {
+      search.set(key, String(value))
+    }
+  }
+  const query = search.toString()
+  return query ? `?${query}` : ''
+}
+
+export interface TaskQuery {
+  status?: string
+  category?: string
+  due_from?: string
+  due_to?: string
+  q?: string
+  limit?: number
+  offset?: number
+}
+
+/** Personal assistant (Step 4.5.1): tasks, goals, events, notes, agenda. */
+export const assistantApi = {
+  agendaToday(signal?: AbortSignal): Promise<AgendaToday> {
+    return request<AgendaToday>('/agenda/today', signalInit(signal))
+  },
+
+  tasks: {
+    list(params: TaskQuery = {}, signal?: AbortSignal): Promise<TaskList> {
+      return request<TaskList>(`/tasks${queryString(params)}`, signalInit(signal))
+    },
+    create(input: TaskInput): Promise<Task> {
+      return request<Task>('/tasks', jsonBody(input))
+    },
+    update(id: string, input: TaskUpdateInput): Promise<Task> {
+      return request<Task>(`/tasks/${encodeURIComponent(id)}`, jsonBodyWith(input, { method: 'PATCH' }))
+    },
+    complete(id: string): Promise<Task> {
+      return request<Task>(`/tasks/${encodeURIComponent(id)}/complete`, { method: 'POST' })
+    },
+    remove(id: string): Promise<void> {
+      return request<void>(`/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    },
+  },
+
+  goals: {
+    list(params: { status?: string; horizon?: string } = {}, signal?: AbortSignal): Promise<GoalList> {
+      return request<GoalList>(`/goals${queryString(params)}`, signalInit(signal))
+    },
+    create(input: GoalInput): Promise<Goal> {
+      return request<Goal>('/goals', jsonBody(input))
+    },
+    update(id: string, input: Partial<GoalInput>): Promise<Goal> {
+      return request<Goal>(`/goals/${encodeURIComponent(id)}`, jsonBodyWith(input, { method: 'PATCH' }))
+    },
+    remove(id: string): Promise<void> {
+      return request<void>(`/goals/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    },
+  },
+
+  events: {
+    list(
+      params: { from?: string; to?: string } = {},
+      signal?: AbortSignal,
+    ): Promise<EventList> {
+      return request<EventList>(`/events${queryString(params)}`, signalInit(signal))
+    },
+    create(input: EventInput): Promise<CalendarEvent> {
+      return request<CalendarEvent>('/events', jsonBody(input))
+    },
+    update(id: string, input: Partial<EventInput>): Promise<CalendarEvent> {
+      return request<CalendarEvent>(
+        `/events/${encodeURIComponent(id)}`,
+        jsonBodyWith(input, { method: 'PATCH' }),
+      )
+    },
+    remove(id: string): Promise<void> {
+      return request<void>(`/events/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    },
+  },
+
+  notes: {
+    list(params: { q?: string; tag?: string } = {}, signal?: AbortSignal): Promise<NoteList> {
+      return request<NoteList>(`/notes${queryString(params)}`, signalInit(signal))
+    },
+    create(input: NoteInput): Promise<AssistantNote> {
+      return request<AssistantNote>('/notes', jsonBody(input))
+    },
+    update(id: string, input: Partial<NoteInput>): Promise<AssistantNote> {
+      return request<AssistantNote>(
+        `/notes/${encodeURIComponent(id)}`,
+        jsonBodyWith(input, { method: 'PATCH' }),
+      )
+    },
+    remove(id: string): Promise<void> {
+      return request<void>(`/notes/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    },
   },
 }
 

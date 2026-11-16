@@ -491,3 +491,29 @@ type Device = {
 |---|---|---|
 | GET | `/health` | `{status:"ok", version, environment, provider}` |
 | GET | `/api/v1/health/db` | `{status:"ok"}` |
+
+## Личный ассистент (Этап 4.5, Э0)
+
+Все эндпоинты требуют вход и скоупятся по `user_id`; чужая запись — `404`.
+
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| GET | `/tasks?status=&category=&due_from=&due_to=&q=&limit=&offset=` | — | `{items: Task[], total}` |
+| POST | `/tasks` | `{title, description?, priority?, due_at?, due_window?, due_note?, category?, goal_id?, event_id?}` | `201 Task` |
+| GET | `/tasks/{id}` | — | `Task` |
+| PATCH | `/tasks/{id}` | partial | `Task` |
+| DELETE | `/tasks/{id}` | — | `204` |
+| POST | `/tasks/{id}/complete` | — | `Task` |
+| GET | `/goals?status=&horizon=` | — | `{items: Goal[]}` |
+| POST | `/goals` | `{title, description?, horizon?, status?}` | `201 Goal` |
+| PATCH | `/goals/{id}` | partial | `Goal` |
+| DELETE | `/goals/{id}` | — | `204` |
+| GET | `/events?from=&to=` | — | `{items: Event[]}` |
+| POST | `/events` | `{title, starts_at, ends_at?, all_day?, location?, note?, reminder_minutes?}` | `201 Event` |
+| PATCH | `/events/{id}` | partial | `Event` |
+| DELETE | `/events/{id}` | — | `204` |
+| GET | `/notes?q=&tag=` | — | `{items: Note[]}` |
+| POST | `/notes` | `{title?, body, tags?}` | `201 Note` |
+| PATCH | `/notes/{id}` | partial | `Note` |
+| DELETE | `/notes/{id}` | — | `204` |
+| GET | `/agenda/today` | — | `{date, tasks_today, tasks_overdue, events_today}` |

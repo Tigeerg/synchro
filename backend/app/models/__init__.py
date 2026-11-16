@@ -13,8 +13,11 @@ from app.models.chat import (
     Tag,
     conversation_tags,
 )
+from app.models.event import Event
+from app.models.goal import Goal
 from app.models.image_usage import ImageUsage
 from app.models.invite import Invite
+from app.models.note import Note
 from app.models.oauth_account import UserOAuthAccount
 from app.models.platform_provider import PlatformProvider
 from app.models.project import Project
@@ -23,6 +26,7 @@ from app.models.provider_profile import ProviderProfile
 from app.models.server_setting import ServerSetting
 from app.models.stt_task import SttTask
 from app.models.stt_usage import STTUsage
+from app.models.task import Task
 from app.models.tool_run import ToolRun
 from app.models.tts_usage import TTSUsage
 from app.models.user import DeviceKey, RefreshSession, User
@@ -41,11 +45,14 @@ __all__ = [
     "ConversationAttachment",
     "ConversationBranch",
     "DeviceKey",
+    "Event",
     "FlowNote",
+    "Goal",
     "ImageUsage",
     "Invite",
     "Message",
     "MessageRole",
+    "Note",
     "PlatformProvider",
     "Project",
     "ProviderBilling",
@@ -55,6 +62,7 @@ __all__ = [
     "SttTask",
     "STTUsage",
     "Tag",
+    "Task",
     "ToolRun",
     "TTSUsage",
     "User",

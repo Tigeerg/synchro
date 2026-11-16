@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 31
-    assert len({skill.key for skill in skills}) == 31
+    assert len(skills) == 48
+    assert len({skill.key for skill in skills}) == 48
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -95,6 +95,23 @@ def test_catalog_loads_valid_skills() -> None:
         "render_svg",
         "write_file",
         "read_file",
+        "create_task",
+        "list_tasks",
+        "get_task",
+        "update_task",
+        "complete_task",
+        "delete_task",
+        "create_goal",
+        "list_goals",
+        "create_event",
+        "list_events",
+        "update_event",
+        "delete_event",
+        "create_note",
+        "search_notes",
+        "update_note",
+        "delete_note",
+        "daily_digest",
     }
     for skill in skills:
         assert skill.input_schema["type"] == "object"
@@ -110,6 +127,13 @@ def test_catalog_loads_valid_skills() -> None:
         "apply_preset_to_chat",
         "run_python",
         "write_file",
+        "update_task",
+        "complete_task",
+        "delete_task",
+        "update_event",
+        "delete_event",
+        "update_note",
+        "delete_note",
     }
     assert all(skill.danger == "safe" for skill in skills if skill.danger != "confirm")
 
@@ -137,7 +161,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "31"
+    assert result.stdout.strip() == "48"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -158,7 +182,14 @@ def test_agent_skill_references_resolve() -> None:
         ]
     for agent_key in ("reviewer", "researcher"):
         assert [skill.key for skill in skills_for_agent(agent_key)] == ["search_history"]
-    assert skills_for_agent("secretary") == ()
+    secretary = skills_for_agent("secretary")
+    assert secretary[0].key == "get_current_time"
+    assert {skill.key for skill in secretary} >= {
+        "create_task",
+        "list_tasks",
+        "create_event",
+        "daily_digest",
+    }
     assert skills_for_agent(None) == ()
     assert skills_for_agent("unknown_agent") == ()
 
@@ -218,6 +249,23 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "render_svg",
         "write_file",
         "read_file",
+        "create_task",
+        "list_tasks",
+        "get_task",
+        "update_task",
+        "complete_task",
+        "delete_task",
+        "create_goal",
+        "list_goals",
+        "create_event",
+        "list_events",
+        "update_event",
+        "delete_event",
+        "create_note",
+        "search_notes",
+        "update_note",
+        "delete_note",
+        "daily_digest",
     }
     assert all(item["danger"] in ("safe", "confirm") for item in items)
     assert all(item["input_schema"]["type"] == "object" for item in items)

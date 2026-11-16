@@ -31,6 +31,9 @@ const AdminPanelPage = lazy(() =>
 const ChangelogPage = lazy(() =>
   import('./pages/ChangelogPage').then((module) => ({ default: module.ChangelogPage })),
 )
+const TasksPage = lazy(() =>
+  import('./pages/TasksPage').then((module) => ({ default: module.TasksPage })),
+)
 // Dev-only UI experiment scene (no auth, not linked in navigation).
 const PlaygroundPage = lazy(() =>
   import('./pages/PlaygroundPage').then((module) => ({ default: module.PlaygroundPage })),
@@ -68,6 +71,7 @@ export function App(): JSX.Element {
           <Route path="c/:conversationId" element={<ChatPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="projects/:projectId" element={<ProjectPage />} />
+          <Route path="tasks" element={<TasksPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="changelog" element={<ChangelogPage />} />
           <Route path="admin" element={<AdminPanelPage />} />

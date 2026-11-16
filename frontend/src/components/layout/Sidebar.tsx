@@ -12,6 +12,7 @@ import { Button } from '../ui/Button'
 import { CloseIcon } from '../ui/Icons'
 import { ThemeToggle } from '../../theme/ThemeToggle'
 import { UserPresetManagerModal } from '../userPresets/UserPresetManagerModal'
+import { AssistantTodayWidget } from './AssistantTodayWidget'
 import { PresetSection } from './PresetSection'
 import { ProjectAccordionList } from './ProjectAccordionList'
 import { SidebarActions } from './SidebarActions'
@@ -160,6 +161,7 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
           ) : null}
 
           <SidebarSearch />
+          <AssistantTodayWidget onNavigate={onClose} />
         </div>
 
         <div className={cn('mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-2', collapsed && 'lg:hidden')}>

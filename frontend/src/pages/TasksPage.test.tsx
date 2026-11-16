@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import i18n from '../i18n'
+import { assistantApi } from '../api/endpoints'
+import { TasksPage } from './TasksPage'
+
+vi.mock('../components/layout/ShellContext', () => ({
+  useShell: () => ({ openSidebar: vi.fn() }),
+}))
+
+vi.mock('../api/endpoints', () => ({
+  assistantApi: {
+    tasks: {
+      list: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      complete: vi.fn(),
+      remove: vi.fn(),
+    },
+    goals: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
+    events: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
+    notes: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
+    agendaToday: vi.fn(),
+  },
+}))
+
+type AnyRecord = Record<string, unknown>
+
+function task(over: AnyRecord = {}): AnyRecord {
+  return {
+    id: 't1',
+    title: 'Task today',
+    description: null,
+    priority: 'medium',
+    due_at: null,
+    due_window: null,
+    due_note: null,
+    status: 'open',
+    category: null,
+    recurrence: null,
+    goal_id: null,
+    event_id: null,
+    project_id: null,
+    conversation_id: null,
+    created_at: '2026-11-16T08:00:00Z',
+    updated_at: '2026-11-16T08:00:00Z',
+    completed_at: null,
+    ...over,
+  }
+}
+
+const api = assistantApi as unknown as {
+  tasks: { list: Mock; complete: Mock; remove: Mock }
+  goals: { list: Mock }
+  notes: { list: Mock }
+  agendaToday: Mock
+}
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+  api.tasks.list.mockResolvedValue({
+    items: [
+      task({ id: 't1', title: 'Task today' }),
+      task({ id: 't2', title: 'Overdue task', due_at: '2026-11-15T10:00:00Z' }),
+      task({
+        id: 't3',
+        title: 'Completed task',
+        status: 'done',
+        completed_at: '2026-11-16T09:00:00Z',
+      }),
+    ],
+    total: 3,
+  })
+  api.goals.list.mockResolvedValue({
+    items: [
+      {
+        id: 'g1',
+        title: 'Goal A',
+        description: null,
+        horizon: 'month',
+        status: 'active',
+        project_id: null,
+        created_at: '2026-11-16T08:00:00Z',
+        updated_at: '2026-11-16T08:00:00Z',
+      },
+    ],
+  })
+  api.notes.list.mockResolvedValue({
+    items: [
+      {
+        id: 'n1',
+        title: 'Note A',
+        body: 'Note body',
+        tags: ['tag'],
+        created_at: '2026-11-16T08:00:00Z',
+        updated_at: '2026-11-16T08:00:00Z',
+      },
+    ],
+  })
+  api.agendaToday.mockResolvedValue({
+    date: '2026-11-16',
+    tasks_today: [task({ id: 't1', title: 'Task today' })],
+    tasks_overdue: [task({ id: 't2', title: 'Overdue task', due_at: '2026-11-15T10:00:00Z' })],
+    events_today: [
+      {
+        id: 'e1',
+        title: 'Meeting',
+        starts_at: '2026-11-16T10:00:00Z',
+        ends_at: null,
+        all_day: false,
+        location: null,
+        note: null,
+        reminder_minutes: null,
+        created_at: '2026-11-16T08:00:00Z',
+        updated_at: '2026-11-16T08:00:00Z',
+      },
+    ],
+  })
+  api.tasks.complete.mockResolvedValue(task({ id: 't1' }))
+  api.tasks.remove.mockResolvedValue(undefined)
+})
+
+describe('TasksPage', () => {
+  it('renders today agenda with tasks, overdue items and events', async () => {
+    render(<TasksPage />)
+    expect(await screen.findByText('Task today')).toBeTruthy()
+    expect(screen.getByText('Overdue task')).toBeTruthy()
+    expect(screen.getByText('Meeting')).toBeTruthy()
+  })
+
+  it('switches between tabs', async () => {
+    render(<TasksPage />)
+    await screen.findByText('Task today')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(await screen.findByText('Completed task')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Plans' }))
+    expect(await screen.findByText('Goal A')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }))
+    expect(await screen.findByText('Note body')).toBeTruthy()
+  })
+
+  it('marks a task complete through the API', async () => {
+    render(<TasksPage />)
+    const title = await screen.findByText('Task today')
+    const checkbox = title.closest('li')?.querySelector('input[type="checkbox"]') as HTMLInputElement
+    fireEvent.click(checkbox)
+    await waitFor(() => expect(api.tasks.complete).toHaveBeenCalledWith('t1'))
+  })
+})

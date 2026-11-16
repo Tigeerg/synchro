@@ -107,6 +107,19 @@ def _int_arg(
     return value
 
 
+def _optional_int(
+    arguments: dict[str, Any], name: str, *, minimum: int, maximum: int
+) -> int | None:
+    value = arguments.get(name)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise SkillError(f"argument '{name}' must be an integer")
+    if value < minimum or value > maximum:
+        raise SkillError(f"argument '{name}' must be between {minimum} and {maximum}")
+    return value
+
+
 def _bool_arg(arguments: dict[str, Any], name: str, *, required: bool = False) -> bool | None:
     value = arguments.get(name)
     if value is None:
@@ -1933,6 +1946,375 @@ async def apply_preset_to_chat(context: SkillContext, arguments: dict[str, Any])
     )
 
 
+# --- assistant: tasks / goals / events / notes (Step 4.5.1) ------------------
+#
+# The secretary agent's tools: a personal journal (tasks, goals, events, notes)
+# scoped to the current user. Read/create are `safe`; update/delete/complete are
+# `confirm` (the tool loop refuses them until `confirm: true` is passed).
+
+
+def _parse_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise SkillError(f"некорректная дата/время: '{value}'") from exc
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+
+def _task_summary(task) -> dict[str, Any]:
+    return {
+        "id": str(task.id),
+        "title": task.title,
+        "status": task.status,
+        "priority": task.priority,
+        "due_at": task.due_at.isoformat() if task.due_at else None,
+        "due_window": task.due_window,
+    }
+
+
+def _event_summary(event) -> dict[str, Any]:
+    return {
+        "id": str(event.id),
+        "title": event.title,
+        "starts_at": event.starts_at.isoformat(),
+        "ends_at": event.ends_at.isoformat() if event.ends_at else None,
+        "location": event.location,
+    }
+
+
+def _note_summary(note) -> dict[str, Any]:
+    return {"id": str(note.id), "title": note.title, "tags": note.tags or []}
+
+
+async def assistant_create_task(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.assistant import TaskCreate
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    fields: dict[str, Any] = {"title": _string_arg(data, "title", required=True)}
+    for key in ("description", "due_note", "category"):
+        value = _string_arg(data, key)
+        if value is not None:
+            fields[key] = value
+    for key in ("priority", "due_window"):
+        value = _string_arg(data, key)
+        if value is not None:
+            fields[key] = value
+    fields["due_at"] = _parse_dt(_string_arg(data, "due_at"))
+    for key in ("goal_id", "event_id"):
+        value = _uuid_arg(data, key)
+        if value is not None:
+            fields[key] = value
+    try:
+        payload = TaskCreate.model_validate(fields)
+    except PydanticValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    task = await service.create_task(context.session, context.user, payload)
+    return SkillResult(
+        summary=f"Создано дело «{task.title}»",
+        payload={"task": _task_summary(task)},
+    )
+
+
+async def assistant_list_tasks(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    items, total = await service.list_tasks(
+        context.session,
+        context.user,
+        status=_string_arg(data, "status"),
+        category=_string_arg(data, "category"),
+        due_from=_parse_dt(_string_arg(data, "due_from")),
+        due_to=_parse_dt(_string_arg(data, "due_to")),
+        q=_string_arg(data, "q"),
+        limit=_int_arg(data, "limit", default=20, minimum=1, maximum=100),
+    )
+    return SkillResult(
+        summary=f"Дел найдено: {total}",
+        payload={"total": total, "items": [_task_summary(item) for item in items]},
+    )
+
+
+async def assistant_get_task(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    task = await service.get_task(
+        context.session, context.user, _uuid_arg(data, "task_id", required=True)
+    )
+    return SkillResult(summary=f"Дело «{task.title}»", payload={"task": _task_summary(task)})
+
+
+async def assistant_update_task(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.assistant import TaskUpdate
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    fields: dict[str, Any] = {}
+    for key in ("title", "description", "priority", "due_window", "due_note", "status", "category"):
+        value = _string_arg(data, key)
+        if value is not None:
+            fields[key] = value
+    if "due_at" in data:
+        fields["due_at"] = _parse_dt(_string_arg(data, "due_at"))
+    for key in ("goal_id", "event_id"):
+        if key in data:
+            fields[key] = _uuid_arg(data, key)
+    try:
+        payload = TaskUpdate.model_validate(fields)
+    except PydanticValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    task = await service.update_task(
+        context.session, context.user, _uuid_arg(data, "task_id", required=True), payload
+    )
+    return SkillResult(
+        summary=f"Дело «{task.title}» обновлено", payload={"task": _task_summary(task)}
+    )
+
+
+async def assistant_complete_task(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    task = await service.complete_task(
+        context.session, context.user, _uuid_arg(data, "task_id", required=True)
+    )
+    return SkillResult(
+        summary=f"Дело «{task.title}» выполнено", payload={"task": _task_summary(task)}
+    )
+
+
+async def assistant_delete_task(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    await service.delete_task(
+        context.session, context.user, _uuid_arg(data, "task_id", required=True)
+    )
+    return SkillResult(summary="Дело удалено", payload={"deleted": True})
+
+
+async def assistant_create_goal(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.assistant import GoalCreate
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    fields: dict[str, Any] = {"title": _string_arg(data, "title", required=True)}
+    for key in ("description", "horizon", "status"):
+        value = _string_arg(data, key)
+        if value is not None:
+            fields[key] = value
+    try:
+        payload = GoalCreate.model_validate(fields)
+    except PydanticValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    goal = await service.create_goal(context.session, context.user, payload)
+    return SkillResult(
+        summary=f"Создан план «{goal.title}»",
+        payload={"goal": {"id": str(goal.id), "title": goal.title, "horizon": goal.horizon}},
+    )
+
+
+async def assistant_list_goals(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    goals = await service.list_goals(
+        context.session,
+        context.user,
+        status=_string_arg(data, "status"),
+        horizon=_string_arg(data, "horizon"),
+    )
+    return SkillResult(
+        summary=f"Планов: {len(goals)}",
+        payload={
+            "items": [
+                {
+                    "id": str(goal.id),
+                    "title": goal.title,
+                    "status": goal.status,
+                    "horizon": goal.horizon,
+                }
+                for goal in goals
+            ]
+        },
+    )
+
+
+async def assistant_create_event(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.assistant import EventCreate
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    starts_at = _parse_dt(_string_arg(data, "starts_at", required=True))
+    if starts_at is None:
+        raise SkillError("starts_at is required")
+    fields: dict[str, Any] = {
+        "title": _string_arg(data, "title", required=True),
+        "starts_at": starts_at,
+        "ends_at": _parse_dt(_string_arg(data, "ends_at")),
+        "location": _string_arg(data, "location"),
+        "note": _string_arg(data, "note"),
+    }
+    reminder = _optional_int(data, "reminder_minutes", minimum=0, maximum=10080)
+    if reminder is not None:
+        fields["reminder_minutes"] = reminder
+    try:
+        payload = EventCreate.model_validate(fields)
+    except PydanticValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    event = await service.create_event(context.session, context.user, payload)
+    return SkillResult(
+        summary=f"Создано событие «{event.title}»", payload={"event": _event_summary(event)}
+    )
+
+
+async def assistant_list_events(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    events = await service.list_events(
+        context.session,
+        context.user,
+        date_from=_parse_dt(_string_arg(data, "from")),
+        date_to=_parse_dt(_string_arg(data, "to")),
+    )
+    return SkillResult(
+        summary=f"Событий: {len(events)}",
+        payload={"items": [_event_summary(event) for event in events]},
+    )
+
+
+async def assistant_update_event(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.assistant import EventUpdate
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    fields: dict[str, Any] = {}
+    for key in ("title", "location", "note"):
+        value = _string_arg(data, key)
+        if value is not None:
+            fields[key] = value
+    for key in ("starts_at", "ends_at"):
+        if key in data:
+            fields[key] = _parse_dt(_string_arg(data, key))
+    reminder = _optional_int(data, "reminder_minutes", minimum=0, maximum=10080)
+    if reminder is not None:
+        fields["reminder_minutes"] = reminder
+    try:
+        payload = EventUpdate.model_validate(fields)
+    except PydanticValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    event = await service.update_event(
+        context.session, context.user, _uuid_arg(data, "event_id", required=True), payload
+    )
+    return SkillResult(
+        summary=f"Событие «{event.title}» обновлено", payload={"event": _event_summary(event)}
+    )
+
+
+async def assistant_delete_event(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    await service.delete_event(
+        context.session, context.user, _uuid_arg(data, "event_id", required=True)
+    )
+    return SkillResult(summary="Событие удалено", payload={"deleted": True})
+
+
+async def assistant_create_note(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.assistant import NoteCreate
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    raw_tags = data.get("tags")
+    tags = [str(item) for item in raw_tags] if isinstance(raw_tags, list) else []
+    try:
+        payload = NoteCreate.model_validate(
+            {
+                "title": _string_arg(data, "title"),
+                "body": _string_arg(data, "body", required=True),
+                "tags": tags,
+            }
+        )
+    except PydanticValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    note = await service.create_note(context.session, context.user, payload)
+    return SkillResult(summary="Заметка сохранена", payload={"note": _note_summary(note)})
+
+
+async def assistant_search_notes(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    notes = await service.list_notes(
+        context.session,
+        context.user,
+        q=_string_arg(data, "q"),
+        tag=_string_arg(data, "tag"),
+    )
+    return SkillResult(
+        summary=f"Заметок: {len(notes)}",
+        payload={"items": [_note_summary(note) for note in notes]},
+    )
+
+
+async def assistant_update_note(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.schemas.assistant import NoteUpdate
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    fields: dict[str, Any] = {}
+    for key in ("title", "body"):
+        value = _string_arg(data, key)
+        if value is not None:
+            fields[key] = value
+    raw_tags = data.get("tags")
+    if isinstance(raw_tags, list):
+        fields["tags"] = [str(item) for item in raw_tags]
+    try:
+        payload = NoteUpdate.model_validate(fields)
+    except PydanticValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    note = await service.update_note(
+        context.session, context.user, _uuid_arg(data, "note_id", required=True), payload
+    )
+    return SkillResult(summary="Заметка обновлена", payload={"note": _note_summary(note)})
+
+
+async def assistant_delete_note(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import assistant as service
+
+    data = _as_object(arguments)
+    await service.delete_note(
+        context.session, context.user, _uuid_arg(data, "note_id", required=True)
+    )
+    return SkillResult(summary="Заметка удалена", payload={"deleted": True})
+
+
+async def assistant_daily_digest(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import assistant as service
+
+    agenda = await service.agenda_today(context.session, context.user)
+    summary = (
+        f"Сегодня: дел {len(agenda.tasks_today)}, просрочено {len(agenda.tasks_overdue)}, "
+        f"событий {len(agenda.events_today)}"
+    )
+    return SkillResult(
+        summary=summary,
+        payload={
+            "date": agenda.date,
+            "tasks_today": [_task_summary(item) for item in agenda.tasks_today],
+            "tasks_overdue": [_task_summary(item) for item in agenda.tasks_overdue],
+            "events_today": [_event_summary(item) for item in agenda.events_today],
+        },
+    )
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
@@ -1965,6 +2347,23 @@ HANDLERS: dict[str, SkillHandler] = {
     "set_role_skills": set_role_skills,
     "set_preset_overrides": set_preset_overrides,
     "apply_preset_to_chat": apply_preset_to_chat,
+    "create_task": assistant_create_task,
+    "list_tasks": assistant_list_tasks,
+    "get_task": assistant_get_task,
+    "update_task": assistant_update_task,
+    "complete_task": assistant_complete_task,
+    "delete_task": assistant_delete_task,
+    "create_goal": assistant_create_goal,
+    "list_goals": assistant_list_goals,
+    "create_event": assistant_create_event,
+    "list_events": assistant_list_events,
+    "update_event": assistant_update_event,
+    "delete_event": assistant_delete_event,
+    "create_note": assistant_create_note,
+    "search_notes": assistant_search_notes,
+    "update_note": assistant_update_note,
+    "delete_note": assistant_delete_note,
+    "daily_digest": assistant_daily_digest,
 }
 
 
