@@ -1311,3 +1311,72 @@
     type: object
     properties: {}
     additionalProperties: false
+
+- key: list_news
+  name: "Новости"
+  description: "Показать ленту новостей пользователя (последние собранные). Можно фильтровать по теме и показывать только непрочитанные. Используй, когда спрашивают «что нового», «последние новости»."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      topic:
+        type: string
+        description: "Тема/тег для фильтра (например, «технологии»)"
+      unread_only:
+        type: boolean
+        description: "Только непрочитанные (по умолчанию false)"
+    additionalProperties: false
+
+- key: news_digest
+  name: "Дайджест новостей"
+  description: "Сводка новостей по темам: разделы по темам с заголовками и ссылками. Используй для утренней сводки и вопросов «дайджест новостей»."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      topics:
+        type: array
+        items:
+          type: string
+        description: "Ограничить темами (необязательно)"
+    additionalProperties: false
+
+- key: add_news_source
+  name: "Добавить источник новостей"
+  description: "Добавить RSS/Atom-источник новостей (название, ссылка на ленту, темы). Сбор выполняется отдельно (кнопка «Собрать» или по расписанию)."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      name:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Название источника, например «Хабр»"
+      url:
+        type: string
+        description: "Ссылка на RSS/Atom-ленту"
+      topics:
+        type: array
+        items:
+          type: string
+        description: "Темы/теги источника (необязательно)"
+    required: [name, url]
+    additionalProperties: false
+
+- key: remove_news_source
+  name: "Удалить источник новостей"
+  description: "Удалить источник новостей по id (узнать id — list_news или API /news/sources)."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      source_id:
+        type: string
+        description: "id источника новостей"
+    required: [source_id]
+    additionalProperties: false

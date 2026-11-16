@@ -2060,6 +2060,101 @@ async def assistant_list_task_lists(
     )
 
 
+async def assistant_list_news(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import news as news_service
+
+    data = _as_object(arguments)
+    topic = _string_arg(data, "topic")
+    unread_only = bool(data.get("unread_only", False))
+    items, total = await news_service.list_items(
+        context.session, context.user, topic=topic, unread_only=unread_only, limit=50
+    )
+    return SkillResult(
+        summary=f"Новостей: {len(items)}",
+        payload={
+            "items": [
+                {
+                    "id": str(item.id),
+                    "title": item.title,
+                    "url": item.url,
+                    "published_at": item.published_at.isoformat() if item.published_at else None,
+                    "topics": list(item.topics) if item.topics else [],
+                    "read": item.read,
+                }
+                for item in items
+            ],
+            "total": total,
+        },
+    )
+
+
+async def assistant_news_digest(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import news as news_service
+
+    data = _as_object(arguments)
+    raw_topics = data.get("topics")
+    topics: list[str] | None = None
+    if isinstance(raw_topics, list):
+        topics = [str(topic) for topic in raw_topics if str(topic).strip()]
+    digest = await news_service.build_digest(context.session, context.user, topics=topics)
+    return SkillResult(
+        summary=f"Дайджест: разделов {len(digest.sections)}, новостей {digest.total}",
+        payload={
+            "sections": [
+                {
+                    "topic": section.topic,
+                    "items": [{"title": item.title, "url": item.url} for item in section.items],
+                }
+                for section in digest.sections
+            ],
+            "total": digest.total,
+        },
+    )
+
+
+async def assistant_add_news_source(
+    context: SkillContext, arguments: dict[str, Any]
+) -> SkillResult:
+    from app.schemas.news import NewsSourceCreate
+    from app.services import news as news_service
+
+    data = _as_object(arguments)
+    fields: dict[str, Any] = {
+        "name": _string_arg(data, "name", required=True),
+        "url": _string_arg(data, "url", required=True),
+    }
+    kind = _string_arg(data, "kind")
+    if kind is not None:
+        fields["kind"] = kind
+    raw_topics = data.get("topics")
+    if isinstance(raw_topics, list):
+        fields["topics"] = [str(topic) for topic in raw_topics if str(topic).strip()]
+    try:
+        payload = NewsSourceCreate.model_validate(fields)
+    except PydanticValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    row = await news_service.create_source(context.session, context.user, payload)
+    return SkillResult(
+        summary=f"Добавлен источник новостей «{row.name}»",
+        payload={"source": {"id": str(row.id), "name": row.name, "url": row.url}},
+    )
+
+
+async def assistant_remove_news_source(
+    context: SkillContext, arguments: dict[str, Any]
+) -> SkillResult:
+    from app.services import news as news_service
+
+    data = _as_object(arguments)
+    source_id = _string_arg(data, "source_id", required=True)
+    try:
+        uuid_value = uuid.UUID(source_id)
+    except ValueError as exc:
+        raise SkillError("source_id must be a UUID") from exc
+    await news_service.delete_source(context.session, context.user, uuid_value)
+    return SkillResult(summary="Источник новостей удалён", payload={"source_id": source_id})
+
+
 async def assistant_list_tasks(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     from app.services import assistant as service
 
@@ -2408,6 +2503,10 @@ HANDLERS: dict[str, SkillHandler] = {
     "daily_digest": assistant_daily_digest,
     "create_task_list": assistant_create_task_list,
     "list_task_lists": assistant_list_task_lists,
+    "list_news": assistant_list_news,
+    "news_digest": assistant_news_digest,
+    "add_news_source": assistant_add_news_source,
+    "remove_news_source": assistant_remove_news_source,
 }
 
 

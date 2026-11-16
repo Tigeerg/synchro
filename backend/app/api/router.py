@@ -16,6 +16,7 @@ from app.api.routes import (
     health,
     image_models,
     models,
+    news,
     oauth,
     projects,
     provider_profiles,
@@ -62,3 +63,4 @@ api_router.include_router(user_presets.router)
 api_router.include_router(user_skills.router)
 api_router.include_router(workspace.router)
 api_router.include_router(assistant.router)
+api_router.include_router(news.router)

@@ -118,6 +118,13 @@ import type {
   TaskList,
   TaskListCollection,
   TaskUpdateInput,
+  NewsDigest,
+  NewsFetchResult,
+  NewsItem,
+  NewsItemList,
+  NewsSource,
+  NewsSourceInput,
+  NewsSourceList,
 } from './types'
 
 export interface ConversationQuery {
@@ -995,6 +1002,41 @@ export const assistantApi = {
     remove(id: string): Promise<void> {
       return request<void>(`/notes/${encodeURIComponent(id)}`, { method: 'DELETE' })
     },
+  },
+}
+
+/** News sources, items, digest and manual fetch (Step 4.5, Э2 news). */
+export const newsApi = {
+  sources: {
+    list(signal?: AbortSignal): Promise<NewsSourceList> {
+      return request<NewsSourceList>('/news/sources', signalInit(signal))
+    },
+    create(input: NewsSourceInput): Promise<NewsSource> {
+      return request<NewsSource>('/news/sources', jsonBody(input))
+    },
+    remove(id: string): Promise<void> {
+      return request<void>(`/news/sources/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    },
+  },
+  items: {
+    list(
+      params: { topic?: string; unread_only?: boolean; source_id?: string; limit?: number } = {},
+      signal?: AbortSignal,
+    ): Promise<NewsItemList> {
+      return request<NewsItemList>(`/news/items${queryString(params)}`, signalInit(signal))
+    },
+    markRead(id: string, read: boolean): Promise<NewsItem> {
+      return request<NewsItem>(`/news/items/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ read }),
+      })
+    },
+  },
+  digest(params: { topics?: string; limit?: number } = {}): Promise<NewsDigest> {
+    return request<NewsDigest>(`/news/digest${queryString(params)}`)
+  },
+  fetch(): Promise<NewsFetchResult> {
+    return request<NewsFetchResult>('/news/fetch', { method: 'POST' })
   },
 }
 

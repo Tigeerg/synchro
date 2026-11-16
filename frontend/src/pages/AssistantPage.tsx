@@ -15,6 +15,7 @@ import { useShell } from '../components/layout/ShellContext'
 import { AssistantChat } from '../components/assistant/AssistantChat'
 import { DayView } from '../components/assistant/DayView'
 import { MonthCalendar } from '../components/assistant/MonthCalendar'
+import { NewsPanel } from '../components/assistant/NewsPanel'
 import { TaskListEditor } from '../components/assistant/TaskListEditor'
 import { Tabs, tabButtonId, tabPanelId } from '../components/ui/Tabs'
 import { EventDialog, GoalDialog, NoteDialog, TaskDialog } from '../components/tasks/AssistantDialogs'
@@ -504,7 +505,7 @@ export function AssistantPage(): JSX.Element {
       return renderSoon('assistant.mailTitle', 'assistant.mailSoon')
     }
     if (tab === 'news') {
-      return renderSoon('assistant.newsTitle', 'assistant.newsSoon')
+      return <NewsPanel />
     }
     if (tab === 'chat') {
       return <p className="text-sm text-content-muted">{t('assistant.chatHint')}</p>

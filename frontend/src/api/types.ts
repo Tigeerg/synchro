@@ -1528,3 +1528,65 @@ export interface AgendaToday {
   tasks_overdue: Task[]
   events_today: CalendarEvent[]
 }
+
+/** News sources and items (Step 4.5, Э2 news). */
+export type NewsSourceKind = 'rss' | 'url' | 'email' | 'telegram'
+
+export interface NewsSource {
+  id: string
+  kind: string
+  name: string
+  url: string | null
+  topics: string[] | null
+  enabled: boolean
+  last_fetched_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface NewsSourceList {
+  items: NewsSource[]
+  total: number
+}
+
+export interface NewsSourceInput {
+  kind?: NewsSourceKind
+  name: string
+  url?: string | null
+  topics?: string[] | null
+  enabled?: boolean
+}
+
+export interface NewsItem {
+  id: string
+  source_id: string | null
+  url: string | null
+  title: string
+  summary: string | null
+  published_at: string | null
+  topics: string[] | null
+  read: boolean
+  created_at: string
+}
+
+export interface NewsItemList {
+  items: NewsItem[]
+  total: number
+}
+
+export interface NewsDigestSection {
+  topic: string
+  items: NewsItem[]
+}
+
+export interface NewsDigest {
+  sections: NewsDigestSection[]
+  total: number
+}
+
+export interface NewsFetchResult {
+  fetched: number
+  created: number
+  duplicates: number
+  errors: string[]
+}

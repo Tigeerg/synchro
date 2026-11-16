@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import i18n from '../i18n'
-import { assistantApi, conversationsApi } from '../api/endpoints'
+import { assistantApi, conversationsApi, newsApi } from '../api/endpoints'
 import { AssistantPage } from './AssistantPage'
 
 vi.mock('../api/stream', () => ({ streamChatMessage: vi.fn() }))
@@ -29,6 +29,12 @@ vi.mock('../api/endpoints', () => ({
     notes: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
     taskLists: { list: vi.fn(), create: vi.fn(), remove: vi.fn() },
     agendaToday: vi.fn(),
+  },
+  newsApi: {
+    sources: { list: vi.fn(), create: vi.fn(), remove: vi.fn() },
+    items: { list: vi.fn(), markRead: vi.fn() },
+    digest: vi.fn(),
+    fetch: vi.fn(),
   },
   conversationsApi: { get: vi.fn(), create: vi.fn() },
 }))
@@ -150,6 +156,9 @@ beforeEach(async () => {
   })
   api.tasks.complete.mockResolvedValue(task({ id: 't1' }))
   api.tasks.remove.mockResolvedValue(undefined)
+  ;(newsApi.sources.list as unknown as Mock).mockResolvedValue({ items: [], total: 0 })
+  ;(newsApi.items.list as unknown as Mock).mockResolvedValue({ items: [], total: 0 })
+  ;(newsApi.digest as unknown as Mock).mockResolvedValue({ sections: [], total: 0 })
 })
 
 describe('AssistantPage', () => {
@@ -178,7 +187,7 @@ describe('AssistantPage', () => {
     expect(await screen.findByText('Note body')).toBeTruthy()
   })
 
-  it('shows placeholders for mail, news and chat', async () => {
+  it('shows placeholders for mail and chat, and the news panel', async () => {
     render(<AssistantPage />)
     await screen.findByText('Task today')
 
@@ -186,7 +195,7 @@ describe('AssistantPage', () => {
     expect(await screen.findByText(/Connecting mail accounts/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('tab', { name: 'News' }))
-    expect(await screen.findByText(/Collecting news/)).toBeTruthy()
+    expect(await screen.findByText('No news yet')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
     expect(await screen.findByText(/Write to the assistant below/)).toBeTruthy()

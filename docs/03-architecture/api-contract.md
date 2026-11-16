@@ -523,3 +523,25 @@ type Device = {
 | PATCH | `/notes/{id}` | partial | `Note` |
 | DELETE | `/notes/{id}` | — | `204` |
 | GET | `/agenda/today` | — | `{date, tasks_today, tasks_overdue, events_today}` |
+
+## Новости (Этап 4.5, Э2)
+
+Все эндпоинты требуют вход и скоупятся по `user_id`. Источники — RSS/Atom (другие
+`kind` зарезервированы). Загрузка проверяет URL на SSRF (только http(s), публичные адреса,
+ограничение размера/редиректов). Новости дедуплицируются на пользователя по
+`sha256(заголовок|url)`.
+
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| GET | `/news/sources` | — | `{items: NewsSource[], total}` |
+| POST | `/news/sources` | `{kind?, name, url?, topics?, enabled?}` | `201 NewsSource` |
+| PATCH | `/news/sources/{id}` | partial | `NewsSource` |
+| DELETE | `/news/sources/{id}` | — | `204` |
+| GET | `/news/items?topic=&unread_only=&source_id=&limit=&offset=` | — | `{items: NewsItem[], total}` |
+| PATCH | `/news/items/{id}` | `{read: boolean}` | `NewsItem` |
+| GET | `/news/digest?topics=&limit=` | — | `{sections: [{topic, items}], total}` |
+| POST | `/news/fetch` | — | `{fetched, created, duplicates, errors[]}` |
+
+`NewsItem`/`NewsSource` — модели `news_items`/`news_sources` (миграция `0060`). Скиллы
+роли «Секретарь»: `list_news`, `news_digest`, `add_news_source` (safe), `remove_news_source`
+(confirm).

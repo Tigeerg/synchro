@@ -17,6 +17,8 @@ from app.models.event import Event
 from app.models.goal import Goal
 from app.models.image_usage import ImageUsage
 from app.models.invite import Invite
+from app.models.news_item import NewsItem
+from app.models.news_source import NewsSource
 from app.models.note import Note
 from app.models.oauth_account import UserOAuthAccount
 from app.models.platform_provider import PlatformProvider
@@ -53,6 +55,8 @@ __all__ = [
     "Invite",
     "Message",
     "MessageRole",
+    "NewsItem",
+    "NewsSource",
     "Note",
     "PlatformProvider",
     "Project",
