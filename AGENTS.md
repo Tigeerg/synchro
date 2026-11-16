@@ -140,6 +140,9 @@
 - [docs/06-contracts/package-business-documents-design.md](docs/06-contracts/package-business-documents-design.md) —
   контракт пакета «Бизнес-документы» (пресет `business_documents`, роль `account_reviewer`,
   инструкции, шаблоны, критерии приёмки), к реализации.
+- [docs/06-contracts/step-4.5-secretary-design.md](docs/06-contracts/step-4.5-secretary-design.md) —
+  черновик Этапа 4.5: личный ассистент (почта с несколькими аккаунтами и правилами, новости,
+  календарь поэтапно, дела/планы с окном срока, сводка/обещания).
 - [docs/06-contracts/step-4.5.1-design.md](docs/06-contracts/step-4.5.1-design.md) — черновик Этапа 4.5.1: журнал
   дел и задач (задачи, события, заметки) — автономное ядро личного секретаря,
   контракт ещё не заморожен.

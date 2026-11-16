@@ -4,6 +4,8 @@
 > уточняется по опыту Э0–Э1. В `docs/03-architecture/api-contract.md` ничего не вносим до заморозки.
 > Создан 2026-11-10 по решению владельца. Это первый (автономный) слой Шага 4.5
 > «Личный секретарь»: работает без внешних сервисов и OAuth-ключей.
+> Полный ассистент (почта/новости/календарь) — `step-4.5-secretary-design.md`;
+> здесь — ядро дел, событий и заметок, на которое он опирается.
 
 ## 1. Цель
 
@@ -46,13 +48,30 @@
 | `title` | string(200) | обязателен |
 | `description` | text nullable | |
 | `priority` | string(16) | `low` \| `medium` \| `high`, по умолчанию `medium` |
-| `due_at` | timestamptz nullable | срок; null = без срока |
+| `due_at` | timestamptz nullable | точный срок; null = без точного срока |
+| `due_window` | string(16) nullable | **примерный срок:** `week` \| `month` \| `quarter`; не требует даты |
+| `due_note` | string(120) nullable | пояснение: «до конца месяца», «к отпуску» |
 | `status` | string(16) | `open` \| `in_progress` \| `done`, по умолчанию `open` |
 | `category` | string(64) nullable | свободный текст: «дом», «работа», «покупки»… |
 | `recurrence` | JSON nullable | `{"kind": "daily"\|"weekly"\|"monthly"}` — повтор; подробные правила — открытый вопрос |
+| `goal_id` | UUID FK goals nullable | план/цель, к которой относится дело |
+| `event_id` | UUID FK events nullable | необязательная привязка к событию календаря |
 | `project_id` | UUID FK projects nullable | связь с проектом (опционально) |
 | `conversation_id` | UUID FK conversations nullable | откуда создано (опционально) |
 | `created_at`, `updated_at`, `completed_at` | timestamps | `completed_at` при `done` |
+
+### `goals` — планы и цели
+
+| Поле | Тип | Правила |
+|---|---|---|
+| `id` | UUID PK | |
+| `user_id` | UUID FK users, cascade, индекс | владелец |
+| `title` | string(200) | обязателен |
+| `description` | text nullable | |
+| `horizon` | string(16) | `week` \| `month` \| `quarter` \| `year` |
+| `status` | string(16) | `active` \| `done` \| `paused` |
+| `project_id` | UUID FK projects nullable | опционально |
+| `created_at`, `updated_at` | timestamps | |
 
 ### `events` — события календаря
 
@@ -88,7 +107,9 @@
 
 | Скил | Что делает | Danger |
 |---|---|---|
-| `create_task` | создать дело (title, description, priority, due_at, category) | `safe` |
+| `create_task` | создать дело (title, description, priority, due_at/due_window, category, goal_id) | `safe` |
+| `create_goal` | создать план/цель (title, horizon, status) | `safe` |
+| `list_goals` | список планов/целей | `safe` |
 | `list_tasks` | список дел с фильтрами (status, category, due_from/to, q) | `safe` |
 | `get_task` | одно дело по id | `safe` |
 | `update_task` | изменить поля дела | `confirm` |
@@ -121,6 +142,10 @@ CRUD по трём сущностям + сводка:
 | PATCH | `/tasks/{id}` | изменить (только владелец) |
 | DELETE | `/tasks/{id}` | удалить (только владелец) |
 | POST | `/tasks/{id}/complete` | отметить выполненным |
+| GET | `/goals?status=&horizon=` | список планов/целей |
+| POST | `/goals` | создать план/цель |
+| PATCH | `/goals/{id}` | изменить |
+| DELETE | `/goals/{id}` | удалить |
 | GET | `/events?from=&to=` | события за период |
 | POST | `/events` | создать |
 | PATCH | `/events/{id}` | изменить |
