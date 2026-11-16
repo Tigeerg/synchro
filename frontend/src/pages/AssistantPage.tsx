@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
 import type {
   AgendaToday,
   AssistantNote,
@@ -13,6 +12,7 @@ import type {
 import { assistantApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
 import { useShell } from '../components/layout/ShellContext'
+import { AssistantChat } from '../components/assistant/AssistantChat'
 import { Tabs, tabButtonId, tabPanelId } from '../components/ui/Tabs'
 import { EventDialog, GoalDialog, NoteDialog, TaskDialog } from '../components/tasks/AssistantDialogs'
 import { Button } from '../components/ui/Button'
@@ -538,18 +538,7 @@ export function AssistantPage(): JSX.Element {
       return renderSoon('assistant.newsTitle', 'assistant.newsSoon')
     }
     if (tab === 'chat') {
-      return (
-        <div className="rounded-2xl border border-line bg-surface/50 px-4 py-6 text-center">
-          <p className="text-sm font-medium text-content">{t('assistant.chatTitle')}</p>
-          <p className="mx-auto mt-1 max-w-md text-sm text-content-muted">{t('assistant.chatHint')}</p>
-          <Link
-            to="/"
-            className="mt-3 inline-flex items-center justify-center rounded-xl bg-accent px-4 py-2 text-sm font-medium text-ink-950 transition-opacity hover:opacity-90"
-          >
-            {t('assistant.openChat')}
-          </Link>
-        </div>
-      )
+      return <p className="text-sm text-content-muted">{t('assistant.chatHint')}</p>
     }
     return notes.length > 0 ? (
       <ul className="space-y-2">
@@ -665,6 +654,8 @@ export function AssistantPage(): JSX.Element {
           ) : null}
         </div>
       </div>
+
+      <AssistantChat section={tab} expanded={tab === 'chat'} />
 
       <TaskDialog
         open={taskDialog.open}

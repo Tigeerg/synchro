@@ -2,8 +2,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import i18n from '../i18n'
-import { assistantApi } from '../api/endpoints'
+import { assistantApi, conversationsApi } from '../api/endpoints'
 import { AssistantPage } from './AssistantPage'
+
+vi.mock('../api/stream', () => ({ streamChatMessage: vi.fn() }))
 
 vi.mock('react-router-dom', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
@@ -28,6 +30,7 @@ vi.mock('../api/endpoints', () => ({
     taskLists: { list: vi.fn(), create: vi.fn(), remove: vi.fn() },
     agendaToday: vi.fn(),
   },
+  conversationsApi: { get: vi.fn(), create: vi.fn() },
 }))
 
 type AnyRecord = Record<string, unknown>
@@ -82,6 +85,11 @@ const api = assistantApi as unknown as {
 
 beforeEach(async () => {
   await i18n.changeLanguage('en')
+  ;(conversationsApi.create as unknown as Mock).mockResolvedValue({
+    id: 'assistant-conv',
+    model: 'test-model',
+  })
+  ;(conversationsApi.get as unknown as Mock).mockRejectedValue(new Error('not found'))
   api.tasks.list.mockResolvedValue({
     items: [
       task({ id: 't1', title: 'Task today' }),
@@ -181,7 +189,7 @@ describe('AssistantPage', () => {
     expect(await screen.findByText(/Collecting news/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
-    expect(await screen.findByText('Assistant chat')).toBeTruthy()
+    expect(await screen.findByText(/Write to the assistant below/)).toBeTruthy()
   })
 
   it('marks a task complete through the API', async () => {
