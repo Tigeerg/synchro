@@ -9,8 +9,36 @@ from pydantic import BaseModel, Field
 TaskPriority = Literal["low", "medium", "high"]
 TaskStatus = Literal["open", "in_progress", "done"]
 TaskDueWindow = Literal["week", "month", "quarter"]
+TaskKind = Literal["item", "heading"]
 GoalHorizon = Literal["week", "month", "quarter", "year"]
 GoalStatus = Literal["active", "done", "paused"]
+
+
+class TaskListCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+    position: int | None = None
+
+
+class TaskListUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+    position: int | None = None
+
+
+class TaskListRead(BaseModel):
+    id: uuid.UUID
+    title: str
+    description: str | None
+    position: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class TaskListCollection(BaseModel):
+    items: list[TaskListRead] = Field(default_factory=list)
 
 
 class TaskCreate(BaseModel):
@@ -26,6 +54,9 @@ class TaskCreate(BaseModel):
     event_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
     conversation_id: uuid.UUID | None = None
+    kind: TaskKind = "item"
+    list_id: uuid.UUID | None = None
+    position: int | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -41,6 +72,9 @@ class TaskUpdate(BaseModel):
     goal_id: uuid.UUID | None = None
     event_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
+    kind: TaskKind | None = None
+    list_id: uuid.UUID | None = None
+    position: int | None = None
 
 
 class TaskRead(BaseModel):
@@ -58,6 +92,9 @@ class TaskRead(BaseModel):
     event_id: uuid.UUID | None
     project_id: uuid.UUID | None
     conversation_id: uuid.UUID | None
+    kind: str
+    list_id: uuid.UUID | None
+    position: int
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None

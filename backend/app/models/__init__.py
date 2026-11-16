@@ -27,6 +27,7 @@ from app.models.server_setting import ServerSetting
 from app.models.stt_task import SttTask
 from app.models.stt_usage import STTUsage
 from app.models.task import Task
+from app.models.task_list import TaskList
 from app.models.tool_run import ToolRun
 from app.models.tts_usage import TTSUsage
 from app.models.user import DeviceKey, RefreshSession, User
@@ -63,6 +64,7 @@ __all__ = [
     "STTUsage",
     "Tag",
     "Task",
+    "TaskList",
     "ToolRun",
     "TTSUsage",
     "User",

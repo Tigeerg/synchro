@@ -24,6 +24,10 @@ from app.schemas.assistant import (
     NoteUpdate,
     TaskCreate,
     TaskList,
+    TaskListCollection,
+    TaskListCreate,
+    TaskListRead,
+    TaskListUpdate,
     TaskRead,
     TaskUpdate,
 )
@@ -42,6 +46,7 @@ async def get_tasks(
     due_from: datetime | None = Query(default=None),
     due_to: datetime | None = Query(default=None),
     q: str | None = Query(default=None),
+    list_id: uuid.UUID | None = Query(default=None),
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
@@ -55,6 +60,7 @@ async def get_tasks(
         due_from=due_from,
         due_to=due_to,
         q=q,
+        list_id=list_id,
         limit=limit,
         offset=offset,
     )
@@ -105,6 +111,57 @@ async def delete_task(
     session: AsyncSession = Depends(get_session),
 ) -> None:
     await service.delete_task(session, user, task_id)
+
+
+# --- task lists -------------------------------------------------------------
+
+
+@router.get("/task-lists", response_model=TaskListCollection)
+async def get_task_lists(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TaskListCollection:
+    items = await service.list_task_lists(session, user)
+    return TaskListCollection(items=[TaskListRead.model_validate(item) for item in items])
+
+
+@router.post("/task-lists", response_model=TaskListRead, status_code=status.HTTP_201_CREATED)
+async def post_task_list(
+    payload: TaskListCreate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TaskListRead:
+    return TaskListRead.model_validate(await service.create_task_list(session, user, payload))
+
+
+@router.get("/task-lists/{list_id}", response_model=TaskListRead)
+async def get_task_list(
+    list_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TaskListRead:
+    return TaskListRead.model_validate(await service.get_task_list(session, user, list_id))
+
+
+@router.patch("/task-lists/{list_id}", response_model=TaskListRead)
+async def patch_task_list(
+    list_id: uuid.UUID,
+    payload: TaskListUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TaskListRead:
+    return TaskListRead.model_validate(
+        await service.update_task_list(session, user, list_id, payload)
+    )
+
+
+@router.delete("/task-lists/{list_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_task_list(
+    list_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    await service.delete_task_list(session, user, list_id)
 
 
 # --- goals ------------------------------------------------------------------

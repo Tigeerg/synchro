@@ -208,3 +208,49 @@ async def test_skill_handler_creates_task_and_digest(app, owner: dict) -> None:
 
         rows = (await session.scalars(select(Task))).all()
         assert [row.title for row in rows] == ["Позвонить в банк"]
+
+
+async def test_task_lists_with_headings_and_items(client: httpx.AsyncClient, owner: dict) -> None:
+    created = await client.post(
+        "/api/v1/task-lists",
+        json={"title": "Дела на неделю", "description": "План"},
+        headers=_auth(owner),
+    )
+    assert created.status_code == 201, created.text
+    list_id = created.json()["id"]
+
+    heading = await client.post(
+        "/api/v1/tasks",
+        json={"title": "--- Понедельник ---", "kind": "heading", "list_id": list_id},
+        headers=_auth(owner),
+    )
+    assert heading.status_code == 201, heading.text
+    assert heading.json()["kind"] == "heading"
+    assert heading.json()["position"] == 1
+
+    item = await client.post(
+        "/api/v1/tasks",
+        json={"title": "Позвонить в банк", "kind": "item", "list_id": list_id},
+        headers=_auth(owner),
+    )
+    assert item.json()["position"] == 2
+
+    in_list = await client.get(f"/api/v1/tasks?list_id={list_id}", headers=_auth(owner))
+    assert [row["title"] for row in in_list.json()["items"]] == [
+        "--- Понедельник ---",
+        "Позвонить в банк",
+    ]
+
+    # A flat task view (agenda/upcoming) hides list headings.
+    flat = await client.get("/api/v1/tasks", headers=_auth(owner))
+    assert [row["title"] for row in flat.json()["items"]] == ["Позвонить в банк"]
+
+    other = await register_second_user(client)
+    assert (
+        await client.get(f"/api/v1/task-lists/{list_id}", headers=other["headers"])
+    ).status_code == 404
+
+    deleted = await client.delete(f"/api/v1/task-lists/{list_id}", headers=_auth(owner))
+    assert deleted.status_code == 204
+    after = await client.get("/api/v1/tasks", headers=_auth(owner))
+    assert after.json()["total"] == 0

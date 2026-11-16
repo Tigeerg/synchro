@@ -9,13 +9,14 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, time
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.event import Event
 from app.models.goal import Goal
 from app.models.note import Note
 from app.models.task import Task
+from app.models.task_list import TaskList
 from app.models.user import User
 from app.schemas.assistant import (
     AgendaToday,
@@ -27,6 +28,8 @@ from app.schemas.assistant import (
     NoteCreate,
     NoteUpdate,
     TaskCreate,
+    TaskListCreate,
+    TaskListUpdate,
     TaskRead,
     TaskUpdate,
 )
@@ -76,10 +79,16 @@ async def list_tasks(
     due_from: datetime | None = None,
     due_to: datetime | None = None,
     q: str | None = None,
+    list_id: uuid.UUID | None = None,
     limit: int = 200,
     offset: int = 0,
 ) -> tuple[list[Task], int]:
     conditions = [Task.user_id == user.id]
+    if list_id is not None:
+        conditions.append(Task.list_id == list_id)
+    else:
+        # Flat views show real items, not list headings.
+        conditions.append(Task.kind == "item")
     if status:
         conditions.append(Task.status == status)
     if category:
@@ -93,12 +102,13 @@ async def list_tasks(
         conditions.append(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
 
     total = await session.scalar(select(func.count(Task.id)).where(*conditions)) or 0
+    order = (
+        (Task.position.asc(), Task.created_at.asc())
+        if list_id is not None
+        else (Task.due_at.is_(None), Task.due_at.asc(), Task.created_at.desc())
+    )
     rows = await session.scalars(
-        select(Task)
-        .where(*conditions)
-        .order_by(Task.due_at.is_(None), Task.due_at.asc(), Task.created_at.desc())
-        .limit(limit)
-        .offset(offset)
+        select(Task).where(*conditions).order_by(*order).limit(limit).offset(offset)
     )
     return list(rows), int(total)
 
@@ -106,6 +116,13 @@ async def list_tasks(
 async def create_task(session: AsyncSession, user: User, payload: TaskCreate) -> Task:
     goal_id = await _owned_reference(session, Goal, user.id, payload.goal_id)
     event_id = await _owned_reference(session, Event, user.id, payload.event_id)
+    list_id = await _owned_reference(session, TaskList, user.id, payload.list_id)
+    position = payload.position
+    if list_id is not None and position is None:
+        max_pos = await session.scalar(
+            select(func.max(Task.position)).where(Task.list_id == list_id)
+        )
+        position = (max_pos or 0) + 1
     task = Task(
         user_id=user.id,
         title=payload.title,
@@ -120,6 +137,9 @@ async def create_task(session: AsyncSession, user: User, payload: TaskCreate) ->
         event_id=event_id,
         project_id=payload.project_id,
         conversation_id=payload.conversation_id,
+        kind=payload.kind,
+        list_id=list_id,
+        position=position or 0,
         status="open",
     )
     session.add(task)
@@ -137,6 +157,8 @@ async def update_task(
         data["goal_id"] = await _owned_reference(session, Goal, user.id, data["goal_id"])
     if "event_id" in data:
         data["event_id"] = await _owned_reference(session, Event, user.id, data["event_id"])
+    if "list_id" in data:
+        data["list_id"] = await _owned_reference(session, TaskList, user.id, data["list_id"])
     for field, value in data.items():
         setattr(task, field, value)
     if "status" in data:
@@ -158,6 +180,69 @@ async def complete_task(session: AsyncSession, user: User, task_id: uuid.UUID) -
 async def delete_task(session: AsyncSession, user: User, task_id: uuid.UUID) -> None:
     task = await _task_or_404(session, user, task_id)
     await session.delete(task)
+    await session.commit()
+
+
+# --- task lists -------------------------------------------------------------
+
+
+async def _task_list_or_404(session: AsyncSession, user: User, list_id: uuid.UUID) -> TaskList:
+    row = await session.scalar(
+        select(TaskList).where(TaskList.id == list_id, TaskList.user_id == user.id)
+    )
+    if row is None:
+        raise NotFoundError("task list not found")
+    return row
+
+
+async def list_task_lists(session: AsyncSession, user: User) -> list[TaskList]:
+    rows = await session.scalars(
+        select(TaskList)
+        .where(TaskList.user_id == user.id)
+        .order_by(TaskList.position.asc(), TaskList.created_at.asc())
+    )
+    return list(rows)
+
+
+async def get_task_list(session: AsyncSession, user: User, list_id: uuid.UUID) -> TaskList:
+    return await _task_list_or_404(session, user, list_id)
+
+
+async def create_task_list(session: AsyncSession, user: User, payload: TaskListCreate) -> TaskList:
+    position = payload.position
+    if position is None:
+        max_pos = await session.scalar(
+            select(func.max(TaskList.position)).where(TaskList.user_id == user.id)
+        )
+        position = (max_pos or 0) + 1
+    row = TaskList(
+        user_id=user.id,
+        title=payload.title,
+        description=payload.description,
+        position=position,
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
+async def update_task_list(
+    session: AsyncSession, user: User, list_id: uuid.UUID, payload: TaskListUpdate
+) -> TaskList:
+    row = await _task_list_or_404(session, user, list_id)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(row, field, value)
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
+async def delete_task_list(session: AsyncSession, user: User, list_id: uuid.UUID) -> None:
+    row = await _task_list_or_404(session, user, list_id)
+    # Remove entries explicitly so this works without DB-level FK cascade too.
+    await session.execute(delete(Task).where(Task.list_id == list_id, Task.user_id == user.id))
+    await session.delete(row)
     await session.commit()
 
 
@@ -365,6 +450,7 @@ async def agenda_today(
         select(Task)
         .where(
             Task.user_id == user.id,
+            Task.kind == "item",
             Task.status != "done",
             Task.due_at >= day_start,
             Task.due_at <= day_end,
@@ -375,6 +461,7 @@ async def agenda_today(
         select(Task)
         .where(
             Task.user_id == user.id,
+            Task.kind == "item",
             Task.status != "done",
             Task.due_at < day_start,
         )

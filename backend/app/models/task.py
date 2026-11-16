@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -37,6 +37,13 @@ class Task(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     category: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # {"kind": "daily"|"weekly"|"monthly"}; detailed rules are out of scope for now.
     recurrence: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # List membership (Step 4.5 "assistant hub"): a task can be a checklist item
+    # or a plain heading inside a themed list.
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="item")
+    list_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("task_lists.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     goal_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("goals.id", ondelete="SET NULL"), index=True, nullable=True
     )
