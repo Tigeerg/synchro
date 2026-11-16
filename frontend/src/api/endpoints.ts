@@ -104,6 +104,7 @@ import type {
   WorkspaceFileList,
   AgendaToday,
   AssistantNote,
+  AssistantTaskList,
   CalendarEvent,
   EventInput,
   EventList,
@@ -115,6 +116,7 @@ import type {
   Task,
   TaskInput,
   TaskList,
+  TaskListCollection,
   TaskUpdateInput,
 } from './types'
 
@@ -901,6 +903,7 @@ export interface TaskQuery {
   due_from?: string
   due_to?: string
   q?: string
+  list_id?: string
   limit?: number
   offset?: number
 }
@@ -914,8 +917,7 @@ export const assistantApi = {
   tasks: {
     list(params: TaskQuery = {}, signal?: AbortSignal): Promise<TaskList> {
       return request<TaskList>(`/tasks${queryString(params)}`, signalInit(signal))
-    },
-    create(input: TaskInput): Promise<Task> {
+    },    create(input: TaskInput): Promise<Task> {
       return request<Task>('/tasks', jsonBody(input))
     },
     update(id: string, input: TaskUpdateInput): Promise<Task> {
@@ -926,6 +928,18 @@ export const assistantApi = {
     },
     remove(id: string): Promise<void> {
       return request<void>(`/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    },
+  },
+
+  taskLists: {
+    list(signal?: AbortSignal): Promise<TaskListCollection> {
+      return request<TaskListCollection>('/task-lists', signalInit(signal))
+    },
+    create(input: { title: string; description?: string | null }): Promise<AssistantTaskList> {
+      return request<AssistantTaskList>('/task-lists', jsonBody(input))
+    },
+    remove(id: string): Promise<void> {
+      return request<void>(`/task-lists/${encodeURIComponent(id)}`, { method: 'DELETE' })
     },
   },
 

@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import type { AgendaToday, AssistantNote, CalendarEvent, Goal, Task } from '../api/types'
+import type {
+  AgendaToday,
+  AssistantNote,
+  AssistantTaskList,
+  CalendarEvent,
+  Goal,
+  Task,
+  TaskKind,
+} from '../api/types'
 import { assistantApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
 import { useShell } from '../components/layout/ShellContext'
@@ -14,7 +22,7 @@ import { AlertIcon, MenuIcon, PlusIcon, RefreshIcon } from '../components/ui/Ico
 import { Spinner } from '../components/ui/Spinner'
 
 type Tab = 'today' | 'tasks' | 'plans' | 'calendar' | 'mail' | 'news' | 'notes' | 'chat'
-type DeleteTarget = { kind: 'task' | 'goal' | 'note'; id: string; title: string }
+type DeleteTarget = { kind: 'task' | 'goal' | 'note' | 'list'; id: string; title: string }
 
 const TABS: Tab[] = ['today', 'tasks', 'plans', 'calendar', 'mail', 'news', 'notes', 'chat']
 
@@ -34,6 +42,12 @@ export function AssistantPage(): JSX.Element {
   const [goals, setGoals] = useState<Goal[]>([])
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [notes, setNotes] = useState<AssistantNote[]>([])
+  const [lists, setLists] = useState<AssistantTaskList[]>([])
+  const [selectedListId, setSelectedListId] = useState<string | null>(null)
+  const [listItems, setListItems] = useState<Task[]>([])
+  const [listLoading, setListLoading] = useState(false)
+  const [newListTitle, setNewListTitle] = useState('')
+  const [newItemText, setNewItemText] = useState('')
   const [agenda, setAgenda] = useState<AgendaToday | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -50,17 +64,20 @@ export function AssistantPage(): JSX.Element {
   const load = useCallback(async (): Promise<void> => {
     setError(null)
     try {
-      const [taskList, goalList, eventList, noteList, agendaToday] = await Promise.all([
-        assistantApi.tasks.list({ limit: 500 }),
-        assistantApi.goals.list(),
-        assistantApi.events.list(),
-        assistantApi.notes.list(),
-        assistantApi.agendaToday(),
-      ])
+      const [taskList, goalList, eventList, noteList, listCollection, agendaToday] =
+        await Promise.all([
+          assistantApi.tasks.list({ limit: 500 }),
+          assistantApi.goals.list(),
+          assistantApi.events.list(),
+          assistantApi.notes.list(),
+          assistantApi.taskLists.list(),
+          assistantApi.agendaToday(),
+        ])
       setTasks(taskList.items)
       setGoals(goalList.items)
       setEvents(eventList.items)
       setNotes(noteList.items)
+      setLists(listCollection.items)
       setAgenda(agendaToday)
     } catch (caught) {
       setError(toUserMessage(caught))
@@ -73,6 +90,41 @@ export function AssistantPage(): JSX.Element {
     void load()
   }, [load])
 
+  useEffect(() => {
+    if (!selectedListId && lists.length > 0) {
+      setSelectedListId(lists[0].id)
+    }
+  }, [lists, selectedListId])
+
+  const fetchListItems = useCallback(async (listId: string): Promise<void> => {
+    if (!listId) {
+      setListItems([])
+      return
+    }
+    setListLoading(true)
+    try {
+      const data = await assistantApi.tasks.list({ list_id: listId, limit: 500 })
+      setListItems(data.items)
+    } catch (caught) {
+      setError(toUserMessage(caught))
+    } finally {
+      setListLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!selectedListId) {
+      setListItems([])
+      return
+    }
+    void fetchListItems(selectedListId)
+  }, [selectedListId, fetchListItems])
+
+  const selectedList = useMemo(
+    () => lists.find((list) => list.id === selectedListId) ?? null,
+    [lists, selectedListId],
+  )
+
   const openTasks = useMemo(
     () =>
       tasks
@@ -81,22 +133,12 @@ export function AssistantPage(): JSX.Element {
     [tasks],
   )
 
-  const doneTasks = useMemo(
-    () =>
-      tasks
-        .filter((task) => task.status === 'done')
-        .sort((a, b) => (b.completed_at ?? b.updated_at).localeCompare(a.completed_at ?? a.updated_at)),
-    [tasks],
-  )
-
-  const sortedEvents = useMemo(
-    () => [...events].sort((a, b) => a.starts_at.localeCompare(b.starts_at)),
-    [events],
-  )
-
   async function completeTask(task: Task): Promise<void> {
     await assistantApi.tasks.complete(task.id)
     await load()
+    if (selectedListId) {
+      await fetchListItems(selectedListId)
+    }
   }
 
   async function handleDelete(): Promise<void> {
@@ -109,15 +151,53 @@ export function AssistantPage(): JSX.Element {
         await assistantApi.tasks.remove(deleteTarget.id)
       } else if (deleteTarget.kind === 'goal') {
         await assistantApi.goals.remove(deleteTarget.id)
+      } else if (deleteTarget.kind === 'list') {
+        await assistantApi.taskLists.remove(deleteTarget.id)
+        if (selectedListId === deleteTarget.id) {
+          setSelectedListId(null)
+        }
       } else {
         await assistantApi.notes.remove(deleteTarget.id)
       }
       setDeleteTarget(null)
       await load()
+      if (selectedListId && deleteTarget.kind !== 'list') {
+        await fetchListItems(selectedListId)
+      }
     } catch (caught) {
       setError(toUserMessage(caught))
     } finally {
       setDeleting(false)
+    }
+  }
+
+  async function createList(): Promise<void> {
+    const title = newListTitle.trim()
+    if (!title) {
+      return
+    }
+    try {
+      const created = await assistantApi.taskLists.create({ title })
+      setNewListTitle('')
+      setLists((current) => [...current, created])
+      setSelectedListId(created.id)
+    } catch (caught) {
+      setError(toUserMessage(caught))
+    }
+  }
+
+  async function addItem(kind: TaskKind): Promise<void> {
+    const title = newItemText.trim()
+    if (!title || !selectedListId) {
+      return
+    }
+    try {
+      await assistantApi.tasks.create({ title, kind, list_id: selectedListId })
+      setNewItemText('')
+      await fetchListItems(selectedListId)
+      await load()
+    } catch (caught) {
+      setError(toUserMessage(caught))
     }
   }
 
@@ -147,7 +227,13 @@ export function AssistantPage(): JSX.Element {
           aria-label={t('tasks.complete')}
         />
         <div className="min-w-0 flex-1">
-          <p className={task.status === 'done' ? 'text-sm text-content-muted line-through' : 'text-sm font-medium text-content'}>
+          <p
+            className={
+              task.status === 'done'
+                ? 'text-sm text-content-muted line-through'
+                : 'text-sm font-medium text-content'
+            }
+          >
             {task.title}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-content-muted">
@@ -194,6 +280,166 @@ export function AssistantPage(): JSX.Element {
       <div className="rounded-2xl border border-line bg-surface/50 px-4 py-6 text-center">
         <p className="text-sm font-medium text-content">{t(titleKey)}</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-content-muted">{t(hintKey)}</p>
+      </div>
+    )
+  }
+
+  function renderLists(): JSX.Element {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {lists.map((list) => (
+            <button
+              key={list.id}
+              type="button"
+              onClick={() => setSelectedListId(list.id)}
+              aria-pressed={selectedListId === list.id}
+              className={
+                selectedListId === list.id
+                  ? 'rounded-full bg-accent/15 px-3 py-1.5 text-xs font-medium text-accent-soft'
+                  : 'rounded-full px-3 py-1.5 text-xs text-content-muted hover:bg-elevated/[0.06] hover:text-content'
+              }
+            >
+              {list.title}
+            </button>
+          ))}
+          <div className="flex items-center gap-1">
+            <input
+              value={newListTitle}
+              onChange={(event) => setNewListTitle(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  void createList()
+                }
+              }}
+              placeholder={t('assistant.newListPlaceholder')}
+              maxLength={200}
+              className="w-40 rounded-full border border-line bg-surface/80 px-3 py-1.5 text-xs text-content placeholder:text-content-muted focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
+            />
+            <Button variant="secondary" size="sm" onClick={() => void createList()} disabled={!newListTitle.trim()}>
+              {t('assistant.newList')}
+            </Button>
+          </div>
+        </div>
+
+        {selectedList ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="min-w-0 truncate text-sm font-semibold text-content">
+                {selectedList.title}
+              </h2>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  setDeleteTarget({ kind: 'list', id: selectedList.id, title: selectedList.title })
+                }
+              >
+                {t('assistant.deleteList')}
+              </Button>
+            </div>
+
+            {listLoading ? (
+              <div className="flex justify-center py-6">
+                <Spinner size="sm" label={t('tasks.loading')} />
+              </div>
+            ) : listItems.length > 0 ? (
+              <ul className="space-y-1.5">
+                {listItems.map((item) =>
+                  item.kind === 'heading' ? (
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs font-semibold uppercase tracking-wide text-content-muted"
+                    >
+                      <span className="min-w-0 truncate">{item.title}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({ kind: 'task', id: item.id, title: item.title })
+                        }
+                        className="shrink-0 rounded p-1 text-content-muted hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        aria-label={t('tasks.delete')}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ) : (
+                    <li
+                      key={item.id}
+                      className="flex items-start gap-3 rounded-xl border border-line bg-surface/60 px-3 py-2.5"
+                    >
+                      <input
+                        type="checkbox"
+                        className="mt-1 h-4 w-4 shrink-0 accent-accent"
+                        checked={item.status === 'done'}
+                        onChange={() => void completeTask(item)}
+                        aria-label={t('tasks.complete')}
+                      />
+                      <span
+                        className={
+                          item.status === 'done'
+                            ? 'min-w-0 flex-1 text-sm text-content-muted line-through'
+                            : 'min-w-0 flex-1 text-sm text-content'
+                        }
+                      >
+                        {item.title}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({ kind: 'task', id: item.id, title: item.title })
+                        }
+                        className="shrink-0 rounded p-1 text-content-muted hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        aria-label={t('tasks.delete')}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ),
+                )}
+              </ul>
+            ) : (
+              <EmptyState compact title={t('assistant.emptyList')} />
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={newItemText}
+                onChange={(event) => setNewItemText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    void addItem('item')
+                  }
+                }}
+                placeholder={t('assistant.addItemPlaceholder')}
+                maxLength={200}
+                className="min-w-0 flex-1 rounded-xl border border-line bg-surface/80 px-3 py-2 text-sm text-content placeholder:text-content-muted focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void addItem('item')}
+                disabled={!newItemText.trim()}
+              >
+                {t('assistant.addItem')}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void addItem('heading')}
+                disabled={!newItemText.trim()}
+              >
+                {t('assistant.addHeading')}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <EmptyState
+            compact
+            title={t('assistant.emptyLists')}
+            description={t('assistant.emptyListsHint')}
+          />
+        )}
       </div>
     )
   }
@@ -247,31 +493,7 @@ export function AssistantPage(): JSX.Element {
       )
     }
     if (tab === 'tasks') {
-      if (openTasks.length === 0 && doneTasks.length === 0) {
-        return <EmptyState compact title={t('tasks.emptyUpcoming')} />
-      }
-      return (
-        <div className="space-y-5">
-          <section className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-              {t('assistant.openTasks')}
-            </h2>
-            {openTasks.length > 0 ? (
-              <ul className="space-y-2">{openTasks.map(renderTaskRow)}</ul>
-            ) : (
-              <p className="text-sm text-content-muted">{t('tasks.emptyUpcoming')}</p>
-            )}
-          </section>
-          {doneTasks.length > 0 ? (
-            <section className="space-y-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-                {t('assistant.doneTasks')}
-              </h2>
-              <ul className="space-y-2">{doneTasks.map(renderTaskRow)}</ul>
-            </section>
-          ) : null}
-        </div>
-      )
+      return renderLists()
     }
     if (tab === 'plans') {
       return goals.length > 0 ? (
@@ -302,6 +524,7 @@ export function AssistantPage(): JSX.Element {
       )
     }
     if (tab === 'calendar') {
+      const sortedEvents = [...events].sort((a, b) => a.starts_at.localeCompare(b.starts_at))
       return sortedEvents.length > 0 ? (
         <ul className="space-y-2">{sortedEvents.map(renderEvent)}</ul>
       ) : (
@@ -406,7 +629,7 @@ export function AssistantPage(): JSX.Element {
             {t('tasks.newEvent')}
           </Button>
         ) : null}
-        {showPrimary ? (
+        {showPrimary && tab !== 'tasks' ? (
           <Button variant="primary" size="sm" icon={<PlusIcon className="h-4 w-4" />} onClick={handlePrimaryAction}>
             {primaryLabel}
           </Button>
@@ -437,6 +660,9 @@ export function AssistantPage(): JSX.Element {
             </div>
           ) : null}
           {renderBody()}
+          {tab === 'tasks' && openTasks.length === 0 && lists.length === 0 ? (
+            <p className="text-center text-sm text-content-muted">{t('tasks.emptyUpcoming')}</p>
+          ) : null}
         </div>
       </div>
 

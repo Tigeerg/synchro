@@ -25,6 +25,7 @@ vi.mock('../api/endpoints', () => ({
     goals: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
     events: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
     notes: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
+    taskLists: { list: vi.fn(), create: vi.fn(), remove: vi.fn() },
     agendaToday: vi.fn(),
   },
 }))
@@ -75,6 +76,7 @@ const api = assistantApi as unknown as {
   goals: { list: Mock }
   events: { list: Mock }
   notes: { list: Mock }
+  taskLists: { list: Mock }
   agendaToday: Mock
 }
 
@@ -108,6 +110,18 @@ beforeEach(async () => {
     ],
   })
   api.events.list.mockResolvedValue({ items: [event()] })
+  api.taskLists.list.mockResolvedValue({
+    items: [
+      {
+        id: 'l1',
+        title: 'Week',
+        description: null,
+        position: 1,
+        created_at: '2026-11-16T08:00:00Z',
+        updated_at: '2026-11-16T08:00:00Z',
+      },
+    ],
+  })
   api.notes.list.mockResolvedValue({
     items: [
       {

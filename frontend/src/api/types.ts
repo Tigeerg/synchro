@@ -1385,6 +1385,20 @@ export interface SpeechSttCapabilities {
 export type TaskPriority = 'low' | 'medium' | 'high'
 export type TaskStatus = 'open' | 'in_progress' | 'done'
 export type TaskDueWindow = 'week' | 'month' | 'quarter'
+export type TaskKind = 'item' | 'heading'
+
+export interface AssistantTaskList {
+  id: string
+  title: string
+  description: string | null
+  position: number
+  created_at: string
+  updated_at: string
+}
+
+export interface TaskListCollection {
+  items: AssistantTaskList[]
+}
 
 export interface Task {
   id: string
@@ -1401,6 +1415,9 @@ export interface Task {
   event_id: string | null
   project_id: string | null
   conversation_id: string | null
+  kind: TaskKind
+  list_id: string | null
+  position: number
   created_at: string
   updated_at: string
   completed_at: string | null
@@ -1421,6 +1438,9 @@ export interface TaskInput {
   category?: string | null
   goal_id?: string | null
   event_id?: string | null
+  kind?: TaskKind
+  list_id?: string | null
+  position?: number
 }
 
 export type TaskUpdateInput = Partial<TaskInput> & { status?: TaskStatus }
