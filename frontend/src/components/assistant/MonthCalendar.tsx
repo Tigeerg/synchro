@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CalendarEvent } from '../../api/types'
 import { cn } from '../../lib/cn'
+import { holidayFor } from '../../lib/holidays'
 import { Button } from '../ui/Button'
 import { ChevronLeftIcon } from '../ui/Icons'
 
@@ -18,14 +19,17 @@ function startOfGrid(year: number, month: number): Date {
 
 /**
  * Classic month calendar: weekday header, 6-week grid, events per day.
- * Clicking a day calls `onCreate` (the caller opens the event dialog prefilled).
+ * National holidays are tinted with a short label. Clicking a day marks it
+ * selected so the caller can open the full day with its schedule.
  */
 export function MonthCalendar({
   events,
-  onCreate,
+  selectedDay,
+  onSelectDay,
 }: {
   events: CalendarEvent[]
-  onCreate?: (date: Date) => void
+  selectedDay: Date | null
+  onSelectDay: (date: Date) => void
 }): JSX.Element {
   const { t, i18n } = useTranslation()
   const locale = i18n.language?.startsWith('en') ? 'en-US' : 'ru-RU'
@@ -124,17 +128,25 @@ export function MonthCalendar({
           const key = dayKey(date)
           const inMonth = date.getMonth() === cursor.month
           const isToday = key === dayKey(today)
+          const isSelected = selectedDay ? key === dayKey(selectedDay) : false
+          const holiday = holidayFor(date)
           const dayEvents = byDay.get(key) ?? []
           return (
             <button
               key={key}
               type="button"
-              onClick={() => onCreate?.(date)}
+              onClick={() => onSelectDay(date)}
               className={cn(
-                'flex min-h-[76px] flex-col items-stretch rounded-xl border p-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                'flex min-h-[78px] flex-col items-stretch rounded-xl border p-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                 inMonth
                   ? 'border-line bg-surface/50 hover:border-accent/40 hover:bg-surface'
                   : 'border-transparent bg-transparent text-content-muted/50',
+                holiday && inMonth
+                  ? 'border-amber-500/30 bg-amber-500/[0.12] hover:border-amber-500/50'
+                  : '',
+                isSelected
+                  ? 'border-accent bg-accent/10 ring-1 ring-accent/50'
+                  : '',
               )}
               aria-label={new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(date)}
             >
@@ -147,7 +159,12 @@ export function MonthCalendar({
                 {date.getDate()}
               </span>
               <span className="space-y-0.5">
-                {dayEvents.slice(0, 2).map((event) => (
+                {holiday && inMonth ? (
+                  <span className="block truncate px-1 text-[10px] font-medium leading-3 text-amber-300">
+                    {holiday.label}
+                  </span>
+                ) : null}
+                {dayEvents.slice(0, 1).map((event) => (
                   <span
                     key={event.id}
                     className="block truncate rounded bg-accent/15 px-1 py-0.5 text-[10px] leading-4 text-accent-soft"
@@ -155,9 +172,9 @@ export function MonthCalendar({
                     {event.title}
                   </span>
                 ))}
-                {dayEvents.length > 2 ? (
+                {dayEvents.length > 1 ? (
                   <span className="block px-1 text-[10px] text-content-muted">
-                    +{dayEvents.length - 2}
+                    +{dayEvents.length - 1}
                   </span>
                 ) : null}
               </span>

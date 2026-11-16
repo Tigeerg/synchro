@@ -17,9 +17,9 @@ interface ChatMessage {
 }
 
 /**
- * Compact embedded assistant chat used on every Assistant tab. One shared
- * conversation; the active section is prepended as context so the assistant
- * works in the current tab (tasks, calendar, mail, …).
+ * Floating embedded assistant chat: no section divider, plain-text messages
+ * (no bubbles), the input hangs over the working area, and the first lines
+ * fade into transparency. The active section is prepended as context.
  */
 export function AssistantChat({
   section,
@@ -142,73 +142,74 @@ export function AssistantChat({
   }
 
   return (
-    <div className="border-t border-line bg-surface/40 px-3 py-2 sm:px-5">
-      <div
-        ref={listRef}
-        className={cn(
-          'mx-auto w-full max-w-3xl space-y-1.5 overflow-y-auto pb-1',
-          expanded ? 'max-h-[52vh]' : 'max-h-40',
-        )}
-        aria-live="polite"
-      >
-        {messages.length === 0 ? (
-          <p className="text-xs leading-5 text-content-muted">{t('assistant.chatEmbeddedHint')}</p>
-        ) : (
-          messages.map((message) =>
-            message.role === 'user' ? (
-              <div key={message.id} className="flex justify-end">
-                <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-accent/15 px-3 py-1.5 text-sm text-content">
-                  {message.text}
-                </p>
-              </div>
-            ) : (
-              <div key={message.id} className="flex justify-start">
-                <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-elevated/[0.08] px-3 py-1.5 text-sm text-content">
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
+      <div className="pointer-events-auto mx-auto w-full max-w-3xl px-3 sm:px-5">
+        {/* Plain-text messages; the first lines fade to transparent */}
+        {messages.length > 0 ? (
+          <div className={cn('overflow-hidden', expanded ? 'max-h-[46vh]' : 'max-h-32')}>
+            <div
+              ref={listRef}
+              aria-live="polite"
+              className="space-y-1 overflow-y-auto pb-2 [mask-image:linear-gradient(to_bottom,transparent,black_2.25rem)]"
+            >
+              {messages.map((message) => (
+                <p
+                  key={message.id}
+                  className={cn(
+                    'whitespace-pre-wrap break-words text-sm leading-6',
+                    message.role === 'assistant'
+                      ? 'text-content-muted'
+                      : 'text-right text-content',
+                  )}
+                >
                   {message.text || (streaming ? '…' : '')}
                 </p>
-              </div>
-            ),
-          )
-        )}
-      </div>
-
-      {error ? (
-        <p role="alert" className="mx-auto mt-1 w-full max-w-3xl text-xs text-red-300">
-          {error}
-        </p>
-      ) : null}
-
-      <div className="mx-auto mt-1.5 flex w-full max-w-3xl items-end gap-2">
-        <textarea
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault()
-              void handleSend()
-            }
-          }}
-          rows={1}
-          maxLength={4000}
-          placeholder={t('assistant.chatPlaceholder')}
-          aria-label={t('assistant.chatPlaceholder')}
-          className="max-h-32 min-h-[40px] flex-1 resize-none rounded-2xl border border-line bg-surface/80 px-3.5 py-2.5 text-sm text-content placeholder:text-content-muted focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
-        />
-        {streaming ? (
-          <Button variant="secondary" size="sm" onClick={stop} icon={<StopIcon className="h-4 w-4" />}>
-            {t('assistant.chatStop')}
-          </Button>
+              ))}
+            </div>
+          </div>
         ) : (
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => void handleSend()}
-            disabled={!input.trim()}
-            icon={<SendIcon className="h-4 w-4" />}
-          >
-            {t('assistant.chatSend')}
-          </Button>
+          <p className="px-1 pb-1 text-xs text-content-muted/80">{t('assistant.chatEmbeddedHint')}</p>
         )}
+
+        {error ? (
+          <p role="alert" className="px-1 pb-1 text-xs text-red-300">
+            {error}
+          </p>
+        ) : null}
+
+        {/* Hanging input */}
+        <div className="flex items-end gap-2 rounded-2xl border border-line/70 bg-surface/95 px-3 py-2 shadow-lg backdrop-blur">
+          <textarea
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                void handleSend()
+              }
+            }}
+            rows={1}
+            maxLength={4000}
+            placeholder={t('assistant.chatPlaceholder')}
+            aria-label={t('assistant.chatPlaceholder')}
+            className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent text-sm text-content placeholder:text-content-muted focus:outline-none"
+          />
+          {streaming ? (
+            <Button variant="secondary" size="sm" onClick={stop} icon={<StopIcon className="h-4 w-4" />}>
+              {t('assistant.chatStop')}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => void handleSend()}
+              disabled={!input.trim()}
+              icon={<SendIcon className="h-4 w-4" />}
+            >
+              {t('assistant.chatSend')}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   )

@@ -13,7 +13,9 @@ import { assistantApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
 import { useShell } from '../components/layout/ShellContext'
 import { AssistantChat } from '../components/assistant/AssistantChat'
+import { DayView } from '../components/assistant/DayView'
 import { MonthCalendar } from '../components/assistant/MonthCalendar'
+import { TaskListEditor } from '../components/assistant/TaskListEditor'
 import { Tabs, tabButtonId, tabPanelId } from '../components/ui/Tabs'
 import { EventDialog, GoalDialog, NoteDialog, TaskDialog } from '../components/tasks/AssistantDialogs'
 import { Button } from '../components/ui/Button'
@@ -46,9 +48,7 @@ export function AssistantPage(): JSX.Element {
   const [lists, setLists] = useState<AssistantTaskList[]>([])
   const [selectedListId, setSelectedListId] = useState<string | null>(null)
   const [listItems, setListItems] = useState<Task[]>([])
-  const [listLoading, setListLoading] = useState(false)
   const [newListTitle, setNewListTitle] = useState('')
-  const [newItemText, setNewItemText] = useState('')
   const [agenda, setAgenda] = useState<AgendaToday | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -59,6 +59,7 @@ export function AssistantPage(): JSX.Element {
   const [goalOpen, setGoalOpen] = useState(false)
   const [eventOpen, setEventOpen] = useState(false)
   const [eventDate, setEventDate] = useState<Date | null>(null)
+  const [selectedDay, setSelectedDay] = useState<Date | null>(null)
   const [noteOpen, setNoteOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -103,14 +104,11 @@ export function AssistantPage(): JSX.Element {
       setListItems([])
       return
     }
-    setListLoading(true)
     try {
       const data = await assistantApi.tasks.list({ list_id: listId, limit: 500 })
       setListItems(data.items)
     } catch (caught) {
       setError(toUserMessage(caught))
-    } finally {
-      setListLoading(false)
     }
   }, [])
 
@@ -188,14 +186,53 @@ export function AssistantPage(): JSX.Element {
     }
   }
 
-  async function addItem(kind: TaskKind): Promise<void> {
-    const title = newItemText.trim()
-    if (!title || !selectedListId) {
+  async function addItem(title: string, kind: TaskKind): Promise<void> {
+    const trimmed = title.trim()
+    if (!trimmed || !selectedListId) {
       return
     }
     try {
-      await assistantApi.tasks.create({ title, kind, list_id: selectedListId })
-      setNewItemText('')
+      await assistantApi.tasks.create({ title: trimmed, kind, list_id: selectedListId })
+      await fetchListItems(selectedListId)
+      await load()
+    } catch (caught) {
+      setError(toUserMessage(caught))
+      throw caught
+    }
+  }
+
+  async function renameItem(id: string, title: string): Promise<void> {
+    const trimmed = title.trim()
+    if (!trimmed) {
+      return
+    }
+    try {
+      await assistantApi.tasks.update(id, { title: trimmed })
+      await fetchListItems(selectedListId as string)
+      await load()
+    } catch (caught) {
+      setError(toUserMessage(caught))
+    }
+  }
+
+  async function setItemKind(id: string, kind: TaskKind): Promise<void> {
+    try {
+      await assistantApi.tasks.update(id, { kind })
+      await fetchListItems(selectedListId as string)
+      await load()
+    } catch (caught) {
+      setError(toUserMessage(caught))
+    }
+  }
+
+  async function reorderItems(orderedIds: string[]): Promise<void> {
+    if (!selectedListId) {
+      return
+    }
+    try {
+      await Promise.all(
+        orderedIds.map((id, index) => assistantApi.tasks.update(id, { position: index })),
+      )
       await fetchListItems(selectedListId)
       await load()
     } catch (caught) {
@@ -325,116 +362,21 @@ export function AssistantPage(): JSX.Element {
         </div>
 
         {selectedList ? (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="min-w-0 truncate text-sm font-semibold text-content">
-                {selectedList.title}
-              </h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  setDeleteTarget({ kind: 'list', id: selectedList.id, title: selectedList.title })
-                }
-              >
-                {t('assistant.deleteList')}
-              </Button>
-            </div>
-
-            {listLoading ? (
-              <div className="flex justify-center py-6">
-                <Spinner size="sm" label={t('tasks.loading')} />
-              </div>
-            ) : listItems.length > 0 ? (
-              <ul className="space-y-1.5">
-                {listItems.map((item) =>
-                  item.kind === 'heading' ? (
-                    <li
-                      key={item.id}
-                      className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs font-semibold uppercase tracking-wide text-content-muted"
-                    >
-                      <span className="min-w-0 truncate">{item.title}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDeleteTarget({ kind: 'task', id: item.id, title: item.title })
-                        }
-                        className="shrink-0 rounded p-1 text-content-muted hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                        aria-label={t('tasks.delete')}
-                      >
-                        ×
-                      </button>
-                    </li>
-                  ) : (
-                    <li
-                      key={item.id}
-                      className="flex items-start gap-3 rounded-xl border border-line bg-surface/60 px-3 py-2.5"
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-1 h-4 w-4 shrink-0 accent-accent"
-                        checked={item.status === 'done'}
-                        onChange={() => void completeTask(item)}
-                        aria-label={t('tasks.complete')}
-                      />
-                      <span
-                        className={
-                          item.status === 'done'
-                            ? 'min-w-0 flex-1 text-sm text-content-muted line-through'
-                            : 'min-w-0 flex-1 text-sm text-content'
-                        }
-                      >
-                        {item.title}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDeleteTarget({ kind: 'task', id: item.id, title: item.title })
-                        }
-                        className="shrink-0 rounded p-1 text-content-muted hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                        aria-label={t('tasks.delete')}
-                      >
-                        ×
-                      </button>
-                    </li>
-                  ),
-                )}
-              </ul>
-            ) : (
-              <EmptyState compact title={t('assistant.emptyList')} />
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                value={newItemText}
-                onChange={(event) => setNewItemText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    void addItem('item')
-                  }
-                }}
-                placeholder={t('assistant.addItemPlaceholder')}
-                maxLength={200}
-                className="min-w-0 flex-1 rounded-xl border border-line bg-surface/80 px-3 py-2 text-sm text-content placeholder:text-content-muted focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
-              />
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void addItem('item')}
-                disabled={!newItemText.trim()}
-              >
-                {t('assistant.addItem')}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void addItem('heading')}
-                disabled={!newItemText.trim()}
-              >
-                {t('assistant.addHeading')}
-              </Button>
-            </div>
-          </div>
+          <TaskListEditor
+            list={selectedList}
+            items={listItems}
+            onAdd={(title, kind) => addItem(title, kind)}
+            onRename={(id, title) => renameItem(id, title)}
+            onToggleDone={(task) => completeTask(task)}
+            onSetKind={(id, kind) => setItemKind(id, kind)}
+            onDelete={(task) =>
+              setDeleteTarget({ kind: 'task', id: task.id, title: task.title })
+            }
+            onReorder={(orderedIds) => reorderItems(orderedIds)}
+            onDeleteList={() =>
+              setDeleteTarget({ kind: 'list', id: selectedList.id, title: selectedList.title })
+            }
+          />
         ) : (
           <EmptyState
             compact
@@ -526,14 +468,36 @@ export function AssistantPage(): JSX.Element {
       )
     }
     if (tab === 'calendar') {
+      const dayEvents = selectedDay
+        ? events.filter((event) => {
+            const d = new Date(event.starts_at)
+            return (
+              !Number.isNaN(d.getTime()) &&
+              d.getFullYear() === selectedDay.getFullYear() &&
+              d.getMonth() === selectedDay.getMonth() &&
+              d.getDate() === selectedDay.getDate()
+            )
+          })
+        : []
       return (
-        <MonthCalendar
-          events={events}
-          onCreate={(date) => {
-            setEventDate(date)
-            setEventOpen(true)
-          }}
-        />
+        <div className="space-y-4">
+          <MonthCalendar
+            events={events}
+            selectedDay={selectedDay}
+            onSelectDay={(date) => {
+              setSelectedDay(date)
+              setEventDate(date)
+            }}
+          />
+          {selectedDay ? (
+            <DayView
+              date={selectedDay}
+              events={dayEvents}
+              onNewEvent={() => setEventOpen(true)}
+              onClose={() => setSelectedDay(null)}
+            />
+          ) : null}
+        </div>
       )
     }
     if (tab === 'mail') {
@@ -647,27 +611,29 @@ export function AssistantPage(): JSX.Element {
         className="px-3"
       />
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div
-          id={tabPanelId('assistant', tab)}
-          role="tabpanel"
-          aria-labelledby={tabButtonId('assistant', tab)}
-          className="mx-auto w-full max-w-3xl space-y-4 px-3 py-5 sm:px-6"
-        >
-          {error ? (
-            <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200">
-              <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          ) : null}
-          {renderBody()}
-          {tab === 'tasks' && openTasks.length === 0 && lists.length === 0 ? (
-            <p className="text-center text-sm text-content-muted">{t('tasks.emptyUpcoming')}</p>
-          ) : null}
+      <div className="relative min-h-0 flex-1">
+        <div className="h-full overflow-y-auto">
+          <div
+            id={tabPanelId('assistant', tab)}
+            role="tabpanel"
+            aria-labelledby={tabButtonId('assistant', tab)}
+            className="mx-auto w-full max-w-3xl space-y-4 px-3 py-5 pb-40 sm:px-6"
+          >
+            {error ? (
+              <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+                <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            ) : null}
+            {renderBody()}
+            {tab === 'tasks' && openTasks.length === 0 && lists.length === 0 ? (
+              <p className="text-center text-sm text-content-muted">{t('tasks.emptyUpcoming')}</p>
+            ) : null}
+          </div>
         </div>
-      </div>
 
-      <AssistantChat section={tab} expanded={tab === 'chat'} />
+        <AssistantChat section={tab} expanded={tab === 'chat'} />
+      </div>
 
       <TaskDialog
         open={taskDialog.open}
