@@ -41,20 +41,24 @@ export function NewsPanel(): JSX.Element {
 
   const load = useCallback(async (): Promise<void> => {
     setError(null)
-    try {
-      const [sourceList, itemList, digestData] = await Promise.all([
-        newsApi.sources.list(),
-        newsApi.items.list({ unread_only: unreadOnly, limit: 100 }),
-        newsApi.digest(),
-      ])
-      setSources(sourceList.items)
-      setItems(itemList.items)
-      setDigest(digestData)
-    } catch (caught) {
-      setError(toUserMessage(caught))
-    } finally {
-      setLoading(false)
+    const [sourceR, itemR, digestR] = await Promise.allSettled([
+      newsApi.sources.list(),
+      newsApi.items.list({ unread_only: unreadOnly, limit: 100 }),
+      newsApi.digest(),
+    ])
+    if (sourceR.status === 'fulfilled') {
+      setSources(sourceR.value.items)
     }
+    if (itemR.status === 'fulfilled') {
+      setItems(itemR.value.items)
+    }
+    if (digestR.status === 'fulfilled') {
+      setDigest(digestR.value)
+    }
+    if (sourceR.status === 'rejected' && itemR.status === 'rejected' && digestR.status === 'rejected') {
+      setError(toUserMessage(itemR.reason))
+    }
+    setLoading(false)
   }, [unreadOnly])
 
   useEffect(() => {

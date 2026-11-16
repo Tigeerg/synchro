@@ -67,27 +67,43 @@ export function AssistantPage(): JSX.Element {
 
   const load = useCallback(async (): Promise<void> => {
     setError(null)
-    try {
-      const [taskList, goalList, eventList, noteList, listCollection, agendaToday] =
-        await Promise.all([
-          assistantApi.tasks.list({ limit: 500 }),
-          assistantApi.goals.list(),
-          assistantApi.events.list(),
-          assistantApi.notes.list(),
-          assistantApi.taskLists.list(),
-          assistantApi.agendaToday(),
-        ])
-      setTasks(taskList.items)
-      setGoals(goalList.items)
-      setEvents(eventList.items)
-      setNotes(noteList.items)
-      setLists(listCollection.items)
-      setAgenda(agendaToday)
-    } catch (caught) {
-      setError(toUserMessage(caught))
-    } finally {
-      setLoading(false)
+    // Load sections independently: a single failed request must not hide the
+    // data that did arrive, so use allSettled instead of all.
+    const [taskR, goalR, eventR, noteR, listR, agendaR] = await Promise.allSettled([
+      assistantApi.tasks.list({ limit: 500 }),
+      assistantApi.goals.list(),
+      assistantApi.events.list(),
+      assistantApi.notes.list(),
+      assistantApi.taskLists.list(),
+      assistantApi.agendaToday(),
+    ])
+    const settled = [taskR, goalR, eventR, noteR, listR, agendaR]
+    if (taskR.status === 'fulfilled') {
+      setTasks(taskR.value.items)
     }
+    if (goalR.status === 'fulfilled') {
+      setGoals(goalR.value.items)
+    }
+    if (eventR.status === 'fulfilled') {
+      setEvents(eventR.value.items)
+    }
+    if (noteR.status === 'fulfilled') {
+      setNotes(noteR.value.items)
+    }
+    if (listR.status === 'fulfilled') {
+      setLists(listR.value.items)
+    }
+    if (agendaR.status === 'fulfilled') {
+      setAgenda(agendaR.value)
+    }
+    // Only surface an error when nothing at all could be loaded.
+    if (settled.every((result) => result.status === 'rejected')) {
+      const first = settled.find((result) => result.status === 'rejected')
+      if (first && first.status === 'rejected') {
+        setError(toUserMessage(first.reason))
+      }
+    }
+    setLoading(false)
   }, [])
 
   useEffect(() => {
