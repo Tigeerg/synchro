@@ -143,16 +143,16 @@ describe('AssistantPage', () => {
     render(<AssistantPage />)
     await screen.findByText('Task today')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Tasks' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
     expect(await screen.findByText('Completed task')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Plans' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Plans' }))
     expect(await screen.findByText('Goal A')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }))
     expect(await screen.findByText('Meeting')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Notes' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Notes' }))
     expect(await screen.findByText('Note body')).toBeTruthy()
   })
 
@@ -160,13 +160,13 @@ describe('AssistantPage', () => {
     render(<AssistantPage />)
     await screen.findByText('Task today')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mail' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Mail' }))
     expect(await screen.findByText(/Connecting mail accounts/)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'News' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'News' }))
     expect(await screen.findByText(/Collecting news/)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Chat' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
     expect(await screen.findByText('Assistant chat')).toBeTruthy()
   })
 

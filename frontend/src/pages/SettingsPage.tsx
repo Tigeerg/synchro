@@ -94,6 +94,8 @@ export function SettingsPage(): JSX.Element {
         tabs={TAB_KEYS.map((tab) => ({ id: tab.id, label: t(tab.key) }))}
         active={tab}
         onChange={selectTab}
+        variant="pill"
+        className="px-3 pt-2"
       />
 
       <div className="min-h-0 flex-1 overflow-y-auto">

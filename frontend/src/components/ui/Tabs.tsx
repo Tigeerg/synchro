@@ -16,6 +16,8 @@ interface TabsProps {
   active: string
   onChange: (id: string) => void
   className?: string
+  /** `underline` (default) or `pill` (rounded segmented tabs). */
+  variant?: 'underline' | 'pill'
 }
 
 export function tabButtonId(idBase: string, id: string): string {
@@ -32,8 +34,17 @@ export function tabPanelId(idBase: string, id: string): string {
  * navigation. Scrolls horizontally on narrow viewports without wrapping so
  * the layout stays stable.
  */
-export function Tabs({ idBase, label, tabs, active, onChange, className }: TabsProps): JSX.Element {
+export function Tabs({
+  idBase,
+  label,
+  tabs,
+  active,
+  onChange,
+  className,
+  variant = 'underline',
+}: TabsProps): JSX.Element {
   const listRef = useRef<HTMLDivElement>(null)
+  const isPill = variant === 'pill'
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     const list = listRef.current
@@ -81,7 +92,8 @@ export function Tabs({ idBase, label, tabs, active, onChange, className }: TabsP
       aria-label={label}
       onKeyDown={handleKeyDown}
       className={cn(
-        'flex w-full items-start gap-0.5 overflow-x-auto border-b border-line',
+        'flex w-full overflow-x-auto',
+        isPill ? 'items-center gap-1 py-1' : 'items-start gap-0.5 border-b border-line',
         '[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden',
         className,
       )}
@@ -99,18 +111,29 @@ export function Tabs({ idBase, label, tabs, active, onChange, className }: TabsP
             tabIndex={isActive ? 0 : -1}
             onClick={() => onChange(tab.id)}
             className={cn(
-              'relative shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-              isActive ? 'text-content' : 'text-content-muted hover:bg-elevated/5 hover:text-content',
+              'relative shrink-0 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+              isPill
+                ? 'rounded-full px-3 py-1.5 text-xs font-medium'
+                : 'rounded-lg px-3 py-2 text-sm font-medium',
+              isActive
+                ? isPill
+                  ? 'bg-accent/15 text-accent-soft'
+                  : 'text-content'
+                : isPill
+                  ? 'text-content-muted hover:bg-elevated/[0.06] hover:text-content'
+                  : 'text-content-muted hover:bg-elevated/5 hover:text-content',
             )}
           >
             {tab.label}
-            <span
-              aria-hidden="true"
-              className={cn(
-                'absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent transition-opacity',
-                isActive ? 'opacity-100' : 'opacity-0',
-              )}
-            />
+            {!isPill ? (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent transition-opacity',
+                  isActive ? 'opacity-100' : 'opacity-0',
+                )}
+              />
+            ) : null}
           </button>
         )
       })}

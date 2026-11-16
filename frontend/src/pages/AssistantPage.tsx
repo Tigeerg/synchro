@@ -5,6 +5,7 @@ import type { AgendaToday, AssistantNote, CalendarEvent, Goal, Task } from '../a
 import { assistantApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
 import { useShell } from '../components/layout/ShellContext'
+import { Tabs, tabButtonId, tabPanelId } from '../components/ui/Tabs'
 import { EventDialog, GoalDialog, NoteDialog, TaskDialog } from '../components/tasks/AssistantDialogs'
 import { Button } from '../components/ui/Button'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
@@ -412,26 +413,23 @@ export function AssistantPage(): JSX.Element {
         ) : null}
       </header>
 
-      <nav className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2" aria-label={t('assistant.title')}>
-        {TABS.map((item) => (
-          <button
-            key={item}
-            type="button"
-            onClick={() => setTab(item)}
-            aria-pressed={tab === item}
-            className={
-              tab === item
-                ? 'shrink-0 rounded-full bg-accent/15 px-3 py-1.5 text-xs font-medium text-accent-soft'
-                : 'shrink-0 rounded-full px-3 py-1.5 text-xs text-content-muted hover:bg-elevated/[0.06] hover:text-content'
-            }
-          >
-            {t(`assistant.tabs.${item}`)}
-          </button>
-        ))}
-      </nav>
+      <Tabs
+        idBase="assistant"
+        label={t('assistant.title')}
+        tabs={TABS.map((item) => ({ id: item, label: t(`assistant.tabs.${item}`) }))}
+        active={tab}
+        onChange={(id) => setTab(id as Tab)}
+        variant="pill"
+        className="px-3"
+      />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl space-y-4 px-3 py-5 sm:px-6">
+        <div
+          id={tabPanelId('assistant', tab)}
+          role="tabpanel"
+          aria-labelledby={tabButtonId('assistant', tab)}
+          className="mx-auto w-full max-w-3xl space-y-4 px-3 py-5 sm:px-6"
+        >
           {error ? (
             <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200">
               <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
