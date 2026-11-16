@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
 import { cn } from '../../lib/cn'
 import { Button } from '../ui/Button'
-import { FlowIcon, PlusIcon } from '../ui/Icons'
+import { FlowIcon, PlusIcon, SparklesIcon } from '../ui/Icons'
 
 interface SidebarActionsProps {
   flowActive: boolean
@@ -19,6 +20,7 @@ export function SidebarActions({
   onStartChat,
 }: SidebarActionsProps): JSX.Element {
   const { t } = useTranslation()
+  const navigate = useNavigate()
 
   return (
     <div className="flex items-center gap-2">
@@ -35,6 +37,18 @@ export function SidebarActions({
         aria-current={flowActive ? 'page' : undefined}
       >
         {t('sidebar.flow')}
+      </Button>
+
+      <Button
+        variant="secondary"
+        size="sm"
+        className="shrink-0 px-2.5"
+        onClick={() => navigate('/assistant')}
+        icon={<SparklesIcon className="h-4 w-4" />}
+        aria-label={t('assistant.title')}
+        title={t('assistant.title')}
+      >
+        <span className="hidden sm:inline">{t('assistant.title')}</span>
       </Button>
 
       <Button

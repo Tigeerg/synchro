@@ -1706,7 +1706,6 @@ export const ru = {
     emptyUpcoming: 'Предстоящих дел нет.',
     emptyPlans: 'Планов пока нет.',
     emptyNotes: 'Заметок пока нет.',
-    todayWidget: 'Сегодня: {{tasks}} дел · {{events}} событий',
     confirmDeleteTitle: 'Удалить запись?',
     confirmDeleteDescription: 'Удалить «{{name}}»? Действие необратимо.',
     titleRequired: 'Укажите название.',

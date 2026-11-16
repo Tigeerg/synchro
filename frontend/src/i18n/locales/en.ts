@@ -1711,7 +1711,6 @@ export const en: TranslationCatalog = {
     emptyUpcoming: 'No upcoming tasks.',
     emptyPlans: 'No plans yet.',
     emptyNotes: 'No notes yet.',
-    todayWidget: 'Today: {{tasks}} tasks · {{events}} events',
     confirmDeleteTitle: 'Delete this item?',
     confirmDeleteDescription: 'Delete “{{name}}”? This cannot be undone.',
     titleRequired: 'Please enter a title.',
