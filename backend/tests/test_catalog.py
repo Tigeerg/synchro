@@ -48,6 +48,9 @@ def test_presets_have_required_content_and_existing_agents() -> None:
         assert preset.instructions.strip()
         assert preset.default_agent_keys
         assert all(key in agent_keys for key in preset.default_agent_keys)
+        # Idea 2.1: every role preset lists typical tasks for the catalog page.
+        assert preset.sample_tasks
+        assert all(task.strip() for task in preset.sample_tasks)
 
 
 def test_lookup_helpers() -> None:

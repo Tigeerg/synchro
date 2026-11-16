@@ -38,6 +38,8 @@ class PresetRead(BaseModel):
     name: str
     description: str
     default_agent_keys: list[str]
+    # Example tasks for the "preset roles" catalog page (Idea 2.1). Public.
+    sample_tasks: list[str] = []
 
 
 class AgentRead(BaseModel):

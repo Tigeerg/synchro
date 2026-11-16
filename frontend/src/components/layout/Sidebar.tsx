@@ -1,6 +1,5 @@
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
-import { useState } from 'react'
 import { useAuth } from '../../auth/AuthContext'
 import { cn } from '../../lib/cn'
 import { useWorkspace } from '../../workspace/WorkspaceContext'
@@ -9,10 +8,8 @@ import { Logo } from '../brand/Logo'
 import { ConversationFilters } from '../chat/ConversationFilters'
 import { ConversationListPanel } from '../chat/ConversationListPanel'
 import { Button } from '../ui/Button'
-import { CloseIcon } from '../ui/Icons'
+import { BookIcon, CloseIcon } from '../ui/Icons'
 import { ThemeToggle } from '../../theme/ThemeToggle'
-import { UserPresetManagerModal } from '../userPresets/UserPresetManagerModal'
-import { PresetSection } from './PresetSection'
 import { ProjectAccordionList } from './ProjectAccordionList'
 import { SidebarActions } from './SidebarActions'
 import { SidebarCollapsedRail, SidebarCollapseButton } from './SidebarCollapse'
@@ -32,7 +29,6 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
   const { t } = useTranslation()
   const { user } = useAuth()
   const userId = user?.id ?? null
-  const [managePresetsOpen, setManagePresetsOpen] = useState(false)
   const {
     conversations,
     total,
@@ -42,7 +38,6 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
     filters,
     setFilters,
     presets,
-    catalogLoading,
     projects,
     projectsLoading,
     projectsError,
@@ -51,13 +46,7 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
     creatingChat,
     createError,
     clearCreateError,
-    startPresetChat,
-    creatingPresetKey,
-    presetChatError,
-    clearPresetChatError,
     userPresets,
-    creatingUserPresetKey,
-    startUserPresetChat,
     startFlow,
     startingFlow,
     flowError,
@@ -66,7 +55,7 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
   } = useWorkspace()
   const { pathname } = useLocation()
   const flowActive = Boolean(flowConversationId) && pathname === `/c/${flowConversationId}`
-  const sidebarError = createError ?? flowError ?? presetChatError
+  const sidebarError = createError ?? flowError
 
   const hasActiveFilters =
     Boolean(filters.q.trim()) || filters.pinnedOnly || filters.showArchived || Boolean(filters.tagId)
@@ -130,17 +119,14 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
             onStartChat={() => void startNewChat()}
           />
 
-          <PresetSection
-            presets={presets}
-            loading={catalogLoading}
-            creatingKey={creatingPresetKey}
-            onStart={(presetKey) => void startPresetChat(presetKey)}
-            userId={userId}
-            userPresets={userPresets}
-            creatingUserPresetKey={creatingUserPresetKey}
-            onStartUserPreset={(presetId) => void startUserPresetChat(presetId)}
-            onManage={() => setManagePresetsOpen(true)}
-          />
+          <Link
+            to="/presets"
+            onClick={onClose}
+            className="flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-xs font-medium text-content-muted transition-colors hover:border-accent/40 hover:bg-elevated/[0.07] hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <BookIcon className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{t('sidebar.presetsCatalog')}</span>
+          </Link>
 
           {sidebarError ? (
             <SidebarErrorNotice
@@ -151,9 +137,6 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
                 }
                 if (flowError) {
                   clearFlowError()
-                }
-                if (presetChatError) {
-                  clearPresetChatError()
                 }
               }}
             />
@@ -219,11 +202,6 @@ export function Sidebar({ open, onClose, collapsed, onToggleCollapse }: SidebarP
           </div>
         </div>
       </aside>
-
-      <UserPresetManagerModal
-        open={managePresetsOpen}
-        onClose={() => setManagePresetsOpen(false)}
-      />
     </>
   )
 }

@@ -8,6 +8,7 @@ import {
   writePresetSectionOpen,
 } from '../../lib/presetSidebar'
 import {
+  BookIcon,
   ChevronDownIcon,
   PencilIcon,
   SparklesIcon,
@@ -26,6 +27,8 @@ interface PresetSectionProps {
   creatingUserPresetKey?: string | null
   onStartUserPreset?: (presetId: string) => void
   onManage?: () => void
+  /** Opens the full "preset roles" catalog page (Idea 2.1). */
+  onOpenCatalog?: () => void
 }
 
 const DEFAULT_OPEN = true
@@ -46,6 +49,7 @@ export function PresetSection({
   creatingUserPresetKey = null,
   onStartUserPreset,
   onManage,
+  onOpenCatalog,
 }: PresetSectionProps): JSX.Element {
   const { t } = useTranslation()
   const storageKey = presetSectionStorageKey(userId)
@@ -87,6 +91,20 @@ export function PresetSection({
           className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-180')}
         />
         <span className="min-w-0 flex-1 truncate">{t('sidebar.presetsHeading')}</span>
+        {onOpenCatalog ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation()
+              onOpenCatalog()
+            }}
+            aria-label={t('sidebar.presetCatalog')}
+            title={t('sidebar.presetCatalog')}
+            className="rounded-md p-1 text-content-muted transition-colors hover:bg-elevated/[0.08] hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <BookIcon className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
         {onManage ? (
           <button
             type="button"

@@ -134,6 +134,7 @@ export const ru = {
     newChat: 'Новый чат',
     newChatShort: 'Чат',
     presetsHeading: 'Пресеты',
+    presetsCatalog: 'Каталог пресетов',
     presetChatAria: 'Создать чат с пресетом «{{name}}»',
     myPresetsHeading: 'Мои пресеты',
     userPresetChatAria: 'Создать чат со своим пресетом «{{name}}»',
@@ -1795,6 +1796,18 @@ export const ru = {
     newsMarkRead: 'Прочитано',
     newsMarkUnread: 'Непрочитано',
     newsMiscTopic: 'Разное',
+  },
+  presetCatalog: {
+    title: 'Пресеты-должности',
+    subtitle:
+      'Готовые наборы ролей под задачу. Выберите пресет — и начните чат в один клик.',
+    backToChats: 'К чатам',
+    roles: 'Роли',
+    tasks: 'Типовые задачи',
+    start: 'Открыть чат',
+    starting: 'Создаём чат…',
+    myPresets: 'Мои пресеты',
+    empty: 'Пресеты недоступны',
   },
 }
 

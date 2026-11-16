@@ -34,6 +34,10 @@ const ChangelogPage = lazy(() =>
 const AssistantPage = lazy(() =>
   import('./pages/AssistantPage').then((module) => ({ default: module.AssistantPage })),
 )
+
+const PresetCatalogPage = lazy(() =>
+  import('./pages/PresetCatalogPage').then((module) => ({ default: module.PresetCatalogPage })),
+)
 // Dev-only UI experiment scene (no auth, not linked in navigation).
 const PlaygroundPage = lazy(() =>
   import('./pages/PlaygroundPage').then((module) => ({ default: module.PlaygroundPage })),
@@ -72,6 +76,7 @@ export function App(): JSX.Element {
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="projects/:projectId" element={<ProjectPage />} />
           <Route path="assistant" element={<AssistantPage />} />
+          <Route path="presets" element={<PresetCatalogPage />} />
           <Route path="tasks" element={<Navigate to="/assistant" replace />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="changelog" element={<ChangelogPage />} />

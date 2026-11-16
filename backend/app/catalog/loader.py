@@ -32,6 +32,8 @@ class Preset:
     description: str
     instructions: str
     default_agent_keys: tuple[str, ...]
+    # Example tasks shown on the "preset roles" catalog page (Idea 2.1). Public.
+    sample_tasks: tuple[str, ...] = ()
 
 
 def _read_yaml(path: Path) -> list[dict[str, Any]]:
@@ -131,6 +133,12 @@ def _parse_presets(entries: list[dict[str, Any]], known_agents: set[str]) -> tup
         if unknown:
             raise RuntimeError(f"preset '{key}' references unknown agent(s): {', '.join(unknown)}")
 
+        raw_tasks = item.get("sample_tasks", [])
+        if not isinstance(raw_tasks, list) or not all(
+            isinstance(task, str) and task.strip() for task in raw_tasks
+        ):
+            raise RuntimeError(f"preset '{key}' field 'sample_tasks' must be a list of strings")
+
         presets.append(
             Preset(
                 key=key,
@@ -138,6 +146,7 @@ def _parse_presets(entries: list[dict[str, Any]], known_agents: set[str]) -> tup
                 description=description,
                 instructions=instructions,
                 default_agent_keys=tuple(raw_defaults),
+                sample_tasks=tuple(task.strip() for task in raw_tasks),
             )
         )
     return tuple(presets)

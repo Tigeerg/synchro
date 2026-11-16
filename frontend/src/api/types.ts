@@ -275,6 +275,8 @@ export interface Preset {
   name: string
   description: string
   default_agent_keys: string[]
+  /** Example tasks shown on the preset catalog page (Idea 2.1). */
+  sample_tasks?: string[]
 }
 
 export interface PresetList {

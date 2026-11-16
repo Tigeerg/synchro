@@ -150,8 +150,10 @@ type Preset = {
   key: string;
   name: string;
   description: string;
-  instructions: string;
   default_agent_keys: string[];
+  // Example tasks for the "preset roles" catalog page (Idea 2.1).
+  sample_tasks: string[];
+  // NOTE: the base `instructions` never leaves the server (commercial content).
 };
 type Agent = {
   key: string;
