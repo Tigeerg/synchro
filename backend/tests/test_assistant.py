@@ -205,6 +205,8 @@ async def test_skill_handler_creates_task_and_digest(app, owner: dict) -> None:
 
         digest = await HANDLERS["daily_digest"](context, {})
         assert "Сегодня" in digest.summary
+        # Step 4.5 Э4: the digest includes unread news alongside tasks/events.
+        assert "news" in digest.payload
 
         rows = (await session.scalars(select(Task))).all()
         assert [row.title for row in rows] == ["Позвонить в банк"]

@@ -1798,6 +1798,7 @@ export const en: TranslationCatalog = {
     newsUnreadOnly: 'Unread only',
     newsEmpty: 'No news yet',
     newsEmptyHint: 'Add a source and press “Fetch”.',
+    newsOpenAll: 'All news',
     newsMarkRead: 'Read',
     newsMarkUnread: 'Unread',
     newsMiscTopic: 'Other',

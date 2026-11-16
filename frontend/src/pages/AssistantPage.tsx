@@ -6,10 +6,11 @@ import type {
   AssistantTaskList,
   CalendarEvent,
   Goal,
+  NewsItem,
   Task,
   TaskKind,
 } from '../api/types'
-import { assistantApi } from '../api/endpoints'
+import { assistantApi, newsApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
 import { useShell } from '../components/layout/ShellContext'
 import { AssistantChat } from '../components/assistant/AssistantChat'
@@ -51,6 +52,7 @@ export function AssistantPage(): JSX.Element {
   const [listItems, setListItems] = useState<Task[]>([])
   const [newListTitle, setNewListTitle] = useState('')
   const [agenda, setAgenda] = useState<AgendaToday | null>(null)
+  const [unreadNews, setUnreadNews] = useState<NewsItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [taskDialog, setTaskDialog] = useState<{ open: boolean; task: Task | null }>({
@@ -69,13 +71,14 @@ export function AssistantPage(): JSX.Element {
     setError(null)
     // Load sections independently: a single failed request must not hide the
     // data that did arrive, so use allSettled instead of all.
-    const [taskR, goalR, eventR, noteR, listR, agendaR] = await Promise.allSettled([
+    const [taskR, goalR, eventR, noteR, listR, agendaR, newsR] = await Promise.allSettled([
       assistantApi.tasks.list({ limit: 500 }),
       assistantApi.goals.list(),
       assistantApi.events.list(),
       assistantApi.notes.list(),
       assistantApi.taskLists.list(),
       assistantApi.agendaToday(),
+      newsApi.items.list({ unread_only: true, limit: 5 }),
     ])
     const settled = [taskR, goalR, eventR, noteR, listR, agendaR]
     if (taskR.status === 'fulfilled') {
@@ -95,6 +98,9 @@ export function AssistantPage(): JSX.Element {
     }
     if (agendaR.status === 'fulfilled') {
       setAgenda(agendaR.value)
+    }
+    if (newsR.status === 'fulfilled') {
+      setUnreadNews(newsR.value.items)
     }
     // Only surface an error when nothing at all could be loaded.
     if (settled.every((result) => result.status === 'rejected')) {
@@ -417,7 +423,12 @@ export function AssistantPage(): JSX.Element {
       const todayTasks = agenda?.tasks_today ?? []
       const overdue = agenda?.tasks_overdue ?? []
       const dayEvents = agenda?.events_today ?? []
-      if (todayTasks.length === 0 && overdue.length === 0 && dayEvents.length === 0) {
+      if (
+        todayTasks.length === 0 &&
+        overdue.length === 0 &&
+        dayEvents.length === 0 &&
+        unreadNews.length === 0
+      ) {
         return <EmptyState compact title={t('tasks.emptyToday')} description={t('tasks.emptyTodayHint')} />
       }
       return (
@@ -448,6 +459,43 @@ export function AssistantPage(): JSX.Element {
               <ul className="space-y-2">{dayEvents.map(renderEvent)}</ul>
             ) : (
               <p className="text-sm text-content-muted">{t('tasks.emptyEventsToday')}</p>
+            )}
+          </section>
+          <section className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
+                {t('assistant.tabs.news')}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setTab('news')}
+                className="rounded px-1 text-[11px] text-accent-soft hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                {t('assistant.newsOpenAll')}
+              </button>
+            </div>
+            {unreadNews.length > 0 ? (
+              <ul className="space-y-1">
+                {unreadNews.map((item) => (
+                  <li key={item.id} className="flex items-start gap-2 text-sm">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                    {item.url ? (
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="min-w-0 break-words text-content hover:text-accent-soft hover:underline"
+                      >
+                        {item.title}
+                      </a>
+                    ) : (
+                      <span className="min-w-0 break-words text-content">{item.title}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-content-muted">{t('assistant.newsEmpty')}</p>
             )}
           </section>
         </div>

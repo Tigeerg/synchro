@@ -2435,11 +2435,15 @@ async def assistant_delete_note(context: SkillContext, arguments: dict[str, Any]
 
 async def assistant_daily_digest(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     from app.services import assistant as service
+    from app.services import news as news_service
 
     agenda = await service.agenda_today(context.session, context.user)
+    news_items, _ = await news_service.list_items(
+        context.session, context.user, unread_only=True, limit=5
+    )
     summary = (
         f"Сегодня: дел {len(agenda.tasks_today)}, просрочено {len(agenda.tasks_overdue)}, "
-        f"событий {len(agenda.events_today)}"
+        f"событий {len(agenda.events_today)}, новостей {len(news_items)}"
     )
     return SkillResult(
         summary=summary,
@@ -2448,6 +2452,10 @@ async def assistant_daily_digest(context: SkillContext, arguments: dict[str, Any
             "tasks_today": [_task_summary(item) for item in agenda.tasks_today],
             "tasks_overdue": [_task_summary(item) for item in agenda.tasks_overdue],
             "events_today": [_event_summary(item) for item in agenda.events_today],
+            "news": [
+                {"title": item.title, "url": item.url, "topics": list(item.topics or [])}
+                for item in news_items
+            ],
         },
     )
 

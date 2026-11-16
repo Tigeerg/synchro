@@ -1793,6 +1793,7 @@ export const ru = {
     newsUnreadOnly: 'Только непрочитанные',
     newsEmpty: 'Новостей пока нет',
     newsEmptyHint: 'Добавьте источник и нажмите «Собрать».',
+    newsOpenAll: 'Все новости',
     newsMarkRead: 'Прочитано',
     newsMarkUnread: 'Непрочитано',
     newsMiscTopic: 'Разное',
