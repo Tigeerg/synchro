@@ -34,13 +34,13 @@ export function AssistantTodayWidget({ onNavigate }: { onNavigate?: () => void }
 
   return (
     <Link
-      to="/tasks"
+      to="/assistant"
       onClick={onNavigate}
       className="flex items-center gap-2 rounded-xl border border-line bg-surface/60 px-3 py-2 transition-colors hover:border-accent/40 hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
       <CheckIcon className="h-4 w-4 shrink-0 text-accent-soft" />
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium text-content">{t('tasks.title')}</span>
+        <span className="block text-sm font-medium text-content">{t('assistant.title')}</span>
         {counts ? (
           <span className="block truncate text-[11px] text-content-muted">
             {t('tasks.todayWidget', { tasks: counts.tasks, events: counts.events })}

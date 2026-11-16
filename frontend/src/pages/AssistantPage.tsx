@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import type { AgendaToday, AssistantNote, CalendarEvent, Goal, Task } from '../api/types'
 import { assistantApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
@@ -11,8 +12,10 @@ import { EmptyState } from '../components/ui/EmptyState'
 import { AlertIcon, MenuIcon, PlusIcon, RefreshIcon } from '../components/ui/Icons'
 import { Spinner } from '../components/ui/Spinner'
 
-type Tab = 'today' | 'upcoming' | 'done' | 'plans' | 'notes'
+type Tab = 'today' | 'tasks' | 'plans' | 'calendar' | 'mail' | 'news' | 'notes' | 'chat'
 type DeleteTarget = { kind: 'task' | 'goal' | 'note'; id: string; title: string }
+
+const TABS: Tab[] = ['today', 'tasks', 'plans', 'calendar', 'mail', 'news', 'notes', 'chat']
 
 function formatDateTime(iso: string): string {
   const date = new Date(iso)
@@ -22,14 +25,13 @@ function formatDateTime(iso: string): string {
   return date.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
 }
 
-const TABS: Tab[] = ['today', 'upcoming', 'done', 'plans', 'notes']
-
-export function TasksPage(): JSX.Element {
+export function AssistantPage(): JSX.Element {
   const { t } = useTranslation()
   const { openSidebar } = useShell()
   const [tab, setTab] = useState<Tab>('today')
   const [tasks, setTasks] = useState<Task[]>([])
   const [goals, setGoals] = useState<Goal[]>([])
+  const [events, setEvents] = useState<CalendarEvent[]>([])
   const [notes, setNotes] = useState<AssistantNote[]>([])
   const [agenda, setAgenda] = useState<AgendaToday | null>(null)
   const [loading, setLoading] = useState(true)
@@ -47,14 +49,16 @@ export function TasksPage(): JSX.Element {
   const load = useCallback(async (): Promise<void> => {
     setError(null)
     try {
-      const [taskList, goalList, noteList, agendaToday] = await Promise.all([
+      const [taskList, goalList, eventList, noteList, agendaToday] = await Promise.all([
         assistantApi.tasks.list({ limit: 500 }),
         assistantApi.goals.list(),
+        assistantApi.events.list(),
         assistantApi.notes.list(),
         assistantApi.agendaToday(),
       ])
       setTasks(taskList.items)
       setGoals(goalList.items)
+      setEvents(eventList.items)
       setNotes(noteList.items)
       setAgenda(agendaToday)
     } catch (caught) {
@@ -68,13 +72,13 @@ export function TasksPage(): JSX.Element {
     void load()
   }, [load])
 
-  const upcoming = useMemo(() => {
-    const today = agenda?.date ?? new Date().toISOString().slice(0, 10)
-    return tasks
-      .filter((task) => task.status !== 'done')
-      .filter((task) => !task.due_at || task.due_at.slice(0, 10) > today)
-      .sort((a, b) => (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999'))
-  }, [tasks, agenda])
+  const openTasks = useMemo(
+    () =>
+      tasks
+        .filter((task) => task.status !== 'done')
+        .sort((a, b) => (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999')),
+    [tasks],
+  )
 
   const doneTasks = useMemo(
     () =>
@@ -82,6 +86,11 @@ export function TasksPage(): JSX.Element {
         .filter((task) => task.status === 'done')
         .sort((a, b) => (b.completed_at ?? b.updated_at).localeCompare(a.completed_at ?? a.updated_at)),
     [tasks],
+  )
+
+  const sortedEvents = useMemo(
+    () => [...events].sort((a, b) => a.starts_at.localeCompare(b.starts_at)),
+    [events],
   )
 
   async function completeTask(task: Task): Promise<void> {
@@ -114,6 +123,8 @@ export function TasksPage(): JSX.Element {
   function handlePrimaryAction(): void {
     if (tab === 'plans') {
       setGoalOpen(true)
+    } else if (tab === 'calendar') {
+      setEventOpen(true)
     } else if (tab === 'notes') {
       setNoteOpen(true)
     } else {
@@ -150,11 +161,7 @@ export function TasksPage(): JSX.Element {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setTaskDialog({ open: true, task })}
-          >
+          <Button variant="ghost" size="sm" onClick={() => setTaskDialog({ open: true, task })}>
             {t('tasks.edit')}
           </Button>
           <Button
@@ -181,6 +188,15 @@ export function TasksPage(): JSX.Element {
     )
   }
 
+  function renderSoon(titleKey: string, hintKey: string): JSX.Element {
+    return (
+      <div className="rounded-2xl border border-line bg-surface/50 px-4 py-6 text-center">
+        <p className="text-sm font-medium text-content">{t(titleKey)}</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-content-muted">{t(hintKey)}</p>
+      </div>
+    )
+  }
+
   function renderBody(): JSX.Element {
     if (loading) {
       return (
@@ -192,8 +208,8 @@ export function TasksPage(): JSX.Element {
     if (tab === 'today') {
       const todayTasks = agenda?.tasks_today ?? []
       const overdue = agenda?.tasks_overdue ?? []
-      const events = agenda?.events_today ?? []
-      if (todayTasks.length === 0 && overdue.length === 0 && events.length === 0) {
+      const dayEvents = agenda?.events_today ?? []
+      if (todayTasks.length === 0 && overdue.length === 0 && dayEvents.length === 0) {
         return <EmptyState compact title={t('tasks.emptyToday')} description={t('tasks.emptyTodayHint')} />
       }
       return (
@@ -220,8 +236,8 @@ export function TasksPage(): JSX.Element {
             <h2 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
               {t('tasks.eventsToday')}
             </h2>
-            {events.length > 0 ? (
-              <ul className="space-y-2">{events.map(renderEvent)}</ul>
+            {dayEvents.length > 0 ? (
+              <ul className="space-y-2">{dayEvents.map(renderEvent)}</ul>
             ) : (
               <p className="text-sm text-content-muted">{t('tasks.emptyEventsToday')}</p>
             )}
@@ -229,18 +245,31 @@ export function TasksPage(): JSX.Element {
         </div>
       )
     }
-    if (tab === 'upcoming') {
-      return upcoming.length > 0 ? (
-        <ul className="space-y-2">{upcoming.map(renderTaskRow)}</ul>
-      ) : (
-        <EmptyState compact title={t('tasks.emptyUpcoming')} />
-      )
-    }
-    if (tab === 'done') {
-      return doneTasks.length > 0 ? (
-        <ul className="space-y-2">{doneTasks.map(renderTaskRow)}</ul>
-      ) : (
-        <EmptyState compact title={t('tasks.emptyDone')} />
+    if (tab === 'tasks') {
+      if (openTasks.length === 0 && doneTasks.length === 0) {
+        return <EmptyState compact title={t('tasks.emptyUpcoming')} />
+      }
+      return (
+        <div className="space-y-5">
+          <section className="space-y-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
+              {t('assistant.openTasks')}
+            </h2>
+            {openTasks.length > 0 ? (
+              <ul className="space-y-2">{openTasks.map(renderTaskRow)}</ul>
+            ) : (
+              <p className="text-sm text-content-muted">{t('tasks.emptyUpcoming')}</p>
+            )}
+          </section>
+          {doneTasks.length > 0 ? (
+            <section className="space-y-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
+                {t('assistant.doneTasks')}
+              </h2>
+              <ul className="space-y-2">{doneTasks.map(renderTaskRow)}</ul>
+            </section>
+          ) : null}
+        </div>
       )
     }
     if (tab === 'plans') {
@@ -271,22 +300,50 @@ export function TasksPage(): JSX.Element {
         <EmptyState compact title={t('tasks.emptyPlans')} />
       )
     }
+    if (tab === 'calendar') {
+      return sortedEvents.length > 0 ? (
+        <ul className="space-y-2">{sortedEvents.map(renderEvent)}</ul>
+      ) : (
+        <EmptyState compact title={t('assistant.emptyCalendar')} />
+      )
+    }
+    if (tab === 'mail') {
+      return renderSoon('assistant.mailTitle', 'assistant.mailSoon')
+    }
+    if (tab === 'news') {
+      return renderSoon('assistant.newsTitle', 'assistant.newsSoon')
+    }
+    if (tab === 'chat') {
+      return (
+        <div className="rounded-2xl border border-line bg-surface/50 px-4 py-6 text-center">
+          <p className="text-sm font-medium text-content">{t('assistant.chatTitle')}</p>
+          <p className="mx-auto mt-1 max-w-md text-sm text-content-muted">{t('assistant.chatHint')}</p>
+          <Link
+            to="/"
+            className="mt-3 inline-flex items-center justify-center rounded-xl bg-accent px-4 py-2 text-sm font-medium text-ink-950 transition-opacity hover:opacity-90"
+          >
+            {t('assistant.openChat')}
+          </Link>
+        </div>
+      )
+    }
     return notes.length > 0 ? (
       <ul className="space-y-2">
         {notes.map((note) => (
           <li key={note.id} className="rounded-xl border border-line bg-surface/60 px-3 py-2.5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                {note.title ? (
-                  <p className="text-sm font-medium text-content">{note.title}</p>
-                ) : null}
+                {note.title ? <p className="text-sm font-medium text-content">{note.title}</p> : null}
                 <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-content-muted">
                   {note.body.length > 280 ? `${note.body.slice(0, 280)}…` : note.body}
                 </p>
                 {note.tags.length > 0 ? (
                   <div className="mt-1 flex flex-wrap gap-1">
                     {note.tags.map((tag) => (
-                      <span key={tag} className="rounded-full bg-elevated/[0.08] px-2 py-0.5 text-[10px] text-content-muted">
+                      <span
+                        key={tag}
+                        className="rounded-full bg-elevated/[0.08] px-2 py-0.5 text-[10px] text-content-muted"
+                      >
                         {tag}
                       </span>
                     ))}
@@ -296,7 +353,13 @@ export function TasksPage(): JSX.Element {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setDeleteTarget({ kind: 'note', id: note.id, title: note.title ?? note.body.slice(0, 40) })}
+                onClick={() =>
+                  setDeleteTarget({
+                    kind: 'note',
+                    id: note.id,
+                    title: note.title ?? note.body.slice(0, 40),
+                  })
+                }
               >
                 {t('tasks.delete')}
               </Button>
@@ -308,6 +371,16 @@ export function TasksPage(): JSX.Element {
       <EmptyState compact title={t('tasks.emptyNotes')} />
     )
   }
+
+  const showPrimary = tab !== 'mail' && tab !== 'news' && tab !== 'chat'
+  const primaryLabel =
+    tab === 'plans'
+      ? t('tasks.newGoal')
+      : tab === 'calendar'
+        ? t('tasks.newEvent')
+        : tab === 'notes'
+          ? t('tasks.newNote')
+          : t('tasks.newTask')
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -322,26 +395,24 @@ export function TasksPage(): JSX.Element {
           <MenuIcon />
         </Button>
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold text-content">
-          {t('tasks.title')}
+          {t('assistant.title')}
         </h1>
         <Button variant="ghost" size="icon" onClick={() => void load()} aria-label={t('common.retry')}>
           <RefreshIcon />
         </Button>
-        {tab === 'today' ? (
+        {tab === 'today' || tab === 'calendar' ? (
           <Button variant="secondary" size="sm" onClick={() => setEventOpen(true)}>
             {t('tasks.newEvent')}
           </Button>
         ) : null}
-        <Button variant="primary" size="sm" icon={<PlusIcon className="h-4 w-4" />} onClick={handlePrimaryAction}>
-          {tab === 'plans'
-            ? t('tasks.newGoal')
-            : tab === 'notes'
-              ? t('tasks.newNote')
-              : t('tasks.newTask')}
-        </Button>
+        {showPrimary ? (
+          <Button variant="primary" size="sm" icon={<PlusIcon className="h-4 w-4" />} onClick={handlePrimaryAction}>
+            {primaryLabel}
+          </Button>
+        ) : null}
       </header>
 
-      <nav className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2" aria-label={t('tasks.title')}>
+      <nav className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2" aria-label={t('assistant.title')}>
         {TABS.map((item) => (
           <button
             key={item}
@@ -354,7 +425,7 @@ export function TasksPage(): JSX.Element {
                 : 'shrink-0 rounded-full px-3 py-1.5 text-xs text-content-muted hover:bg-elevated/[0.06] hover:text-content'
             }
           >
-            {t(`tasks.tabs.${item}`)}
+            {t(`assistant.tabs.${item}`)}
           </button>
         ))}
       </nav>

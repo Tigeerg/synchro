@@ -3,7 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import i18n from '../i18n'
 import { assistantApi } from '../api/endpoints'
-import { TasksPage } from './TasksPage'
+import { AssistantPage } from './AssistantPage'
+
+vi.mock('react-router-dom', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
+}))
 
 vi.mock('../components/layout/ShellContext', () => ({
   useShell: () => ({ openSidebar: vi.fn() }),
@@ -50,9 +54,26 @@ function task(over: AnyRecord = {}): AnyRecord {
   }
 }
 
+function event(over: AnyRecord = {}): AnyRecord {
+  return {
+    id: 'e1',
+    title: 'Meeting',
+    starts_at: '2026-11-16T10:00:00Z',
+    ends_at: null,
+    all_day: false,
+    location: null,
+    note: null,
+    reminder_minutes: null,
+    created_at: '2026-11-16T08:00:00Z',
+    updated_at: '2026-11-16T08:00:00Z',
+    ...over,
+  }
+}
+
 const api = assistantApi as unknown as {
   tasks: { list: Mock; complete: Mock; remove: Mock }
   goals: { list: Mock }
+  events: { list: Mock }
   notes: { list: Mock }
   agendaToday: Mock
 }
@@ -86,6 +107,7 @@ beforeEach(async () => {
       },
     ],
   })
+  api.events.list.mockResolvedValue({ items: [event()] })
   api.notes.list.mockResolvedValue({
     items: [
       {
@@ -102,49 +124,54 @@ beforeEach(async () => {
     date: '2026-11-16',
     tasks_today: [task({ id: 't1', title: 'Task today' })],
     tasks_overdue: [task({ id: 't2', title: 'Overdue task', due_at: '2026-11-15T10:00:00Z' })],
-    events_today: [
-      {
-        id: 'e1',
-        title: 'Meeting',
-        starts_at: '2026-11-16T10:00:00Z',
-        ends_at: null,
-        all_day: false,
-        location: null,
-        note: null,
-        reminder_minutes: null,
-        created_at: '2026-11-16T08:00:00Z',
-        updated_at: '2026-11-16T08:00:00Z',
-      },
-    ],
+    events_today: [event()],
   })
   api.tasks.complete.mockResolvedValue(task({ id: 't1' }))
   api.tasks.remove.mockResolvedValue(undefined)
 })
 
-describe('TasksPage', () => {
-  it('renders today agenda with tasks, overdue items and events', async () => {
-    render(<TasksPage />)
+describe('AssistantPage', () => {
+  it('renders the assistant title and today agenda', async () => {
+    render(<AssistantPage />)
+    expect(screen.getByRole('heading', { name: 'Assistant' })).toBeTruthy()
     expect(await screen.findByText('Task today')).toBeTruthy()
     expect(screen.getByText('Overdue task')).toBeTruthy()
     expect(screen.getByText('Meeting')).toBeTruthy()
   })
 
-  it('switches between tabs', async () => {
-    render(<TasksPage />)
+  it('switches between sections', async () => {
+    render(<AssistantPage />)
     await screen.findByText('Task today')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tasks' }))
     expect(await screen.findByText('Completed task')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Plans' }))
     expect(await screen.findByText('Goal A')).toBeTruthy()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
+    expect(await screen.findByText('Meeting')).toBeTruthy()
+
     fireEvent.click(screen.getByRole('button', { name: 'Notes' }))
     expect(await screen.findByText('Note body')).toBeTruthy()
   })
 
+  it('shows placeholders for mail, news and chat', async () => {
+    render(<AssistantPage />)
+    await screen.findByText('Task today')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mail' }))
+    expect(await screen.findByText(/Connecting mail accounts/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'News' }))
+    expect(await screen.findByText(/Collecting news/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }))
+    expect(await screen.findByText('Assistant chat')).toBeTruthy()
+  })
+
   it('marks a task complete through the API', async () => {
-    render(<TasksPage />)
+    render(<AssistantPage />)
     const title = await screen.findByText('Task today')
     const checkbox = title.closest('li')?.querySelector('input[type="checkbox"]') as HTMLInputElement
     fireEvent.click(checkbox)
