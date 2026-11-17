@@ -53,6 +53,15 @@ def test_presets_have_required_content_and_existing_agents() -> None:
         assert all(task.strip() for task in preset.sample_tasks)
 
 
+def test_system_prompt_prefers_inline_tables_and_charts() -> None:
+    preset = loader.get_preset("documents")
+    agent = loader.get_agent("documentalist")
+    assert preset is not None and agent is not None
+    prompt = loader.build_system_prompt(preset, agent)
+    assert "Markdown-таблиц" in prompt
+    assert "create_chart" in prompt
+
+
 def test_lookup_helpers() -> None:
     preset = loader.get_preset("software_development")
     assert preset is not None
