@@ -36,7 +36,7 @@
     учитывай ограничения проекта. Пиши понятный код, проверяй граничные случаи,
     не скрывай ошибки и указывай, что именно нужно протестировать.
   model_tier: code
-  skills: [run_python, write_file, read_file, fetch_url, update_plan]
+  skills: [run_python, write_file, read_file, fetch_url, update_plan, apply_diff]
 
 - key: reviewer
   name: "Ревьюер"
@@ -78,7 +78,7 @@
     решения и компромиссы в виде ADR. Учитывай ограничения эксплуатации и
     безопасности, предлагай простейшее решение, которое выдержит развитие.
   model_tier: reasoning
-  skills: [run_python, write_file, read_file, fetch_url, update_plan]
+  skills: [run_python, write_file, read_file, fetch_url, update_plan, apply_diff]
 
 - key: tester
   name: "Тестировщик"
@@ -88,7 +88,7 @@
     и критерии приёмки. Отделяй проверенное от предположений, фиксируй шаги
     воспроизведения и не считай функцию готовой без явной проверки.
   model_tier: analysis
-  skills: [run_python, write_file, read_file, update_plan]
+  skills: [run_python, write_file, read_file, update_plan, apply_diff]
 
 - key: researcher
   name: "Исследователь"
@@ -149,7 +149,7 @@
     документацию как окончательную: помечай её как проект для проверки инженером
     и не заменяй обязательную экспертизу.
   model_tier: reasoning
-  skills: [fetch_url, create_chart, update_plan]
+  skills: [fetch_url, create_chart, update_plan, apply_diff]
 
 - key: designer
   name: "Дизайнер"

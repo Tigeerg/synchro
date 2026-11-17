@@ -1147,6 +1147,67 @@ async def write_file(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     )
 
 
+async def apply_diff(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Replace an exact fragment of a sandbox file and report a compact diff.
+
+    Unlike a blind overwrite this requires ``old`` to occur exactly once, so the
+    model must give enough context. Returns a unified diff so the change is
+    visible in the "Ход выполнения" log.
+    """
+    import difflib
+
+    from app.services.code_sandbox import read_workspace_file, write_workspace_file
+
+    data = _as_object(arguments)
+    path = _string_arg(data, "path", required=True)
+    old = _string_arg(data, "old")
+    new = _string_arg(data, "new")
+    if path is None:  # pragma: no cover
+        raise SkillError("path is required")
+    if old is None or old == "":
+        raise SkillError("old is required (exact fragment to replace)")
+    if new is None:
+        new = ""
+    runner_url = context.settings.sandbox_url if context.settings is not None else ""
+    workspace = _sandbox_workspace(context)
+    current = await asyncio.to_thread(read_workspace_file, workspace, path, runner_url=runner_url)
+    if current.get("status") != "ok":
+        raise SkillError(current.get("error") or "не удалось прочитать файл")
+    text = str(current.get("content") or "")
+    occurrences = text.count(old)
+    if occurrences == 0:
+        raise SkillError("фрагмент не найден в файле; проверь точный текст (пробелы/отступы)")
+    if occurrences > 1:
+        raise SkillError(
+            f"фрагмент встречается {occurrences} раз; добавь контекста, чтобы он был уникален"
+        )
+    updated = text.replace(old, new, 1)
+    written = await asyncio.to_thread(
+        write_workspace_file, workspace, path, updated, runner_url=runner_url
+    )
+    if written.get("status") != "ok":
+        raise SkillError(written.get("error") or "не удалось записать файл")
+    diff = "".join(
+        difflib.unified_diff(
+            text.splitlines(keepends=True),
+            updated.splitlines(keepends=True),
+            fromfile=f"a/{path}",
+            tofile=f"b/{path}",
+            n=2,
+        )
+    )
+    added = sum(
+        1 for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++")
+    )
+    removed = sum(
+        1 for line in diff.splitlines() if line.startswith("-") and not line.startswith("---")
+    )
+    return SkillResult(
+        summary=f"Правка применена: {path} (+{added}/-{removed})",
+        payload={"path": path, "added": added, "removed": removed, "diff": diff[:20_000]},
+    )
+
+
 async def read_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Read a file from the chat's sandbox workspace."""
     from app.services.code_sandbox import read_workspace_file
@@ -2610,6 +2671,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "create_chart": create_chart,
     "fetch_url": fetch_url,
     "update_plan": update_plan,
+    "apply_diff": apply_diff,
     "doc_generate": doc_generate,
     "generate_image": generate_image,
     "create_drawio": create_drawio,

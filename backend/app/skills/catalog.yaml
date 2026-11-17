@@ -1498,3 +1498,25 @@
         description: "Полный список шагов (заменяет предыдущий план)"
     required: [steps]
     additionalProperties: false
+
+- key: apply_diff
+  name: "Правка файла (diff)"
+  description: "Заменить точный фрагмент в файле песочницы и вернуть unified diff. Требует, чтобы фрагмент old встречался ровно один раз. Используй после read_file; показывай пользователю, что меняется."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      path:
+        type: string
+        minLength: 1
+        description: "Путь файла в рабочей папке чата"
+      old:
+        type: string
+        minLength: 1
+        description: "Точный существующий фрагмент (с отступами)"
+      new:
+        type: string
+        description: "Чем заменить (пустое — удалить фрагмент)"
+    required: [path, old]
+    additionalProperties: false
