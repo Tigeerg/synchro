@@ -14,6 +14,7 @@ import { Markdown } from './Markdown'
 import { MessageBubble } from './MessageBubble'
 import { StepsProgress } from './StepsProgress'
 import { TypingIndicator } from './TypingIndicator'
+import { ActivityIndicator } from './ActivityIndicator'
 
 interface MessageListProps {
   messages: Message[]
@@ -239,6 +240,20 @@ function MessageListImpl({
             </div>
             <div className="min-w-0 flex-1">
               <div className="space-y-2 px-0.5 py-0.5">
+                <ActivityIndicator
+                  active={streaming && !streamError}
+                  label={
+                    tools.some((step) => step.status === 'running')
+                      ? t('chat.activityTool', {
+                          name: tools.find((step) => step.status === 'running')?.skill ?? '',
+                        })
+                      : !streamText && reasoning
+                        ? t('chat.activityThinking')
+                        : streamText
+                          ? t('chat.activityWriting')
+                          : t('chat.activityWorking')
+                  }
+                />
                 {tools.length > 0 ? <StepsProgress tools={tools} running={streaming} id="stream-progress" /> : null}
                 {streamText ? (
                   <div>
