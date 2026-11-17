@@ -42,6 +42,7 @@ FSIZE_LIMIT_BYTES = 1024 * 1024
 
 # Per-workspace limits (scratch space for one chat).
 WORKSPACE_ROOT = Path(os.environ.get("SANDBOX_WORKSPACE_ROOT", "/tmp/ws"))
+SNAPSHOT_ROOT = WORKSPACE_ROOT / "_snapshots"
 MAX_FILES = 50
 MAX_FILE_BYTES = 512 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
@@ -160,6 +161,49 @@ def reset_workspace(workspace: str) -> dict:
     if path.exists():
         shutil.rmtree(path, ignore_errors=True)
     return {"status": "ok"}
+
+
+def _snapshot_name(name: object) -> str:
+    cleaned = "".join(ch for ch in str(name or "") if ch.isalnum() or ch in "-_")[:64]
+    return cleaned or str(int(time.time()))
+
+
+def snapshot_workspace(workspace: str, name: object) -> dict:
+    """Copy the workspace into a shadow checkpoint (no git; 3.4 C1)."""
+    workspace_dir = _workspace_dir(workspace)
+    target = SNAPSHOT_ROOT / workspace / _snapshot_name(name)
+    if target.exists():
+        shutil.rmtree(target, ignore_errors=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(workspace_dir, target)
+    files = sum(1 for item in target.rglob("*") if item.is_file())
+    return {"status": "ok", "name": target.name, "files": files}
+
+
+def list_snapshots(workspace: str) -> dict:
+    if not isinstance(workspace, str) or not _SAFE_ID.match(workspace):
+        raise ValueError("invalid workspace id")
+    root = SNAPSHOT_ROOT / workspace
+    items = sorted((item.name for item in root.iterdir() if item.is_dir()), reverse=True) if root.exists() else []
+    return {"status": "ok", "items": [{"name": name} for name in items]}
+
+
+def restore_snapshot(workspace: str, name: object) -> dict:
+    workspace_dir = _workspace_dir(workspace)
+    source = SNAPSHOT_ROOT / workspace / _snapshot_name(name)
+    if not source.is_dir():
+        raise FileNotFoundError("checkpoint not found")
+    for item in workspace_dir.iterdir():
+        if item.is_dir():
+            shutil.rmtree(item, ignore_errors=True)
+        else:
+            item.unlink()
+    for item in source.iterdir():
+        if item.is_dir():
+            shutil.copytree(item, workspace_dir / item.name)
+        else:
+            shutil.copyfile(item, workspace_dir / item.name)
+    return {"status": "ok", "name": source.name}
 
 
 def run_code(code: str, timeout_seconds: int, workspace: str | None = None) -> dict:

@@ -59,6 +59,28 @@ async def test_apply_diff_rejects_ambiguous_fragment(app) -> None:
         cleanup_workspace(workspace)
 
 
+async def test_checkpoint_create_list_restore(app) -> None:
+    conversation = _Conv()
+    workspace = str(conversation.id)
+    write_workspace_file(workspace, "a.txt", "original")
+    try:
+        created = await HANDLERS["create_checkpoint"](_context(app, conversation), {"name": "cp1"})
+        assert "создан" in created.summary
+        assert created.payload is not None and created.payload["name"] == "cp1"
+
+        write_workspace_file(workspace, "a.txt", "changed")
+        listed = await HANDLERS["list_checkpoints"](_context(app, conversation), {})
+        assert listed.payload is not None and "cp1" in listed.payload["items"]
+
+        restored = await HANDLERS["restore_checkpoint"](
+            _context(app, conversation), {"name": "cp1"}
+        )
+        assert "Восстановлен" in restored.summary
+        assert read_workspace_file(workspace, "a.txt")["content"] == "original"
+    finally:
+        cleanup_workspace(workspace)
+
+
 async def test_apply_diff_rejects_missing_fragment(app) -> None:
     conversation = _Conv()
     workspace = str(conversation.id)

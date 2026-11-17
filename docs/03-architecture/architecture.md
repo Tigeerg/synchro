@@ -448,5 +448,7 @@ Focus Chain — постоянный план чата в `conversations.plan` (
 Реализация — `services/role_chain.py`.
 
 Кодовый режим (3.4, C1): инструмент `apply_diff` правит файл в песочнице по точному
-уникальному фрагменту и возвращает unified diff (виден в «Ходе выполнения»); git-цикл,
-запуск тестов/сборки и shadow-git чекпоинты — следующими шагами C1.
+уникальному фрагменту и возвращает unified diff (виден в «Ходе выполнения»). Shadow-чекпоинты —
+снимки рабочей папки чата без git: `create_checkpoint`/`list_checkpoints`/`restore_checkpoint`
+(раннер песочницы: `/snapshot`, `/snapshots`, `/restore-snapshot`). Git-цикл и запуск
+тестов/сборки — следующими шагами C1.

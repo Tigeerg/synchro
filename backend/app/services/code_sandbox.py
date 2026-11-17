@@ -194,6 +194,89 @@ def _local_workspace(workspace: str) -> Path:
     return base
 
 
+def _local_snapshots(workspace: str) -> Path:
+    root = (
+        Path(tempfile.gettempdir()) / "synchro-ws" / f"{_workspace_component(workspace)}.snapshots"
+    )
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _checkpoint_name(name: str) -> str:
+    cleaned = "".join(ch for ch in (name or "") if ch.isalnum() or ch in "-_")[:64]
+    return cleaned or str(int(time.time()))
+
+
+def create_checkpoint(workspace: str, name: str = "", runner_url: str = "") -> dict:
+    """Snapshot the chat's sandbox workspace (shadow checkpoint, no git needed)."""
+    checkpoint = _checkpoint_name(name)
+    if runner_url.strip():
+        import httpx
+
+        try:
+            return _post(
+                runner_url.strip(),
+                "/snapshot",
+                {"workspace": workspace, "name": checkpoint},
+                30,
+            )
+        except (httpx.HTTPError, ValueError) as exc:
+            return {"status": "failed", "error": f"песочница недоступна: {exc}"}
+    base = _local_workspace(workspace)
+    target = _local_snapshots(workspace) / checkpoint
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(base, target)
+    files = sum(1 for item in target.rglob("*") if item.is_file())
+    return {"status": "ok", "name": checkpoint, "files": files}
+
+
+def list_checkpoints(workspace: str, runner_url: str = "") -> dict:
+    """List shadow checkpoints of the chat's sandbox workspace."""
+    if runner_url.strip():
+        import httpx
+
+        try:
+            return _post(runner_url.strip(), "/snapshots", {"workspace": workspace}, 15)
+        except (httpx.HTTPError, ValueError) as exc:
+            return {"status": "failed", "error": f"песочница недоступна: {exc}"}
+    root = _local_snapshots(workspace)
+    items = sorted((item.name for item in root.iterdir() if item.is_dir()), reverse=True)
+    return {"status": "ok", "items": [{"name": name} for name in items]}
+
+
+def restore_checkpoint(workspace: str, name: str, runner_url: str = "") -> dict:
+    """Replace the workspace contents with a saved checkpoint (destructive)."""
+    checkpoint = _checkpoint_name(name)
+    if runner_url.strip():
+        import httpx
+
+        try:
+            return _post(
+                runner_url.strip(),
+                "/restore-snapshot",
+                {"workspace": workspace, "name": checkpoint},
+                30,
+            )
+        except (httpx.HTTPError, ValueError) as exc:
+            return {"status": "failed", "error": f"песочница недоступна: {exc}"}
+    base = _local_workspace(workspace)
+    source = _local_snapshots(workspace) / checkpoint
+    if not source.is_dir():
+        return {"status": "failed", "error": "чекпоинт не найден"}
+    for item in base.iterdir():
+        if item.is_dir():
+            shutil.rmtree(item)
+        else:
+            item.unlink()
+    for item in source.iterdir():
+        if item.is_dir():
+            shutil.copytree(item, base / item.name)
+        else:
+            shutil.copyfile(item, base / item.name)
+    return {"status": "ok", "name": checkpoint}
+
+
 def _workspace_component(workspace: str) -> str:
     return "".join(ch for ch in workspace if ch.isalnum() or ch in "-_") or "default"
 

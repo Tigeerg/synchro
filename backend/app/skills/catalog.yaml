@@ -1520,3 +1520,41 @@
         description: "Чем заменить (пустое — удалить фрагмент)"
     required: [path, old]
     additionalProperties: false
+
+- key: create_checkpoint
+  name: "Чекпоинт рабочей папки"
+  description: "Сохранить снимок рабочей папки чата (shadow-чекпоинт). Делай после значимых правок, чтобы можно было откатиться."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      name:
+        type: string
+        description: "Имя чекпоинта (по умолчанию — метка времени)"
+    additionalProperties: false
+
+- key: list_checkpoints
+  name: "Список чекпоинтов"
+  description: "Показать сохранённые чекпоинты рабочей папки чата."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false
+
+- key: restore_checkpoint
+  name: "Откат к чекпоинту"
+  description: "Восстановить рабочую папку чата из чекпоинта (перезаписывает текущие файлы). Требует подтверждения."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      name:
+        type: string
+        minLength: 1
+        description: "Имя чекпоинта из list_checkpoints"
+    required: [name]
+    additionalProperties: false

@@ -1208,6 +1208,60 @@ async def apply_diff(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     )
 
 
+async def create_checkpoint(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Snapshot the chat's sandbox workspace (shadow checkpoint, 3.4 C1)."""
+    from app.services.code_sandbox import create_checkpoint as _create
+
+    data = _as_object(arguments)
+    name = _string_arg(data, "name") or ""
+    runner_url = context.settings.sandbox_url if context.settings is not None else ""
+    result = await asyncio.to_thread(
+        _create, _sandbox_workspace(context), name, runner_url=runner_url
+    )
+    if result.get("status") != "ok":
+        raise SkillError(result.get("error") or "не удалось создать чекпоинт")
+    return SkillResult(
+        summary=f"Чекпоинт создан: {result.get('name')} ({result.get('files', 0)} файлов)",
+        payload={"name": result.get("name"), "files": result.get("files", 0)},
+    )
+
+
+async def list_checkpoints(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """List shadow checkpoints of the chat's sandbox workspace."""
+    from app.services.code_sandbox import list_checkpoints as _list
+
+    runner_url = context.settings.sandbox_url if context.settings is not None else ""
+    result = await asyncio.to_thread(_list, _sandbox_workspace(context), runner_url=runner_url)
+    if result.get("status") != "ok":
+        raise SkillError(result.get("error") or "не удалось получить список чекпоинтов")
+    items = result.get("items") or []
+    names = [item.get("name") for item in items if isinstance(item, dict)]
+    return SkillResult(
+        summary=f"Чекпоинтов: {len(names)}",
+        payload={"items": names},
+    )
+
+
+async def restore_checkpoint(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Restore the workspace to a saved checkpoint (destructive)."""
+    from app.services.code_sandbox import restore_checkpoint as _restore
+
+    data = _as_object(arguments)
+    name = _string_arg(data, "name", required=True)
+    if name is None:  # pragma: no cover
+        raise SkillError("name is required")
+    runner_url = context.settings.sandbox_url if context.settings is not None else ""
+    result = await asyncio.to_thread(
+        _restore, _sandbox_workspace(context), name, runner_url=runner_url
+    )
+    if result.get("status") != "ok":
+        raise SkillError(result.get("error") or "не удалось восстановить чекпоинт")
+    return SkillResult(
+        summary=f"Восстановлен чекпоинт: {result.get('name')}",
+        payload={"name": result.get("name")},
+    )
+
+
 async def read_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Read a file from the chat's sandbox workspace."""
     from app.services.code_sandbox import read_workspace_file
@@ -2672,6 +2726,9 @@ HANDLERS: dict[str, SkillHandler] = {
     "fetch_url": fetch_url,
     "update_plan": update_plan,
     "apply_diff": apply_diff,
+    "create_checkpoint": create_checkpoint,
+    "list_checkpoints": list_checkpoints,
+    "restore_checkpoint": restore_checkpoint,
     "doc_generate": doc_generate,
     "generate_image": generate_image,
     "create_drawio": create_drawio,
