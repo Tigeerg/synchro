@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 880" width="100%" role="img" font-family="'Inter','Segoe UI','Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif">
+  <defs>
+    <marker id="cG" markerWidth="11" markerHeight="11" refX="2" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 L2,4 z" fill="#64748b"/></marker>
+    <filter id="ch" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#a0b0c0" flood-opacity="0.15"/></filter>
+  </defs>
+
+  <text x="540" y="30" text-anchor="middle" font-size="18" font-weight="600" fill="#0f172a">Контекст: окно, память, компакция, ветвление</text>
+  <text x="540" y="50" text-anchor="middle" font-size="12" fill="#5b6570">что модель видит, как это сжимается без потерь и как не теряется при ветвлении</text>
+
+  <rect x="40" y="80" width="480" height="580" rx="14" fill="#f9fafb" stroke="#e2e8f0" stroke-dasharray="6,4"/>
+  <text x="60" y="104" font-size="12" font-weight="600" fill="#0f172a">Окно контекста (что видит модель)</text>
+
+  <rect x="80" y="110" width="400" height="56" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#ch)"/>
+  <text x="280" y="136" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Системный промпт</text>
+  <text x="280" y="158" text-anchor="middle" font-size="11" fill="#334155">роль · правила · стиль</text>
+
+  <rect x="80" y="182" width="400" height="56" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#ch)"/>
+  <text x="280" y="208" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Память: сводка / заметки Флоу</text>
+  <text x="280" y="230" text-anchor="middle" font-size="11" fill="#334155">сжатая история или дистилляция</text>
+
+  <rect x="80" y="254" width="400" height="56" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#ch)"/>
+  <text x="280" y="280" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">История (последние сообщения)</text>
+  <text x="280" y="302" text-anchor="middle" font-size="11" fill="#334155">дословно, без потерь</text>
+
+  <rect x="80" y="326" width="400" height="56" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#ch)"/>
+  <text x="280" y="352" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Вложения + правила проекта</text>
+  <text x="280" y="374" text-anchor="middle" font-size="11" fill="#334155">fair-share бюджеты символов</text>
+
+  <rect x="80" y="400" width="400" height="40" rx="8" fill="#d1e9ff" stroke="#9fc6e8"/>
+  <text x="280" y="425" text-anchor="middle" font-size="12" font-weight="600" fill="#00477a">Индикатор: 62 % · лимит 128k · разбивка по частям</text>
+
+  <text x="280" y="468" text-anchor="middle" font-size="11" fill="#5b6570">оценка токенов: ceil(chars / 4) — без сети и без расхода</text>
+  <text x="280" y="486" text-anchor="middle" font-size="11" fill="#5b6570">части: system · memory · recent · attachments · rules</text>
+
+  <path d="M520,282 L560,282 Q580,282 580,310 L580,480 Q580,500 620,500 L688,500" stroke="#64748b" stroke-width="1.6" fill="none" marker-end="url(#cG)"/>
+  <text x="540" y="272" font-size="10" fill="#5b6570">старые сообщения</text>
+
+  <rect x="700" y="120" width="300" height="80" rx="12" fill="#fbeea3" stroke="#e3d27a" filter="url(#ch)"/>
+  <text x="850" y="146" text-anchor="middle" font-size="13" font-weight="600" fill="#7a5900">Модель (LLM)</text>
+  <text x="850" y="168" text-anchor="middle" font-size="11" fill="#334155">лимит окна из профиля провайдера</text>
+  <text x="850" y="190" text-anchor="middle" font-size="11" fill="#334155">стриминг · лимит вывода (per-model)</text>
+
+  <path d="M524,200 L688,200" stroke="#64748b" stroke-width="1.6" marker-end="url(#cG)"/>
+  <text x="602" y="190" font-size="10" fill="#5b6570">контекст</text>
+
+  <rect x="700" y="300" width="300" height="80" rx="12" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#ch)"/>
+  <text x="850" y="326" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Сводка (summary)</text>
+  <text x="850" y="348" text-anchor="middle" font-size="11" fill="#334155">чекпоинт summary_through_sequence</text>
+  <text x="850" y="370" text-anchor="middle" font-size="11" fill="#334155">дешёвая модель compaction_model</text>
+
+  <rect x="700" y="470" width="300" height="100" rx="12" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#ch)"/>
+  <text x="850" y="496" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Компакция (инкрементальная)</text>
+  <text x="850" y="518" text-anchor="middle" font-size="11" fill="#334155">старые → сводка по секциям</text>
+  <text x="850" y="540" text-anchor="middle" font-size="11" fill="#334155">последние N токенов — дословно</text>
+  <text x="850" y="562" text-anchor="middle" font-size="11" fill="#334155">плохая сводка не двигает чекпоинт</text>
+
+  <path d="M850,470 L850,392" stroke="#64748b" stroke-width="1.6" marker-end="url(#cG)"/>
+  <text x="858" y="440" font-size="10" fill="#5b6570">сводка</text>
+
+  <rect x="40" y="680" width="480" height="150" rx="14" fill="#f9fafb" stroke="#e2e8f0" stroke-dasharray="6,4"/>
+  <text x="60" y="704" font-size="12" font-weight="600" fill="#0f172a">Ветвление и режим «Флоу»</text>
+
+  <rect x="80" y="712" width="400" height="52" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#ch)"/>
+  <text x="280" y="734" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Ветка от сообщения (branch_id)</text>
+  <text x="280" y="754" text-anchor="middle" font-size="11" fill="#334155">контекст = основная нить + вопрос ветки</text>
+
+  <rect x="80" y="776" width="400" height="44" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#ch)"/>
+  <text x="280" y="796" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Флоу: вместо истории — заметки</text>
+  <text x="280" y="812" text-anchor="middle" font-size="11" fill="#334155">дистилляция · стиль · поведение</text>
+
+  <rect x="560" y="680" width="480" height="150" rx="14" fill="#f9fafb" stroke="#e2e8f0" stroke-dasharray="6,4"/>
+  <text x="580" y="704" font-size="12" font-weight="600" fill="#0f172a">Структура сводки (секции)</text>
+  <text x="580" y="732" font-size="12" fill="#334155">Цель · Требования · Решения</text>
+  <text x="580" y="756" font-size="12" fill="#334155">Сделано · В работе · Блокеры</text>
+  <text x="580" y="780" font-size="12" fill="#334155">Следующие шаги · Важные файлы</text>
+  <text x="580" y="808" font-size="11" fill="#5b6570">сводка сохраняет решения, факты,</text>
+  <text x="580" y="824" font-size="11" fill="#5b6570">имена и открытые вопросы</text>
+
+  <rect x="300" y="848" width="16" height="16" rx="4" fill="#cbf1d8" stroke="#9ed4b2"/>
+  <text x="324" y="860" font-size="12" fill="#334155">контекст · память</text>
+  <rect x="520" y="848" width="16" height="16" rx="4" fill="#fbeea3" stroke="#e3d27a"/>
+  <text x="544" y="860" font-size="12" fill="#334155">модель</text>
+  <rect x="700" y="848" width="16" height="16" rx="4" fill="#f1f5f9" stroke="#d5dce4"/>
+  <text x="724" y="860" font-size="12" fill="#334155">аннотации</text>
+</svg>

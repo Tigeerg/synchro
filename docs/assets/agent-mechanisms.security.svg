@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 840" width="100%" role="img" font-family="'Inter','Segoe UI','Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif">
+  <defs>
+    <marker id="sG" markerWidth="11" markerHeight="11" refX="2" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 L2,4 z" fill="#64748b"/></marker>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#a0b0c0" flood-opacity="0.15"/></filter>
+  </defs>
+
+  <text x="540" y="30" text-anchor="middle" font-size="18" font-weight="600" fill="#0f172a">Безопасность исполнения: права, песочница, устройства, чекпоинты</text>
+  <text x="540" y="50" text-anchor="middle" font-size="12" fill="#5b6570">вызов инструмента проходит гейт прав, затем исполняется на сервере или на устройстве</text>
+
+  <rect x="470" y="80" width="140" height="60" rx="10" fill="#fbeea3" stroke="#e3d27a" filter="url(#sh)"/>
+  <text x="540" y="106" text-anchor="middle" font-size="13" font-weight="600" fill="#7a5900">tool call</text>
+  <text x="540" y="128" text-anchor="middle" font-size="11" fill="#334155">вызов инструмента</text>
+
+  <path d="M540,140 L540,168" stroke="#64748b" stroke-width="1.6" marker-end="url(#sG)"/>
+
+  <rect x="410" y="180" width="310" height="230" rx="14" fill="#f9fafb" stroke="#e2e8f0" stroke-dasharray="6,4"/>
+  <text x="430" y="204" font-size="12" font-weight="600" fill="#0f172a">Права инструментов</text>
+
+  <rect x="430" y="214" width="270" height="52" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#sh)"/>
+  <text x="565" y="234" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">allow · ask · deny</text>
+  <text x="565" y="256" text-anchor="middle" font-size="11" fill="#334155">пользователь задаёт политику</text>
+
+  <rect x="430" y="276" width="270" height="52" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#sh)"/>
+  <text x="565" y="296" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">danger: safe · confirm · critical</text>
+  <text x="565" y="318" text-anchor="middle" font-size="11" fill="#334155">подтверждение в чате (confirm)</text>
+
+  <rect x="430" y="338" width="270" height="52" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#sh)"/>
+  <text x="565" y="358" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">allowlist user-скилла</text>
+  <text x="565" y="380" text-anchor="middle" font-size="11" fill="#334155">ограничение набора инструментов</text>
+
+  <path d="M406,300 L349,300" stroke="#64748b" stroke-width="1.6" marker-end="url(#sG)"/>
+  <text x="372" y="290" font-size="10" fill="#5b6570">на сервере</text>
+
+  <rect x="40" y="180" width="320" height="380" rx="14" fill="#f9fafb" stroke="#e2e8f0" stroke-dasharray="6,4"/>
+  <text x="60" y="204" font-size="12" font-weight="600" fill="#0f172a">Песочница</text>
+
+  <rect x="60" y="214" width="280" height="96" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#sh)"/>
+  <text x="200" y="236" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">A1 · подпроцесс</text>
+  <text x="200" y="258" text-anchor="middle" font-size="11" fill="#334155">python -I · env без секретов</text>
+  <text x="200" y="280" text-anchor="middle" font-size="11" fill="#334155">rlimits · таймаут 5–30 с</text>
+  <text x="200" y="302" text-anchor="middle" font-size="11" fill="#334155">вывод обрезается (16 КБ)</text>
+
+  <rect x="60" y="326" width="280" height="96" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#sh)"/>
+  <text x="200" y="348" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">A3 · контейнер</text>
+  <text x="200" y="370" text-anchor="middle" font-size="11" fill="#334155">network: none · read-only</text>
+  <text x="200" y="392" text-anchor="middle" font-size="11" fill="#334155">non-root · лимиты mem/cpu</text>
+  <text x="200" y="414" text-anchor="middle" font-size="11" fill="#334155">обмен по HTTP (run/write/read)</text>
+
+  <rect x="60" y="438" width="280" height="96" rx="10" fill="#cbf1d8" stroke="#9ed4b2" filter="url(#sh)"/>
+  <text x="200" y="460" text-anchor="middle" font-size="13" font-weight="600" fill="#0e5927">Рабочая папка чата</text>
+  <text x="200" y="482" text-anchor="middle" font-size="11" fill="#334155">write → run → read</text>
+  <text x="200" y="504" text-anchor="middle" font-size="11" fill="#334155">квоты: 512 КБ/файл · 8 МБ/чат</text>
+  <text x="200" y="526" text-anchor="middle" font-size="11" fill="#334155">пути за папку запрещены</text>
+
+  <path d="M724,300 L758,300" stroke="#64748b" stroke-width="1.6" marker-end="url(#sG)"/>
+  <text x="742" y="290" font-size="10" fill="#5b6570">на устройстве</text>
+
+  <rect x="770" y="180" width="270" height="380" rx="14" fill="#f9fafb" stroke="#e2e8f0" stroke-dasharray="6,4"/>
+  <text x="790" y="204" font-size="12" font-weight="600" fill="#0f172a">Устройство (агент на ПК)</text>
+
+  <rect x="790" y="214" width="230" height="96" rx="10" fill="#f1f5f9" stroke="#d5dce4" filter="url(#sh)"/>
+  <text x="905" y="236" text-anchor="middle" font-size="13" font-weight="600" fill="#334155">Задача AgentTask</text>
+  <text x="905" y="258" text-anchor="middle" font-size="11" fill="#334155">WebSocket · kind: mcp / skill_run</text>
+  <text x="905" y="280" text-anchor="middle" font-size="11" fill="#334155">allowlist · таймаут</text>
+  <text x="905" y="302" text-anchor="middle" font-size="11" fill="#334155">статус в БД · опрос</text>
+
+  <rect x="790" y="326" width="230" height="96" rx="10" fill="#f1f5f9" stroke="#d5dce4" filter="url(#sh)"/>
+  <text x="905" y="348" text-anchor="middle" font-size="13" font-weight="600" fill="#334155">Rust-агент</text>
+  <text x="905" y="370" text-anchor="middle" font-size="11" fill="#334155">speech.stt / speech.tts</text>
+  <text x="905" y="392" text-anchor="middle" font-size="11" fill="#334155">skill.run (S4)</text>
+  <text x="905" y="414" text-anchor="middle" font-size="11" fill="#334155">capabilities · стоп-кран</text>
+
+  <rect x="790" y="438" width="230" height="96" rx="10" fill="#f1f5f9" stroke="#d5dce4" filter="url(#sh)"/>
+  <text x="905" y="460" text-anchor="middle" font-size="13" font-weight="600" fill="#334155">MCP-сервер</text>
+  <text x="905" y="482" text-anchor="middle" font-size="11" fill="#334155">sys_info · fs_list · fs_read</text>
+  <text x="905" y="504" text-anchor="middle" font-size="11" fill="#334155">внешний MCP-клиент — P1</text>
+  <text x="905" y="526" text-anchor="middle" font-size="11" fill="#334155">расширение без своего кода</text>
+
+  <path d="M200,560 L200,608" stroke="#64748b" stroke-width="1.6" marker-end="url(#sG)"/>
+  <path d="M905,560 L905,608" stroke="#64748b" stroke-width="1.6" marker-end="url(#sG)"/>
+
+  <rect x="40" y="620" width="1000" height="150" rx="14" fill="#f9fafb" stroke="#e2e8f0" stroke-dasharray="6,4"/>
+  <text x="60" y="644" font-size="12" font-weight="600" fill="#0f172a">Чекпоинты и версии</text>
+
+  <rect x="60" y="654" width="440" height="96" rx="10" fill="#f1f5f9" stroke="#d5dce4" filter="url(#sh)"/>
+  <text x="280" y="678" text-anchor="middle" font-size="13" font-weight="600" fill="#334155">Shadow git (code-режим)</text>
+  <text x="280" y="700" text-anchor="middle" font-size="11" fill="#334155">коммит после каждого шага</text>
+  <text x="280" y="722" text-anchor="middle" font-size="11" fill="#334155">откат без потери диалога</text>
+  <text x="280" y="744" text-anchor="middle" font-size="11" fill="#334155">основной git не трогается</text>
+
+  <rect x="580" y="654" width="440" height="96" rx="10" fill="#f1f5f9" stroke="#d5dce4" filter="url(#sh)"/>
+  <text x="800" y="678" text-anchor="middle" font-size="13" font-weight="600" fill="#334155">Версии файлов (2.7.1)</text>
+  <text x="800" y="700" text-anchor="middle" font-size="11" fill="#334155">version · file_group_id · replaces_id</text>
+  <text x="800" y="722" text-anchor="middle" font-size="11" fill="#334155">замена — только кнопкой</text>
+  <text x="800" y="744" text-anchor="middle" font-size="11" fill="#334155">старые вложения не меняются</text>
+
+  <rect x="280" y="796" width="16" height="16" rx="4" fill="#cbf1d8" stroke="#9ed4b2"/>
+  <text x="304" y="808" font-size="12" fill="#334155">права · песочница</text>
+  <rect x="500" y="796" width="16" height="16" rx="4" fill="#fbeea3" stroke="#e3d27a"/>
+  <text x="524" y="808" font-size="12" fill="#334155">модель</text>
+  <rect x="680" y="796" width="16" height="16" rx="4" fill="#f1f5f9" stroke="#d5dce4"/>
+  <text x="704" y="808" font-size="12" fill="#334155">устройство · чекпоинты</text>
+</svg>

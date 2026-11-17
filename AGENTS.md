@@ -66,6 +66,17 @@
 - [docs/analysis/optimization-layers.md](docs/analysis/optimization-layers.md) — уровни
   оптимизации ИИ-системы (RAG, роутинг, semantic cache, CoT/reflection, квантование,
   LoRA/дистилляция, мультиагентные паттерны): суть, наличие, как интегрировать.
+- [docs/analysis/agents-landscape.md](docs/analysis/agents-landscape.md) — Synchro vs
+  coding-агенты и фреймворки 2026 (OpenCode, Cline, Roo Code, Aider, OpenHands и др.):
+  сравнение по слоям, где сильны/слабы, что взять, позиционирование.
+- [docs/analysis/agent-mechanisms.md](docs/analysis/agent-mechanisms.md) — технический
+  разбор механизмов: tool loop, права/подтверждения, контекст/компакция, ветвление,
+  checkpoints, правки файлов, repo map, песочница, MCP, оркестрация, стриминг,
+  роутинг моделей, LSP, git — как у аналогов и как у нас (файлы/символы), что брать;
+  4 схемы архитектуры механизмов и словарь терминов.
+- [docs/analysis/ai-experience-survey.md](docs/analysis/ai-experience-survey.md) — опросник
+  фокус-группы: опыт работы с ИИ, боли, готовность платить, формат обучения; паспорт
+  исследования и мини-версия; связанные материалы в `scripts/survey/`.
 - [docs/analysis/dev-gateway.md](docs/analysis/dev-gateway.md) — смежный продукт для
   dev-команд: OpenAI-совместимый шлюз под инструментом разработчика, ключница/failover,
   прозрачный учёт расхода; профи-разработчики — не ЦА (2026-11-11).
@@ -151,6 +162,9 @@
 - [docs/06-contracts/step-4.5-secretary-design.md](docs/06-contracts/step-4.5-secretary-design.md) —
   черновик Этапа 4.5: личный ассистент (почта с несколькими аккаунтами и правилами, новости,
   календарь поэтапно, дела/планы с окном срока, сводка/обещания).
+- [docs/06-contracts/step-4.5.2-tasks-and-notes-design.md](docs/06-contracts/step-4.5.2-tasks-and-notes-design.md) —
+  черновик Этапа 4.5.2: таск-трекер (Inbox/Сегодня/Предстоящие/Списки/Метки) и заметки
+  в стиле Google Keep (плитка, чек-листы, цвет, pin/архив/корзина), ИИ-скиллы.
 - [docs/06-contracts/step-4.5.1-design.md](docs/06-contracts/step-4.5.1-design.md) — черновик Этапа 4.5.1: журнал
   дел и задач (задачи, события, заметки) — автономное ядро личного секретаря,
   контракт ещё не заморожен.
