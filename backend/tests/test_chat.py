@@ -419,6 +419,84 @@ async def test_empty_message_is_rejected(
     assert response.status_code == 422
 
 
+async def test_truncated_answer_is_continued(app, client: httpx.AsyncClient, owner: dict) -> None:
+    """A partial answer cut by max_tokens is continued and joined (Claude-style)."""
+    from app.models.chat import Conversation
+    from app.services.chat import PreparedChat, stream_reply
+
+    conversation = await create_conversation(client, owner["headers"])
+
+    class ContinueProvider:
+        name = "test-continue"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def stream(self, messages, model, tools=()):
+            self.calls += 1
+            if self.calls == 1:
+                yield ProviderChunk(text="Начало ответа, ", model=model)
+                yield ProviderChunk(
+                    input_tokens=5, output_tokens=10, model=model, finish_reason="length"
+                )
+            else:
+                yield ProviderChunk(text="и его конец.", model=model)
+                yield ProviderChunk(
+                    input_tokens=5, output_tokens=5, model=model, finish_reason="stop"
+                )
+
+    provider = ContinueProvider()
+    settings = app.state.settings
+    async with app.state.db.session_factory() as session:
+        row = await session.get(Conversation, uuid.UUID(str(conversation["id"])))
+        prepared = PreparedChat(
+            conversation_id=str(row.id),
+            user_message_id="00000000-0000-0000-0000-000000000000",
+            model="test-model",
+            title="T",
+            context=[],
+        )
+        events = [
+            event
+            async for event in stream_reply(session, provider, row, prepared, settings=settings)
+        ]
+        await session.commit()
+
+    assert provider.calls == 2
+    assert not [event for event in events if event.kind == "error"]
+    async with app.state.db.session_factory() as session:
+        from sqlalchemy import select
+
+        from app.models.chat import Message
+
+        row = await session.scalar(
+            select(Message)
+            .where(Message.conversation_id == uuid.UUID(str(conversation["id"])))
+            .where(Message.role == "assistant")
+        )
+        assert row is not None
+        assert row.content == "Начало ответа, и его конец."
+
+
+async def test_offloads_large_tool_output_to_workspace() -> None:
+    from app.services.chat import _offload_tool_content
+    from app.services.code_sandbox import cleanup_workspace
+
+    class _Conv:
+        id = uuid.uuid4()
+
+    content = "A" * 9000 + "B" * 1000
+    out = await _offload_tool_content(_Conv(), None, "fetch_url", content)
+    try:
+        assert "tool-output/" in out
+        assert "read_file" in out
+        assert out.startswith("A" * 100)
+        assert out.rstrip().endswith("B" * 100)
+        assert len(out) < len(content)
+    finally:
+        cleanup_workspace(str(_Conv.id))
+
+
 async def test_reasoning_truncation_is_not_reported_as_empty_response(
     app, client: httpx.AsyncClient, owner: dict
 ) -> None:

@@ -57,7 +57,13 @@ EventKind = Literal["meta", "delta", "done", "error", "tool"]
 DEFAULT_MAX_TOOL_ROUNDS = 8
 DEFAULT_RESEARCH_MAX_TOOL_ROUNDS = 12
 MAX_TOOL_SUMMARY_CHARS = 200
-MAX_TOOL_MESSAGE_CHARS = 4_000
+MAX_TOOL_MESSAGE_CHARS = 100_000
+# Large tool results are written to the chat's sandbox workspace and the model
+# gets head/tail plus the path (Claude Code-style offload) instead of losing
+# data to a hard truncation.
+TOOL_OFFLOAD_CHARS = 8_000
+TOOL_OFFLOAD_HEAD = 3_000
+TOOL_OFFLOAD_TAIL = 1_500
 MAX_RAW_ARGUMENTS_CHARS = 1_000
 
 # Skills whose result is a saved artifact. After one of them runs we ask the
@@ -441,8 +447,10 @@ async def stream_reply(
     cost_rub = 0.0
     response_model = prepared.model
     final_text = ""
+    final_parts: list[str] = []
     empty_retries = 0
     truncated_retries = 0
+    continuation_retries = 0
     malformed_tool_retries = 0
     last_finish: str | None = None
     reasoning_emitted = False
@@ -541,8 +549,32 @@ async def stream_reply(
         calls = _merge_tool_calls(round_calls)
 
         if not calls:
-            final_text = "".join(round_pieces).strip()
+            round_text = "".join(round_pieces)
+            if round_text.strip():
+                final_parts.append(round_text)
+            final_text = "".join(final_parts).strip()
             truncated = last_finish == "length" or (reasoning_emitted and not final_text)
+            # Claude-style continuation: a partial answer cut by the output limit
+            # is continued from the breakpoint instead of being discarded/errored.
+            if (
+                last_finish in {"length", "max_tokens"}
+                and final_text
+                and continuation_retries < 2
+                and (round_number + 1 < max_rounds)
+            ):
+                continuation_retries += 1
+                logger.warning("continuing truncated answer conversation=%s", conversation.id)
+                messages.append(ProviderMessage(role="assistant", content=round_text))
+                messages.append(
+                    ProviderMessage(
+                        role="user",
+                        content=(
+                            "Продолжи ответ ровно с места обрыва. Не повторяй уже написанное, "
+                            "не начинай заново и не добавляй вступление."
+                        ),
+                    )
+                )
+                continue
             # Reasoning models burn the output budget (max_tokens) on the
             # reasoning stream, then hit finish_reason="length" without emitting
             # a final answer. That is a truncation, not an empty completion.
@@ -588,7 +620,9 @@ async def stream_reply(
                 continue
             break
         if round_number + 1 >= max_rounds:
-            final_text = "".join(round_pieces).strip()
+            if round_pieces:
+                final_parts.append("".join(round_pieces))
+            final_text = "".join(final_parts).strip()
             break
 
         # A long tool call (e.g. create_diagram with many nodes) can be cut by the
@@ -655,10 +689,15 @@ async def stream_reply(
                     **detail,
                 },
             )
+            tool_content = outcome.content
+            if call.name != "read_file":
+                tool_content = await _offload_tool_content(
+                    conversation, settings, call.name, tool_content
+                )
             messages.append(
                 ProviderMessage(
                     role="tool",
-                    content=outcome.content,
+                    content=tool_content,
                     tool_call_id=call.id,
                     name=call.name,
                 )
@@ -890,6 +929,44 @@ async def _user_skill_overlays(
         name = (skill.name or skill.key).strip()
         blocks.append(f"[Пользовательский скилл: {name}]\n{body}")
     return blocks
+
+
+async def _offload_tool_content(
+    conversation: Conversation,
+    settings: Settings | None,
+    skill: str,
+    content: str,
+) -> str:
+    """Persist a large tool result to the chat workspace, return head/tail + path.
+
+    Mirrors Claude Code: instead of dropping everything past a hard cap, the full
+    output is written to the sandbox workspace and the model is told the path so
+    it can read_file the details when needed.
+    """
+    if len(content) <= TOOL_OFFLOAD_CHARS:
+        return content
+    from starlette.concurrency import run_in_threadpool
+
+    from app.services.code_sandbox import write_workspace_file
+
+    safe = "".join(ch for ch in skill if ch.isalnum() or ch in "-_") or "tool"
+    path = f"tool-output/{safe}-{uuid.uuid4().hex[:8]}.txt"
+    runner = settings.sandbox_url if settings is not None else ""
+    try:
+        result = await run_in_threadpool(
+            write_workspace_file, str(conversation.id), path, content, runner or ""
+        )
+    except Exception:  # noqa: BLE001 - offload is best-effort
+        return content
+    if not isinstance(result, dict) or result.get("status") != "ok":
+        return content
+    head = content[:TOOL_OFFLOAD_HEAD]
+    tail = content[-TOOL_OFFLOAD_TAIL:]
+    return (
+        f"{head}\n\n"
+        f"[…вывод обрезан ({len(content)} симв.). Полный текст сохранён в рабочей папке: "
+        f"{path} — прочитай его через read_file, если нужны детали. …]\n\n{tail}"
+    )
 
 
 async def _recent_tool_context(session: AsyncSession, conversation: Conversation) -> str:
