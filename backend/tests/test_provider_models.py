@@ -230,6 +230,49 @@ async def test_discovery_labels_categories_and_per_unit_prices(app, owner) -> No
     assert (moderation.price_from, moderation.price_to) == (0, 0)
 
 
+async def test_discovery_uses_catalog_modalities_for_vision(app, owner) -> None:
+    """Catalog ``modalities`` decides vision instead of id guessing."""
+    app.state.settings.vision_models = []
+    catalog = {
+        "chat": {
+            "deepseek-v4.1-flash": {
+                "provider": "deepseek",
+                "prompt_cost": 6,
+                "completion_cost": 26,
+                "modalities": {"input": ["text", "image"], "output": ["text"]},
+            },
+            "mistral-nemo": {
+                "provider": "mistral",
+                "prompt_cost": 1,
+                "completion_cost": 2,
+                "modalities": {"input": ["text"], "output": ["text"]},
+            },
+            # Text-only per catalog even though the id looks multimodal: catalog wins.
+            "fake-vision-model": {
+                "provider": "x",
+                "modalities": {"input": ["text"], "output": ["text"]},
+            },
+        }
+    }
+    models = {
+        "data": [
+            {"id": "deepseek-v4.1-flash"},
+            {"id": "mistral-nemo"},
+            {"id": "fake-vision-model"},
+        ]
+    }
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://api.aitunnel.ru/v1", api_key=API_KEY),
+        aitunnel_transport(models=models, catalog=catalog),
+    )
+    by_id = {item.id: item for item in result.items}
+    assert by_id["deepseek-v4.1-flash"].inputs == ["text", "image"]
+    assert by_id["mistral-nemo"].inputs == ["text"]
+    assert by_id["fake-vision-model"].inputs == ["text"]
+
+
 async def test_discovery_uses_duration_cost_when_minute_price_is_missing(app, owner) -> None:
     catalog = {"transcriptions": {"audio-b": {"provider": "openai", "duration_cost": 0.75}}}
     models = {"data": [{"id": "audio-b"}]}

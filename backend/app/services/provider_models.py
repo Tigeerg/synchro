@@ -142,9 +142,27 @@ def _range(from_value: object, to_value: object) -> tuple[float | None, float | 
     return start, end
 
 
-def _apply_catalog_entry(item: DiscoveredModel, group: str, entry: dict) -> None:
+def _modalities_list(value: object) -> list[str]:
+    """Coerce a catalog ``modalities.input/output`` value into a clean string list."""
+    if not isinstance(value, list):
+        return []
+    seen: list[str] = []
+    for entry in value:
+        text = str(entry).strip().lower()
+        if text and text not in seen:
+            seen.append(text)
+    return seen
+
+
+def _apply_catalog_entry(item: DiscoveredModel, group: str, entry: dict) -> bool:
+    """Apply one catalog entry to ``item``.
+
+    Returns True when the entry carried explicit ``modalities`` (so a later
+    id-hint pass must not override the authoritative capability markup).
+    """
     item.category = group
     item.selectable = group == "chat"
+    has_modalities = isinstance(entry.get("modalities"), dict)
     provider = entry.get("provider")
     if isinstance(provider, str) and provider.strip():
         item.provider = provider.strip()[:64]
@@ -153,8 +171,14 @@ def _apply_catalog_entry(item: DiscoveredModel, group: str, entry: dict) -> None
         item.price_unit = "tokens"
         item.input_price = _price(entry.get("prompt_cost"))
         item.output_price = _price(entry.get("completion_cost"))
-        item.inputs = ["text"]
-        item.outputs = ["text"]
+        # The public catalog's ``modalities`` is authoritative (text/image/audio/
+        # video/file). Falling back to text-only keeps older/plain providers working
+        # and avoids guessing vision from the id when real data is present.
+        modalities = entry.get("modalities")
+        inputs = modalities.get("input") if isinstance(modalities, dict) else None
+        outputs = modalities.get("output") if isinstance(modalities, dict) else None
+        item.inputs = _modalities_list(inputs) or ["text"]
+        item.outputs = _modalities_list(outputs) or ["text"]
     elif group == "images":
         item.price_unit = "image"
         item.price_from, item.price_to = _range(
@@ -190,15 +214,19 @@ def _apply_catalog_entry(item: DiscoveredModel, group: str, entry: dict) -> None
         if entry.get("free") is True:
             item.price_from = 0
             item.price_to = 0
+    return has_modalities
 
 
-def _apply_aitunnel_catalog(items: list[DiscoveredModel], payload: object) -> None:
+def _apply_aitunnel_catalog(items: list[DiscoveredModel], payload: object) -> set[str]:
+    """Apply the catalog; return ids whose capabilities came from ``modalities``."""
     catalog = _catalog_index(payload)
+    authoritative: set[str] = set()
     by_id = {item.id: item for item in items}
     for item in items:
         entry = catalog.get(item.id)
         if entry is not None:
-            _apply_catalog_entry(item, entry[0], entry[1])
+            if _apply_catalog_entry(item, entry[0], entry[1]):
+                authoritative.add(item.id)
 
     # The public chat catalog is authoritative. Add chat models that the
     # endpoint list omitted, so every chat model can carry its RUB price.
@@ -206,7 +234,8 @@ def _apply_aitunnel_catalog(items: list[DiscoveredModel], payload: object) -> No
         if group != "chat" or model_id in by_id:
             continue
         added = DiscoveredModel(id=model_id)
-        _apply_catalog_entry(added, group, entry)
+        if _apply_catalog_entry(added, group, entry):
+            authoritative.add(model_id)
         items.append(added)
         by_id[model_id] = added
 
@@ -214,6 +243,7 @@ def _apply_aitunnel_catalog(items: list[DiscoveredModel], payload: object) -> No
         if item.category is None:
             item.category = "preset" if item.provider == "preset" else "other"
             item.selectable = item.category == "preset"
+    return authoritative
 
 
 def _mark_plain_chat_models(items: list[DiscoveredModel]) -> None:
@@ -243,30 +273,36 @@ _VISION_ID_HINTS = (
 )
 
 
-def _apply_vision_markup(items: list[DiscoveredModel], vision_models: list[str]) -> None:
+def _apply_vision_markup(
+    items: list[DiscoveredModel],
+    vision_models: list[str],
+    authoritative: set[str] | None = None,
+) -> None:
     """Mark multimodal (text+image) chat models without over-marking.
 
-    A chat/selectable model gains ``image`` in its ``inputs`` when its id is
-    listed in ``settings.vision_models`` (case-insensitive) or matches a
-    conservative substring hint. Image-generation models (``outputs == ["image"]``)
-    are never treated as image inputs.
+    Capabilities come from the provider catalog's ``modalities`` when present
+    (``authoritative`` ids are left untouched). For models without catalog
+    modalities, an explicit ``settings.vision_models`` entry marks vision, and a
+    conservative id hint is the last resort. Image-generation models
+    (``outputs == ["image"]``) are never treated as image inputs.
     """
     configured = {model_id.strip().lower() for model_id in vision_models if model_id.strip()}
-
-    def _is_vision(item: DiscoveredModel) -> bool:
-        if item.outputs and "image" in item.outputs:
-            return False
-        lowered = item.id.lower()
-        if lowered in configured:
-            return True
-        return any(hint in lowered for hint in _VISION_ID_HINTS)
+    authoritative = authoritative or set()
 
     for item in items:
         if item.category not in {"chat", "selectable"}:
             continue
-        if not _is_vision(item):
+        if item.outputs and "image" in item.outputs:
             continue
-        if "image" not in item.inputs:
+        lowered = item.id.lower()
+        if lowered in configured:
+            if "image" not in item.inputs:
+                item.inputs = [*item.inputs, "image"]
+            continue
+        # Catalog said exactly what this model accepts; do not second-guess it.
+        if item.id in authoritative:
+            continue
+        if any(hint in lowered for hint in _VISION_ID_HINTS) and "image" not in item.inputs:
             item.inputs = [*item.inputs, "image"]
 
 
@@ -502,18 +538,18 @@ async def discover_models(
     if not items:
         raise ValidationError("API не вернул список моделей.")
 
+    authoritative: set[str] = set()
     if _is_aitunnel(base_url):
         catalog = await _fetch_aitunnel_catalog(transport)
         if catalog is not None:
-            _apply_aitunnel_catalog(items, catalog)
+            authoritative = _apply_aitunnel_catalog(items, catalog)
         else:
             _mark_plain_chat_models(items)
     else:
         _mark_plain_chat_models(items)
 
-    # Mark multimodal (text+image) chat models after the catalog/plain marking
-    # so both AITunnel and plain paths carry capability markup (BUG-010).
-    _apply_vision_markup(items, settings.vision_models)
+    # Catalog modalities win; explicit config and id hints only fill gaps.
+    _apply_vision_markup(items, settings.vision_models, authoritative)
 
     # Persist provider-advertised context lengths (Step 2.6.8 §6.3) into the
     # owning profile so the estimator/compaction can use them later. Best-effort
