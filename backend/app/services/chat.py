@@ -54,8 +54,8 @@ EventKind = Literal["meta", "delta", "done", "error", "tool"]
 # Fallback tool-round bounds when no Settings is supplied (Step 2.2.3). The
 # effective per-chat limit comes from Settings.max_tool_rounds /
 # research_max_tool_rounds; these defaults mirror the config defaults.
-DEFAULT_MAX_TOOL_ROUNDS = 5
-DEFAULT_RESEARCH_MAX_TOOL_ROUNDS = 10
+DEFAULT_MAX_TOOL_ROUNDS = 8
+DEFAULT_RESEARCH_MAX_TOOL_ROUNDS = 12
 MAX_TOOL_SUMMARY_CHARS = 200
 MAX_TOOL_MESSAGE_CHARS = 4_000
 MAX_RAW_ARGUMENTS_CHARS = 1_000
