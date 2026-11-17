@@ -899,6 +899,21 @@ export interface AttachmentList {
   items: AttachmentRead[]
 }
 
+/** A checkpointed snapshot of a generated file (rollback history). */
+export interface FileVersion {
+  id: string
+  name: string
+  path: string
+  mime: string
+  size_bytes: number
+  reason: string
+  created_at: string
+}
+
+export interface FileVersionList {
+  items: FileVersion[]
+}
+
 /**
  * Canonical diagram model (D2/D3): a title, a layout direction and a set of
  * nodes and edges. The server owns the conversion between this model and the

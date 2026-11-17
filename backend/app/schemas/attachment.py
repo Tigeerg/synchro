@@ -43,3 +43,19 @@ class AttachmentList(BaseModel):
 
 class AttachmentCreate(BaseModel):
     file_id: uuid.UUID
+
+
+class FileVersionRead(BaseModel):
+    """A checkpointed snapshot of a generated file (rollback history)."""
+
+    id: uuid.UUID
+    name: str
+    path: str
+    mime: str
+    size_bytes: int
+    reason: str
+    created_at: datetime
+
+
+class FileVersionList(BaseModel):
+    items: list[FileVersionRead]

@@ -3,6 +3,21 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.9.0] - 2026-11-17
+
+### Добавлено
+
+- **Чекпоинты сгенерированных файлов (откат)**: когда скил пересоздаёт файл с тем же именем
+  («пересоздай отчёт»), прежняя версия больше не удаляется безвозвратно — она копируется в
+  хранилище версий (`workspace_file_versions`, миграция `0063`, до 30 версий на чат). Новые
+  эндпоинты: `GET /conversations/{id}/attachments/versions` и
+  `POST /conversations/{id}/attachments/versions/{vid}/restore` — восстановить версию как новое
+  вложение. Клиент API — `attachmentsApi.versions/restoreVersion`.
+
+### Изменено
+
+- Версия 1.9.0.
+
 ## [1.8.2] - 2026-11-17
 
 ### Исправлено

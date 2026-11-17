@@ -873,6 +873,10 @@ async def _drop_previous_generated(
             if message is not None and str(message.role) != "assistant":
                 continue
         try:
+            # Checkpoint: keep the previous version so "пересоздай" can be rolled back.
+            from app.services.file_versions import snapshot_file
+
+            await snapshot_file(session, settings, file_row, conversation_id=conversation.id)
             await detach_attachment(session, user, conversation, attachment.id)
             await delete_file(session, user, settings, project.id, file_row.id)
         except Exception:  # pragma: no cover - best effort cleanup

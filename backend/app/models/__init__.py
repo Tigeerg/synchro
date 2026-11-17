@@ -15,6 +15,7 @@ from app.models.chat import (
     conversation_tags,
 )
 from app.models.event import Event
+from app.models.file_version import WorkspaceFileVersion
 from app.models.goal import Goal
 from app.models.image_usage import ImageUsage
 from app.models.invite import Invite
@@ -82,5 +83,6 @@ __all__ = [
     "UserRole",
     "UserSkill",
     "WorkspaceFile",
+    "WorkspaceFileVersion",
     "conversation_tags",
 ]

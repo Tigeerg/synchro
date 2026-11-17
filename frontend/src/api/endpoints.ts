@@ -16,6 +16,7 @@ import type {
   AnalyticsResponse,
   AttachmentList,
   AttachmentRead,
+  FileVersionList,
   AuthResponse,
   BranchList,
   BranchRead,
@@ -627,6 +628,22 @@ export const attachmentsApi = {
     return request<ExtractedText>(
       `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/text${textPageQuery(params)}`,
       signalInit(signal),
+    )
+  },
+
+  /** Checkpointed versions of generated files in this chat (rollback). */
+  versions(conversationId: string, signal?: AbortSignal): Promise<FileVersionList> {
+    return request<FileVersionList>(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/versions`,
+      signalInit(signal),
+    )
+  },
+
+  /** Restore a checkpointed version as a new attachment in this chat. */
+  restoreVersion(conversationId: string, versionId: string): Promise<AttachmentRead> {
+    return request<AttachmentRead>(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/versions/${encodeURIComponent(versionId)}/restore`,
+      { method: 'POST' },
     )
   },
 

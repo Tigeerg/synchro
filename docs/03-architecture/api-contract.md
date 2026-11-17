@@ -384,6 +384,21 @@ The server persists the user message before streaming and the assistant message 
 transient: intermediate assistant/tool turns are not stored in `messages`, only the final
 assistant text is. Tool failures never abort the stream; the model receives the error text.
 
+## Вложения чата и чекпоинты
+
+| Метод | Путь | Тело/параметры | Ответ |
+|---|---|---|---|
+| GET | `/conversations/{id}/attachments` | — | `{items: AttachmentRead[]}` |
+| POST | `/conversations/{id}/attachments` | `{file_id}` | `201 AttachmentRead` |
+| POST | `/conversations/{id}/attachments/upload` | multipart `file` | `201 AttachmentRead` |
+| DELETE | `/conversations/{id}/attachments/{aid}` | — | `204` |
+| GET | `/conversations/{id}/attachments/versions` | — | `{items: FileVersion[]}` |
+| POST | `/conversations/{id}/attachments/versions/{vid}/restore` | — | `201 AttachmentRead` |
+
+`FileVersion` — снапшот сгенерированного файла (чекпоинт): `{id, name, path, mime,
+size_bytes, reason, created_at}`. При пересоздании файла с тем же именем прежняя версия
+сохраняется (до 30 на чат), её можно восстановить как новое вложение.
+
 ## Skills and tool runs
 
 ```ts

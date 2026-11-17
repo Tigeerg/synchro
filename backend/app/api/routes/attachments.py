@@ -26,7 +26,13 @@ from app.core.config import Settings
 from app.models.attachment import ConversationAttachment
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
-from app.schemas.attachment import AttachmentCreate, AttachmentList, AttachmentRead
+from app.schemas.attachment import (
+    AttachmentCreate,
+    AttachmentList,
+    AttachmentRead,
+    FileVersionList,
+    FileVersionRead,
+)
 from app.schemas.workspace import ExtractedText, WorkspaceFileList, WorkspaceLimits
 from app.services.attachments import (
     attach_file,
@@ -432,3 +438,55 @@ async def remove_attachment(
 ) -> None:
     conversation = await get_owned_conversation(session, user, conversation_id)
     await detach_attachment(session, user, conversation, attachment_id)
+
+
+@router.get(
+    "/{conversation_id}/attachments/versions",
+    response_model=FileVersionList,
+)
+async def list_attachment_versions(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> FileVersionList:
+    """Checkpointed versions of generated files in this chat (for rollback)."""
+    from app.services.file_versions import list_versions
+
+    await get_owned_conversation(session, user, conversation_id)
+    rows = await list_versions(session, user, conversation_id)
+    return FileVersionList(
+        items=[
+            FileVersionRead(
+                id=row.id,
+                name=row.name,
+                path=row.path,
+                mime=row.mime,
+                size_bytes=row.size_bytes,
+                reason=row.reason,
+                created_at=row.created_at,
+            )
+            for row in rows
+        ]
+    )
+
+
+@router.post(
+    "/{conversation_id}/attachments/versions/{version_id}/restore",
+    response_model=AttachmentRead,
+    status_code=201,
+)
+async def restore_attachment_version(
+    conversation_id: uuid.UUID,
+    version_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> AttachmentRead:
+    """Restore a checkpointed version as a new file attached to this chat."""
+    from app.services.file_versions import get_owned_version, restore_version
+
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    version = await get_owned_version(session, user, conversation_id, version_id)
+    project = await get_owned_project(session, user, version.project_id)
+    file_row = await restore_version(session, settings, user, project, version)
+    return await attach_file(session, user, conversation, file_row.id, settings)
