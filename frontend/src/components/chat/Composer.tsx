@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AttachmentRead } from '../../api/types'
 import type { QueuedMessage } from '../../hooks/useChatStream'
@@ -159,7 +166,7 @@ export function Composer({
     }
   }
 
-  function handleFileDrop(files: FileList | null): void {
+  function handleFileDrop(files: FileList | File[] | null): void {
     if (!files || files.length === 0) {
       return
     }
@@ -181,6 +188,29 @@ export function Composer({
         setUploading(false)
       }
     })()
+  }
+
+  /** Ctrl+V / Cmd+V: paste images and files from the clipboard into the chat. */
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    const items = event.clipboardData?.items
+    if (!items) {
+      return
+    }
+    const pasted: File[] = []
+    for (const item of Array.from(items)) {
+      if (item.kind !== 'file') {
+        continue
+      }
+      const file = item.getAsFile()
+      if (file) {
+        pasted.push(file)
+      }
+    }
+    if (pasted.length === 0) {
+      return
+    }
+    event.preventDefault()
+    handleFileDrop(pasted)
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>): void {
@@ -261,6 +291,7 @@ export function Composer({
             value={value}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
             enterKeyHint={prefersCoarsePointer() ? 'enter' : 'send'}
             rows={1}
             maxLength={MAX_MESSAGE_LENGTH}

@@ -312,3 +312,55 @@ describe('Composer drag & drop', () => {
     expect(box.className).toContain('border-accent')
   })
 })
+
+describe('Composer clipboard paste', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('uploads an image pasted from the clipboard', async () => {
+    const onUpload = vi.fn().mockResolvedValue(undefined)
+    const { getByRole } = render(
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming={false}
+        canAttach
+        attachments={[]}
+        onUploadAttachment={onUpload}
+      />,
+    )
+    const png = new File(['x'], 'clipboard.png', { type: 'image/png' })
+    const clipboardData = {
+      items: [{ kind: 'file', type: 'image/png', getAsFile: () => png }],
+    }
+    fireEvent.paste(getByRole('textbox'), { clipboardData })
+
+    await waitFor(() => expect(onUpload).toHaveBeenCalledTimes(1))
+    expect(onUpload).toHaveBeenCalledWith(png)
+  })
+
+  it('does not upload a plain-text paste', async () => {
+    const onUpload = vi.fn().mockResolvedValue(undefined)
+    const { getByRole } = render(
+      <Composer
+        value=""
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        streaming={false}
+        canAttach
+        attachments={[]}
+        onUploadAttachment={onUpload}
+      />,
+    )
+    const clipboardData = {
+      items: [{ kind: 'string', type: 'text/plain' }],
+    }
+    fireEvent.paste(getByRole('textbox'), { clipboardData })
+
+    await waitFor(() => expect(onUpload).not.toHaveBeenCalled())
+  })
+})
