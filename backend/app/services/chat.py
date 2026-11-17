@@ -425,6 +425,7 @@ async def stream_reply(
     final_text = ""
     empty_retries = 0
     truncated_retries = 0
+    malformed_tool_retries = 0
     last_finish: str | None = None
     reasoning_emitted = False
     # Context-length "too long" recovery (Step 2.7.4): compacts once and replays
@@ -571,6 +572,32 @@ async def stream_reply(
         if round_number + 1 >= max_rounds:
             final_text = "".join(round_pieces).strip()
             break
+
+        # A long tool call (e.g. create_diagram with many nodes) can be cut by the
+        # output-token limit: the streamed JSON arguments arrive incomplete, the
+        # handler rejects them and the user is left retrying by hand. Detect that
+        # BEFORE executing anything and ask once for a compact retry.
+        if (
+            (_has_malformed_arguments(calls) or last_finish in {"length", "max_tokens"})
+            and malformed_tool_retries < 1
+            and (round_number + 1 < max_rounds)
+        ):
+            malformed_tool_retries += 1
+            logger.warning(
+                "tool call arguments truncated or malformed; retrying once conversation=%s",
+                conversation.id,
+            )
+            messages.append(
+                ProviderMessage(
+                    role="system",
+                    content=(
+                        "Предыдущий вызов инструмента обрезан по лимиту вывода. "
+                        "Повтори его компактнее: меньше узлов и связей, короткие подписи, "
+                        "только обязательные поля и без длинных рассуждений."
+                    ),
+                )
+            )
+            continue
 
         messages.append(
             ProviderMessage(
@@ -843,6 +870,25 @@ def _merge_tool_calls(calls: Sequence[ToolCall]) -> list[ToolCall]:
     for call in calls:
         merged[call.id or call.name] = call
     return list(merged.values())
+
+
+def _has_malformed_arguments(calls: Sequence[ToolCall]) -> bool:
+    """True when at least one tool call carries non-JSON / non-object arguments.
+
+    Streamed tool-call arguments are JSON; if the model hits the output-token
+    limit mid-call the tail is missing and ``json.loads`` fails. Such a call must
+    not be executed blindly — the caller retries once asking for a smaller call.
+    """
+    for call in calls:
+        raw = call.arguments
+        text = raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
+        try:
+            value = json.loads(text or "{}")
+        except (TypeError, json.JSONDecodeError):
+            return True
+        if not isinstance(value, dict):
+            return True
+    return False
 
 
 def _attachment_ids_from_payload(

@@ -11,8 +11,10 @@ from app.services.ai.base import (
     ProviderChunk,
     ProviderError,
     ProviderMessage,
+    ToolCall,
     ToolSpec,
 )
+from app.services.chat import _has_malformed_arguments
 from tests.conftest import register_second_user
 
 
@@ -29,6 +31,16 @@ def parse_sse(text: str) -> list[tuple[str, dict]]:
         if event_name and data:
             events.append((event_name, json.loads(data)))
     return events
+
+
+def test_has_malformed_arguments_detects_truncated_tool_calls() -> None:
+    valid = ToolCall(id="1", name="create_diagram", arguments='{"title":"x","nodes":[]}')
+    broken = ToolCall(id="2", name="create_diagram", arguments='{"title":"x","nodes":[{"id":')
+    non_object = ToolCall(id="3", name="x", arguments="[]")
+
+    assert _has_malformed_arguments([valid]) is False
+    assert _has_malformed_arguments([valid, broken]) is True
+    assert _has_malformed_arguments([non_object]) is True
 
 
 async def create_conversation(
