@@ -291,7 +291,7 @@ export function ChatPage(): JSX.Element {
       {
         id: current,
         name: current,
-        provider: chatProvider?.kind ?? 'mock',
+        provider: chatProvider?.kind ?? 'openai_compatible',
         input_price: null,
         output_price: null,
       },
@@ -1068,6 +1068,10 @@ export function ChatPage(): JSX.Element {
         open={roleChainOpen}
         conversationId={conversation.id}
         onClose={() => setRoleChainOpen(false)}
+        onFinished={() => {
+          void messages.reload()
+          void reload()
+        }}
       />
 
       <ChatDialogs

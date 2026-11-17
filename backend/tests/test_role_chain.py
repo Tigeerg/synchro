@@ -7,7 +7,7 @@ import uuid
 import httpx
 
 from app.models.chat import Conversation
-from app.services.ai.base import ProviderResult
+from app.services.ai.base import ProviderResult, ToolCall
 from app.services.role_chain import run_role_chain
 
 
@@ -49,6 +49,7 @@ async def test_role_chain_runs_roles_with_isolated_context(app, owner: dict) -> 
                 conversation,
                 "Собери отчёт",
                 ["curator", "reviewer"],
+                persist=False,
             )
         ]
 
@@ -82,9 +83,100 @@ async def test_role_chain_rejects_unknown_role(app, owner: dict) -> None:
                 conversation,
                 "x",
                 ["does-not-exist"],
+                persist=False,
             )
         ]
     assert events[-1].kind == "error"
+
+
+class ToolThenTextProvider:
+    name = "tool-then-text"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def complete(self, messages, model, tools=()):  # noqa: ANN001
+        self.calls += 1
+        if self.calls == 1:
+            return ProviderResult(
+                text="",
+                input_tokens=1,
+                output_tokens=1,
+                cost_rub=0.0,
+                model=model,
+                tool_calls=(ToolCall(id="t1", name="get_current_time", arguments="{}"),),
+            )
+        return ProviderResult(
+            text="Итог цепочки", input_tokens=1, output_tokens=1, cost_rub=0.0, model=model
+        )
+
+
+async def test_role_chain_executes_safe_tool(app, client: httpx.AsyncClient, owner: dict) -> None:
+    created = await client.post(
+        "/api/v1/conversations", json={"model": "test-model"}, headers=owner["headers"]
+    )
+    assert created.status_code == 201
+    from app.models.user import User
+
+    provider = ToolThenTextProvider()
+    async with app.state.db.session_factory() as session:
+        conversation = await session.get(Conversation, uuid.UUID(created.json()["id"]))
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        events = [
+            event
+            async for event in run_role_chain(
+                session,
+                provider,
+                app.state.settings,
+                user,
+                conversation,
+                "Который час?",
+                ["curator"],
+                persist=False,
+            )
+        ]
+    assert provider.calls == 2  # tool call round + final answer round
+    assert events[-1].kind == "done"
+    assert events[-1].text == "Итог цепочки"
+
+
+async def test_role_chain_persists_messages(app, client: httpx.AsyncClient, owner: dict) -> None:
+    created = await client.post(
+        "/api/v1/conversations", json={"model": "test-model"}, headers=owner["headers"]
+    )
+    assert created.status_code == 201
+    from sqlalchemy import select
+
+    from app.models.chat import Message
+    from app.models.user import User
+
+    conversation_id = uuid.UUID(created.json()["id"])
+    async with app.state.db.session_factory() as session:
+        conversation = await session.get(Conversation, conversation_id)
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        events = [
+            event
+            async for event in run_role_chain(
+                session,
+                FakeProvider(),
+                app.state.settings,
+                user,
+                conversation,
+                "Сделай отчёт",
+                ["curator"],
+            )
+        ]
+        assert events[-1].kind == "done"
+        assert events[-1].message_id
+        rows = (
+            await session.scalars(
+                select(Message)
+                .where(Message.conversation_id == conversation_id)
+                .order_by(Message.sequence)
+            )
+        ).all()
+    assert [row.role.value for row in rows] == ["user", "assistant"]
+    assert rows[1].content == "result-1"
 
 
 async def test_chain_stream_endpoint(client: httpx.AsyncClient, owner: dict) -> None:

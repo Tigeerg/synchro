@@ -9,6 +9,8 @@ interface RoleChainDialogProps {
   open: boolean
   conversationId: string
   onClose: () => void
+  /** Called after the chain persists its result so the chat reloads messages. */
+  onFinished?: () => void
 }
 
 interface Step {
@@ -24,7 +26,12 @@ interface Step {
  * works in an isolated context server-side; here we only show progress and the
  * final result.
  */
-export function RoleChainDialog({ open, conversationId, onClose }: RoleChainDialogProps): JSX.Element {
+export function RoleChainDialog({
+  open,
+  conversationId,
+  onClose,
+  onFinished,
+}: RoleChainDialogProps): JSX.Element {
   const { t } = useTranslation()
   const [task, setTask] = useState('')
   const [rolesInput, setRolesInput] = useState('')
@@ -101,6 +108,9 @@ export function RoleChainDialog({ open, conversationId, onClose }: RoleChainDial
             )
           } else if (event.kind === 'done') {
             setFinalText(event.text)
+            if (event.messageId) {
+              onFinished?.()
+            }
           }
         },
         controller.signal,

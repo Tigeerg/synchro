@@ -344,6 +344,7 @@ async def stream_role_chain(
                     "total": event.total,
                     "text": event.text,
                     "error": event.error,
+                    "message_id": event.message_id,
                 },
                 ensure_ascii=False,
             )

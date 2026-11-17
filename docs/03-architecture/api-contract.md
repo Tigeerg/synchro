@@ -63,7 +63,7 @@ registration returns `403`.
 
 ## Models
 
-`GET /models?provider_profile_id=<uuid>` → `{ default_model: string; provider: "mock" | "openai_compatible" | "gemini_direct" | "anthropic_direct"; models: Model[] }`
+`GET /models?provider_profile_id=<uuid>` → `{ default_model: string; provider: "openai_compatible" | "gemini_direct" | "anthropic_direct"; models: Model[] }`
 
 Without `provider_profile_id` the server default provider is returned. With an owned profile
 id, the profile's models/default model are returned.
@@ -71,7 +71,7 @@ id, the profile's models/default model are returned.
 ## Provider profiles
 
 ```ts
-type ProviderKind = "mock" | "openai_compatible" | "gemini_direct" | "anthropic_direct";
+type ProviderKind = "openai_compatible" | "gemini_direct" | "anthropic_direct";
 type ProviderProfile = {
   id: string;
   name: string;
@@ -126,7 +126,7 @@ without a price go last).
 `ProviderProfileInput` has `name`, `kind`, optional `base_url`, `api_key`, `prices`,
 `enabled`, plus required `models` and `default_model`. The full API key is never returned:
 only `has_key` and `api_key_hint`. Omitted `api_key` on PATCH keeps the stored key; a
-non-empty value replaces it; an empty value clears it for `mock` only.
+non-empty value replaces it.
 
 `base_url` is required for `openai_compatible` and must be `http(s)`. Models are unique and
 must contain `default_model`. Deleting a profile clears `provider_profile_id` on projects and
@@ -387,9 +387,13 @@ assistant text is. Tool failures never abort the stream; the model receives the 
 `POST /conversations/{id}/chain/stream` body `{task: string, roles?: string[]}` →
 `text/event-stream` — цепочка ролей (Куратор → Исполнитель → Ревьюер). Каждая роль получает
 **изолированный контекст** (только задача + результат предыдущей роли) и свою модель
-(`agent_models` проекта). События: `role_start {role,index,total}`,
-`delta {role,index,total,text}`, `role_done {…}`, `error {role,error}`, `done {text,total}`.
-Роли по умолчанию — `agent_keys` проекта или `curator`/`documentalist`/`reviewer`.
+(`agent_models` проекта). Роль может вызывать безопасные серверные инструменты
+(`web_search`, `fetch_url`, `get_current_time`, `list_*`, `search_history` и т.п.) в коротком
+tool-loop (до 3 раундов). События: `role_start {role,index,total}`,
+`delta {role,index,total,text}`, `role_done {…}`, `error {role,error}`,
+`done {text,total,message_id}`. Задача и итог сохраняются как сообщения чата (учёт токенов и
+стоимости идёт в общие итоги). Роли по умолчанию — `agent_keys` проекта или
+`curator`/`documentalist`/`reviewer`.
 
 ## Вложения чата и чекпоинты
 

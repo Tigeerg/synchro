@@ -8,6 +8,7 @@ export interface ChainEvent {
   total: number
   text: string
   error: string
+  messageId: string
 }
 
 /**
@@ -63,6 +64,7 @@ export async function streamRoleChain(
       total: typeof payload.total === 'number' ? payload.total : 0,
       text: typeof payload.text === 'string' ? payload.text : '',
       error: typeof payload.error === 'string' ? payload.error : '',
+      messageId: typeof payload.message_id === 'string' ? payload.message_id : '',
     })
   }
 
