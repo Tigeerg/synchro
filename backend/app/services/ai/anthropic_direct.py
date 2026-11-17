@@ -14,10 +14,11 @@ from app.services.ai.base import (
     ProviderMessage,
     ProviderResult,
     ToolSpec,
+    parse_data_url,
 )
 from app.services.ai.http_errors import provider_http_error
 from app.services.ai.pricing import safe_estimate_cost_rub
-from app.services.ai.roles import normalize_conversation
+from app.services.ai.roles import ProviderTurn, normalize_conversation
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,26 @@ def map_stop_reason(reason: str | None) -> str | None:
     return _STOP_REASON_MAP.get(reason, reason.lower())
 
 
+def _anthropic_message(turn: ProviderTurn) -> dict[str, Any]:
+    """One Anthropic message: a plain string, or text + base64 image blocks."""
+    if not turn.images:
+        return {"role": turn.role, "content": turn.content}
+    blocks: list[dict[str, Any]] = []
+    if turn.content:
+        blocks.append({"type": "text", "text": turn.content})
+    for url in turn.images:
+        parsed = parse_data_url(url)
+        if parsed is None:
+            continue
+        mime, data = parsed
+        blocks.append(
+            {"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}
+        )
+    if not blocks:
+        return {"role": turn.role, "content": turn.content}
+    return {"role": turn.role, "content": blocks}
+
+
 def _build_payload(
     messages: Sequence[ProviderMessage],
     model: str,
@@ -54,7 +75,7 @@ def _build_payload(
     payload: dict[str, Any] = {
         "model": model,
         "max_tokens": max_output_tokens,
-        "messages": [{"role": turn.role, "content": turn.content} for turn in turns],
+        "messages": [_anthropic_message(turn) for turn in turns],
     }
     if system_parts:
         payload["system"] = "\n\n".join(system_parts)

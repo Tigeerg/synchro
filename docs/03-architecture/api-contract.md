@@ -542,7 +542,7 @@ type Device = {
 | GET | `/bug-reports` | — | `{items: BugReport[], total}` |
 | GET | `/bug-reports/{id}` | — | `BugReport` |
 | DELETE | `/bug-reports/{id}` | — | `204` |
-| POST | `/bug-reports/{id}/files` | multipart `file` (png/jpeg/webp, ≤10 МБ, ≤5 файлов) | `BugReport` |
+| POST | `/bug-reports/{id}/files` | multipart `file` (скриншоты png/jpeg/webp ≤10 МБ; документы pdf/doc(x)/xls(x)/ppt(x)/rtf/txt/md/csv/json/zip/odt/ods/odp ≤25 МБ; ≤5 каждого типа) | `BugReport` |
 | GET | `/admin/bug-reports` | `status?, severity?, limit?` | `{items, total}` (owner) |
 | PATCH | `/admin/bug-reports/{id}` | `{status?, severity?}` | `BugReport` (owner) |
 | GET | `/admin/bug-reports/export` | `status?, severity?` | ZIP (owner) |

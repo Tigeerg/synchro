@@ -26,6 +26,32 @@ _LOG_FILE_LIMIT = 6
 _MAX_SCREENSHOTS = 5
 _MAX_SCREENSHOT_BYTES = 10 * 1024 * 1024
 _SCREENSHOT_MIMES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
+# Documents a user may attach alongside screenshots (a saved chat, a report,
+# logs in a zip). Stored as-is (no re-encoding); only the extension is taken
+# from a fixed whitelist so an arbitrary name can never become a path.
+_MAX_DOCUMENTS = 5
+_MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
+_DOCUMENT_MIMES = {
+    "application/pdf": "pdf",
+    "application/msword": "doc",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+    "application/vnd.ms-excel": "xls",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+    "application/vnd.ms-powerpoint": "ppt",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+    "application/rtf": "rtf",
+    "text/rtf": "rtf",
+    "text/plain": "txt",
+    "text/markdown": "md",
+    "text/csv": "csv",
+    "application/json": "json",
+    "application/zip": "zip",
+    "application/x-zip-compressed": "zip",
+    "application/vnd.oasis.opendocument.text": "odt",
+    "application/vnd.oasis.opendocument.spreadsheet": "ods",
+    "application/vnd.oasis.opendocument.presentation": "odp",
+}
+_EXTENSION_MIMES = {ext: mime for mime, ext in _DOCUMENT_MIMES.items()}
 
 
 def _process_image(data: bytes, content_type: str) -> tuple[bytes, str]:
@@ -52,6 +78,35 @@ def _process_image(data: bytes, content_type: str) -> tuple[bytes, str]:
     else:
         image.save(buffered, format="WEBP", quality=90)
     return buffered.getvalue(), _SCREENSHOT_MIMES[content_type]
+
+
+def _document_extension(filename: str, content_type: str) -> str:
+    """Resolve a safe extension for an attached document.
+
+    Prefers the declared MIME type; falls back to a whitelisted extension from
+    the original filename (browsers often send ``application/octet-stream`` for
+    docx/zip). Never trusts the filename beyond its extension.
+    """
+    ext = _DOCUMENT_MIMES.get(content_type)
+    if ext:
+        return ext
+    suffix = Path(filename or "").suffix.lower().lstrip(".")
+    if suffix in _EXTENSION_MIMES:
+        return suffix
+    return ""
+
+
+def _process_document(data: bytes, filename: str, content_type: str) -> tuple[bytes, str, str]:
+    """Validate a document attachment and return (data, extension, mime)."""
+    if len(data) > _MAX_DOCUMENT_BYTES:
+        raise ValidationError("file is too large (max 25 MB)")
+    if not data:
+        raise ValidationError("file is empty")
+    ext = _document_extension(filename, content_type)
+    if not ext:
+        raise ValidationError("unsupported file type")
+    mime = content_type if content_type in _DOCUMENT_MIMES else _EXTENSION_MIMES[ext]
+    return data, ext, mime
 
 
 def _root(settings: Settings) -> Path:
@@ -232,40 +287,75 @@ async def create_report(
     return report_to_read(report)
 
 
-async def add_screenshot(
+async def add_file(
     session: AsyncSession,
     settings: Settings,
     user: User,
     report_id,
     data: bytes,
     content_type: str,
+    filename: str = "",
 ) -> BugReportRead:
+    """Attach a screenshot (image) or a document to a bug report.
+
+    Images are validated and re-saved to strip EXIF; documents are stored as-is
+    with a whitelisted extension. A company can attach a saved chat/report
+    (.docx/.pdf/...) instead of only screenshots (BR-2026-0001).
+    """
     row = await _get_report(session, report_id)
     if row.user_id != user.id and not user.is_owner:
         raise NotFoundError("bug report not found")
-    count = (
-        await session.scalar(
-            select(func.count(BugReportFile.id)).where(
-                BugReportFile.report_id == row.id, BugReportFile.kind == "screenshot"
+    is_image = content_type in _SCREENSHOT_MIMES
+    if is_image:
+        count = (
+            await session.scalar(
+                select(func.count(BugReportFile.id)).where(
+                    BugReportFile.report_id == row.id, BugReportFile.kind == "screenshot"
+                )
+            )
+            or 0
+        )
+        if count >= _MAX_SCREENSHOTS:
+            raise ValidationError("too many screenshots (max 5)")
+        processed, ext = await run_in_threadpool(_process_image, data, content_type)
+        name = f"{uuid.uuid4().hex}.{ext}"
+        _write_file(_root(settings) / row.public_id / "screenshots" / name, processed)
+        session.add(
+            BugReportFile(
+                report_id=row.id,
+                user_id=user.id,
+                kind="screenshot",
+                path=f"{row.public_id}/screenshots/{name}",
+                mime=content_type,
+                size_bytes=len(processed),
             )
         )
-        or 0
-    )
-    if count >= _MAX_SCREENSHOTS:
-        raise ValidationError("too many screenshots (max 5)")
-    processed, ext = await run_in_threadpool(_process_image, data, content_type)
-    name = f"{uuid.uuid4().hex}.{ext}"
-    _write_file(_root(settings) / row.public_id / "screenshots" / name, processed)
-    session.add(
-        BugReportFile(
-            report_id=row.id,
-            user_id=user.id,
-            kind="screenshot",
-            path=f"{row.public_id}/screenshots/{name}",
-            mime=content_type,
-            size_bytes=len(processed),
+    else:
+        count = (
+            await session.scalar(
+                select(func.count(BugReportFile.id)).where(
+                    BugReportFile.report_id == row.id, BugReportFile.kind == "file"
+                )
+            )
+            or 0
         )
-    )
+        if count >= _MAX_DOCUMENTS:
+            raise ValidationError("too many files (max 5)")
+        processed, ext, mime = await run_in_threadpool(
+            _process_document, data, filename, content_type
+        )
+        name = f"{uuid.uuid4().hex}.{ext}"
+        _write_file(_root(settings) / row.public_id / "files" / name, processed)
+        session.add(
+            BugReportFile(
+                report_id=row.id,
+                user_id=user.id,
+                kind="file",
+                path=f"{row.public_id}/files/{name}",
+                mime=mime,
+                size_bytes=len(processed),
+            )
+        )
     await session.commit()
     await session.refresh(row)
     return report_to_read(row)

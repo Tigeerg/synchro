@@ -75,8 +75,8 @@ async def post_bug_report_screenshot(
     settings: Settings = Depends(get_app_settings),
 ) -> BugReportRead:
     data = await file.read()
-    return await service.add_screenshot(
-        session, settings, user, report_id, data, file.content_type or ""
+    return await service.add_file(
+        session, settings, user, report_id, data, file.content_type or "", file.filename or ""
     )
 
 

@@ -10,8 +10,24 @@ import { Modal } from '../ui/Modal'
 import { AlertIcon, CloseIcon, PaperclipIcon } from '../ui/Icons'
 
 const MAX_SCREENSHOTS = 5
+const MAX_FILES = 5
 const MAX_BYTES = 10 * 1024 * 1024
+const MAX_FILE_BYTES = 25 * 1024 * 1024
 const SEVERITIES: BugSeverity[] = ['low', 'medium', 'high', 'critical']
+// Document types accepted alongside screenshots (a saved chat, a report, a zip).
+const DOC_EXTENSIONS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'rtf', 'txt', 'md', 'csv', 'json', 'zip', 'odt', 'ods', 'odp']
+
+function isDocument(file: File): boolean {
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+  return DOC_EXTENSIONS.includes(ext)
+}
+
+interface AttachedFile {
+  file: File
+  /** Object URL for image previews; null for documents. */
+  preview: string | null
+  kind: 'image' | 'file'
+}
 
 function collectContext(): Record<string, unknown> {
   const version = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'unknown'
@@ -49,7 +65,7 @@ export function BugReportDialog({
   const [actual, setActual] = useState('')
   const [severity, setSeverity] = useState<BugSeverity>('medium')
   const [includeLogs, setIncludeLogs] = useState(false)
-  const [files, setFiles] = useState<{ file: File; url: string }[]>([])
+  const [files, setFiles] = useState<AttachedFile[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<BugReport | null>(null)
@@ -58,7 +74,9 @@ export function BugReportDialog({
 
   const reset = useCallback(() => {
     for (const item of filesRef.current) {
-      URL.revokeObjectURL(item.url)
+      if (item.preview) {
+        URL.revokeObjectURL(item.preview)
+      }
     }
     setTitle('')
     setDescription('')
@@ -80,22 +98,35 @@ export function BugReportDialog({
     }
   }, [open, reset])
 
-  function addImages(incoming: FileList | File[]): void {
-    const accepted: { file: File; url: string }[] = []
+  /**
+   * Attach screenshots (images) and documents (a saved chat/report, a zip).
+   * Images keep an object URL for a thumbnail; documents render as a chip.
+   * Shared screenshot/file cap keeps a report small.
+   */
+  function addFiles(incoming: FileList | File[]): void {
+    const accepted: AttachedFile[] = []
     for (const file of Array.from(incoming)) {
-      if (!file.type.startsWith('image/')) {
+      const isImage = file.type.startsWith('image/')
+      if (isImage) {
+        if (file.size > MAX_BYTES) {
+          setError(t('bugReport.fileTooLarge'))
+          continue
+        }
+        accepted.push({ file, preview: URL.createObjectURL(file), kind: 'image' })
+      } else if (isDocument(file)) {
+        if (file.size > MAX_FILE_BYTES) {
+          setError(t('bugReport.fileTooLarge'))
+          continue
+        }
+        accepted.push({ file, preview: null, kind: 'file' })
+      } else {
         continue
       }
-      if (file.size > MAX_BYTES) {
-        setError(t('bugReport.fileTooLarge'))
-        continue
-      }
-      accepted.push({ file, url: URL.createObjectURL(file) })
     }
     if (accepted.length === 0) {
       return
     }
-    setFiles((current) => [...current, ...accepted].slice(0, MAX_SCREENSHOTS))
+    setFiles((current) => [...current, ...accepted].slice(0, MAX_SCREENSHOTS + MAX_FILES))
   }
 
   function handlePaste(event: ClipboardEvent): void {
@@ -114,13 +145,18 @@ export function BugReportDialog({
     }
     if (pasted.length > 0) {
       event.preventDefault()
-      addImages(pasted)
+      addFiles(pasted)
     }
   }
 
-  function removeFile(url: string): void {
-    URL.revokeObjectURL(url)
-    setFiles((current) => current.filter((item) => item.url !== url))
+  function removeFile(file: File): void {
+    setFiles((current) => {
+      const target = current.find((item) => item.file === file)
+      if (target?.preview) {
+        URL.revokeObjectURL(target.preview)
+      }
+      return current.filter((item) => item.file !== file)
+    })
   }
 
   async function handleSubmit(): Promise<void> {
@@ -279,12 +315,12 @@ export function BugReportDialog({
                 {t('bugReport.addScreenshot')}
                 <input
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/png,image/jpeg,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.rtf,.txt,.md,.csv,.json,.zip,.odt,.ods,.odp"
                   multiple
                   className="hidden"
                   onChange={(event) => {
                     if (event.target.files) {
-                      addImages(event.target.files)
+                      addFiles(event.target.files)
                     }
                     event.target.value = ''
                   }}
@@ -295,15 +331,24 @@ export function BugReportDialog({
             {files.length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {files.map((item) => (
-                  <div key={item.url} className="relative">
-                    <img
-                      src={item.url}
-                      alt={t('bugReport.screenshotAlt')}
-                      className="h-16 w-24 rounded-lg border border-line object-cover"
-                    />
+                  <div key={`${item.file.name}-${item.file.size}-${item.kind}`} className="relative">
+                    {item.preview ? (
+                      <img
+                        src={item.preview}
+                        alt={t('bugReport.screenshotAlt')}
+                        className="h-16 w-24 rounded-lg border border-line object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-16 w-24 flex-col items-center justify-center gap-1 overflow-hidden rounded-lg border border-line bg-surface/60 px-1 text-center">
+                        <PaperclipIcon className="h-4 w-4 text-content-muted" />
+                        <span className="w-full truncate text-[10px] text-content-muted" title={item.file.name}>
+                          {item.file.name}
+                        </span>
+                      </div>
+                    )}
                     <button
                       type="button"
-                      onClick={() => removeFile(item.url)}
+                      onClick={() => removeFile(item.file)}
                       aria-label={t('bugReport.removeScreenshot')}
                       className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-line bg-surface text-content-muted hover:text-red-300"
                     >

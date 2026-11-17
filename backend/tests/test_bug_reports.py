@@ -107,9 +107,21 @@ async def test_bug_report_screenshot_upload(client: httpx.AsyncClient, owner: di
     assert len(files) == 1
     assert files[0].endswith(".png")
 
-    bad = await client.post(
+    # Documents are accepted too (BR-2026-0001): a .txt is stored under files/.
+    doc = await client.post(
         f"/api/v1/bug-reports/{report_id}/files",
         files={"file": ("note.txt", b"hello", "text/plain")},
+        headers=owner["headers"],
+    )
+    assert doc.status_code == 201, doc.text
+    doc_files = os.listdir(directory / created.json()["public_id"] / "files")
+    assert len(doc_files) == 1
+    assert doc_files[0].endswith(".txt")
+
+    # A truly unsupported type is still rejected.
+    bad = await client.post(
+        f"/api/v1/bug-reports/{report_id}/files",
+        files={"file": ("evil.exe", b"MZ", "application/x-msdownload")},
         headers=owner["headers"],
     )
     assert bad.status_code == 422

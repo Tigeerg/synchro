@@ -9,6 +9,21 @@ class ProviderError(RuntimeError):
     """A model provider failed; the message is safe to show to the user."""
 
 
+def parse_data_url(url: str) -> tuple[str, str] | None:
+    """Split a ``data:<mime>;base64,<data>`` URL into (mime, base64 data).
+
+    Returns ``None`` for anything that is not a base64 data URL, so adapters can
+    fall back to a plain text message instead of sending garbage.
+    """
+    if not url.startswith("data:") or "," not in url:
+        return None
+    header, _, data = url.partition(",")
+    if ";base64" not in header:
+        return None
+    mime = header[len("data:") :].split(";", 1)[0] or "image/png"
+    return mime, data
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     """A tool the model may call, described with JSON Schema parameters."""
@@ -34,6 +49,11 @@ class ProviderMessage:
     tool_call_id: str | None = None
     name: str | None = None
     tool_calls: tuple[ToolCall, ...] = ()
+    # Multimodal image inputs for vision models, as data URLs
+    # (``data:image/png;base64,...``). Empty for text-only messages so existing
+    # adapters keep the plain ``content`` string. Adapters that support images
+    # expand these into image content parts; others may ignore them.
+    images: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

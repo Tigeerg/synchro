@@ -12,6 +12,7 @@ NO_USER_MESSAGE = "Провайдер не получил сообщение п�
 class ProviderTurn:
     role: str
     content: str
+    images: tuple[str, ...] = ()
 
 
 def normalize_conversation(
@@ -38,9 +39,10 @@ def normalize_conversation(
             turns[-1] = ProviderTurn(
                 role=role,
                 content=f"{previous.content}\n\n{message.content}",
+                images=(*previous.images, *message.images),
             )
         else:
-            turns.append(ProviderTurn(role=role, content=message.content))
+            turns.append(ProviderTurn(role=role, content=message.content, images=message.images))
     if not turns:
         raise ProviderError(NO_USER_MESSAGE)
     return turns

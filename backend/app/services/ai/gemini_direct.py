@@ -15,10 +15,11 @@ from app.services.ai.base import (
     ProviderMessage,
     ProviderResult,
     ToolSpec,
+    parse_data_url,
 )
 from app.services.ai.http_errors import provider_http_error
 from app.services.ai.pricing import safe_estimate_cost_rub
-from app.services.ai.roles import normalize_conversation
+from app.services.ai.roles import ProviderTurn, normalize_conversation
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,22 @@ def _strip_models_prefix(model: str) -> str:
     return model[len(_MODELS_PREFIX) :] if model.startswith(_MODELS_PREFIX) else model
 
 
+def _gemini_content(turn: ProviderTurn) -> dict[str, Any]:
+    """One Gemini ``contents`` entry: text plus any inline image parts."""
+    parts: list[dict[str, Any]] = []
+    if turn.content:
+        parts.append({"text": turn.content})
+    for url in turn.images:
+        parsed = parse_data_url(url)
+        if parsed is None:
+            continue
+        mime, data = parsed
+        parts.append({"inline_data": {"mime_type": mime, "data": data}})
+    if not parts:
+        parts.append({"text": ""})
+    return {"role": turn.role, "parts": parts}
+
+
 def _build_payload(messages: Sequence[ProviderMessage], max_output_tokens: int) -> dict[str, Any]:
     system_parts = [
         message.content
@@ -55,7 +72,7 @@ def _build_payload(messages: Sequence[ProviderMessage], max_output_tokens: int) 
         if message.role == "system" and message.content.strip()
     ]
     turns = normalize_conversation(messages, assistant_role="model")
-    contents = [{"role": turn.role, "parts": [{"text": turn.content}]} for turn in turns]
+    contents = [_gemini_content(turn) for turn in turns]
     payload: dict[str, Any] = {
         "contents": contents,
         "generationConfig": {"maxOutputTokens": max_output_tokens},

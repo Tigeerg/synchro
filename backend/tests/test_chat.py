@@ -33,6 +33,97 @@ def parse_sse(text: str) -> list[tuple[str, dict]]:
     return events
 
 
+def test_parse_data_url_splits_mime_and_payload() -> None:
+    from app.services.ai.base import parse_data_url
+
+    assert parse_data_url("data:image/png;base64,AAAA") == ("image/png", "AAAA")
+    assert parse_data_url("https://example.com/x.png") is None
+    assert parse_data_url("data:text/plain,hi") is None
+
+
+def test_vision_model_detection() -> None:
+    from app.core.config import Settings
+    from app.services.chat import is_vision_model
+
+    settings = Settings(vision_models=["my-vision-model"])
+    assert is_vision_model("my-vision-model", settings)
+    assert is_vision_model("qwen2-vl-7b", settings)
+    assert not is_vision_model("deepseek-v4-flash", settings)
+    assert not is_vision_model("", settings)
+
+
+def test_openai_serialize_message_includes_image_parts() -> None:
+    from app.services.ai.openai_compatible import _serialize_message
+
+    message = ProviderMessage(
+        role="user",
+        content="что на картинке?",
+        images=("data:image/png;base64,AAAA",),
+    )
+    payload = _serialize_message(message)
+    assert isinstance(payload["content"], list)
+    assert payload["content"][0] == {"type": "text", "text": "что на картинке?"}
+    assert payload["content"][1] == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/png;base64,AAAA"},
+    }
+    # Text-only messages keep the plain string content.
+    plain = _serialize_message(ProviderMessage(role="user", content="hi"))
+    assert plain["content"] == "hi"
+
+
+async def test_load_message_images_reads_bound_image(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    """Image attachments bound to a message are read as data: URLs for vision."""
+    from app.models.attachment import ConversationAttachment
+    from app.models.chat import Conversation, Message, MessageRole
+    from app.models.project import Project
+    from app.models.workspace import WorkspaceFile
+    from app.services.chat import _load_message_images
+    from app.services.workspace import resolve_file_path
+
+    conversation = await create_conversation(client, owner["headers"])
+    settings = app.state.settings
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    async with app.state.db.session_factory() as session:
+        conv = await session.get(Conversation, uuid.UUID(str(conversation["id"])))
+        project = Project(user_id=conv.user_id, name="P")
+        session.add(project)
+        await session.flush()
+        file_row = WorkspaceFile(
+            user_id=conv.user_id,
+            project_id=project.id,
+            path="shot.png",
+            name="shot.png",
+            mime="image/png",
+            size_bytes=len(png),
+            sha256="0" * 64,
+            storage_key="x",
+            extract_status="unsupported",
+        )
+        session.add(file_row)
+        await session.flush()
+        path = resolve_file_path(settings, file_row)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(png)
+        message = Message(conversation_id=conv.id, role=MessageRole.user, content="see", sequence=1)
+        session.add(message)
+        await session.flush()
+        session.add(
+            ConversationAttachment(
+                conversation_id=conv.id,
+                file_id=file_row.id,
+                user_id=conv.user_id,
+                message_id=message.id,
+            )
+        )
+        await session.commit()
+        images = await _load_message_images(session, settings, message.id)
+    assert len(images) == 1
+    assert images[0].startswith("data:image/png;base64,")
+
+
 def test_has_malformed_arguments_detects_truncated_tool_calls() -> None:
     valid = ToolCall(id="1", name="create_diagram", arguments='{"title":"x","nodes":[]}')
     broken = ToolCall(id="2", name="create_diagram", arguments='{"title":"x","nodes":[{"id":')

@@ -25,6 +25,15 @@ logger = logging.getLogger(__name__)
 
 def _serialize_message(item: ProviderMessage) -> dict[str, Any]:
     message: dict[str, Any] = {"role": item.role, "content": item.content}
+    # Multimodal input (vision): expand text + images into OpenAI content parts.
+    # Only user messages carry images; tool/assistant messages stay plain text.
+    if item.images and item.role == "user":
+        parts: list[dict[str, Any]] = []
+        if item.content:
+            parts.append({"type": "text", "text": item.content})
+        for url in item.images:
+            parts.append({"type": "image_url", "image_url": {"url": url}})
+        message["content"] = parts
     if item.role == "tool":
         if item.tool_call_id:
             message["tool_call_id"] = item.tool_call_id

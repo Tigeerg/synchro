@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -272,6 +273,70 @@ async def build_attachments_context(
     return ATTACHMENT_CONTEXT_HEADER + "\n" + "\n\n".join(parts)
 
 
+# Vision (multimodal) support: model ids that accept image input. Kept in sync
+# with the discovery markup (provider_models._VISION_ID_HINTS) plus the explicit
+# `settings.vision_models` list.
+_VISION_ID_HINTS = ("vision", "-vl", "/vl", "omni", "multimodal", "qwen2-vl", "minicpm-v")
+_MAX_IMAGE_ATTACHMENTS = 6
+_MAX_IMAGE_BYTES = 8 * 1024 * 1024
+_IMAGE_MIMES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+VISION_UNAVAILABLE_NOTE = (
+    "Пользователь приложил {n} изображение(й) к последнему сообщению, но выбранная модель "
+    "не поддерживает работу с изображениями, поэтому ты их не видишь. Скажи пользователю, "
+    "что картинки прикреплены, но для их разбора нужно переключить модель на мультимодальную "
+    "(например, с поддержкой vision). Не утверждай, что вложение не загрузилось."
+)
+
+
+def is_vision_model(model: str, settings: Settings) -> bool:
+    """Whether ``model`` accepts image input (vision/multimodal)."""
+    lowered = (model or "").lower()
+    if not lowered:
+        return False
+    configured = {item.strip().lower() for item in settings.vision_models if item.strip()}
+    if lowered in configured:
+        return True
+    return any(hint in lowered for hint in _VISION_ID_HINTS)
+
+
+async def _load_message_images(
+    session: AsyncSession, settings: Settings, message_id: uuid.UUID
+) -> list[str]:
+    """Read image attachments bound to a message as ``data:`` URLs for the model.
+
+    Only image MIME types are read; each file is capped so a chat request never
+    balloons. Failures (missing file, too big, unreadable) are skipped silently.
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    from app.services.workspace import resolve_file_path
+
+    rows = (
+        await session.execute(
+            select(ConversationAttachment, WorkspaceFile)
+            .join(WorkspaceFile, WorkspaceFile.id == ConversationAttachment.file_id)
+            .where(ConversationAttachment.message_id == message_id)
+            .order_by(ConversationAttachment.created_at)
+        )
+    ).all()
+    images: list[str] = []
+    for _attachment, file_row in rows:
+        if len(images) >= _MAX_IMAGE_ATTACHMENTS:
+            break
+        if (file_row.mime or "") not in _IMAGE_MIMES:
+            continue
+        try:
+            path = resolve_file_path(settings, file_row)
+            data = await run_in_threadpool(path.read_bytes)
+        except Exception:  # noqa: BLE001 - best effort; skip unreadable files
+            continue
+        if not data or len(data) > _MAX_IMAGE_BYTES:
+            continue
+        encoded = base64.b64encode(data).decode("ascii")
+        images.append(f"data:{file_row.mime};base64,{encoded}")
+    return images
+
+
 async def build_project_rules_context(
     session: AsyncSession, conversation: Conversation, settings: Settings
 ) -> str:
@@ -410,6 +475,22 @@ async def prepare_chat(
     resolved_user = await session.get(User, conversation.user_id)
     for block in await _user_skill_overlays(session, resolved_user, conversation.agent_key):
         context.append(ProviderMessage(role="system", content=block))
+    # Vision: attach image inputs of this message to the last user turn when the
+    # model supports images; otherwise tell the model the images exist but are
+    # not visible, so it stops claiming the attachment "did not arrive".
+    images = await _load_message_images(session, settings, user_message.id)
+    if images:
+        if is_vision_model(model, settings):
+            for index in range(len(context) - 1, -1, -1):
+                if context[index].role == "user":
+                    context[index] = replace(context[index], images=tuple(images))
+                    break
+        else:
+            context.append(
+                ProviderMessage(
+                    role="system", content=VISION_UNAVAILABLE_NOTE.format(n=len(images))
+                )
+            )
     return PreparedChat(
         conversation_id=str(conversation.id),
         user_message_id=str(user_message.id),
@@ -520,7 +601,9 @@ async def stream_reply(
                 if compacted:
                     await session.refresh(conversation)
                     try:
-                        messages = await _rebuild_chat_context(session, conversation, settings)
+                        messages = await _rebuild_chat_context(
+                            session, conversation, settings, prepared.model
+                        )
                         logger.warning(
                             "context too long; compacted and retrying once conversation=%s",
                             conversation.id,
@@ -1037,6 +1120,7 @@ async def _rebuild_chat_context(
     session: AsyncSession,
     conversation: Conversation,
     settings: Settings,
+    model: str = "",
 ) -> list[ProviderMessage]:
     """Rebuild the request context after compaction for the one-shot "too long" retry.
 
@@ -1067,6 +1151,24 @@ async def _rebuild_chat_context(
     user = await session.get(User, conversation.user_id)
     for block in await _user_skill_overlays(session, user, conversation.agent_key):
         context.append(ProviderMessage(role="system", content=block))
+    # Re-attach images of the latest user turn after compaction, same as prepare_chat.
+    last_user_id = await session.scalar(
+        select(Message.id)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.role == MessageRole.user,
+            Message.branch_id.is_(None),
+        )
+        .order_by(Message.sequence.desc())
+        .limit(1)
+    )
+    if last_user_id is not None and model and is_vision_model(model, settings):
+        images = await _load_message_images(session, settings, last_user_id)
+        if images:
+            for index in range(len(context) - 1, -1, -1):
+                if context[index].role == "user":
+                    context[index] = replace(context[index], images=tuple(images))
+                    break
     return context
 
 
