@@ -377,7 +377,10 @@ export const ru = {
     collapse: 'Свернуть ход выполнения',
   },
   chat: {
-    notFound: 'Чат не найден. Возможно, он был удалён.',    scrollToLatest: 'Прокрутить к последнему сообщению',
+    notFound: 'Чат не найден. Возможно, он был удалён.',
+    scrollToLatest: 'Прокрутить к последнему сообщению',
+    planTitle: 'План шагов',
+    planProgress: '{{done}} из {{total}}',
     deleteTitle: 'Удалить чат?',
     deleteDescription:
       'Чат «{{title}}» и вся его история будут удалены без возможности восстановления.',

@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     Column,
     DateTime,
@@ -103,6 +104,9 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     research_mode: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    # Focus Chain (Step 4.5 upgrade): a persistent list of plan steps the agent
+    # keeps updated across turns and compaction: [{text, status}].
+    plan: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # System chat hidden from the hub list (e.g. the embedded assistant chat,
     # which lives only inside the Assistant section). Still reachable by id.
     hidden: Mapped[bool] = mapped_column(

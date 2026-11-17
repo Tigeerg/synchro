@@ -381,6 +381,8 @@ export const en: TranslationCatalog = {
   chat: {
     notFound: 'Chat not found. It may have been deleted.',
     scrollToLatest: 'Scroll to the latest message',
+    planTitle: 'Plan of steps',
+    planProgress: '{{done}} of {{total}}',
     deleteTitle: 'Delete chat?',
     deleteDescription:
       'The chat “{{title}}” and its entire history will be deleted permanently.',

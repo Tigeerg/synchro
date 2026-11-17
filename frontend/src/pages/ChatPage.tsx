@@ -9,6 +9,7 @@ import { ChatSettingsModal } from '../components/chat/ChatSettingsModal'
 import { ChatTabs } from '../components/chat/ChatTabs'
 import { Composer } from '../components/chat/Composer'
 import { MessageList } from '../components/chat/MessageList'
+import { PlanPanel } from '../components/chat/PlanPanel'
 import { AttachmentViewer } from '../components/chat/AttachmentViewer'
 import { ChatFilesPanel } from '../components/chat/ChatFilesPanel'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
@@ -968,6 +969,7 @@ export function ChatPage(): JSX.Element {
           </div>
         ) : null}
         <div ref={scrollRef} className="h-full overflow-y-auto overscroll-contain">
+          <PlanPanel steps={conversation.plan ?? []} />
           <MessageList
             messages={messages.items}
             loading={messages.loading}

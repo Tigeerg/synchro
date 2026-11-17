@@ -396,6 +396,9 @@ async def prepare_chat(
     tools_context = await _recent_tool_context(session, conversation)
     if tools_context:
         context.append(ProviderMessage(role="system", content=tools_context))
+    plan_context = _plan_context(conversation)
+    if plan_context:
+        context.append(ProviderMessage(role="system", content=plan_context))
     if conversation.research_mode:
         context.append(
             ProviderMessage(
@@ -931,6 +934,26 @@ async def _user_skill_overlays(
     return blocks
 
 
+def _plan_context(conversation: Conversation) -> str:
+    """Render the chat's persistent Focus Chain plan for the model."""
+    plan = conversation.plan or []
+    lines: list[str] = []
+    for index, step in enumerate(plan, 1):
+        if not isinstance(step, dict):
+            continue
+        text = str(step.get("text") or "").strip()
+        if not text:
+            continue
+        status = str(step.get("status") or "pending")
+        lines.append(f"{index}. [{status}] {text}")
+    if not lines:
+        return ""
+    return (
+        "Текущий план чата (Focus Chain). Держи статусы актуальными через update_plan "
+        "(pending/in_progress/done):\n" + "\n".join(lines)
+    )
+
+
 async def _offload_tool_content(
     conversation: Conversation,
     settings: Settings | None,
@@ -1031,6 +1054,9 @@ async def _rebuild_chat_context(
     tools_context = await _recent_tool_context(session, conversation)
     if tools_context:
         context.append(ProviderMessage(role="system", content=tools_context))
+    plan_context = _plan_context(conversation)
+    if plan_context:
+        context.append(ProviderMessage(role="system", content=plan_context))
     if conversation.research_mode:
         context.append(
             ProviderMessage(

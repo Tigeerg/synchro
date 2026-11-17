@@ -547,8 +547,17 @@ export interface Conversation {
   research_mode: boolean
   /** Hidden system chat (e.g. the embedded assistant chat): not in the hub list. */
   hidden?: boolean
+  /** Focus Chain: persistent plan of the chat. */
+  plan?: PlanStep[] | null
   created_at: string
   updated_at: string
+}
+
+export type PlanStepStatus = 'pending' | 'in_progress' | 'done'
+
+export interface PlanStep {
+  text: string
+  status: PlanStepStatus
 }
 
 export interface ConversationList {

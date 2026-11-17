@@ -2135,6 +2135,34 @@ async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     )
 
 
+async def update_plan(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Replace the chat's persistent plan (Focus Chain)."""
+    conversation = context.conversation
+    if conversation is None:
+        raise SkillError("план доступен только внутри чата")
+    data = _as_object(arguments)
+    raw_steps = data.get("steps")
+    if not isinstance(raw_steps, list) or not (1 <= len(raw_steps) <= 20):
+        raise SkillError("steps must be an array of 1..20 items")
+    cleaned: list[dict[str, str]] = []
+    for item in raw_steps:
+        if not isinstance(item, dict):
+            raise SkillError("each step must be an object {text, status}")
+        text = str(item.get("text") or "").strip()
+        if not text:
+            raise SkillError("step text must not be empty")
+        status = str(item.get("status") or "pending")
+        if status not in ("pending", "in_progress", "done"):
+            raise SkillError("step status must be pending, in_progress or done")
+        cleaned.append({"text": text[:200], "status": status})
+    conversation.plan = cleaned
+    await context.session.commit()
+    return SkillResult(
+        summary=f"План обновлён: {len(cleaned)} шаг(ов)",
+        payload={"steps": cleaned},
+    )
+
+
 async def assistant_list_news(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     from app.services import news as news_service
 
@@ -2577,6 +2605,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "render_svg": render_svg,
     "create_chart": create_chart,
     "fetch_url": fetch_url,
+    "update_plan": update_plan,
     "doc_generate": doc_generate,
     "generate_image": generate_image,
     "create_drawio": create_drawio,

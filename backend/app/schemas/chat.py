@@ -76,6 +76,8 @@ class ConversationRead(BaseModel):
     image_model: str | None = None
     # "Исследователь" research mode (Step 2.2.3).
     research_mode: bool = False
+    # Focus Chain: persistent plan of the chat [{text, status}].
+    plan: list[dict] | None = None
     # Hidden system chats (e.g. the embedded assistant chat) live outside the hub list.
     hidden: bool = False
 

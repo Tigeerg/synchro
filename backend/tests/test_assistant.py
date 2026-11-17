@@ -212,6 +212,42 @@ async def test_skill_handler_creates_task_and_digest(app, owner: dict) -> None:
         assert [row.title for row in rows] == ["Позвонить в банк"]
 
 
+async def test_skill_update_plan(app, client: httpx.AsyncClient, owner: dict) -> None:
+    """update_plan stores the Focus Chain plan on the conversation."""
+    from app.models.chat import Conversation
+    from app.models.user import User
+    from app.skills.handlers import HANDLERS, SkillContext
+
+    created = await client.post(
+        "/api/v1/conversations", json={"model": "test-model"}, headers=owner["headers"]
+    )
+    assert created.status_code == 201
+    conversation_id = uuid.UUID(created.json()["id"])
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        conversation = await session.get(Conversation, conversation_id)
+        assert user is not None and conversation is not None
+        context = SkillContext(session=session, user=user, conversation=conversation)
+        result = await HANDLERS["update_plan"](
+            context,
+            {
+                "steps": [
+                    {"text": "Собрать данные", "status": "done"},
+                    {"text": "Построить график", "status": "in_progress"},
+                    {"text": "Свести таблицу"},
+                ]
+            },
+        )
+        assert "План обновлён" in result.summary
+        await session.refresh(conversation)
+        assert conversation.plan == [
+            {"text": "Собрать данные", "status": "done"},
+            {"text": "Построить график", "status": "in_progress"},
+            {"text": "Свести таблицу", "status": "pending"},
+        ]
+
+
 async def test_skill_handlers_task_lists(app, owner: dict) -> None:
     """create_task_list/list_task_lists and create_task with list_id/kind work."""
     from app.models.user import User

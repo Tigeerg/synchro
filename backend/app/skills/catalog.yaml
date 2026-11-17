@@ -1468,3 +1468,33 @@
         description: "Сколько символов вернуть (по умолчанию 3500)"
     required: [url]
     additionalProperties: false
+
+- key: update_plan
+  name: "План шагов"
+  description: "Обновить постоянный план (Focus Chain) текущего чата: список шагов со статусами pending/in_progress/done. План сохраняется в чате, переживает сжатие контекста и виден пользователю. Веди его для многошаговых задач: ставь in_progress на текущем шаге, done — по завершении."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      steps:
+        type: array
+        minItems: 1
+        maxItems: 20
+        items:
+          type: object
+          properties:
+            text:
+              type: string
+              minLength: 1
+              maxLength: 200
+              description: "Формулировка шага"
+            status:
+              type: string
+              enum: [pending, in_progress, done]
+              description: "Статус шага (по умолчанию pending)"
+          required: [text]
+          additionalProperties: false
+        description: "Полный список шагов (заменяет предыдущий план)"
+    required: [steps]
+    additionalProperties: false
