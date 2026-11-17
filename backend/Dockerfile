@@ -19,8 +19,8 @@ RUN groupadd --gid 10001 appuser \
 
 # The named volume inherits this directory's ownership on first creation, so the
 # unprivileged app user can write uploaded project files.
-RUN mkdir -p /data/workspace \
-    && chown -R appuser:appuser /data/workspace
+RUN mkdir -p /data/workspace /data/bug_reports \
+    && chown -R appuser:appuser /data/workspace /data/bug_reports
 
 # Piper TTS: the Linux x86_64 release plus the Russian Dmitri medium voice are
 # fetched during the build so the runtime needs no network and no Python

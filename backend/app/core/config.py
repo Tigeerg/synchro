@@ -81,7 +81,9 @@ DEFAULT_MODEL_CONTEXT_WINDOWS: dict[str, int] = {
 # SYNCHRO_MODEL_OUTPUT_TOKENS (JSON map).
 DEFAULT_MODEL_OUTPUT_TOKENS: dict[str, int] = {
     "deepseek-": 32768,
-    "gemini-": 32768,
+    # Gemini counts reasoning tokens toward the output cap; 64k keeps a long
+    # "thinking" pass from eating the final answer (the model itself allows it).
+    "gemini-": 65536,
     "claude-": 16384,
     "gpt-oss-": 16384,
     "qwen3-": 16384,

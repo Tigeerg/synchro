@@ -60,6 +60,21 @@ MAX_TOOL_SUMMARY_CHARS = 200
 MAX_TOOL_MESSAGE_CHARS = 4_000
 MAX_RAW_ARGUMENTS_CHARS = 1_000
 
+# Skills whose result is a saved artifact. After one of them runs we ask the
+# model to stop iterating and just summarise — otherwise reasoning models try
+# "another, simpler version" and burn the output budget on a redundant pass.
+_FILE_PRODUCING_SKILLS = frozenset(
+    {
+        "create_diagram",
+        "create_drawio",
+        "render_svg",
+        "doc_generate",
+        "webapp_generate",
+        "generate_image",
+        "send_file",
+    }
+)
+
 # S4 (skills-platform plan, Part J): how long the tool loop waits for an online
 # device's ``skill.run`` sandbox to answer a user/community code-skill dispatch.
 _DEVICE_SKILL_ROUTE_TIMEOUT_SECONDS = 60
@@ -642,6 +657,40 @@ async def stream_reply(
                     name=call.name,
                 )
             )
+
+        if any(call.name in _FILE_PRODUCING_SKILLS for call in calls):
+            # A saved artifact is the result. Without this nudge reasoning models
+            # often start "let me draw a simpler version" and burn the whole
+            # output budget on another pass, leaving no final answer.
+            messages.append(
+                ProviderMessage(
+                    role="system",
+                    content=(
+                        "Файл уже сохранён и прикреплён к ответу. Не создавай его повторно "
+                        "и не рисуй упрощённые версии. Дай короткий финальный ответ "
+                        "(1–3 предложения) и заверши."
+                    ),
+                )
+            )
+
+    # If reasoning swallowed the whole output budget but a file was produced,
+    # still deliver the result instead of a "truncated" error: the artifact is
+    # what the user asked for. Name the saved files.
+    if not final_text and generated_attachment_ids:
+        from app.models.attachment import ConversationAttachment as _Att
+        from app.models.workspace import WorkspaceFile as _WF
+
+        file_ids = (
+            await session.scalars(select(_Att.file_id).where(_Att.id.in_(generated_attachment_ids)))
+        ).all()
+        names = (
+            (await session.scalars(select(_WF.name).where(_WF.id.in_(file_ids)))).all()
+            if file_ids
+            else []
+        )
+        saved = [name for name in names if name]
+        if saved:
+            final_text = "Готово. Сохранено: " + ", ".join(saved)
 
     if not final_text:
         truncated = last_finish == "length" or (reasoning_emitted and not final_text)
