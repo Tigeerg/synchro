@@ -1002,6 +1002,7 @@ export function ChatPage(): JSX.Element {
             queued={stream.queue}
             onCancelQueued={(id) => streams.cancelQueueItem(conversationId, id)}
             onViewAttachment={setViewingAttachment}
+            onAttachmentsChanged={() => void attachments.reload()}
             pendingAttachments={pendingAttachments}
             emptyTitle={isFlow ? t('flow.emptyTitle') : undefined}
             emptyDescription={isFlow ? t('flow.emptyDescription') : undefined}

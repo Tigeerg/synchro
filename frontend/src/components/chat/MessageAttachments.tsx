@@ -5,7 +5,8 @@ import type { AttachmentRead } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatFileSize } from '../../lib/workspaceFiles'
 import { Button } from '../ui/Button'
-import { PaperclipIcon } from '../ui/Icons'
+import { PaperclipIcon, RefreshIcon } from '../ui/Icons'
+import { VersionHistoryDialog } from './VersionHistoryDialog'
 
 interface MessageAttachmentsProps {
   attachments: AttachmentRead[]
@@ -14,6 +15,8 @@ interface MessageAttachmentsProps {
   conversationId?: string
   /** When set, clicking a chip opens the file viewer. */
   onView?: (attachment: AttachmentRead) => void
+  /** Called after a version is restored so the chat can reload attachments. */
+  onRestored?: () => void
 }
 
 function isImage(attachment: AttachmentRead): boolean {
@@ -182,38 +185,66 @@ export function MessageAttachments({
   className,
   conversationId,
   onView,
+  onRestored,
 }: MessageAttachmentsProps): JSX.Element | null {
   const { t } = useTranslation()
+  const [historyOpen, setHistoryOpen] = useState(false)
   if (attachments.length === 0) {
     return null
   }
+  // Offer rollback history when there is a generated (non-image) file to restore.
+  const hasGenerated = attachments.some((attachment) => !isImage(attachment))
   return (
-    <ul
-      className={cn('mt-1.5 flex flex-wrap gap-1.5', className)}
-      aria-label={t('attach.messageAttachmentsLabel')}
-    >
-      {attachments.map((attachment) => (
-        <li key={attachment.id} className="max-w-full" title={attachment.path}>
-          {isImage(attachment) && conversationId ? (
-            <ImageThumbnail
-              attachment={attachment}
-              conversationId={conversationId}
-              onView={onView}
-            />
-          ) : onView ? (
+    <>
+      <ul
+        className={cn('mt-1.5 flex flex-wrap gap-1.5', className)}
+        aria-label={t('attach.messageAttachmentsLabel')}
+      >
+        {attachments.map((attachment) => (
+          <li key={attachment.id} className="max-w-full" title={attachment.path}>
+            {isImage(attachment) && conversationId ? (
+              <ImageThumbnail
+                attachment={attachment}
+                conversationId={conversationId}
+                onView={onView}
+              />
+            ) : onView ? (
+              <button
+                type="button"
+                onClick={() => onView(attachment)}
+                aria-label={t('attach.viewerOpen', { name: attachment.name })}
+                className="max-w-full rounded-md text-left transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <Chip attachment={attachment} />
+              </button>
+            ) : (
+              <Chip attachment={attachment} />
+            )}
+          </li>
+        ))}
+        {conversationId && hasGenerated ? (
+          <li>
             <button
               type="button"
-              onClick={() => onView(attachment)}
-              aria-label={t('attach.viewerOpen', { name: attachment.name })}
-              className="max-w-full rounded-md text-left transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              onClick={() => setHistoryOpen(true)}
+              title={t('chat.fileHistory')}
+              aria-label={t('chat.fileHistory')}
+              className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-content-muted transition-colors hover:border-accent/40 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              <Chip attachment={attachment} />
+              <RefreshIcon className="h-3 w-3" />
+              {t('chat.fileHistory')}
             </button>
-          ) : (
-            <Chip attachment={attachment} />
-          )}
-        </li>
-      ))}
-    </ul>
+          </li>
+        ) : null}
+      </ul>
+      {conversationId ? (
+        <VersionHistoryDialog
+          open={historyOpen}
+          conversationId={conversationId}
+          onClose={() => setHistoryOpen(false)}
+          onRestored={() => onRestored?.()}
+        />
+      ) : null}
+    </>
   )
 }

@@ -59,6 +59,8 @@ interface MessageListProps {
   onCancelQueued?: (id: string) => void
   /** Opens the file viewer for an attachment chip on a message. */
   onViewAttachment?: (attachment: AttachmentRead) => void
+  /** Called after a file version is restored so the chat reloads attachments. */
+  onAttachmentsChanged?: () => void
   /** Attachments just sent with the optimistic message (shown immediately). */
   pendingAttachments?: AttachmentRead[]
   /** Read-only mode (split view): no suggestions or branch actions. */
@@ -96,6 +98,7 @@ function MessageListImpl({
   queued = [],
   onCancelQueued,
   onViewAttachment,
+  onAttachmentsChanged,
   pendingAttachments = [],
   readOnly = false,
 }: MessageListProps): JSX.Element {
@@ -204,6 +207,7 @@ function MessageListImpl({
                 allAttachments={attachments}
                 conversationId={conversationId ?? message.conversation_id}
                 onViewAttachment={onViewAttachment}
+                onAttachmentsChanged={onAttachmentsChanged}
               />
               {branchCards}
             </div>
@@ -216,6 +220,7 @@ function MessageListImpl({
             attachments={pendingAttachments}
             conversationId={conversationId ?? optimisticUser.conversation_id}
             onViewAttachment={onViewAttachment}
+            onAttachmentsChanged={onAttachmentsChanged}
           />
         ) : null}
 

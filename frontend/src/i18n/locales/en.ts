@@ -383,6 +383,13 @@ export const en: TranslationCatalog = {
     scrollToLatest: 'Scroll to the latest message',
     planTitle: 'Plan of steps',
     planProgress: '{{done}} of {{total}}',
+    fileHistory: 'Version history',
+    fileHistoryHint: 'Saved versions of generated files. You can bring an earlier version back.',
+    historyLoading: 'Loading versions…',
+    historyEmpty: 'No saved versions yet.',
+    restoreVersion: 'Restore',
+    restoring: 'Restoring…',
+    restoredVersion: 'Version restored: {{name}}',
     deleteTitle: 'Delete chat?',
     deleteDescription:
       'The chat “{{title}}” and its entire history will be deleted permanently.',

@@ -381,6 +381,13 @@ export const ru = {
     scrollToLatest: 'Прокрутить к последнему сообщению',
     planTitle: 'План шагов',
     planProgress: '{{done}} из {{total}}',
+    fileHistory: 'История версий',
+    fileHistoryHint: 'Сохранённые версии сгенерированных файлов. Можно вернуть прежнюю версию.',
+    historyLoading: 'Загружаем версии…',
+    historyEmpty: 'Пока нет сохранённых версий.',
+    restoreVersion: 'Восстановить',
+    restoring: 'Восстанавливаем…',
+    restoredVersion: 'Версия восстановлена: {{name}}',
     deleteTitle: 'Удалить чат?',
     deleteDescription:
       'Чат «{{title}}» и вся его история будут удалены без возможности восстановления.',

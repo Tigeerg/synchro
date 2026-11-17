@@ -26,6 +26,8 @@ interface MessageBubbleProps {
   conversationId?: string
   /** Opens the file viewer for an attachment chip. */
   onViewAttachment?: (attachment: AttachmentRead) => void
+  /** Called after a file version is restored so the chat reloads attachments. */
+  onAttachmentsChanged?: () => void
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -37,6 +39,7 @@ export const MessageBubble = memo(function MessageBubble({
   allAttachments,
   conversationId,
   onViewAttachment,
+  onAttachmentsChanged,
 }: MessageBubbleProps): JSX.Element {
   const { t } = useTranslation()
   const lang = speechLocale((i18n.language as SupportedLanguage) || 'ru')
@@ -126,6 +129,7 @@ export const MessageBubble = memo(function MessageBubble({
               className="pl-1"
               conversationId={conversationId ?? message.conversation_id}
               onView={onViewAttachment}
+              onRestored={onAttachmentsChanged}
             />
           ) : null}
           <div className="mt-1 flex items-center justify-end gap-2 pr-1 text-[10px] text-content-muted">
@@ -161,6 +165,7 @@ export const MessageBubble = memo(function MessageBubble({
             className="pl-1"
             conversationId={conversationId ?? message.conversation_id}
             onView={onViewAttachment}
+            onRestored={onAttachmentsChanged}
           />
         ) : null}
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[10px] text-content-muted">
