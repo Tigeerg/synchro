@@ -388,6 +388,17 @@ export const ru = {
     restoreVersion: 'Восстановить',
     restoring: 'Восстанавливаем…',
     restoredVersion: 'Версия восстановлена: {{name}}',
+    chainTitle: 'Цепочка ролей',
+    chainIntro:
+      'Задача по очереди проходит несколько ролей (Куратор → Исполнитель → Ревьюер). Каждая роль работает в своём контексте и передаёт результат следующей.',
+    chainTaskPlaceholder: 'Опишите задачу для цепочки ролей…',
+    chainRolesPlaceholder: 'Роли через запятую (по умолчанию — роли проекта)',
+    chainStart: 'Запустить цепочку',
+    chainStop: 'Остановить',
+    chainRoleRunning: 'работает…',
+    chainRoleDone: 'готово',
+    chainResult: 'Итог цепочки',
+    chainError: 'Ошибка роли',
     deleteTitle: 'Удалить чат?',
     deleteDescription:
       'Чат «{{title}}» и вся его история будут удалены без возможности восстановления.',

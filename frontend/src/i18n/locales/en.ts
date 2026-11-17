@@ -390,6 +390,17 @@ export const en: TranslationCatalog = {
     restoreVersion: 'Restore',
     restoring: 'Restoring…',
     restoredVersion: 'Version restored: {{name}}',
+    chainTitle: 'Role chain',
+    chainIntro:
+      'The task runs through several roles in turn (Curator → Executor → Reviewer). Each role works in its own context and passes the result to the next.',
+    chainTaskPlaceholder: 'Describe the task for the role chain…',
+    chainRolesPlaceholder: 'Roles, comma-separated (default — project roles)',
+    chainStart: 'Run chain',
+    chainStop: 'Stop',
+    chainRoleRunning: 'working…',
+    chainRoleDone: 'done',
+    chainResult: 'Chain result',
+    chainError: 'Role error',
     deleteTitle: 'Delete chat?',
     deleteDescription:
       'The chat “{{title}}” and its entire history will be deleted permanently.',

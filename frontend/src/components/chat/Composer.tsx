@@ -12,7 +12,7 @@ import type { QueuedMessage } from '../../hooks/useChatStream'
 import { cn } from '../../lib/cn'
 import { MAX_MESSAGE_LENGTH } from '../../lib/constants'
 import { Button } from '../ui/Button'
-import { MicIcon, PaperclipIcon, SendIcon, StopIcon, CloseIcon } from '../ui/Icons'
+import { MicIcon, PaperclipIcon, SendIcon, SparklesIcon, StopIcon, CloseIcon } from '../ui/Icons'
 import { AttachChips } from './AttachChips'
 
 interface ComposerProps {
@@ -41,6 +41,8 @@ interface ComposerProps {
   /** Upload-scoped error surfaced above the composer (e.g. a failed drop upload). */
   attachUploadError?: string | null
   onClearUploadError?: () => void
+  /** Opens the role-chain dialog (Куратор → Исполнитель → Ревьюер). */
+  onOpenRoleChain?: () => void
 }
 
 const MAX_TEXTAREA_HEIGHT = 200
@@ -75,6 +77,7 @@ export function Composer({
   onUploadAttachment,
   attachUploadError = null,
   onClearUploadError,
+  onOpenRoleChain,
 }: ComposerProps): JSX.Element {
   const { t } = useTranslation()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -326,6 +329,19 @@ export function Composer({
                     }}
                   />
                 </>
+              ) : null}
+              {onOpenRoleChain ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={onOpenRoleChain}
+                  disabled={streaming || disabled}
+                  aria-label={t('chat.chainTitle')}
+                  title={t('chat.chainTitle')}
+                  className="h-8 w-8 shrink-0 rounded-lg"
+                >
+                  <SparklesIcon className="h-4 w-4" />
+                </Button>
               ) : null}
               {micVisible && onToggleMic ? (
                 <span title={micLabel} className="inline-flex">

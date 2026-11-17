@@ -10,6 +10,7 @@ import { ChatTabs } from '../components/chat/ChatTabs'
 import { Composer } from '../components/chat/Composer'
 import { MessageList } from '../components/chat/MessageList'
 import { PlanPanel } from '../components/chat/PlanPanel'
+import { RoleChainDialog } from '../components/chat/RoleChainDialog'
 import { AttachmentViewer } from '../components/chat/AttachmentViewer'
 import { ChatFilesPanel } from '../components/chat/ChatFilesPanel'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
@@ -169,6 +170,7 @@ export function ChatPage(): JSX.Element {
   const saveTimerRef = useRef<number | null>(null)
   const [draft, setDraft] = useState('')
   const [viewingAttachment, setViewingAttachment] = useState<AttachmentRead | null>(null)
+  const [roleChainOpen, setRoleChainOpen] = useState(false)
   const [pendingAttachments, setPendingAttachments] = useState<AttachmentRead[]>([])
   const filesPanel = useChatFilesPanel(conversationId ?? null, conversation?.mode === 'flow')
   const [waitingSend, setWaitingSend] = useState<{
@@ -1059,6 +1061,13 @@ export function ChatPage(): JSX.Element {
         onUploadAttachment={handleUploadAttachment}
         attachUploadError={attachUploadError}
         onClearUploadError={() => setAttachUploadError(null)}
+        onOpenRoleChain={() => setRoleChainOpen(true)}
+      />
+
+      <RoleChainDialog
+        open={roleChainOpen}
+        conversationId={conversation.id}
+        onClose={() => setRoleChainOpen(false)}
       />
 
       <ChatDialogs
