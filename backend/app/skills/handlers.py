@@ -2060,6 +2060,78 @@ async def assistant_list_task_lists(
     )
 
 
+async def create_chart(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Draw a line/bar chart from a compact data spec and attach the SVG."""
+    from app.skills.charts import render_chart_svg
+
+    data = _as_object(arguments)
+    title = _string_arg(data, "title", required=True)
+    if len(title) > 120:
+        raise SkillError("title must be at most 120 characters")
+    chart_type = (_string_arg(data, "chart_type") or "line").lower()
+    if chart_type not in ("line", "bar"):
+        raise SkillError("chart_type must be 'line' or 'bar'")
+
+    raw_labels = data.get("labels")
+    if not isinstance(raw_labels, list) or not (2 <= len(raw_labels) <= 60):
+        raise SkillError("labels must be an array of 2..60 strings")
+    labels = [str(label)[:40] for label in raw_labels]
+
+    raw_series = data.get("series")
+    if not isinstance(raw_series, list) or not (1 <= len(raw_series) <= 5):
+        raise SkillError("series must be an array of 1..5 objects")
+    series: list[dict[str, Any]] = []
+    for item in raw_series:
+        if not isinstance(item, dict):
+            raise SkillError("each series item must be an object {name, values}")
+        values = item.get("values")
+        if not isinstance(values, list) or len(values) != len(labels):
+            raise SkillError("series[].values must be a numeric array matching labels")
+        numeric: list[float] = []
+        for value in values:
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                raise SkillError("series[].values must contain numbers only")
+            numeric.append(float(value))
+        series.append({"name": str(item.get("name") or "Ряд")[:40], "values": numeric})
+
+    svg = render_chart_svg(
+        title=title,
+        chart_type=chart_type,
+        labels=labels,
+        series=series,
+        y_label=_string_arg(data, "y_label"),
+        x_label=_string_arg(data, "x_label"),
+    )
+    name = _diagram_svg_filename(title)
+    attachment = await _store_generated_attachment(context, svg.encode("utf-8"), name, _CD_MIME)
+    return SkillResult(
+        summary=f"График «{title}»: {len(series)} ряд(ов), {len(labels)} точек",
+        payload={
+            "attachment_id": str(attachment.id),
+            "filename": name,
+            "chart_type": chart_type,
+        },
+    )
+
+
+async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Fetch a public http(s) URL as text (OpenCode-style webfetch, SSRF-safe)."""
+    from app.services.url_fetch import fetch_text
+
+    data = _as_object(arguments)
+    url = _string_arg(data, "url", required=True).strip()
+    raw_max = data.get("max_chars")
+    max_chars = 3500
+    if isinstance(raw_max, int) and not isinstance(raw_max, bool):
+        max_chars = max(500, min(raw_max, 6000))
+    text, truncated = await fetch_text(url, max_chars=max_chars)
+    suffix = " (обрезано)" if truncated else ""
+    return SkillResult(
+        summary=f"Загружено {len(text)} символов{suffix}",
+        payload={"url": url, "content": text, "truncated": truncated},
+    )
+
+
 async def assistant_list_news(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     from app.services import news as news_service
 
@@ -2500,6 +2572,8 @@ HANDLERS: dict[str, SkillHandler] = {
     "list_models": list_models,
     "create_diagram": create_diagram,
     "render_svg": render_svg,
+    "create_chart": create_chart,
+    "fetch_url": fetch_url,
     "doc_generate": doc_generate,
     "generate_image": generate_image,
     "create_drawio": create_drawio,

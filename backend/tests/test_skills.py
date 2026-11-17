@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 55
-    assert len({skill.key for skill in skills}) == 55
+    assert len(skills) == 57
+    assert len({skill.key for skill in skills}) == 57
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -119,6 +119,8 @@ def test_catalog_loads_valid_skills() -> None:
         "add_news_source",
         "remove_news_source",
         "extract_promises",
+        "create_chart",
+        "fetch_url",
     }
     for skill in skills:
         assert skill.input_schema["type"] == "object"
@@ -169,7 +171,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "55"
+    assert result.stdout.strip() == "57"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -181,14 +183,18 @@ def test_agent_skill_references_resolve() -> None:
         "search_history",
         "list_project_chats",
         "get_current_time",
+        "fetch_url",
+        "create_chart",
     ]
     for agent_key in ("documentalist",):
         assert [skill.key for skill in skills_for_agent(agent_key)] == [
             "search_history",
             "create_diagram",
             "render_svg",
+            "create_chart",
+            "fetch_url",
         ]
-    for agent_key in ("reviewer", "researcher"):
+    for agent_key in ("reviewer",):
         assert [skill.key for skill in skills_for_agent(agent_key)] == ["search_history"]
     secretary = skills_for_agent("secretary")
     assert secretary[0].key == "get_current_time"
@@ -204,6 +210,8 @@ def test_agent_skill_references_resolve() -> None:
         "add_news_source",
         "remove_news_source",
         "extract_promises",
+        "create_chart",
+        "fetch_url",
     }
     assert skills_for_agent(None) == ()
     assert skills_for_agent("unknown_agent") == ()
@@ -288,6 +296,8 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "add_news_source",
         "remove_news_source",
         "extract_promises",
+        "create_chart",
+        "fetch_url",
     }
     assert all(item["danger"] in ("safe", "confirm") for item in items)
     assert all(item["input_schema"]["type"] == "object" for item in items)

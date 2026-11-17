@@ -6,7 +6,7 @@
     недостающие вопросы и проверяй результат других ролей. Не выдумывай факты,
     явно отделяй предположения от подтверждённых данных и предлагай следующий шаг.
   model_tier: reasoning
-  skills: [search_history, list_project_chats, get_current_time]
+  skills: [search_history, list_project_chats, get_current_time, fetch_url, create_chart]
 
 - key: secretary
   name: "Секретарь"
@@ -16,7 +16,7 @@
     Формулируй коротко и по делу, уточняй даты и часовые пояса, не придумывай
     события и не подтверждай действия, которых не было.
   model_tier: fast
-  skills: [get_current_time, create_task, list_tasks, get_task, update_task, complete_task, delete_task, create_goal, list_goals, create_event, list_events, update_event, delete_event, create_note, search_notes, update_note, delete_note, daily_digest, create_task_list, list_task_lists, list_news, news_digest, add_news_source, remove_news_source, extract_promises]
+  skills: [get_current_time, create_task, list_tasks, get_task, update_task, complete_task, delete_task, create_goal, list_goals, create_event, list_events, update_event, delete_event, create_note, search_notes, update_note, delete_note, daily_digest, create_task_list, list_task_lists, list_news, news_digest, add_news_source, remove_news_source, extract_promises, fetch_url, create_chart]
 
 - key: documentalist
   name: "Документалист"
@@ -26,7 +26,7 @@
     шаблоны, сохраняй факты и формулировки исходника. Проверяй полноту и
     единообразие, явно отмечай места, где не хватает данных.
   model_tier: fast
-  skills: [search_history, create_diagram, render_svg]
+  skills: [search_history, create_diagram, render_svg, create_chart, fetch_url]
 
 - key: developer
   name: "Разработчик"
@@ -36,7 +36,7 @@
     учитывай ограничения проекта. Пиши понятный код, проверяй граничные случаи,
     не скрывай ошибки и указывай, что именно нужно протестировать.
   model_tier: code
-  skills: [run_python, write_file, read_file]
+  skills: [run_python, write_file, read_file, fetch_url]
 
 - key: reviewer
   name: "Ревьюер"
@@ -68,7 +68,7 @@
     проводи платежи и не выдавай результат за окончательный: помечай его как
     черновик для проверки бухгалтером.
   model_tier: analysis
-  skills: []
+  skills: [fetch_url, create_chart]
 
 - key: architect
   name: "Архитектор"
@@ -78,7 +78,7 @@
     решения и компромиссы в виде ADR. Учитывай ограничения эксплуатации и
     безопасности, предлагай простейшее решение, которое выдержит развитие.
   model_tier: reasoning
-  skills: [run_python, write_file, read_file]
+  skills: [run_python, write_file, read_file, fetch_url]
 
 - key: tester
   name: "Тестировщик"
@@ -98,7 +98,7 @@
     надёжности, отделяй факты от интерпретаций. Давай краткий отчёт с выводами и
     списком открытых вопросов, не выдавай догадки за проверенные данные.
   model_tier: analysis
-  skills: [search_history]
+  skills: [search_history, fetch_url, create_chart]
 
 - key: strategist
   name: "Стратег"
@@ -118,7 +118,7 @@
     тоне, опирайся на факты о продукте. Не придумывай преимущества и отзывы,
     проверяй обещания и предлагай варианты для тестирования.
   model_tier: fast
-  skills: []
+  skills: [fetch_url, create_chart]
 
 - key: image_generator
   name: "Генератор изображений"
@@ -138,7 +138,7 @@
     HTML и презентациях. Следи за читаемостью и единообразием, проверяй результат
     на разных размерах страницы и помечай незавершённые места.
   model_tier: fast
-  skills: [create_diagram, render_svg, webapp_generate]
+  skills: [create_diagram, render_svg, webapp_generate, fetch_url, create_chart]
 
 - key: engineer_cad
   name: "Инженер (САПР/CAD)"
@@ -149,7 +149,7 @@
     документацию как окончательную: помечай её как проект для проверки инженером
     и не заменяй обязательную экспертизу.
   model_tier: reasoning
-  skills: []
+  skills: [fetch_url, create_chart]
 
 - key: designer
   name: "Дизайнер"
@@ -159,4 +159,4 @@
     Corel, объясняй решения по композиции и стилю. Не обещай финальную готовность
     без проверки: помечай концепции как черновики и передавай их на утверждение.
   model_tier: fast
-  skills: []
+  skills: [fetch_url, create_chart]

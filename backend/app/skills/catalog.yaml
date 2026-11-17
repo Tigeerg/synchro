@@ -1396,3 +1396,75 @@
         description: "id источника новостей"
     required: [source_id]
     additionalProperties: false
+
+- key: create_chart
+  name: "График по данным"
+  description: "Построить линейный или столбчатый график из ЧИСЛОВЫХ данных: заголовок, подписи оси X (labels), один или несколько рядов (series: name + values). Сервер сам рисует аккуратный SVG — не выводи большой SVG вручную. Используй для «график», «динамика», «сравнить по годам», когда есть цифры (данные можно получить через fetch_url/web_search)."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      title:
+        type: string
+        minLength: 1
+        maxLength: 120
+        description: "Заголовок графика"
+      chart_type:
+        type: string
+        enum: [line, bar]
+        description: "line — линии, bar — столбцы (по умолчанию line)"
+      labels:
+        type: array
+        minItems: 2
+        maxItems: 60
+        items:
+          type: string
+        description: "Подписи по оси X (например, годы 2005..2025)"
+      series:
+        type: array
+        minItems: 1
+        maxItems: 5
+        items:
+          type: object
+          properties:
+            name:
+              type: string
+              description: "Название ряда (легенда)"
+            values:
+              type: array
+              items:
+                type: number
+              description: "Числа, столько же, сколько labels"
+          required: [name, values]
+          additionalProperties: false
+        description: "Ряды данных"
+      y_label:
+        type: string
+        description: "Подпись оси Y (необязательно)"
+      x_label:
+        type: string
+        description: "Подпись оси X (необязательно)"
+    required: [title, labels, series]
+    additionalProperties: false
+
+- key: fetch_url
+  name: "Загрузить URL"
+  description: "Загрузить публичный http(s) URL как текст (JSON/XML/HTML/plain) с защитой от SSRF и лимитом размера. Аналог webfetch: используй, чтобы получить данные из API (например World Bank) или страницу. Не для приватных адресов; без авторизации и cookies."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      url:
+        type: string
+        minLength: 1
+        maxLength: 2000
+        description: "Публичный http(s) адрес"
+      max_chars:
+        type: integer
+        minimum: 500
+        maximum: 6000
+        description: "Сколько символов вернуть (по умолчанию 3500)"
+    required: [url]
+    additionalProperties: false
