@@ -541,6 +541,7 @@ export const en: TranslationCatalog = {
   },
   branch: {
     title: 'Branch',
+    running: 'running',
     open: 'Expand branch',
     collapse: 'Collapse branch',
     create: 'Create a branch from this message',

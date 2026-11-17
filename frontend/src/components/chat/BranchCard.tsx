@@ -202,6 +202,12 @@ export function BranchCard({
         <span className="min-w-0 flex-1 truncate text-content">
           {t('branch.title')}: {branch.title}
         </span>
+        {branch.run_status === 'running' ? (
+          <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-accent-soft">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-soft" />
+            {t('branch.running')}
+          </span>
+        ) : null}
         <span aria-hidden="true" className="shrink-0 text-content-muted">
           {branch.message_count}
         </span>

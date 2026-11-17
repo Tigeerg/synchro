@@ -26,6 +26,9 @@ def _to_read(branch: ConversationBranch, message_count: int) -> BranchRead:
         message_count=message_count,
         created_at=branch.created_at,
         updated_at=branch.updated_at,
+        run_status=getattr(branch, "run_status", "idle") or "idle",
+        started_at=getattr(branch, "started_at", None),
+        finished_at=getattr(branch, "finished_at", None),
     )
 
 

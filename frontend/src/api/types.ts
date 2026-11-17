@@ -643,6 +643,10 @@ export interface BranchRead {
   message_count: number
   created_at: string
   updated_at: string
+  /** Execution state for parallel / mid-turn branches (3.3 B2). */
+  run_status?: 'idle' | 'running' | 'done' | 'failed'
+  started_at?: string | null
+  finished_at?: string | null
 }
 
 export interface BranchList {

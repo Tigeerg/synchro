@@ -31,6 +31,40 @@ def parse_sse(text: str) -> list[tuple[str, dict]]:
     return events
 
 
+async def test_branch_run_status_and_cancel(client: httpx.AsyncClient, owner: dict) -> None:
+    conversation = await create_conversation(client, owner["headers"])
+    conversation_id = conversation["id"]
+    await stream_turn(client, owner["headers"], conversation_id, "Привет")
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation_id}/messages", headers=owner["headers"]
+    )
+    parent_id = messages.json()["items"][-1]["id"]
+    created = await client.post(
+        f"/api/v1/conversations/{conversation_id}/branches",
+        json={"parent_message_id": parent_id},
+        headers=owner["headers"],
+    )
+    assert created.status_code == 201
+    branch_id = created.json()["id"]
+    assert created.json()["run_status"] == "idle"
+
+    # Streaming the branch flips it to running, then done.
+    streamed = await client.post(
+        f"/api/v1/branches/{branch_id}/messages/stream",
+        json={"content": "вопрос в ветке"},
+        headers=owner["headers"],
+    )
+    assert streamed.status_code == 200
+    branches = await client.get(
+        f"/api/v1/conversations/{conversation_id}/branches", headers=owner["headers"]
+    )
+    status = next(b["run_status"] for b in branches.json()["items"] if b["id"] == branch_id)
+    assert status == "done"
+
+    cancelled = await client.post(f"/api/v1/branches/{branch_id}/cancel", headers=owner["headers"])
+    assert cancelled.status_code == 204
+
+
 async def create_conversation(
     client: httpx.AsyncClient, headers: dict, *, model: str = "test-model"
 ) -> dict:

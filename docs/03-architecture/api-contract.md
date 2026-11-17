@@ -400,6 +400,22 @@ tool-loop (до 3 раундов). События: `role_start {role,index,total
 стоимости идёт в общие итоги). Роли по умолчанию — `agent_keys` проекта или
 `curator`/`documentalist`/`reviewer`.
 
+## Ветки диалога
+
+| Метод | Путь | Тело | Ответ |
+|---|---|---|---|
+| GET | `/conversations/{id}/branches` | — | `{items: BranchRead[]}` |
+| POST | `/conversations/{id}/branches` | `{parent_message_id}` | `201 BranchRead` |
+| DELETE | `/branches/{bid}` | — | `204` |
+| GET | `/branches/{bid}/messages` | — | `{items: Message[]}` |
+| POST | `/branches/{bid}/messages/stream` | `{content, model?}` | SSE (как у чата) |
+| POST | `/branches/{bid}/merge` | `{content}` | `Message` |
+| POST | `/branches/{bid}/cancel` | — | `204` |
+
+`BranchRead` включает `run_status` (`idle|running|done|failed`), `started_at`/`finished_at`
+(3.3 B2): стрим ветки помечает её `running`, по завершении — `done`/`failed`. `cancel`
+честно снимает «в работе» (клиент рвёт свой SSE).
+
 ## Вложения чата и чекпоинты
 
 | Метод | Путь | Тело/параметры | Ответ |

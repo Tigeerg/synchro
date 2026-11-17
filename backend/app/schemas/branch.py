@@ -16,6 +16,9 @@ class BranchRead(ORMModel):
     message_count: int
     created_at: datetime
     updated_at: datetime
+    run_status: str = "idle"
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
 
 
 class BranchList(BaseModel):

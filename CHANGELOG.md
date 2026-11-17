@@ -3,6 +3,20 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.15.0] - 2026-11-17
+
+### Добавлено
+
+- **Mid-turn input (3.3, B2): состояние исполнения ветки и отмена.** У ветки появились
+  `run_status` (idle/running/done/failed), `started_at`/`finished_at` (миграция `0064`).
+  Стрим ветки помечает её `running` и по завершении — `done` (или `failed` при обрыве);
+  появился эндпоинт `POST /branches/{id}/cancel`. В списке веток показывается метка
+  «в работе».
+
+### Изменено
+
+- Версия 1.15.0.
+
 ## [1.14.0] - 2026-11-17
 
 ### Добавлено

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
@@ -77,6 +78,24 @@ async def get_branch_messages(
     return await list_branch_messages(session, user, branch)
 
 
+@router.post("/branches/{branch_id}/cancel", status_code=204)
+async def cancel_branch(
+    branch_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    """Mark a running branch as cancelled (3.3 B2).
+
+    The client aborts its own SSE request; this keeps the stored state honest so
+    indicators elsewhere stop showing "running".
+    """
+    branch = await get_owned_branch(session, user, branch_id)
+    if branch.run_status == "running":
+        branch.run_status = "failed"
+        branch.finished_at = datetime.now(UTC)
+        await session.commit()
+
+
 @router.post("/branches/{branch_id}/merge", response_model=MessageRead)
 async def merge_branch_message(
     branch_id: uuid.UUID,
@@ -111,23 +130,38 @@ async def stream_branch_message(
         default_model=resolved.default_model,
         branch=branch,
     )
+    # Mark the branch as running so other tabs/indicators can show it (3.3 B2).
+    branch.run_status = "running"
+    branch.started_at = datetime.now(UTC)
+    branch.finished_at = None
+    await session.commit()
 
     async def event_stream():
-        async for event in stream_reply(
-            session,
-            resolved.provider,
-            conversation,
-            prepared,
-            user,
-            branch=branch,
-            settings=settings,
-            database=request.app.state.db,
-            connections=request.app.state.agent_connections,
-        ):
-            if await request.is_disconnected():
-                break
-            data = json.dumps(event.data, ensure_ascii=False)
-            yield f"event: {event.kind}\ndata: {data}\n\n"
+        final_status = "done"
+        try:
+            async for event in stream_reply(
+                session,
+                resolved.provider,
+                conversation,
+                prepared,
+                user,
+                branch=branch,
+                settings=settings,
+                database=request.app.state.db,
+                connections=request.app.state.agent_connections,
+            ):
+                if await request.is_disconnected():
+                    final_status = "failed"
+                    break
+                data = json.dumps(event.data, ensure_ascii=False)
+                yield f"event: {event.kind}\ndata: {data}\n\n"
+        except Exception:
+            final_status = "failed"
+            raise
+        finally:
+            branch.run_status = final_status
+            branch.finished_at = datetime.now(UTC)
+            await session.commit()
 
     background = BackgroundTask(
         run_post_chat_tasks,

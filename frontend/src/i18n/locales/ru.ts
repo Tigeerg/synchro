@@ -538,6 +538,7 @@ export const ru = {
   },
   branch: {
     title: 'Ветка',
+    running: 'в работе',
     open: 'Развернуть ветку',
     collapse: 'Свернуть ветку',
     create: 'Создать ветку от сообщения',
