@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, field_validator
@@ -13,6 +14,21 @@ MIN_JWT_SECRET_LENGTH = 32
 MIN_JWT_SECRET_UNIQUE_CHARS = 16
 MIN_JWT_SECRET_ENTROPY = 3.0
 _KNOWN_SECRET_PREFIXES = ("replace-with", "change-me", "dev-only", "changeme", "secret")
+
+
+def _read_app_version() -> str:
+    """Read the repository VERSION file, falling back to a sane default."""
+    for candidate in (
+        Path(__file__).resolve().parents[2] / "VERSION",
+        Path(__file__).resolve().parents[3] / "VERSION",
+    ):
+        try:
+            value = candidate.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if value:
+            return value
+    return "1.2.0"
 
 
 def shannon_entropy(value: str) -> float:
@@ -79,7 +95,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="SYNCHRO_", extra="ignore")
 
     environment: Literal["development", "test", "production"] = "development"
-    version: str = "1.1.0"
+    version: str = Field(default_factory=_read_app_version)
 
     # Product edition / feature-set seam (docs/step-3-design.md ??16???17).
     # `business` (default) enables everything (beta). DIY editions (community,
