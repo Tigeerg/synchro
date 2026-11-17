@@ -17,8 +17,8 @@ def _provider(output_limits: dict[str, int]) -> OpenAICompatibleProvider:
 def test_output_tokens_for_model_uses_prefix_and_default() -> None:
     settings = Settings()
     # reasoning families get a larger output cap than the global default
-    assert output_tokens_for_model(settings, "deepseek-v4-flash") == 32768
-    assert output_tokens_for_model(settings, "gemini-3.8-flash") == 32768
+    assert output_tokens_for_model(settings, "deepseek-v4-flash") == 131072
+    assert output_tokens_for_model(settings, "gemini-3.8-flash") == 65536
     # unknown model falls back to the global ai_max_output_tokens (8192 default)
     assert output_tokens_for_model(settings, "totally-unknown") == settings.ai_max_output_tokens
 

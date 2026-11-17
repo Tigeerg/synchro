@@ -80,7 +80,10 @@ DEFAULT_MODEL_CONTEXT_WINDOWS: dict[str, int] = {
 # wins); unlisted models fall back to `ai_max_output_tokens`. Override with
 # SYNCHRO_MODEL_OUTPUT_TOKENS (JSON map).
 DEFAULT_MODEL_OUTPUT_TOKENS: dict[str, int] = {
-    "deepseek-": 32768,
+    # models.dev values: DeepSeek-V4 families advertise 128k–384k output;
+    # 131072 keeps reasoning from starving the final answer without asking for
+    # the absolute maximum a provider may reject.
+    "deepseek-": 131072,
     # Gemini counts reasoning tokens toward the output cap; 64k keeps a long
     # "thinking" pass from eating the final answer (the model itself allows it).
     "gemini-": 65536,
