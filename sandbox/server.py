@@ -318,6 +318,16 @@ class _Handler(BaseHTTPRequestHandler):
                 result = read_file(payload.get("workspace"), payload.get("path"))
             elif route == "/reset":
                 result = reset_workspace(payload.get("workspace"))
+            elif route == "/snapshot":
+                result = snapshot_workspace(
+                    payload.get("workspace"), payload.get("name")
+                )
+            elif route == "/snapshots":
+                result = list_snapshots(payload.get("workspace"))
+            elif route == "/restore-snapshot":
+                result = restore_snapshot(
+                    payload.get("workspace"), payload.get("name")
+                )
             else:
                 self._send(404, {"error": "not found"})
                 return
