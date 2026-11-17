@@ -28,7 +28,7 @@ def _read_app_version() -> str:
             continue
         if value:
             return value
-    return "1.9.1"
+    return "1.10.0"
 
 
 def shannon_entropy(value: str) -> float:

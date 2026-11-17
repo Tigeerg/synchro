@@ -15,6 +15,7 @@ from app.core.config import Settings
 from app.models.chat import CONVERSATION_MODE_FLOW
 from app.models.user import User
 from app.schemas.chat import (
+    ChainRequest,
     ChatRequest,
     ContextUsageRead,
     ConversationCreate,
@@ -301,4 +302,59 @@ async def stream_message(
             "X-Accel-Buffering": "no",
         },
         background=background,
+    )
+
+
+@router.post("/{conversation_id}/chain/stream")
+async def stream_role_chain(
+    conversation_id: uuid.UUID,
+    payload: ChainRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    provider: ChatProvider = Depends(get_provider),
+) -> StreamingResponse:
+    """Run a task through a chain of roles with isolated contexts (SSE).
+
+    Each role (curator/documentalist/reviewer/...) receives only the original
+    task plus the previous role's result, so the roles do not share context.
+    """
+    from app.services.role_chain import run_role_chain
+
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    resolved = await resolve_conversation_provider(session, settings, conversation, provider)
+
+    async def event_stream():
+        async for event in run_role_chain(
+            session,
+            resolved.provider,
+            settings,
+            user,
+            conversation,
+            payload.task,
+            payload.roles,
+        ):
+            if await request.is_disconnected():
+                break
+            data = json.dumps(
+                {
+                    "role": event.role,
+                    "index": event.index,
+                    "total": event.total,
+                    "text": event.text,
+                    "error": event.error,
+                },
+                ensure_ascii=False,
+            )
+            yield f"event: {event.kind}\ndata: {data}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )

@@ -175,6 +175,21 @@ class ChatRequest(BaseModel):
         return stripped
 
 
+class ChainRequest(BaseModel):
+    """Run a task through a chain of roles (Куратор → Исполнитель → Ревьюер)."""
+
+    task: str = Field(min_length=1, max_length=20_000)
+    roles: list[str] | None = Field(default=None, max_length=5)
+
+    @field_validator("task")
+    @classmethod
+    def strip_task(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("task is empty")
+        return stripped
+
+
 class UsageRead(BaseModel):
     input_tokens: int
     output_tokens: int
