@@ -88,6 +88,13 @@
 - [docs/06-contracts/step-3.2-agent-mode-design.md](docs/06-contracts/step-3.2-agent-mode-design.md) — черновик
   Этапа 3.2: агентный режим в чате (скил `run_python` в серверной песочнице, шаги A1–A4),
   контракт не заморожен.
+- [docs/06-contracts/step-3.3-mid-turn-branch-design.md](docs/06-contracts/step-3.3-mid-turn-branch-design.md) —
+  черновик Этапа 3.3: параллельные ветки во время исполнения (входящее сообщение не
+  прерывает агента; авто-классификация «продолжение/новая задача»), контракт не заморожен.
+- [docs/06-contracts/step-3.4-code-mode-design.md](docs/06-contracts/step-3.4-code-mode-design.md) —
+  черновик Этапа 3.4: кодовый режим проекта — фундамент разработки для владельца
+  (git-цикл, diff-правки с подтверждением, тесты/сборка в песочнице, shadow-git
+  чекпоинты; repo map/LSP — при нативной версии ПК), контракт не заморожен.
 - [docs/04-agents/skills-internals.md](docs/04-agents/skills-internals.md) — как устроены скиллы
   в OpenCode и в Synchro (термины, progressive disclosure, tool loop, пресеты/роли,
   песочница, безопасность пользовательских скиллов); объяснительная записка.
