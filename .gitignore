@@ -32,6 +32,9 @@ Thumbs.db
 
 # Local/test workspace files
 backend/workspace/
+# Bug report artifacts (Step 2.11.1) live on the server, never in git.
+backend/bug_reports/
+backend/diagnostics/
 
 # --- Временная папка для тестового мусора (не в git) ---
 # Агенты и разработчики кладут сюда тестовые аудио/дампы/скриншоты, а не в корень.

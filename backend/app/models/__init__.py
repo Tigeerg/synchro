@@ -2,6 +2,7 @@ from app.models.agent import AgentTask
 from app.models.attachment import ConversationAttachment
 from app.models.audit_log import AuditLog
 from app.models.base import Base
+from app.models.bug_report import BugReport, BugReportFile
 from app.models.chat import (
     CONVERSATION_MODE_FLOW,
     CONVERSATION_MODE_STANDARD,
@@ -44,6 +45,8 @@ __all__ = [
     "AgentTask",
     "AuditLog",
     "Base",
+    "BugReport",
+    "BugReportFile",
     "Conversation",
     "ConversationAttachment",
     "ConversationBranch",

@@ -7,6 +7,7 @@ from app.api.routes import (
     attachments,
     auth,
     branches,
+    bug_reports,
     capabilities,
     catalog_models,
     conversations,
@@ -64,3 +65,4 @@ api_router.include_router(user_skills.router)
 api_router.include_router(workspace.router)
 api_router.include_router(assistant.router)
 api_router.include_router(news.router)
+api_router.include_router(bug_reports.router)

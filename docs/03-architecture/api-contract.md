@@ -530,6 +530,23 @@ type Device = {
 («созвонимся в среду», «пришлю завтра»): возвращает фрагменты с типом `task`/`event` и датой,
 а создание дела/события идёт отдельно через `create_task`/`create_event` (confirm).
 
+## Обращения о проблемах (Этап 2.11.1)
+
+Автор видит только свои обращения, владелец — все. Артефакты (`report.md`, `context.json`,
+`logs.txt`, `screenshots/`) пишутся на диск в `bug_reports_dir/<BR-…>`, **не в git**;
+логи маскируются, скриншоты пересохраняются без EXIF. Хранение — 30 дней.
+
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| POST | `/bug-reports` | `{title, description, steps?, expected?, actual?, severity?, context?, include_logs?}` | `201 BugReport` |
+| GET | `/bug-reports` | — | `{items: BugReport[], total}` |
+| GET | `/bug-reports/{id}` | — | `BugReport` |
+| DELETE | `/bug-reports/{id}` | — | `204` |
+| POST | `/bug-reports/{id}/files` | multipart `file` (png/jpeg/webp, ≤10 МБ, ≤5 файлов) | `BugReport` |
+| GET | `/admin/bug-reports` | `status?, severity?, limit?` | `{items, total}` (owner) |
+| PATCH | `/admin/bug-reports/{id}` | `{status?, severity?}` | `BugReport` (owner) |
+| GET | `/admin/bug-reports/export` | `status?, severity?` | ZIP (owner) |
+
 ## Новости (Этап 4.5, Э2)
 
 Все эндпоинты требуют вход и скоупятся по `user_id`. Источники — RSS/Atom (другие

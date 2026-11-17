@@ -25,6 +25,8 @@ try {
         --exclude=backend/.pytest_cache `
         --exclude=backend/.ruff_cache `
         --exclude=backend/*.db `
+        --exclude=backend/bug_reports `
+        --exclude=backend/diagnostics `
         --exclude=frontend/node_modules `
         --exclude=frontend/dist `
         --exclude=frontend/.vite `

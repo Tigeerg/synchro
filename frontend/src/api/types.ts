@@ -1592,3 +1592,44 @@ export interface NewsFetchResult {
   duplicates: number
   errors: string[]
 }
+
+/** Problem reports with auto-context (Step 2.11.1). */
+export type BugSeverity = 'low' | 'medium' | 'high' | 'critical'
+export type BugStatus = 'new' | 'triaged' | 'in_progress' | 'fixed' | 'rejected'
+
+export interface BugReport {
+  id: string
+  public_id: string
+  title: string
+  description: string
+  steps: string | null
+  expected: string | null
+  actual: string | null
+  severity: BugSeverity | null
+  status: BugStatus
+  context: Record<string, unknown> | null
+  created_at: string
+  updated_at: string
+  expires_at: string | null
+}
+
+export interface BugReportList {
+  items: BugReport[]
+  total: number
+}
+
+export interface BugReportInput {
+  title: string
+  description: string
+  steps?: string | null
+  expected?: string | null
+  actual?: string | null
+  severity?: BugSeverity | null
+  context?: Record<string, unknown> | null
+  include_logs?: boolean
+}
+
+export interface BugReportUpdate {
+  status?: BugStatus
+  severity?: BugSeverity
+}

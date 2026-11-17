@@ -125,6 +125,10 @@ import type {
   NewsSource,
   NewsSourceInput,
   NewsSourceList,
+  BugReport,
+  BugReportInput,
+  BugReportList,
+  BugReportUpdate,
 } from './types'
 
 export interface ConversationQuery {
@@ -1037,6 +1041,56 @@ export const newsApi = {
   },
   fetch(): Promise<NewsFetchResult> {
     return request<NewsFetchResult>('/news/fetch', { method: 'POST' })
+  },
+}
+
+/** Problem reports with auto-context (Step 2.11.1). */
+export const bugReportsApi = {
+  create(input: BugReportInput): Promise<BugReport> {
+    return request<BugReport>('/bug-reports', jsonBody(input))
+  },
+  list(signal?: AbortSignal): Promise<BugReportList> {
+    return request<BugReportList>('/bug-reports', signalInit(signal))
+  },
+  remove(id: string): Promise<void> {
+    return request<void>(`/bug-reports/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+  async uploadScreenshot(id: string, file: File | Blob, filename = 'screenshot.png'): Promise<BugReport> {
+    // multipart/form-data: the browser sets the boundary, so no Content-Type header.
+    const form = new FormData()
+    form.append('file', file, filename)
+    const response = await authFetch(`/bug-reports/${encodeURIComponent(id)}/files`, {
+      method: 'POST',
+      body: form,
+    })
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return (await response.json()) as BugReport
+  },
+  admin: {
+    list(
+      params: { status?: string; severity?: string; limit?: number } = {},
+      signal?: AbortSignal,
+    ): Promise<BugReportList> {
+      return request<BugReportList>(
+        `/admin/bug-reports${queryString(params)}`,
+        signalInit(signal),
+      )
+    },
+    update(id: string, input: BugReportUpdate): Promise<BugReport> {
+      return request<BugReport>(
+        `/admin/bug-reports/${encodeURIComponent(id)}`,
+        jsonBodyWith(input, { method: 'PATCH' }),
+      )
+    },
+    async exportZip(params: { status?: string; severity?: string } = {}): Promise<Blob> {
+      const response = await authFetch(`/admin/bug-reports/export${queryString(params)}`)
+      if (!response.ok) {
+        throw await errorFromResponse(response)
+      }
+      return await response.blob()
+    },
   },
 }
 

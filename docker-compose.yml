@@ -55,6 +55,7 @@ services:
       SYNCHRO_MEMORY_AUTO_SUMMARY: "true"
       SYNCHRO_WORKSPACE_DIR: /data/workspace
       SYNCHRO_DIAGNOSTICS_DIR: /data/diagnostics
+      SYNCHRO_BUG_REPORTS_DIR: /data/bug_reports
       SYNCHRO_SANDBOX_URL: ${SYNCHRO_SANDBOX_URL:-http://sandbox:8090}
     networks:
       - default
@@ -62,6 +63,7 @@ services:
     volumes:
       - workspace_data:/data/workspace
       - ./diagnostics:/data/diagnostics:ro
+      - bug_reports_data:/data/bug_reports
     depends_on:
       db:
         condition: service_healthy
@@ -146,6 +148,7 @@ volumes:
   db_data:
   web_assets:
   workspace_data:
+  bug_reports_data:
 
 networks:
   # Internal-only bridge: the sandbox can reach nothing but other containers on

@@ -1,10 +1,13 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import { canSeeOwnerAnalytics } from '../../lib/analytics'
 import { initials } from '../../lib/format'
+import { BugReportDialog } from '../bugReports/BugReportDialog'
 import { Menu, MenuItem } from '../ui/Menu'
 import {
+  AlertIcon,
   LogOutIcon,
   MoreIcon,
   SettingsIcon,
@@ -14,6 +17,7 @@ export function UserMenu(): JSX.Element {
   const { t } = useTranslation()
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const [bugReportOpen, setBugReportOpen] = useState(false)
 
   async function handleLogout(): Promise<void> {
     await logout()
@@ -24,7 +28,8 @@ export function UserMenu(): JSX.Element {
   const email = user?.email ?? ''
 
   return (
-    <Menu
+    <>
+      <Menu
       label={t('userMenu.label')}
       direction="up"
       align="left"
@@ -70,6 +75,15 @@ export function UserMenu(): JSX.Element {
               {t('admin.panel.title')}
             </MenuItem>
           ) : null}
+          <MenuItem
+            icon={<AlertIcon />}
+            onClick={() => {
+              close()
+              setBugReportOpen(true)
+            }}
+          >
+            {t('userMenu.reportProblem')}
+          </MenuItem>
           <div className="my-1 border-t border-line" />
           <MenuItem icon={<LogOutIcon />} danger onClick={() => void handleLogout()}>
             {t('userMenu.logout')}
@@ -77,5 +91,7 @@ export function UserMenu(): JSX.Element {
         </>
       )}
     </Menu>
+      <BugReportDialog open={bugReportOpen} onClose={() => setBugReportOpen(false)} />
+    </>
   )
 }

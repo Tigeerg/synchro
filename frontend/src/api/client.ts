@@ -5,6 +5,21 @@ import { clearTokens, readAccessToken, readRefreshToken, writeTokens } from '../
 
 export const AUTH_EXPIRED_EVENT = 'synchro:auth-expired'
 
+// The most recent X-Request-ID seen from the server; attached to bug reports so
+// the owner can jump straight to the matching log lines.
+let lastRequestId: string | null = null
+
+function rememberRequestId(response: Response): void {
+  const id = response.headers.get('x-request-id')
+  if (id) {
+    lastRequestId = id
+  }
+}
+
+export function getLastRequestId(): string | null {
+  return lastRequestId
+}
+
 const configuredBase: unknown = import.meta.env.VITE_API_URL
 export const API_BASE_URL =
   typeof configuredBase === 'string' && configuredBase.trim()
@@ -139,11 +154,13 @@ export async function authFetch(
 ): Promise<Response> {
   const canRefresh = allowRefresh && !NO_REFRESH_PATHS.some((prefix) => path.startsWith(prefix))
   let response = await fetchWithAuth(path, init)
+  rememberRequestId(response)
 
   if (response.status === 401 && canRefresh) {
     const refreshed = await refreshSession()
     if (refreshed) {
       response = await fetchWithAuth(path, init)
+      rememberRequestId(response)
     }
   }
 

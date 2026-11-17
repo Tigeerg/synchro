@@ -286,6 +286,10 @@ class Settings(BaseSettings):
     diagnostics_dir: str = "./diagnostics"
     diagnostics_stale_seconds: int = 120
 
+    # Bug reports (Step 2.11.1). Artifacts (report.md/context.json/logs.txt/
+    # screenshots) live in this directory, never in git; retention is 30 days.
+    bug_reports_dir: str = "./bug_reports"
+
     # Account export/import (Step 2.9). import_max_bytes caps the size of the
     # uploaded .synchro archive; larger uploads are rejected with 413.
     import_max_bytes: int = 500 * 1024 * 1024  # 500 MB

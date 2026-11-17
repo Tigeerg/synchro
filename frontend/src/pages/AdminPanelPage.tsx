@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useShell } from '../components/layout/ShellContext'
 import { AdminAnalyticsView } from '../components/admin/AdminAnalyticsView'
 import { AdminAuditView } from '../components/admin/AdminAuditView'
+import { AdminBugReportsView } from '../components/admin/AdminBugReportsView'
 import { AdminDiagnosticsView } from '../components/admin/AdminDiagnosticsView'
 import { AdminInvitesView } from '../components/admin/AdminInvitesView'
 import { AdminOverviewView } from '../components/admin/AdminOverviewView'
@@ -18,6 +19,7 @@ const TAB_KEYS = [
   { id: 'overview', key: 'admin.panel.tabs.overview' },
   { id: 'analytics', key: 'analytics.title' },
   { id: 'server', key: 'admin.panel.tabs.server' },
+  { id: 'bugReports', key: 'admin.panel.tabs.bugReports' },
   { id: 'users', key: 'admin.panel.tabs.users' },
   { id: 'keys', key: 'admin.panel.tabs.keys' },
   { id: 'invites', key: 'admin.panel.tabs.invites' },
@@ -115,6 +117,8 @@ export function AdminPanelPage(): JSX.Element {
           <AdminAnalyticsView />
         ) : tab === 'server' ? (
           <AdminDiagnosticsView />
+        ) : tab === 'bugReports' ? (
+          <AdminBugReportsView />
         ) : tab === 'invites' ? (
           <AdminInvitesView />
         ) : tab === 'keys' ? (
