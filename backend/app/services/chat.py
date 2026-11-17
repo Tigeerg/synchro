@@ -387,6 +387,9 @@ async def prepare_chat(
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
         context.append(ProviderMessage(role="system", content=rules_context))
+    tools_context = await _recent_tool_context(session, conversation)
+    if tools_context:
+        context.append(ProviderMessage(role="system", content=tools_context))
     if conversation.research_mode:
         context.append(
             ProviderMessage(
@@ -621,6 +624,7 @@ async def stream_reply(
                 tool_calls=tuple(calls),
             )
         )
+        file_failed = False
         for call in calls:
             yield ChatEvent(
                 kind="tool",
@@ -635,6 +639,8 @@ async def stream_reply(
                 settings,
                 connections,
             )
+            if call.name in _FILE_PRODUCING_SKILLS and outcome.status != "ok":
+                file_failed = True
             generated_attachment_ids.update(outcome.attachment_ids)
             detail: dict[str, str] = {}
             if outcome.detail:
@@ -658,7 +664,21 @@ async def stream_reply(
                 )
             )
 
-        if any(call.name in _FILE_PRODUCING_SKILLS for call in calls):
+        if file_failed:
+            # The file skill errored (e.g. SVG sanitizer). Never let the model
+            # claim an attachment that does not exist: retry or say it failed.
+            messages.append(
+                ProviderMessage(
+                    role="system",
+                    content=(
+                        "Инструмент создания файла завершился ОШИБКОЙ — файл НЕ создан и НЕ "
+                        "прикреплён. Не пиши, что он приложен. Исправь аргументы (например, "
+                        "убери из SVG комментарии, <style>, <image>, внешние ссылки) и повтори "
+                        "вызов; для графика по числам используй create_chart."
+                    ),
+                )
+            )
+        elif any(call.name in _FILE_PRODUCING_SKILLS for call in calls):
             # A saved artifact is the result. Without this nudge reasoning models
             # often start "let me draw a simpler version" and burn the whole
             # output budget on another pass, leaving no final answer.
@@ -872,6 +892,47 @@ async def _user_skill_overlays(
     return blocks
 
 
+async def _recent_tool_context(session: AsyncSession, conversation: Conversation) -> str:
+    """Compact results of recent successful tool calls for this chat.
+
+    OpenCode keeps every tool call/result in the session, so a follow-up turn
+    can reuse fetched data instead of searching again. We persist runs in
+    ``tool_runs`` but used to drop them from the next request; this block feeds
+    the most recent ones back as a system message (bounded in size).
+    """
+    from app.models.tool_run import ToolRun
+
+    rows = await session.scalars(
+        select(ToolRun)
+        .where(
+            ToolRun.conversation_id == conversation.id,
+            ToolRun.status == "ok",
+            ToolRun.result.is_not(None),
+        )
+        .order_by(ToolRun.created_at.desc())
+        .limit(4)
+    )
+    blocks: list[str] = []
+    total = 0
+    for run in rows:
+        text = (run.result or "").strip()
+        if not text:
+            continue
+        snippet = text[:1800]
+        blocks.append(f"[{run.skill_key}]\n{snippet}")
+        total += len(snippet)
+        if total >= 6000:
+            break
+    if not blocks:
+        return ""
+    ordered = "\n\n".join(reversed(blocks))
+    return (
+        "Результаты инструментов из предыдущих ходов этого чата (переиспользуй эти данные, "
+        "не повторяй поиск/запрос без необходимости; дозапрашивай только недостающее):\n\n"
+        + ordered
+    )
+
+
 async def _rebuild_chat_context(
     session: AsyncSession,
     conversation: Conversation,
@@ -890,6 +951,9 @@ async def _rebuild_chat_context(
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
         context.append(ProviderMessage(role="system", content=rules_context))
+    tools_context = await _recent_tool_context(session, conversation)
+    if tools_context:
+        context.append(ProviderMessage(role="system", content=tools_context))
     if conversation.research_mode:
         context.append(
             ProviderMessage(

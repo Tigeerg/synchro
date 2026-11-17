@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.services.errors import ValidationError
 from app.services.url_fetch import _ensure_safe_url
 from app.skills.charts import render_chart_svg
+from app.skills.handlers import _sanitize_svg
 
 
 def test_render_line_chart() -> None:
@@ -33,6 +34,16 @@ def test_render_bar_chart_multiple_series() -> None:
     )
     assert svg.count("<rect") >= 4
     assert "2020" in svg and "2025" in svg
+
+
+def test_sanitize_svg_strips_html_comments() -> None:
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+        '<!-- gridlines --><rect x="0" y="0" width="10" height="10"/></svg>'
+    )
+    cleaned = _sanitize_svg(svg)
+    assert "<!--" not in cleaned
+    assert "<rect" in cleaned
 
 
 async def test_fetch_url_rejects_private_and_non_http() -> None:

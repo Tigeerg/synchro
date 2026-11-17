@@ -563,8 +563,11 @@ def _sanitize_svg(svg: str) -> str:
     Denylist plus regexes close the holes the plain substring scan left open:
     ``<style>`` blocks (CSS ``url()``/``@import``), event handlers (``on*=``),
     ``data:`` URIs and protocol-relative/absolute external references. Same-
-    document ``url(#gradient)`` references stay allowed.
+    document ``url(#gradient)`` references stay allowed. HTML comments are
+    stripped rather than rejected: they are inert and models add them often
+    (``<!-- gridlines -->``), which used to fail otherwise valid charts.
     """
+    svg = re.sub(r"<!--.*?-->", "", svg, flags=re.DOTALL)
     low = svg.lower()
     if "<svg" not in low:
         raise SkillError("SVG должен содержать корневой элемент <svg>")
