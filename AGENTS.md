@@ -87,6 +87,9 @@
   готовые draw.io-инструменты (гайд AI-генерации, `#create` автолейаут, drawio-skill).
 - [docs/06-contracts/step-2.9-design.md](docs/06-contracts/step-2.9-design.md) — контракт Этапа 2.9: экспорт/импорт
   всех данных.
+- [docs/06-contracts/step-2.11.1-bug-reports-design.md](docs/06-contracts/step-2.11.1-bug-reports-design.md) —
+  черновик Этапа 2.11.1: обращения о проблемах с автоконтекстом (форма, логи по X-Request-ID,
+  скриншоты, ZIP для владельца, 30 дней).
 - [docs/06-contracts/step-2.11-design.md](docs/06-contracts/step-2.11-design.md) — контракт Этапа 2.11: диагностика
   сервера и сбор логов.
 - [docs/06-contracts/step-2.7.3-design.md](docs/06-contracts/step-2.7.3-design.md) — контракт Этапа 2.7.3:
