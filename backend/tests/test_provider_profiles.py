@@ -67,7 +67,7 @@ async def test_provider_profiles_require_auth(client: httpx.AsyncClient) -> None
             "/api/v1/provider-profiles",
             json={
                 "name": "X",
-                "kind": "mock",
+                "kind": "openai_compatible",
                 "models": ["m"],
                 "default_model": "m",
             },
@@ -200,7 +200,7 @@ async def test_profile_validation(
     assert response.status_code == 422, response.text
 
 
-async def test_missing_master_key_blocks_real_profile_but_mock_works(
+async def test_missing_master_key_blocks_real_profile_and_mock_rejected(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
     app.state.settings.secrets_key = None
@@ -209,7 +209,9 @@ async def test_missing_master_key_blocks_real_profile_but_mock_works(
     assert "SYNCHRO_SECRETS_KEY" in blocked.json()["detail"]
     assert API_KEY not in blocked.text
 
-    mock = await create_profile(
+    # `mock` is no longer a user-selectable kind: the schema rejects it even
+    # though the internal provider still exists for tests/dev.
+    rejected = await create_profile(
         client,
         owner["headers"],
         name="Demo",
@@ -219,29 +221,14 @@ async def test_missing_master_key_blocks_real_profile_but_mock_works(
         models=["mock-model"],
         default_model="mock-model",
     )
-    assert mock.status_code == 201, mock.text
-    assert mock.json()["has_key"] is False
-    assert mock.json()["api_key_hint"] is None
+    assert rejected.status_code == 422
 
     app.state.settings.secrets_key = SecretStr("too-short")
     short_key = await create_profile(client, owner["headers"], name="Another")
     assert short_key.status_code == 503
 
-    mock_with_key = await create_profile(
-        client,
-        owner["headers"],
-        name="Demo with key",
-        kind="mock",
-        base_url=None,
-        api_key=API_KEY,
-        models=["mock-model"],
-        default_model="mock-model",
-    )
-    assert mock_with_key.status_code == 201, mock_with_key.text
-    assert mock_with_key.json()["has_key"] is False
 
-
-async def test_clear_key_only_allowed_for_mock(client: httpx.AsyncClient, owner: dict, app) -> None:
+async def test_clear_key_is_rejected(client: httpx.AsyncClient, owner: dict, app) -> None:
     enable_secrets(app)
     real = (await create_profile(client, owner["headers"])).json()
 
@@ -251,29 +238,6 @@ async def test_clear_key_only_allowed_for_mock(client: httpx.AsyncClient, owner:
         headers=owner["headers"],
     )
     assert blocked.status_code == 422
-
-    mock = (
-        await create_profile(
-            client,
-            owner["headers"],
-            name="Mock",
-            kind="mock",
-            base_url=None,
-            api_key="mock-key-1234",
-            models=["mock-model"],
-            default_model="mock-model",
-        )
-    ).json()
-    assert mock["has_key"] is True
-
-    cleared = await client.patch(
-        f"/api/v1/provider-profiles/{mock['id']}",
-        json={"api_key": ""},
-        headers=owner["headers"],
-    )
-    assert cleared.status_code == 200
-    assert cleared.json()["has_key"] is False
-    assert cleared.json()["api_key_hint"] is None
 
 
 async def test_patch_can_disable_and_enable(client: httpx.AsyncClient, owner: dict, app) -> None:

@@ -69,6 +69,12 @@ async def _set_extract(app, file_id: str, status: str, text: str | None) -> None
             row.anonymized_text = None
             row.anonymized_redactions = 0
         row.extract_meta = {}
+        # The upload path launches a background file-summary task which can leave
+        # a "ready" summary; reset it so these tests exercise the extraction
+        # state they explicitly set (the chat context prefers a ready summary).
+        row.summary = None
+        row.summary_status = "none"
+        row.summary_updated_at = None
         await session.commit()
 
 

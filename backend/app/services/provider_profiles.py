@@ -133,8 +133,6 @@ def _clean_context_windows(raw: dict[str, int] | None, models: list[str]) -> dic
 
 def normalize_base_url(kind: str, base_url: str | None) -> str | None:
     value = (base_url or "").strip()
-    if kind == "mock":
-        return None
     if value:
         parts = urlsplit(value)
         if parts.scheme not in {"http", "https"} or not parts.netloc:
@@ -266,18 +264,14 @@ async def create_profile(
     api_key = (payload.api_key or "").strip()
     encrypted: str | None = None
     hint: str | None = None
-    if kind != "mock" and not api_key:
+    if not api_key:
         raise ValidationError("api_key is required for this provider kind")
     if api_key:
         try:
             encrypted = _encrypt_api_key(settings, api_key)
             hint = secret_hint(api_key)
         except SecretsUnavailableError:
-            if kind != "mock":
-                raise
-            # A mock profile never needs a key; without a master key just drop it.
-            encrypted = None
-            hint = None
+            raise
 
     profile = ProviderProfile(
         user_id=user.id,
@@ -418,16 +412,10 @@ async def update_profile(
                 encrypted = _encrypt_api_key(settings, api_key)
                 hint = secret_hint(api_key)
             except SecretsUnavailableError:
-                if kind != "mock":
-                    raise
-                encrypted = None
-                hint = None
-        elif kind != "mock":
-            raise ValidationError("api_key cannot be cleared for this provider kind")
+                raise
         else:
-            encrypted = None
-            hint = None
-    elif kind != "mock" and not encrypted:
+            raise ValidationError("api_key cannot be cleared for this provider kind")
+    elif not encrypted:
         raise ValidationError("api_key is required for this provider kind")
 
     profile.name = name

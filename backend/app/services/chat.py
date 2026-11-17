@@ -146,10 +146,9 @@ CHAT_TITLE_PROMPT = (
     "и точки в конце:\n\n{content}"
 )
 CHAT_TITLE_MAX_CHARS = 60
-CHAT_TITLE_MOCK_NAME = "mock"
 CHAT_TITLE_FALLBACK = "Новый чат"
 # Upper bound on the first-reply wait while a real provider names the chat.
-# On the mock provider (no network) and on any failure the reply never waits.
+# On any failure the reply never waits.
 CHAT_TITLE_TIMEOUT_SECONDS = 15.0
 _QUOTES = "\"'«»„“”‘’`‚"
 _TRAILING_PUNCTUATION = ".;:,…-—"
@@ -1683,8 +1682,8 @@ async def generate_title_from_message(
     ``provider``/``model`` describe the same LLM path a normal chat request uses.
     ``title_fn`` is an injected dependency (``str -> str``) for tests and callers
     that already resolved a provider; it bypasses ``provider``. The call is
-    bounded by ``timeout_seconds`` and never raises: on error, timeout, empty
-    output or a mock provider the plain message-prefix title is returned.
+    bounded by ``timeout_seconds`` and never raises: on error, timeout or empty
+    output the plain message-prefix title is returned.
     """
     fallback = _title_from(content)
     effective_timeout = (
@@ -1694,7 +1693,7 @@ async def generate_title_from_message(
     if title_fn is not None:
         return await _call_title_generator(fallback, title_fn, content, effective_timeout)
 
-    if provider is None or getattr(provider, "name", "") == CHAT_TITLE_MOCK_NAME:
+    if provider is None:
         return fallback
     target = model or settings.default_model
 

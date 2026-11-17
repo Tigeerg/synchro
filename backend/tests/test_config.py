@@ -21,6 +21,10 @@ def test_production_accepts_high_entropy_jwt_secret() -> None:
     settings = Settings(
         environment="production",
         jwt_secret="t7#kG2@vP9!qR4%nM8^aL5&cZ3*bD6$wE1",
+        # The provider default is now openai_compatible; a production box must
+        # configure a base URL, otherwise validate_for_startup() fails (mock is
+        # never a product default).
+        ai_provider="mock",
     )
     settings.validate_for_startup()
 

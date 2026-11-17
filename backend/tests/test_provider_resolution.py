@@ -7,6 +7,7 @@ import httpx
 from pydantic import SecretStr
 
 from app.core.config import Settings
+from app.models.chat import Conversation
 from app.models.provider_profile import ProviderProfile
 from app.models.user import User
 from app.services.ai.base import ProviderChunk, ProviderMessage
@@ -36,7 +37,7 @@ class SentinelProvider:
         raise AssertionError("not used")
 
 
-async def create_mock_profile(
+async def create_profile(
     client: httpx.AsyncClient,
     headers: dict,
     *,
@@ -48,7 +49,9 @@ async def create_mock_profile(
         "/api/v1/provider-profiles",
         json={
             "name": name,
-            "kind": "mock",
+            "kind": "openai_compatible",
+            "base_url": "https://provider.test/v1",
+            "api_key": "sk-test-key-0000",
             "models": models,
             "default_model": default_model or models[0],
         },
@@ -107,7 +110,7 @@ def test_factory_uses_provider_config_and_keeps_global_default() -> None:
 async def test_models_endpoint_is_scoped_to_owned_profile(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
-    profile = await create_mock_profile(
+    profile = await create_profile(
         client,
         owner["headers"],
         name="Scoped",
@@ -120,7 +123,7 @@ async def test_models_endpoint_is_scoped_to_owned_profile(
     )
     assert scoped.status_code == 200
     body = scoped.json()
-    assert body["provider"] == "mock"
+    assert body["provider"] == "openai_compatible"
     assert body["default_model"] == "scoped-b"
     assert [item["id"] for item in body["models"]] == ["scoped-a", "scoped-b"]
 
@@ -138,10 +141,10 @@ async def test_models_endpoint_is_scoped_to_owned_profile(
 async def test_project_selection_and_conversation_snapshot(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
-    first = await create_mock_profile(
+    first = await create_profile(
         client, owner["headers"], name="First", models=["model-a", "model-a2"]
     )
-    second = await create_mock_profile(client, owner["headers"], name="Second", models=["model-b"])
+    second = await create_profile(client, owner["headers"], name="Second", models=["model-b"])
 
     project = await create_project(client, owner["headers"], provider_profile_id=first["id"])
     assert project["provider_profile_id"] == first["id"]
@@ -185,7 +188,7 @@ async def test_project_selection_and_conversation_snapshot(
 async def test_model_outside_profile_is_rejected(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
-    profile = await create_mock_profile(client, owner["headers"], name="Narrow", models=["only-a"])
+    profile = await create_profile(client, owner["headers"], name="Narrow", models=["only-a"])
     project = await create_project(client, owner["headers"], provider_profile_id=profile["id"])
 
     rejected_create = await client.post(
@@ -213,7 +216,7 @@ async def test_model_outside_profile_is_rejected(
 
 async def test_project_rejects_foreign_profile(client: httpx.AsyncClient, owner: dict, app) -> None:
     other = await register_second_user(client)
-    foreign = await create_mock_profile(
+    foreign = await create_profile(
         client, other["headers"], name="Foreign", models=["foreign-model"]
     )
 
@@ -240,7 +243,7 @@ async def test_project_rejects_foreign_profile(client: httpx.AsyncClient, owner:
 async def test_disabled_profile_falls_back_and_does_not_break_chats(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
-    profile = await create_mock_profile(client, owner["headers"], name="Toggle", models=["model-a"])
+    profile = await create_profile(client, owner["headers"], name="Toggle", models=["model-a"])
     project = await create_project(client, owner["headers"], provider_profile_id=profile["id"])
     old_chat = await create_conversation(client, owner["headers"], project_id=project["id"])
     assert old_chat["provider_profile_id"] == profile["id"]
@@ -275,7 +278,7 @@ async def test_disabled_profile_falls_back_and_does_not_break_chats(
 async def test_disabled_profile_cannot_be_attached_to_a_project(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
-    profile = await create_mock_profile(client, owner["headers"], name="Off", models=["model-a"])
+    profile = await create_profile(client, owner["headers"], name="Off", models=["model-a"])
     disabled = await client.patch(
         f"/api/v1/provider-profiles/{profile['id']}",
         json={"enabled": False},
@@ -306,7 +309,7 @@ async def test_disabled_profile_cannot_be_attached_to_a_project(
 async def test_deleted_profile_falls_back_and_clears_links(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
-    profile = await create_mock_profile(client, owner["headers"], name="Doomed", models=["model-a"])
+    profile = await create_profile(client, owner["headers"], name="Doomed", models=["model-a"])
     project = await create_project(client, owner["headers"], provider_profile_id=profile["id"])
     conversation = await create_conversation(client, owner["headers"], project_id=project["id"])
 
@@ -336,8 +339,8 @@ async def test_deleted_profile_falls_back_and_clears_links(
 async def test_conversation_provider_resolution_order(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
-    first = await create_mock_profile(client, owner["headers"], name="First", models=["model-a"])
-    second = await create_mock_profile(client, owner["headers"], name="Second", models=["model-b"])
+    first = await create_profile(client, owner["headers"], name="First", models=["model-a"])
+    second = await create_profile(client, owner["headers"], name="Second", models=["model-b"])
     project = await create_project(client, owner["headers"], provider_profile_id=first["id"])
     conversation_data = await create_conversation(
         client, owner["headers"], project_id=project["id"]
@@ -363,7 +366,7 @@ async def test_conversation_provider_resolution_order(
         )
         assert resolved.profile is not None
         assert str(resolved.profile.id) == first["id"]
-        assert isinstance(resolved.provider, MockProvider)
+        assert isinstance(resolved.provider, OpenAICompatibleProvider)
 
         first_profile = await session.get(ProviderProfile, uuid.UUID(first["id"]))
         second_profile = await session.get(ProviderProfile, uuid.UUID(second["id"]))
@@ -446,16 +449,40 @@ async def test_decryption_failure_is_explicit(client: httpx.AsyncClient, owner: 
 async def test_mock_profile_works_without_master_key(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
+    # The mock provider is internal-only now: the API schema rejects `mock`
+    # profiles, but a legacy/directly-created row still resolves and streams so
+    # tests and dev tooling keep working without a master key or network. The
+    # conversation is created directly (not via the API) because serializing a
+    # mock-kind row through ProviderProfileRead is no longer allowed.
     app.state.settings.secrets_key = None
-    profile = await create_mock_profile(
-        client, owner["headers"], name="Local", models=["mock-model"]
-    )
-    project = await create_project(client, owner["headers"], provider_profile_id=profile["id"])
-    conversation = await create_conversation(client, owner["headers"], project_id=project["id"])
-    assert conversation["model"] == "mock-model"
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        profile = ProviderProfile(
+            user_id=user.id,
+            name="Local",
+            kind="mock",
+            base_url=None,
+            api_key_encrypted=None,
+            models=["mock-model"],
+            default_model="mock-model",
+            enabled=True,
+        )
+        session.add(profile)
+        await session.commit()
+        await session.refresh(profile)
+        conversation = Conversation(
+            user_id=user.id,
+            provider_profile_id=profile.id,
+            model="mock-model",
+            title="New chat",
+        )
+        session.add(conversation)
+        await session.commit()
+        conversation_id = str(conversation.id)
 
     response = await client.post(
-        f"/api/v1/conversations/{conversation['id']}/messages/stream",
+        f"/api/v1/conversations/{conversation_id}/messages/stream",
         json={"content": "hello local"},
         headers=owner["headers"],
     )
@@ -468,9 +495,7 @@ async def test_mock_profile_works_without_master_key(
 async def test_conversation_read_includes_profile_id(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
-    profile = await create_mock_profile(
-        client, owner["headers"], name="Visible", models=["model-a"]
-    )
+    profile = await create_profile(client, owner["headers"], name="Visible", models=["model-a"])
     project = await create_project(client, owner["headers"], provider_profile_id=profile["id"])
     conversation = await create_conversation(client, owner["headers"], project_id=project["id"])
 
@@ -484,7 +509,7 @@ async def test_conversation_read_includes_profile_id(
 async def test_create_standalone_chat_snapshots_profile(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
-    profile = await create_mock_profile(
+    profile = await create_profile(
         client,
         owner["headers"],
         name="Standalone",
@@ -508,9 +533,7 @@ async def test_create_standalone_chat_snapshots_profile(
 
 
 async def test_thematic_chat_can_select_profile(client: httpx.AsyncClient, owner: dict) -> None:
-    profile = await create_mock_profile(
-        client, owner["headers"], name="Thematic", models=["model-a"]
-    )
+    profile = await create_profile(client, owner["headers"], name="Thematic", models=["model-a"])
 
     response = await client.post(
         "/api/v1/conversations",
@@ -525,9 +548,7 @@ async def test_thematic_chat_can_select_profile(client: httpx.AsyncClient, owner
 
 
 async def test_project_chat_uses_payload_profile(client: httpx.AsyncClient, owner: dict) -> None:
-    profile = await create_mock_profile(
-        client, owner["headers"], name="Standalone", models=["model-a"]
-    )
+    profile = await create_profile(client, owner["headers"], name="Standalone", models=["model-a"])
     project = await create_project(client, owner["headers"])
 
     # A project is a folder; the chat keeps its own (payload) provider snapshot.
@@ -547,7 +568,7 @@ async def test_create_with_foreign_profile_is_rejected(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
     other = await register_second_user(client)
-    foreign = await create_mock_profile(
+    foreign = await create_profile(
         client, other["headers"], name="Foreign", models=["foreign-model"]
     )
 
@@ -562,7 +583,7 @@ async def test_create_with_foreign_profile_is_rejected(
 async def test_create_with_disabled_profile_is_rejected(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
-    profile = await create_mock_profile(client, owner["headers"], name="Off", models=["model-a"])
+    profile = await create_profile(client, owner["headers"], name="Off", models=["model-a"])
     disabled = await client.patch(
         f"/api/v1/provider-profiles/{profile['id']}",
         json={"enabled": False},
@@ -581,8 +602,8 @@ async def test_create_with_disabled_profile_is_rejected(
 async def test_patch_switches_profile_and_resets_model(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
-    first = await create_mock_profile(client, owner["headers"], name="First", models=["model-a"])
-    second = await create_mock_profile(
+    first = await create_profile(client, owner["headers"], name="First", models=["model-a"])
+    second = await create_profile(
         client, owner["headers"], name="Second", models=["model-b"], default_model="model-b"
     )
     conversation = await create_conversation(
@@ -605,8 +626,8 @@ async def test_patch_switches_profile_and_resets_model(
 async def test_patch_rejects_model_outside_new_profile(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
-    first = await create_mock_profile(client, owner["headers"], name="First", models=["model-a"])
-    second = await create_mock_profile(client, owner["headers"], name="Second", models=["model-b"])
+    first = await create_profile(client, owner["headers"], name="First", models=["model-a"])
+    second = await create_profile(client, owner["headers"], name="Second", models=["model-b"])
     conversation = await create_conversation(
         client, owner["headers"], provider_profile_id=first["id"]
     )
@@ -622,7 +643,7 @@ async def test_patch_rejects_model_outside_new_profile(
 async def test_patch_clears_profile_to_global_provider(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
-    profile = await create_mock_profile(client, owner["headers"], name="Clear", models=["model-a"])
+    profile = await create_profile(client, owner["headers"], name="Clear", models=["model-a"])
     conversation = await create_conversation(
         client, owner["headers"], provider_profile_id=profile["id"]
     )
@@ -637,9 +658,7 @@ async def test_patch_clears_profile_to_global_provider(
 
 
 async def test_patch_project_chat_rejects_profile(client: httpx.AsyncClient, owner: dict) -> None:
-    profile = await create_mock_profile(
-        client, owner["headers"], name="Standalone", models=["model-a"]
-    )
+    profile = await create_profile(client, owner["headers"], name="Standalone", models=["model-a"])
     project = await create_project(client, owner["headers"])
     conversation = await create_conversation(client, owner["headers"], project_id=project["id"])
 
@@ -652,13 +671,13 @@ async def test_patch_project_chat_rejects_profile(client: httpx.AsyncClient, own
 
 
 async def test_patch_rejects_unavailable_profile(client: httpx.AsyncClient, owner: dict) -> None:
-    own = await create_mock_profile(client, owner["headers"], name="Own", models=["model-a"])
+    own = await create_profile(client, owner["headers"], name="Own", models=["model-a"])
     conversation = await create_conversation(
         client, owner["headers"], provider_profile_id=own["id"]
     )
 
     other = await register_second_user(client)
-    foreign = await create_mock_profile(
+    foreign = await create_profile(
         client, other["headers"], name="Foreign", models=["foreign-model"]
     )
     foreign_response = await client.patch(
@@ -668,9 +687,7 @@ async def test_patch_rejects_unavailable_profile(client: httpx.AsyncClient, owne
     )
     assert foreign_response.status_code == 422
 
-    disabled = await create_mock_profile(
-        client, owner["headers"], name="Disabled", models=["model-d"]
-    )
+    disabled = await create_profile(client, owner["headers"], name="Disabled", models=["model-d"])
     turned_off = await client.patch(
         f"/api/v1/provider-profiles/{disabled['id']}",
         json={"enabled": False},
@@ -686,10 +703,10 @@ async def test_patch_rejects_unavailable_profile(client: httpx.AsyncClient, owne
 
 
 async def test_patch_project_change_ignores_profile(client: httpx.AsyncClient, owner: dict) -> None:
-    standalone = await create_mock_profile(
+    standalone = await create_profile(
         client, owner["headers"], name="Standalone", models=["model-a"]
     )
-    project_profile = await create_mock_profile(
+    project_profile = await create_profile(
         client, owner["headers"], name="Project", models=["model-p"]
     )
     project = await create_project(

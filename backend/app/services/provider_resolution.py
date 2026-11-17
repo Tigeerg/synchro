@@ -69,9 +69,7 @@ def provider_config_from_profile(settings: Settings, profile: ProviderProfile) -
     return ProviderConfig(
         kind=profile.kind,
         base_url=profile.base_url,
-        # A mock profile works without the master key even if a demo key was
-        # saved earlier; decryption is only needed for real providers.
-        api_key="" if profile.kind == "mock" else _decrypted_api_key(settings, profile),
+        api_key=_decrypted_api_key(settings, profile),
         models=list(profile.models),
         default_model=profile.default_model,
         prices=dict(profile.prices or {}),
@@ -171,10 +169,13 @@ async def resolve_user_provider(
     # own profile and no platform provider gets nothing so the caller skips.
     if owner is not None and not owner.is_owner:
         return None
-    if settings.ai_provider != "mock":
-        provider = default_provider if default_provider is not None else create_provider(settings)
-        return ResolvedProvider(provider=provider, config=None, profile=None)
-    return None
+    # `mock` is an internal test-only provider (never a product default). Skip
+    # background work under it instead of storing mock-generated output (e.g.
+    # fake file summaries) — the old `!= "mock"` guard had the same effect.
+    if settings.ai_provider == "mock":
+        return None
+    provider = default_provider if default_provider is not None else create_provider(settings)
+    return ResolvedProvider(provider=provider, config=None, profile=None)
 
 
 async def resolve_conversation_provider(

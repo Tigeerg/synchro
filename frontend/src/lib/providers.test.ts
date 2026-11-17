@@ -13,7 +13,7 @@ function profile(id: string, enabled: boolean): ProviderProfile {
   return {
     id,
     name: id,
-    kind: 'mock',
+    kind: 'openai_compatible',
     base_url: null,
     has_key: false,
     api_key_hint: null,

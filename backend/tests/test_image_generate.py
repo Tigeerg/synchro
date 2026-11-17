@@ -362,7 +362,7 @@ async def test_generate_image_for_conversation_uses_profile_default_image_model(
         profile = ProviderProfile(
             user_id=user_id,
             name="profile-default-img",
-            kind="mock",
+            kind="openai_compatible",
             base_url="https://profile.example/v1",
             default_model="chat-1",
             models=["chat-1"],
@@ -406,7 +406,7 @@ async def test_generate_image_for_conversation_falls_back_to_user_default(
         profile = ProviderProfile(
             user_id=user_id,
             name="no-img-default",
-            kind="mock",
+            kind="openai_compatible",
             base_url="https://profile.example/v1",
             default_model="chat-1",
             models=["chat-1"],
@@ -452,7 +452,7 @@ async def test_generate_image_for_conversation_profile_beats_user_default(
         profile = ProviderProfile(
             user_id=user_id,
             name="profile-beats-user",
-            kind="mock",
+            kind="openai_compatible",
             base_url="https://profile.example/v1",
             default_model="chat-1",
             models=["chat-1"],
@@ -497,7 +497,7 @@ async def test_generate_image_for_conversation_chat_model_beats_profile_default(
         profile = ProviderProfile(
             user_id=user_id,
             name="profile-vs-chat",
-            kind="mock",
+            kind="openai_compatible",
             base_url="https://profile.example/v1",
             default_model="chat-1",
             models=["chat-1"],
@@ -546,7 +546,7 @@ async def test_generate_image_records_usage_with_discovered_price(
         profile = ProviderProfile(
             user_id=user_id,
             name="metered-images",
-            kind="mock",
+            kind="openai_compatible",
             base_url="https://profile.example/v1",
             default_model="chat-1",
             models=["chat-1"],
@@ -599,7 +599,7 @@ async def test_generate_image_records_usage_with_discovered_price(
     assert len(rows) == 1
     row = rows[0]
     assert row.user_id == user_id
-    assert row.provider == "mock"
+    assert row.provider == "openai_compatible"
     assert row.images == 1
     assert float(row.cost_rub) == pytest.approx(0.25)
 
@@ -900,7 +900,7 @@ async def test_image_models_profile_catalog_with_price(app, client, owner) -> No
         profile = ProviderProfile(
             user_id=user_id,
             name="images-provider",
-            kind="mock",
+            kind="openai_compatible",
             default_model="img-prof-1",
             models=["img-prof-1"],
             model_providers={},
@@ -942,7 +942,7 @@ async def test_image_models_profile_falls_back_to_global(app, client, owner) -> 
         profile = ProviderProfile(
             user_id=user_id,
             name="no-images",
-            kind="mock",
+            kind="openai_compatible",
             default_model="chat-1",
             models=["chat-1", "chat-2"],
             model_providers={},
@@ -1026,7 +1026,7 @@ async def test_image_models_profile_empty_selection_falls_back(app, client, owne
         profile = ProviderProfile(
             user_id=user_id,
             name="empty-selection",
-            kind="mock",
+            kind="openai_compatible",
             default_model="chat-1",
             models=["chat-1"],
             model_providers={},
@@ -1058,7 +1058,7 @@ async def test_image_models_profile_of_another_user_returns_404(app, client, own
         profile = ProviderProfile(
             user_id=user_id,
             name="private-provider",
-            kind="mock",
+            kind="openai_compatible",
             default_model="img-1",
             models=["img-1"],
             model_providers={},

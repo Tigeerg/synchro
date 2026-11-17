@@ -463,7 +463,7 @@ async def import_archive(
             ProviderProfile(
                 user_id=user.id,
                 name=str(profile.get("name") or "Imported provider")[:120],
-                kind=str(profile.get("kind") or "mock")[:32],
+                kind=str(profile.get("kind") or "openai_compatible")[:32],
                 base_url=profile.get("base_url"),
                 api_key_encrypted=None,
                 api_key_hint=None,

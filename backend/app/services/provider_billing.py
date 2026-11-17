@@ -44,8 +44,8 @@ async def resolve_aitunnel_profile(session: AsyncSession, user: User) -> Provide
 
     Prefers the user's default provider profile when it is an AITunnel profile:
     that is what the product actually routes chat traffic through. Otherwise
-    falls back to the first enabled AITunnel profile with a stored key. Mock or
-    non-AITunnel profiles are never returned, so a bad default cannot silently
+    falls back to the first enabled AITunnel profile with a stored key.
+    Non-AITunnel profiles are never returned, so a bad default cannot silently
     use a different provider.
     """
     candidates: list[ProviderProfile] = []
@@ -57,7 +57,6 @@ async def resolve_aitunnel_profile(session: AsyncSession, user: User) -> Provide
             and profile.user_id == user.id
             and profile.enabled
             and profile.api_key_encrypted
-            and profile.kind != "mock"
             and _is_aitunnel(profile.base_url or "")
         ):
             return profile
@@ -77,11 +76,7 @@ async def resolve_aitunnel_profile(session: AsyncSession, user: User) -> Provide
         )
     ).all()
     for profile in rows:
-        if (
-            profile.api_key_encrypted
-            and profile.kind != "mock"
-            and _is_aitunnel(profile.base_url or "")
-        ):
+        if profile.api_key_encrypted and _is_aitunnel(profile.base_url or ""):
             candidates.append(profile)
     return candidates[0] if candidates else None
 

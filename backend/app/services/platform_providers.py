@@ -131,6 +131,27 @@ def _encrypt_api_key(settings: Settings, value: str) -> str:
         raise SecretsUnavailableError(str(exc)) from exc
 
 
+async def effective_platform_provider(
+    session: AsyncSession,
+) -> PlatformProvider | None:
+    """Return the first ENABLED platform provider (created_at asc, name asc), or None.
+
+    This is the single source of truth for "which platform provider is actually
+    serving today": health payloads and the admin server-settings screen expose
+    its kind/model rather than the environment fallback. Enabling/disabling a
+    provider via ``PATCH`` therefore immediately flips the reported provider.
+    Only metadata is read here — the encrypted key is never touched.
+    """
+    return await session.scalar(
+        select(PlatformProvider)
+        .where(PlatformProvider.enabled.is_(True))
+        .order_by(
+            PlatformProvider.created_at.asc(),
+            PlatformProvider.name.asc(),
+        )
+    )
+
+
 async def list_platform_providers(
     session: AsyncSession,
 ) -> list[PlatformProviderRead]:
@@ -340,9 +361,8 @@ async def resolve_platform_provider_for_user(
 def _decrypted_platform_api_key(settings: Settings, provider: PlatformProvider) -> str:
     """Decrypt a platform provider's key, mirroring profile decryption.
 
-    A ``mock`` platform provider works without the master key. Failure to decrypt
-    a real key raises instead of silently falling back, because using another
-    provider would hide a broken master key (same rule as user profiles).
+    Failure to decrypt raises instead of silently falling back, because using
+    another provider would hide a broken master key (same rule as user profiles).
     """
     if not provider.api_key_encrypted:
         return ""
@@ -371,10 +391,7 @@ def provider_config_from_platform(settings: Settings, provider: PlatformProvider
     return ProviderConfig(
         kind=provider.kind,
         base_url=provider.base_url,
-        # A mock platform provider needs no key even if one was saved earlier.
-        api_key=(
-            "" if provider.kind == "mock" else _decrypted_platform_api_key(settings, provider)
-        ),
+        api_key=_decrypted_platform_api_key(settings, provider),
         models=list(provider.models),
         default_model=provider.default_model,
         prices=dict(provider.prices or {}),

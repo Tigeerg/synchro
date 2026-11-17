@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 
 import httpx
 import pytest
 from pydantic import SecretStr
+
+# The product default provider is now `openai_compatible`, and an unconfigured
+# deployment fails `validate_for_startup()` loudly. Tests keep using the mock
+# provider end-to-end, so pin it in the environment BEFORE importing `app.main`
+# (whose module-level `app = create_app()` runs startup validation).
+os.environ.setdefault("SYNCHRO_AI_PROVIDER", "mock")
 
 from app.core.config import Settings
 from app.main import create_app

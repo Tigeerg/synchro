@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-PlatformProviderKind = Literal["openai_compatible", "gemini_direct", "anthropic_direct", "mock"]
+PlatformProviderKind = Literal["openai_compatible", "gemini_direct", "anthropic_direct"]
 
 
 class PlatformProviderRead(BaseModel):

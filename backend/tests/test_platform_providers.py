@@ -325,19 +325,22 @@ async def test_discover_models_unknown_404(client: httpx.AsyncClient, owner: dic
     assert response.status_code == 404
 
 
+async def test_create_rejects_mock_kind(client: httpx.AsyncClient, owner: dict) -> None:
+    # `mock` is internal/test-only: the platform provider schema rejects it.
+    rejected = await create_provider(client, owner["headers"], kind="mock")
+    assert rejected.status_code == 422, rejected.text
+    assert API_KEY not in rejected.text
+
+
 async def test_discover_models_missing_base_url_422(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
     enable_secrets(app)
-    # A mock-kind platform provider normalizes its base URL to None.
-    created = await create_provider(client, owner["headers"], kind="mock")
-    assert created.status_code == 201, created.text
-    pid = created.json()["id"]
-
-    response = await client.post(DISCOVER.format(provider_id=pid), headers=owner["headers"])
-    assert response.status_code == 422, response.text
-    assert "base URL" in response.json()["detail"]
-    assert API_KEY not in response.text
+    # An OpenAI-compatible platform provider requires a base URL at creation, so
+    # an empty base URL is rejected up front (422 from the schema/service).
+    rejected = await create_provider(client, owner["headers"], base_url="")
+    assert rejected.status_code == 422, rejected.text
+    assert "base_url" in rejected.text
 
 
 async def test_discover_models_missing_key_422(client: httpx.AsyncClient, owner: dict, app) -> None:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import httpx
 
 from tests.conftest import register_second_user
-from tests.test_provider_resolution import create_mock_profile
+from tests.test_provider_resolution import create_profile
 
 
 async def create_project(client: httpx.AsyncClient, headers: dict, **overrides) -> dict:
@@ -100,7 +100,7 @@ async def test_create_rejects_unknown_model(client: httpx.AsyncClient, owner: di
 async def test_agent_models_validated_against_provider_models(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
-    profile = await create_mock_profile(
+    profile = await create_profile(
         client, owner["headers"], name="Provider", models=["model-a", "model-b"]
     )
     project = await create_project(
@@ -157,7 +157,7 @@ async def test_change_roles_filters_agent_models(client: httpx.AsyncClient, owne
 
 
 async def test_switch_provider_filters_agent_models(client: httpx.AsyncClient, owner: dict) -> None:
-    profile = await create_mock_profile(
+    profile = await create_profile(
         client, owner["headers"], name="Provider", models=["model-a", "model-b"]
     )
     project = await create_project(
@@ -205,7 +205,7 @@ async def test_new_chat_falls_back_to_project_default(
 async def test_new_chat_uses_role_model_of_project_provider(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
-    profile = await create_mock_profile(
+    profile = await create_profile(
         client, owner["headers"], name="Provider", models=["model-a", "model-b"]
     )
     project = await create_project(
@@ -237,7 +237,7 @@ async def test_explicit_model_has_priority_at_create(
 
 
 async def test_change_role_switches_model(client: httpx.AsyncClient, owner: dict) -> None:
-    profile = await create_mock_profile(
+    profile = await create_profile(
         client, owner["headers"], name="Provider", models=["model-a", "model-b"]
     )
     project = await create_project(
@@ -262,7 +262,7 @@ async def test_change_role_switches_model(client: httpx.AsyncClient, owner: dict
 
 
 async def test_explicit_model_wins_on_role_change(client: httpx.AsyncClient, owner: dict) -> None:
-    profile = await create_mock_profile(
+    profile = await create_profile(
         client, owner["headers"], name="Provider", models=["model-a", "model-b"]
     )
     project = await create_project(
@@ -286,9 +286,7 @@ async def test_explicit_model_wins_on_role_change(client: httpx.AsyncClient, own
 
 async def test_foreign_provider_profile_rejected(client: httpx.AsyncClient, owner: dict) -> None:
     other = await register_second_user(client)
-    foreign = await create_mock_profile(
-        client, other["headers"], name="Foreign", models=["model-a"]
-    )
+    foreign = await create_profile(client, other["headers"], name="Foreign", models=["model-a"])
     response = await client.post(
         "/api/v1/projects",
         json={

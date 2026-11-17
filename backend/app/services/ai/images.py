@@ -347,8 +347,7 @@ def image_profile_base(settings: Settings, profile: object | None) -> tuple[str,
     """
     if profile is not None:
         base_url = (getattr(profile, "base_url", None) or "").strip().rstrip("/")
-        is_mock = getattr(profile, "kind", None) == "mock"
-        api_key = "" if is_mock else _decrypted_api_key(settings, profile)
+        api_key = _decrypted_api_key(settings, profile)
     else:
         base_url = (settings.ai_base_url or settings.resolved_ai_base_url).strip().rstrip("/")
         api_key = settings.ai_api_key_value

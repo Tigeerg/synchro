@@ -9,6 +9,8 @@ import httpx
 from pydantic import SecretStr
 
 from app.models.chat import FlowNote
+from app.models.provider_profile import ProviderProfile
+from app.models.user import User
 from tests.conftest import register_second_user
 from tests.test_projects import create_project, create_project_conversation
 
@@ -301,30 +303,38 @@ async def test_export_hides_composed_or_base_prompts(client, owner) -> None:
     assert seen and seen[0]["system_prompt"] == "MY PLAIN PROMPT"
 
 
-async def test_export_is_scoped_to_the_user(client, owner) -> None:
+async def test_export_is_scoped_to_the_user(client, owner, app) -> None:
     await create_project(client, owner["headers"], name="Owner only project")
     second = await register_second_user(client)
     # A non-owner without an own profile and without a platform provider can no
     # longer stream on the global provider, so give the foreign account its own
-    # mock profile to exercise the export scoping with a real chat message.
-    profile = await client.post(
-        "/api/v1/provider-profiles",
-        json={
-            "name": "Own",
-            "kind": "mock",
-            "models": ["test-model"],
-            "default_model": "test-model",
-        },
-        headers=second["headers"],
-    )
-    assert profile.status_code == 201, profile.text
+    # profile to exercise the export scoping with a real chat message. The mock
+    # profile is created directly (the API schema rejects `mock`) so the stream
+    # keeps working offline in tests.
+    async with app.state.db.session_factory() as session:
+        second_row = await session.get(User, uuid.UUID(second["user"]["id"]))
+        assert second_row is not None
+        profile_row = ProviderProfile(
+            user_id=second_row.id,
+            name="Own",
+            kind="mock",
+            base_url=None,
+            api_key_encrypted=None,
+            models=["test-model"],
+            default_model="test-model",
+            enabled=True,
+        )
+        session.add(profile_row)
+        await session.commit()
+        await session.refresh(profile_row)
+        profile_id = str(profile_row.id)
     other_project = await create_project(client, second["headers"], name="Foreign secret project")
     other_conv = await create_project_conversation(
         client,
         second["headers"],
         other_project["id"],
         model="test-model",
-        provider_profile_id=profile.json()["id"],
+        provider_profile_id=profile_id,
     )
     await stream_turn(client, second["headers"], other_conv["id"], "private foreign message")
 

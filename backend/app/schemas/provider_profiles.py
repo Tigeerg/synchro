@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-ProviderKind = Literal["mock", "openai_compatible", "gemini_direct", "anthropic_direct"]
+ProviderKind = Literal["openai_compatible", "gemini_direct", "anthropic_direct"]
 
 PriceTable = dict[str, tuple[float, float]]
 

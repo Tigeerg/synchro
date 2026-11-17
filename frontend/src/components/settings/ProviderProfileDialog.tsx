@@ -51,7 +51,7 @@ export function ProviderProfileDialog({
   const formId = useId()
   const isEdit = profile !== null
   const [name, setName] = useState('')
-  const [kind, setKind] = useState<ProviderKind>('mock')
+  const [kind, setKind] = useState<ProviderKind>('openai_compatible')
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [models, setModels] = useState<string[]>([])
@@ -74,7 +74,7 @@ export function ProviderProfileDialog({
       return
     }
     setName(profile?.name ?? '')
-    setKind(profile?.kind ?? 'mock')
+    setKind(profile?.kind ?? 'openai_compatible')
     setBaseUrl(profile?.base_url ?? '')
     setApiKey('')
     setModels(profile?.models ?? [])
@@ -136,7 +136,7 @@ export function ProviderProfileDialog({
       name: name.trim().length === 0,
       baseUrl: baseUrlError,
       models: models.length === 0,
-      apiKey: kind !== 'mock' && apiKey.trim().length === 0 && !profile?.has_key,
+      apiKey: apiKey.trim().length === 0 && !profile?.has_key,
     }
   }
 

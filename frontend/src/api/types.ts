@@ -108,7 +108,7 @@ export interface OAuthLinkList {
   items: OAuthLink[]
 }
 
-export type ProviderKind = 'mock' | 'openai_compatible' | 'gemini_direct' | 'anthropic_direct'
+export type ProviderKind = 'openai_compatible' | 'gemini_direct' | 'anthropic_direct'
 
 export interface Model {
   id: string

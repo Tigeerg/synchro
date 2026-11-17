@@ -182,8 +182,8 @@ async def test_own_user_profile_still_wins_over_platform(
         profile = ProviderProfile(
             user_id=owner_row.id,
             name="Own",
-            kind="mock",
-            base_url=None,
+            kind="openai_compatible",
+            base_url="https://profile.example/v1",
             models=["own-a"],
             default_model="own-a",
             enabled=True,
@@ -331,7 +331,9 @@ async def test_non_owner_with_own_profile_uses_own(
         "/api/v1/provider-profiles",
         json={
             "name": "Own",
-            "kind": "mock",
+            "kind": "openai_compatible",
+            "base_url": "https://profile.example/v1",
+            "api_key": "sk-test-key-0000",
             "models": ["own-a"],
             "default_model": "own-a",
         },
@@ -375,6 +377,9 @@ async def test_resolve_user_provider_non_owner_without_config_returns_none(
 async def test_resolve_user_provider_owner_uses_global_non_mock(
     client: httpx.AsyncClient, owner: dict, app, monkeypatch
 ) -> None:
+    # The global `.env` provider is the last fallback for the owner with any
+    # real provider; `mock` is internal-only and never used for background work
+    # (so no fake file summaries are stored).
     monkeypatch.setattr(app.state.settings, "ai_provider", "openai_compatible")
 
     async with app.state.db.session_factory() as session:
@@ -385,3 +390,11 @@ async def test_resolve_user_provider_owner_uses_global_non_mock(
     assert resolved is not None
     assert resolved.profile is None
     assert resolved.config is None
+
+    # Under mock (tests/dev) background work is skipped entirely.
+    monkeypatch.setattr(app.state.settings, "ai_provider", "mock")
+    async with app.state.db.session_factory() as session:
+        skipped = await resolve_user_provider(
+            session, app.state.settings, uuid.UUID(owner["user"]["id"])
+        )
+    assert skipped is None

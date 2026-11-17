@@ -28,7 +28,7 @@ def _read_app_version() -> str:
             continue
         if value:
             return value
-    return "1.10.1"
+    return "1.12.0"
 
 
 def shannon_entropy(value: str) -> float:
@@ -141,18 +141,23 @@ class Settings(BaseSettings):
     oauth_mailru_client_secret: SecretStr | None = None
     oauth_google_client_id: str = ""
     oauth_google_client_secret: SecretStr | None = None
-    # Master key for encrypting provider API keys at rest. Optional so a demo
-    # deployment can still run with the mock provider; endpoints that need to
-    # store or read a real key return a clear error when it is missing.
+    # Master key for encrypting provider API keys at rest. Optional so a test
+    # deployment can still run without one; endpoints that need to store or
+    # read a real key return a clear error when it is missing.
     secrets_key: SecretStr | None = None
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
 
-    # "mock" needs no network. "openai_compatible" works with AITunnel, OpenRouter,
+    # Product default: "openai_compatible" works with AITunnel, OpenRouter,
     # Ollama, LM Studio and any other provider exposing /chat/completions.
     # "gemini_direct" and "anthropic_direct" call each vendor's native API.
-    ai_provider: Literal["mock", "openai_compatible", "gemini_direct", "anthropic_direct"] = "mock"
+    # "mock" is reserved for tests and local development only — it is never a
+    # product default, so an unconfigured deployment fails loudly instead of
+    # silently serving demo replies.
+    ai_provider: Literal["mock", "openai_compatible", "gemini_direct", "anthropic_direct"] = (
+        "openai_compatible"
+    )
     ai_base_url: str = ""
     ai_api_key: SecretStr | None = None
     # Model prices in RUB per 1M tokens: {"model": [input, output]}. Empty means 0.

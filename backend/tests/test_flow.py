@@ -12,6 +12,7 @@ from sqlalchemy import select
 from alembic import command
 from app.core.config import get_settings
 from app.models.chat import Conversation, FlowNote, Message, MessageRole
+from app.models.provider_profile import ProviderProfile
 from app.models.user import User
 from app.schemas.chat import ConversationRead
 from app.schemas.flow import PromoteRequest
@@ -393,21 +394,30 @@ async def test_flow_cleanup_once_failure_keeps_history_and_continues(
 
     other = await register_second_user(client)
     # A non-owner can no longer be served by the global `.env` provider, so give
-    # the second account an own mock profile so its Flow cleanup still resolves.
-    other_profile = await client.post(
-        "/api/v1/provider-profiles",
-        json={
-            "name": "Own",
-            "kind": "mock",
-            "models": ["test-model"],
-            "default_model": "test-model",
-        },
-        headers=other["headers"],
-    )
-    assert other_profile.status_code == 201, other_profile.text
+    # the second account an own profile so its Flow cleanup still resolves. The
+    # mock profile is created directly (bypassing the API schema, which rejects
+    # `mock`) because the internal MockProvider must keep working offline in
+    # tests — the cleanup runs it without any network.
+    async with app.state.db.session_factory() as session:
+        other_row = await session.get(User, uuid.UUID(other["user"]["id"]))
+        assert other_row is not None
+        other_profile_row = ProviderProfile(
+            user_id=other_row.id,
+            name="Own",
+            kind="mock",
+            base_url=None,
+            api_key_encrypted=None,
+            models=["test-model"],
+            default_model="test-model",
+            enabled=True,
+        )
+        session.add(other_profile_row)
+        await session.commit()
+        await session.refresh(other_profile_row)
+        other_profile_id = str(other_profile_row.id)
     set_default = await client.patch(
         "/api/v1/auth/profile",
-        json={"default_provider_profile_id": other_profile.json()["id"]},
+        json={"default_provider_profile_id": other_profile_id},
         headers=other["headers"],
     )
     assert set_default.status_code == 200, set_default.text
@@ -525,8 +535,10 @@ async def test_promote_uses_project_provider_snapshot_and_explicit_role(
     profile = await client.post(
         "/api/v1/provider-profiles",
         json={
-            "name": "Local mock",
-            "kind": "mock",
+            "name": "Local provider",
+            "kind": "openai_compatible",
+            "base_url": "https://provider.test/v1",
+            "api_key": "sk-test-key-0000",
             "models": ["profile-model"],
             "default_model": "profile-model",
         },

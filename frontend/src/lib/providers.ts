@@ -1,7 +1,6 @@
 import type { ProviderKind, ProviderProfile } from '../api/types'
 
 export const PROVIDER_KINDS: ProviderKind[] = [
-  'mock',
   'openai_compatible',
   'gemini_direct',
   'anthropic_direct',

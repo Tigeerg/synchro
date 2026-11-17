@@ -172,8 +172,8 @@ async def test_byok_chat_prices_are_unmarked_up(
         profile = ProviderProfile(
             user_id=user.id,
             name="Own",
-            kind="mock",
-            base_url=None,
+            kind="openai_compatible",
+            base_url="https://profile.example/v1",
             models=["own-a"],
             default_model="own-a",
             prices={"own-a": [7.0, 9.0]},
@@ -271,7 +271,7 @@ async def test_byok_image_cost_is_unmarked_up(app, owner: dict) -> None:
         profile = ProviderProfile(
             user_id=user_id,
             name="own-images",
-            kind="mock",
+            kind="openai_compatible",
             base_url="https://profile.example/v1",
             default_model="chat-1",
             models=["chat-1"],

@@ -102,11 +102,14 @@ async def test_generate_title_timeout_falls_back() -> None:
     assert title == _title_from(content)
 
 
-async def test_generate_title_mock_provider_falls_back() -> None:
+async def test_generate_title_uses_mock_provider_reply() -> None:
     settings = _settings()
     content = "mock message"
     title = await generate_title_from_message(content, settings, provider=MockProvider())
-    assert title == _title_from(content)
+    # The mock provider is no longer special-cased: its reply is used like any
+    # other provider's, so the fallback is NOT taken for a working mock reply.
+    assert title != _title_from(content)
+    assert title
 
 
 async def test_generate_title_no_provider_falls_back() -> None:
@@ -350,7 +353,7 @@ async def test_flow_conversation_never_gets_auto_title(app, owner: dict) -> None
     assert called is False
 
 
-async def test_http_stream_uses_fallback_title_on_mock(
+async def test_http_stream_refines_title_with_mock_provider(
     client: httpx.AsyncClient, owner: dict
 ) -> None:
     created = await client.post(
@@ -368,11 +371,13 @@ async def test_http_stream_uses_fallback_title_on_mock(
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     assert "Демо-режим" in response.text
-    # The on-disk title equals the plain message-prefix fallback (mock provider).
+    # The mock provider is no longer special-cased: the background LLM title
+    # refinement calls it like any provider, so the on-disk title becomes the
+    # mock reply (not the plain message-prefix fallback).
     refreshed = await client.get(
         f"/api/v1/conversations/{conversation['id']}", headers=owner["headers"]
     )
-    assert refreshed.json()["title"] == "How do Docker containers work?"
+    assert refreshed.json()["title"].startswith("Демо-режим")
 
 
 # --- background title refinement (runs after the streamed reply) ------------
