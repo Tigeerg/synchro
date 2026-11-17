@@ -190,6 +190,19 @@ class ChainRequest(BaseModel):
         return stripped
 
 
+class ClassifyMessageRequest(BaseModel):
+    """A mid-turn message to classify as a continuation or a new branch."""
+
+    message: str = Field(min_length=1, max_length=20_000)
+    current_task: str | None = Field(default=None, max_length=2_000)
+
+
+class ClassifyMessageRead(BaseModel):
+    intent: str  # "continue" | "branch"
+    branch_title: str | None = None
+    confidence: float = 0.0
+
+
 class UsageRead(BaseModel):
     input_tokens: int
     output_tokens: int

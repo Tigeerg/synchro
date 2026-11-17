@@ -17,6 +17,8 @@ from app.models.user import User
 from app.schemas.chat import (
     ChainRequest,
     ChatRequest,
+    ClassifyMessageRead,
+    ClassifyMessageRequest,
     ContextUsageRead,
     ConversationCreate,
     ConversationList,
@@ -302,6 +304,38 @@ async def stream_message(
             "X-Accel-Buffering": "no",
         },
         background=background,
+    )
+
+
+@router.post("/{conversation_id}/classify-message", response_model=ClassifyMessageRead)
+async def classify_message(
+    conversation_id: uuid.UUID,
+    payload: ClassifyMessageRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    provider: ChatProvider = Depends(get_provider),
+) -> ClassifyMessageRead:
+    """Classify a mid-turn message as a continuation (queue) or a new branch.
+
+    Called by the client only while an execution (tool loop) is active. Always
+    returns a safe answer: classifier failure means ``continue``.
+    """
+    from app.services.classifier import classify_incoming
+
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    resolved = await resolve_conversation_provider(session, settings, conversation, provider)
+    result = await classify_incoming(
+        resolved.provider,
+        settings,
+        conversation,
+        payload.message,
+        current_task=payload.current_task or "",
+    )
+    return ClassifyMessageRead(
+        intent=result.intent,
+        branch_title=result.branch_title,
+        confidence=result.confidence,
     )
 
 

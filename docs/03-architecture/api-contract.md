@@ -384,6 +384,11 @@ The server persists the user message before streaming and the assistant message 
 transient: intermediate assistant/tool turns are not stored in `messages`, only the final
 assistant text is. Tool failures never abort the stream; the model receives the error text.
 
+`POST /conversations/{id}/classify-message` body `{message: string, current_task?: string}` →
+`{intent: "continue"|"branch", branch_title: string|null, confidence: number}` — пока идёт
+исполнение, решает, продолжение это (очередь) или новая задача (ветка). Безопасный фолбэк —
+`continue` (любая ошибка/таймаут классификатора).
+
 `POST /conversations/{id}/chain/stream` body `{task: string, roles?: string[]}` →
 `text/event-stream` — цепочка ролей (Куратор → Исполнитель → Ревьюер). Каждая роль получает
 **изолированный контекст** (только задача + результат предыдущей роли) и свою модель

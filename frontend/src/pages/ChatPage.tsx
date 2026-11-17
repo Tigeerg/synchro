@@ -22,7 +22,8 @@ import { ArrowDownIcon } from '../components/ui/Icons'
 import { useAutoScroll } from '../hooks/useAutoScroll'
 import { useBranches } from '../hooks/useBranches'
 import { useChatStreams } from '../hooks/useChatStream'
-import { attachmentsApi, branchesApi } from '../api/endpoints'
+import { attachmentsApi, branchesApi, classifyIncomingMessage } from '../api/endpoints'
+import { streamBranchMessage } from '../api/stream'
 import { useChatTabs } from '../hooks/useChatTabs'
 import { useChatFilesPanel } from '../hooks/useChatFilesPanel'
 import { useConversation } from '../hooks/useConversation'
@@ -694,6 +695,37 @@ export function ChatPage(): JSX.Element {
     [attachments.attachments, refreshAfterStream, stream.streaming, streams],
   )
 
+  /**
+   * Mid-turn input (3.3): while a reply streams, a message classified as a NEW
+   * task is run in a separate branch so the main flow is not interrupted or
+   * polluted. Classification failure falls back to the usual queue.
+   */
+  const startMidTurnBranch = useCallback(
+    async (content: string, parentMessageId: string, title: string | null): Promise<void> => {
+      if (!conversation) {
+        return
+      }
+      const branch = await branchesApi.create(conversation.id, parentMessageId)
+      setOpenBranchId(branch.id)
+      const controller = new AbortController()
+      try {
+        await streamBranchMessage(
+          branch.id,
+          content,
+          conversation.model ?? '',
+          {},
+          controller.signal,
+        )
+      } catch {
+        // A branch failure never affects the main stream; the branch shows its error.
+      } finally {
+        await branchesState.reload()
+      }
+      void title
+    },
+    [branchesState, conversation],
+  )
+
   const handleSend = useCallback((): void => {
     if (!conversation) {
       return
@@ -718,6 +750,28 @@ export function ChatPage(): JSX.Element {
       setWaitingSend({ content, conversationId: sendConversationId, sequence: lastSequence })
       return
     }
+    const parentMessage = messages.items[messages.items.length - 1]
+    if (stream.streaming && parentMessage) {
+      void (async () => {
+        let decision: { intent: 'continue' | 'branch'; confidence: number; branch_title: string | null } | null =
+          null
+        try {
+          decision = await classifyIncomingMessage(
+            sendConversationId,
+            content,
+            conversation?.title ?? '',
+          )
+        } catch {
+          decision = null
+        }
+        if (decision && decision.intent === 'branch' && decision.confidence >= 0.6) {
+          await startMidTurnBranch(content, parentMessage.id, decision.branch_title)
+        } else {
+          performSend(content, sendConversationId, lastSequence)
+        }
+      })()
+      return
+    }
     performSend(content, sendConversationId, lastSequence)
   }, [
     actions,
@@ -728,6 +782,8 @@ export function ChatPage(): JSX.Element {
     messages.items,
     performSend,
     resetDraft,
+    startMidTurnBranch,
+    stream.streaming,
     voice.stopRecognition,
   ])
 

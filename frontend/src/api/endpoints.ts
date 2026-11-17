@@ -537,6 +537,28 @@ export const conversationsApi = {
   },
 }
 
+export interface ClassifyMessageResult {
+  intent: 'continue' | 'branch'
+  branch_title: string | null
+  confidence: number
+}
+
+export async function classifyIncomingMessage(
+  conversationId: string,
+  message: string,
+  currentTask: string,
+  signal?: AbortSignal,
+): Promise<ClassifyMessageResult> {
+  return request<ClassifyMessageResult>(
+    `/conversations/${encodeURIComponent(conversationId)}/classify-message`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ message, current_task: currentTask }),
+      signal,
+    },
+  )
+}
+
 export const branchesApi = {
   list(conversationId: string, signal?: AbortSignal): Promise<BranchList> {
     return request<BranchList>(
