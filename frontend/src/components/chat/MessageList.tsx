@@ -219,11 +219,11 @@ function MessageListImpl({
         ) : null}
 
         {reasoning ? (
-          <details className="rounded-xl border border-line bg-elevated/[0.04] px-3 py-2">
+          <details className="px-0.5">
             <summary className="cursor-pointer select-none text-[12px] font-medium text-content-muted">
               {t('chat.reasoning')}
             </summary>
-            <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-content-muted">
+            <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-content-muted">
               {reasoning}
             </pre>
           </details>
@@ -238,7 +238,7 @@ function MessageListImpl({
               <SparklesIcon className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="rounded-2xl rounded-tl-md border border-line bg-elevated/[0.06] px-4 py-3">
+              <div className="space-y-2 px-0.5 py-0.5">
                 {tools.length > 0 ? <StepsProgress tools={tools} running={streaming} id="stream-progress" /> : null}
                 {streamText ? (
                   <div>
