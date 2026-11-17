@@ -28,7 +28,7 @@ def _read_app_version() -> str:
             continue
         if value:
             return value
-    return "1.8.1"
+    return "1.8.2"
 
 
 def shannon_entropy(value: str) -> float:
@@ -207,7 +207,12 @@ class Settings(BaseSettings):
     # the FIRST element is treated as the RUB price for ONE generated image
     # (the second element is ignored). The /image-models endpoint surface this
     # value as `price_rub`; a model with no entry reports null.
-    image_models: list[str] = Field(default_factory=lambda: ["gpt-image-1", "dall-e-3"])
+    # NoDecode: accept a comma-separated env string OR a JSON list (the
+    # `parse_model_id_lists` validator handles both). Without it pydantic-settings
+    # tries json.loads() on a comma string and the app fails to start.
+    image_models: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["gpt-image-1", "dall-e-3"]
+    )
     default_image_model: str | None = None
     # Vision/multimodal models (BUG-010). Model ids that accept an image input
     # alongside text. When a model id below appears in a discovered catalog and
@@ -216,7 +221,7 @@ class Settings(BaseSettings):
     # per-profile snapshot comes from the discovered catalog. A case-insensitive
     # substring heuristic (vision/-vl/omni/multimodal/qwen2-vl/minicpm-v) further
     # marks likely multimodal ids that are not configured here.
-    vision_models: list[str] = Field(default_factory=lambda: [])
+    vision_models: Annotated[list[str], NoDecode] = Field(default_factory=lambda: [])
     # Cheap but strong model used only to auto-name chats. It is preferred when
     # the conversation's provider supports it; otherwise the platform falls back
     # to a chain of cheap titling models and finally to the chat's own model.

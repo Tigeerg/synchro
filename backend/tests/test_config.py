@@ -60,6 +60,19 @@ def test_invalid_ai_prices_json_is_rejected() -> None:
         Settings(ai_prices="{not json}")
 
 
+def test_vision_models_accept_comma_and_json(monkeypatch) -> None:
+    """SYNCHRO_VISION_MODELS must accept a comma string (not only JSON)."""
+    from app.core.config import Settings
+
+    monkeypatch.setenv("SYNCHRO_VISION_MODELS", "deepseek-v4.1-flash,qwen3.7-flash")
+    settings = Settings()
+    assert settings.vision_models == ["deepseek-v4.1-flash", "qwen3.7-flash"]
+
+    monkeypatch.setenv("SYNCHRO_VISION_MODELS", '["a","b"]')
+    settings = Settings()
+    assert settings.vision_models == ["a", "b"]
+
+
 def test_cors_origins_accept_comma_separated_value() -> None:
     settings = Settings(cors_origins="http://a.test, http://b.test")
     assert settings.cors_origins == ["http://a.test", "http://b.test"]

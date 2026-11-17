@@ -104,7 +104,8 @@ SYNCHRO_AVAILABLE_MODELS=claude-sonnet-...,claude-opus-...
 SYNCHRO_VISION_MODELS=deepseek-v4.1-flash,qwen3.7-flash
 ```
 
-Список должен быть проброшен в контейнер backend (уже есть в `docker-compose.yml`:
+Список можно задать через запятую или JSON-массивом (оба варианта принимаются). Он должен
+быть проброшен в контейнер backend (уже есть в `docker-compose.yml`:
 `SYNCHRO_VISION_MODELS: ${SYNCHRO_VISION_MODELS:-}`). Возможности моделей также берутся
 из публичного каталога AITunnel (`modalities`), поэтому определение не гадает по имени.
 
