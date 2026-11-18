@@ -127,6 +127,10 @@ class Settings(BaseSettings):
     # keyed by (client IP, email); register and refresh by client IP alone.
     auth_rate_limit_attempts: int = 10
     auth_rate_limit_window_seconds: int = 300
+    # Document viewer endpoints (/text, /download, /preview): per-client budget.
+    # Generous for normal reading, but caps abuse (heavy extraction/download).
+    doc_rate_limit_attempts: int = 120
+    doc_rate_limit_window_seconds: int = 60
 
     # Public base URL used to build OAuth redirect URIs.
     public_base_url: str = ""

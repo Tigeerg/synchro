@@ -142,6 +142,15 @@ SYNCHRO_HOOKS_TESTS_BEFORE_COMMIT=true
 При включении `git_commit` сначала запускает `run_project_tests`; если тесты не прошли,
 коммит отменяется с понятной ошибкой.
 
+Лимит просмотрщика документов (на клиента, по умолчанию 120 запросов за 60 с):
+
+```
+SYNCHRO_DOC_RATE_LIMIT_ATTEMPTS=120
+SYNCHRO_DOC_RATE_LIMIT_WINDOW_SECONDS=60
+```
+
+При превышении `/text` и `/download` отвечают `429` с `Retry-After`.
+
 GitHub как хранилище проекта — опция, включается в проекте: `PUT /projects/{id}/git/remote`
 с `https://github.com/owner/repo.git` и токеном (`repo`). Токен шифруется `SYNCHRO_SECRETS_KEY`
 и не возвращается API; push — `POST /projects/{id}/git/push`.

@@ -25,6 +25,11 @@ def get_rate_limiter(request: Request) -> InMemoryRateLimiter:
     return request.app.state.rate_limiter
 
 
+def get_doc_rate_limiter(request: Request) -> InMemoryRateLimiter:
+    """Separate budget for document viewer endpoints (P1.1)."""
+    return request.app.state.doc_rate_limiter
+
+
 def client_ip(request: Request) -> str:
     """Real client address for rate limiting.
 

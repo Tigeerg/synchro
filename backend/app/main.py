@@ -6,11 +6,14 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Annotated
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_session
 from app.api.router import api_router
 from app.catalog.loader import load_agents, load_presets
 from app.core.config import Settings, get_settings
@@ -20,7 +23,7 @@ from app.core.rate_limit import InMemoryRateLimiter
 from app.services.ai.factory import create_provider
 from app.services.errors import QuotaExceededError, RateLimitError, ServiceError
 from app.services.flow import run_flow_cleanup_loop
-from app.services.health_status import health_payload
+from app.services.health_status import health_payload, resolve_provider_source
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -101,6 +104,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_attempts=app_settings.auth_rate_limit_attempts,
         window_seconds=app_settings.auth_rate_limit_window_seconds,
     )
+    app.state.doc_rate_limiter = InMemoryRateLimiter(
+        max_attempts=app_settings.doc_rate_limit_attempts,
+        window_seconds=app_settings.doc_rate_limit_window_seconds,
+    )
     # Optional injectable httpx transport for OAuth provider calls. None means
     # the default network transport; tests inject httpx.MockTransport here.
     app.state.oauth_transport = None
@@ -165,8 +172,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     @app.get("/health", tags=["health"])
-    async def root_health() -> dict[str, str]:
-        return health_payload(app_settings)
+    async def root_health(
+        session: Annotated[AsyncSession, Depends(get_session)],
+    ) -> dict[str, str]:
+        provider, source = await resolve_provider_source(session, app_settings)
+        return health_payload(app_settings, provider=provider, provider_source=source)
 
     app.include_router(api_router, prefix="/api/v1")
     return app

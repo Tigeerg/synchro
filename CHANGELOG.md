@@ -3,6 +3,23 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.23.0] - 2026-11-18
+
+### Изменено
+
+- **Rate limit просмотрщика документов (P1.1).** `/attachments/{id}/download|text` и
+  `/projects/{id}/files/{id}|text` ограничены персональным бюджетом
+  (`SYNCHRO_DOC_RATE_LIMIT_ATTEMPTS`, по умолчанию 120 за 60 с); при превышении — 429 с
+  `Retry-After`.
+- **Полнотекстовый поиск PostgreSQL.** Сообщения получают сгенерированную колонку
+  `content_tsv` и GIN-индекс (миграция `0066`); поиск на PostgreSQL идёт через
+  `plainto_tsquery`/`ts_rank` (ранжирование), а не `ILIKE`. SQLite (dev/тесты) остаётся на
+  ILIKE.
+
+### Изменено также
+
+- Версия 1.23.0.
+
 ## [1.22.0] - 2026-11-18
 
 ### Добавлено

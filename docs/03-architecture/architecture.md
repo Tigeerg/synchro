@@ -457,6 +457,10 @@ build`, с лимитами), в образе песочницы есть `git` 
 сборку; `apply_diff` перед правкой снимает shadow-чекпоинт (история ≤20). `confirm`-скилы можно
 заранее доверить через `SYNCHRO_AUTO_APPROVE_SKILLS` (по умолчанию пусто).
 
+Поиск сообщений: на PostgreSQL — полнотекстовый (`messages.content_tsv` tsvector + GIN,
+`plainto_tsquery`/`ts_rank`, миграция `0066`); на SQLite (dev/тесты) — прежний ILIKE.
+Просмотрщик документов (`/text`, `/download`) ограничен персональным rate limit (P1.1).
+
 Git проектов (хаб): логическое дерево файлов проекта материализуется в git-зеркало
 (`_git/`) и версионируется (`/projects/{id}/git/status|log|commit`). GitHub как хранилище —
 **опция проекта** (`/projects/{id}/git/remote`, push); токен шифруется, push передаёт его

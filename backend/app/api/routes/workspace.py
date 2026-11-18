@@ -17,8 +17,15 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_app_settings, get_current_user, get_session
+from app.api.deps import (
+    client_ip,
+    get_app_settings,
+    get_current_user,
+    get_doc_rate_limiter,
+    get_session,
+)
 from app.core.config import Settings
+from app.core.rate_limit import SCOPE_DOCUMENTS, InMemoryRateLimiter, enforce, rate_limit_key
 from app.models.user import User
 from app.schemas.workspace import (
     ExtractedText,
@@ -93,10 +100,13 @@ async def post_project_file(
 async def download_project_file(
     project_id: uuid.UUID,
     file_id: uuid.UUID,
+    request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),
+    limiter: InMemoryRateLimiter = Depends(get_doc_rate_limiter),
 ) -> FileResponse:
+    enforce(limiter, f"{rate_limit_key(SCOPE_DOCUMENTS, client_ip(request))}:{user.id}")
     row = await get_owned_file(session, user, project_id, file_id)
     disk_path = resolve_file_path(settings, row)
     if not disk_path.is_file():
@@ -159,7 +169,9 @@ async def get_project_file_text(
     limit: int | None = Query(None, ge=1, le=200_000),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    limiter: InMemoryRateLimiter = Depends(get_doc_rate_limiter),
 ) -> ExtractedText | Response:
+    enforce(limiter, f"{rate_limit_key(SCOPE_DOCUMENTS, client_ip(request))}:{user.id}")
     row = await get_owned_file(session, user, project_id, file_id)
     data = build_extracted_text(row)
     etag = extracted_text_etag(row, data, offset, limit)

@@ -21,8 +21,15 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_app_settings, get_current_user, get_session
+from app.api.deps import (
+    client_ip,
+    get_app_settings,
+    get_current_user,
+    get_doc_rate_limiter,
+    get_session,
+)
 from app.core.config import Settings
+from app.core.rate_limit import SCOPE_DOCUMENTS, InMemoryRateLimiter, enforce, rate_limit_key
 from app.models.attachment import ConversationAttachment
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
@@ -194,9 +201,11 @@ async def upload_attachment(
 async def download_attachment(
     conversation_id: uuid.UUID,
     attachment_id: uuid.UUID,
+    request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),
+    limiter: InMemoryRateLimiter = Depends(get_doc_rate_limiter),
 ) -> FileResponse:
     """Download an attached file's bytes.
 
@@ -204,6 +213,7 @@ async def download_attachment(
     chats live under the hidden "Вложения" project), unlike the project file
     endpoint which needs a project id.
     """
+    enforce(limiter, f"{rate_limit_key(SCOPE_DOCUMENTS, client_ip(request))}:{user.id}")
     conversation = await get_owned_conversation(session, user, conversation_id)
     attachment = await session.scalar(
         select(ConversationAttachment).where(
@@ -241,8 +251,10 @@ async def get_attachment_text(
     limit: int | None = Query(None, ge=1, le=200_000),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    limiter: InMemoryRateLimiter = Depends(get_doc_rate_limiter),
 ) -> ExtractedText | Response:
     """The anonymised extracted text the model sees for an attached file."""
+    enforce(limiter, f"{rate_limit_key(SCOPE_DOCUMENTS, client_ip(request))}:{user.id}")
     conversation = await get_owned_conversation(session, user, conversation_id)
     attachment = await session.scalar(
         select(ConversationAttachment).where(

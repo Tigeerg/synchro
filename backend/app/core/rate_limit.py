@@ -16,6 +16,16 @@ from collections.abc import Callable
 SCOPE_LOGIN = "login"
 SCOPE_REGISTER = "register"
 SCOPE_REFRESH = "refresh"
+SCOPE_DOCUMENTS = "documents"
+
+
+def enforce(limiter: InMemoryRateLimiter, key: str) -> None:
+    """Consume one attempt for ``key`` and raise RateLimitError when exhausted."""
+    from app.services.errors import RateLimitError
+
+    allowed, retry_after = limiter.check(key)
+    if not allowed:
+        raise RateLimitError(retry_after)
 
 
 def rate_limit_key(scope: str, ip: str, identifier: str = "") -> str:
