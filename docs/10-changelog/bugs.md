@@ -44,7 +44,7 @@
 - **Статус:** `открыт`
 - **Область:** backend
 - **Версия фикса:** —
-- **Полный разбор:** [`docs/analysis/usage-accounting.md`](../../analysis/usage-accounting.md).
+- **Полный разбор:** [`docs/analysis/usage-accounting.md`](../analysis/usage-accounting.md).
 - **Кратко (что найдено при аудите 2026-11-18):**
   1. **Фактическая стоимость перекрывает наценку:** `openai_compatible` (`cost_rub = exact`)
      и `images._record_image_usage` («overrides ... any markup»). При `price_markup > 1`
