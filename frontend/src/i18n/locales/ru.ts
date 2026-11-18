@@ -1783,6 +1783,8 @@ export const ru = {
     fieldStartsAt: 'Начало',
     fieldLocation: 'Место',
     fieldNote: 'Заметка',
+    fieldLabels: 'Метки',
+    labelsPlaceholder: 'через запятую: работа, дом',
     fieldBody: 'Текст',
     fieldTags: 'Теги',
   },

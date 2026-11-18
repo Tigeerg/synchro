@@ -1454,6 +1454,9 @@ export interface Task {
   kind: TaskKind
   list_id: string | null
   position: number
+  labels?: string[]
+  parent_id?: string | null
+  reminder_at?: string | null
   created_at: string
   updated_at: string
   completed_at: string | null
@@ -1477,6 +1480,9 @@ export interface TaskInput {
   kind?: TaskKind
   list_id?: string | null
   position?: number
+  labels?: string[]
+  parent_id?: string | null
+  reminder_at?: string | null
 }
 
 export type TaskUpdateInput = Partial<TaskInput> & { status?: TaskStatus }

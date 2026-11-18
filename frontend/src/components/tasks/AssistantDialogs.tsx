@@ -82,6 +82,7 @@ export function TaskDialog({
   const [dueWindow, setDueWindow] = useState<TaskDueWindow | ''>('')
   const [dueAt, setDueAt] = useState('')
   const [category, setCategory] = useState('')
+  const [labels, setLabels] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -95,6 +96,7 @@ export function TaskDialog({
     setDueWindow(task?.due_window ?? '')
     setDueAt(toLocalInput(task?.due_at ?? null))
     setCategory(task?.category ?? '')
+    setLabels((task?.labels ?? []).join(', '))
     setError(null)
     setSaving(false)
   }, [open, task])
@@ -113,6 +115,10 @@ export function TaskDialog({
       due_window: dueWindow || null,
       due_at: fromLocalInput(dueAt),
       category: category.trim() || null,
+      labels: labels
+        .split(',')
+        .map((label) => label.trim())
+        .filter(Boolean),
     }
     try {
       if (task) {
@@ -203,6 +209,14 @@ export function TaskDialog({
               value={category}
               onChange={(event) => setCategory(event.target.value)}
               maxLength={64}
+            />
+          </Field>
+          <Field label={t('tasks.fieldLabels')}>
+            <input
+              className={controlClassName}
+              value={labels}
+              onChange={(event) => setLabels(event.target.value)}
+              placeholder={t('tasks.labelsPlaceholder')}
             />
           </Field>
         </div>

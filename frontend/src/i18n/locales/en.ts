@@ -1787,6 +1787,8 @@ export const en: TranslationCatalog = {
     fieldStartsAt: 'Start',
     fieldLocation: 'Location',
     fieldNote: 'Note',
+    fieldLabels: 'Labels',
+    labelsPlaceholder: 'comma-separated: work, home',
     fieldBody: 'Text',
     fieldTags: 'Tags',
   },
