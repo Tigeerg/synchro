@@ -452,5 +452,7 @@ Focus Chain — постоянный план чата в `conversations.plan` (
 снимки рабочей папки чата без git: `create_checkpoint`/`list_checkpoints`/`restore_checkpoint`
 (раннер песочницы: `/snapshot`, `/snapshots`, `/restore-snapshot`). Git-цикл и тесты —
 `git_status`/`git_commit`/`run_project_tests`: раннер исполняет allowlist-команды без shell
-(`/exec`, только `git`-подкоманды и `pytest`, с лимитами), в образе песочницы есть `git` и
-`pytest`. Сборка проекта (`npm`/build) и привязка чекпоинтов к шагам — дальше по C1.
+(`/exec`, только `git`-подкоманды, `pytest` и точные векторы `python -m compileall`/`npm run
+build`, с лимитами), в образе песочницы есть `git` и `pytest`. `run_project_build` проверяет
+сборку; `apply_diff` перед правкой снимает shadow-чекпоинт (история ≤20). `confirm`-скилы можно
+заранее доверить через `SYNCHRO_AUTO_APPROVE_SKILLS` (по умолчанию пусто).

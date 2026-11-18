@@ -77,6 +77,14 @@ def test_vision_models_accept_comma_and_json(monkeypatch) -> None:
     assert settings.vision_models == ["a", "b"]
 
 
+def test_auto_approve_skills_accept_comma(monkeypatch) -> None:
+    from app.core.config import Settings
+
+    monkeypatch.setenv("SYNCHRO_AUTO_APPROVE_SKILLS", "git_commit,write_file")
+    settings = Settings()
+    assert settings.auto_approve_skills == ["git_commit", "write_file"]
+
+
 def test_cors_origins_accept_comma_separated_value() -> None:
     settings = Settings(cors_origins="http://a.test, http://b.test")
     assert settings.cors_origins == ["http://a.test", "http://b.test"]

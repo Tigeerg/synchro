@@ -1594,3 +1594,17 @@
     type: object
     properties: {}
     additionalProperties: false
+
+- key: run_project_build
+  name: "Сборка проекта"
+  description: "Проверить сборку рабочей папки чата: Python (compileall) или npm run build (kind='npm'). Вывод — в «Ход выполнения»."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      kind:
+        type: string
+        enum: [python, npm]
+        description: "Тип сборки (по умолчанию python)"
+    additionalProperties: false

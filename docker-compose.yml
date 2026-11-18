@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
     environment:
       SYNCHRO_ENVIRONMENT: production
-      SYNCHRO_VERSION: ${SYNCHRO_VERSION:-1.18.0}
+      SYNCHRO_VERSION: ${SYNCHRO_VERSION:-1.19.0}
       SYNCHRO_DATABASE_URL: postgresql+asyncpg://synchro:${POSTGRES_PASSWORD}@db:5432/synchro
       SYNCHRO_JWT_SECRET: ${SYNCHRO_JWT_SECRET:?set SYNCHRO_JWT_SECRET in .env}
       SYNCHRO_SECRETS_KEY: ${SYNCHRO_SECRETS_KEY:-}

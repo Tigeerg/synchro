@@ -40,6 +40,7 @@ async def test_apply_diff_replaces_unique_fragment(app) -> None:
         assert "Правка применена" in result.summary
         assert result.payload is not None
         assert "+1" in result.summary
+        assert result.payload.get("checkpoint")
         content = read_workspace_file(workspace, "m.py")["content"]
         assert "return 2" in content
     finally:
@@ -55,6 +56,24 @@ async def test_apply_diff_rejects_ambiguous_fragment(app) -> None:
             await HANDLERS["apply_diff"](
                 _context(app, conversation), {"path": "m.py", "old": "x = 1", "new": "x = 2"}
             )
+    finally:
+        cleanup_workspace(workspace)
+
+
+async def test_run_project_build_python(app) -> None:
+    import shutil
+
+    if shutil.which("python") is None:
+        pytest.skip("python is not on PATH")
+    conversation = _Conv()
+    workspace = str(conversation.id)
+    write_workspace_file(workspace, "ok_module.py", "value = 1\n")
+    try:
+        result = await HANDLERS["run_project_build"](
+            _context(app, conversation), {"kind": "python"}
+        )
+        assert "Сборка" in result.summary
+        assert result.payload is not None and result.payload.get("kind") == "python"
     finally:
         cleanup_workspace(workspace)
 

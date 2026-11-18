@@ -176,6 +176,13 @@ def snapshot_workspace(workspace: str, name: object) -> dict:
         shutil.rmtree(target, ignore_errors=True)
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(workspace_dir, target)
+    # Keep at most 20 checkpoints per workspace (auto-checkpoints are frequent).
+    siblings = sorted(
+        (item for item in target.parent.iterdir() if item.is_dir()),
+        key=lambda item: item.stat().st_mtime,
+    )
+    for stale in siblings[:-20] if len(siblings) > 20 else []:
+        shutil.rmtree(stale, ignore_errors=True)
     files = sum(1 for item in target.rglob("*") if item.is_file())
     return {"status": "ok", "name": target.name, "files": files}
 
@@ -222,7 +229,13 @@ def _git_subcommand(args: list[str]) -> str | None:
     return None
 
 
-ALLOWED_EXEC = frozenset({"git", "pytest"})
+ALLOWED_EXEC = frozenset({"git", "pytest", "python", "npm"})
+# Exact argument vectors permitted for the interpreter/toolchain executables.
+EXACT_ARGS = {
+    ("python", "-m", "compileall", "-q", "."),
+    ("npm", "run", "build"),
+    ("npm", "test"),
+}
 GIT_SUBCOMMANDS = frozenset(
     {"status", "diff", "log", "add", "commit", "init", "rev-parse", "ls-files", "show", "branch"}
 )
@@ -263,6 +276,9 @@ def run_command(workspace: str, command: object, timeout_seconds: int = 20) -> d
     if exe == "git":
         if _git_subcommand(args) not in GIT_SUBCOMMANDS:
             raise ValueError("git subcommand not allowed")
+    elif exe in {"python", "npm"}:
+        if tuple([exe, *args]) not in EXACT_ARGS:
+            raise ValueError("command arguments not allowed")
     workspace_dir = _workspace_dir(workspace)
     timeout = max(1, min(int(timeout_seconds or 20), MAX_TIMEOUT * 2))
     env = _child_env()

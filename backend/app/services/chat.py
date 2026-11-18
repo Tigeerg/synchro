@@ -1317,7 +1317,8 @@ async def _execute_tool_call(
     if skill.danger == "critical":
         error = f"инструмент {skill.key} требует подтверждения и не выполнен"
         return await _record_error(session, user, conversation, call, arguments, error)
-    if skill.danger == "confirm" and not _is_confirmed(arguments):
+    auto_approved = bool(settings is not None and skill.key in (settings.auto_approve_skills or []))
+    if skill.danger == "confirm" and not _is_confirmed(arguments) and not auto_approved:
         error = f"инструмент {skill.key} требует подтверждения и не выполнен"
         return await _record_error(session, user, conversation, call, arguments, error)
 

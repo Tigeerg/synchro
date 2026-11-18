@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 65
-    assert len({skill.key for skill in skills}) == 65
+    assert len(skills) == 66
+    assert len({skill.key for skill in skills}) == 66
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -129,6 +129,7 @@ def test_catalog_loads_valid_skills() -> None:
         "git_status",
         "git_commit",
         "run_project_tests",
+        "run_project_build",
     }
     for skill in skills:
         assert skill.input_schema["type"] == "object"
@@ -181,7 +182,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "65"
+    assert result.stdout.strip() == "66"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -322,6 +323,7 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "git_status",
         "git_commit",
         "run_project_tests",
+        "run_project_build",
     }
     assert all(item["danger"] in ("safe", "confirm") for item in items)
     assert all(item["input_schema"]["type"] == "object" for item in items)

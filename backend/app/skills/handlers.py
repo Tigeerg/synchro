@@ -1182,6 +1182,12 @@ async def apply_diff(context: SkillContext, arguments: dict[str, Any]) -> SkillR
             f"фрагмент встречается {occurrences} раз; добавь контекста, чтобы он был уникален"
         )
     updated = text.replace(old, new, 1)
+    # Shadow checkpoint before applying, so the step can be rolled back (C1).
+    from app.services.code_sandbox import create_checkpoint as _checkpoint
+
+    snapshot = await asyncio.to_thread(
+        _checkpoint, workspace, f"auto-{uuid.uuid4().hex[:8]}", runner_url=runner_url
+    )
     written = await asyncio.to_thread(
         write_workspace_file, workspace, path, updated, runner_url=runner_url
     )
@@ -1204,7 +1210,13 @@ async def apply_diff(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     )
     return SkillResult(
         summary=f"Правка применена: {path} (+{added}/-{removed})",
-        payload={"path": path, "added": added, "removed": removed, "diff": diff[:20_000]},
+        payload={
+            "path": path,
+            "added": added,
+            "removed": removed,
+            "diff": diff[:20_000],
+            "checkpoint": snapshot.get("name") if snapshot.get("status") == "ok" else None,
+        },
     )
 
 
@@ -1342,6 +1354,25 @@ async def run_project_tests(context: SkillContext, arguments: dict[str, Any]) ->
     return SkillResult(
         summary=("Тесты прошли" if probe.get("status") == "ok" else "Тесты упали / не найдены"),
         payload={"exit_code": probe.get("exit_code"), "output": out[:16_000]},
+    )
+
+
+async def run_project_build(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Run a project build/compile check in the workspace (3.4 C1)."""
+    data = _as_object(arguments)
+    kind = str(data.get("kind") or "python").strip().lower()
+    if kind not in {"python", "npm"}:
+        raise SkillError("kind must be 'python' or 'npm'")
+    command = (
+        ["python", "-m", "compileall", "-q", "."] if kind == "python" else ["npm", "run", "build"]
+    )
+    probe = await asyncio.to_thread(_run_sandbox_command, context, command, 40)
+    out = ((probe.get("stdout") or "") + (probe.get("stderr") or "")).strip()
+    if probe.get("status") == "failed" and "не установлена" in str(probe.get("error", "")):
+        raise SkillError(probe.get("error") or "команда сборки недоступна")
+    return SkillResult(
+        summary="Сборка прошла" if probe.get("status") == "ok" else "Сборка упала",
+        payload={"kind": kind, "exit_code": probe.get("exit_code"), "output": out[:16_000]},
     )
 
 
@@ -2815,6 +2846,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "git_status": git_status,
     "git_commit": git_commit,
     "run_project_tests": run_project_tests,
+    "run_project_build": run_project_build,
     "doc_generate": doc_generate,
     "generate_image": generate_image,
     "create_drawio": create_drawio,

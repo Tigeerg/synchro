@@ -227,6 +227,10 @@ class Settings(BaseSettings):
     # substring heuristic (vision/-vl/omni/multimodal/qwen2-vl/minicpm-v) further
     # marks likely multimodal ids that are not configured here.
     vision_models: Annotated[list[str], NoDecode] = Field(default_factory=lambda: [])
+    # Confirm-gated skills the owner explicitly trusts to run without asking
+    # (e.g. git_commit in a sandboxed workspace). Empty by default: every
+    # `confirm` skill still requires an explicit confirmation.
+    auto_approve_skills: Annotated[list[str], NoDecode] = Field(default_factory=lambda: [])
     # Cheap but strong model used only to auto-name chats. It is preferred when
     # the conversation's provider supports it; otherwise the platform falls back
     # to a chain of cheap titling models and finally to the chat's own model.
@@ -458,10 +462,10 @@ class Settings(BaseSettings):
                 ) from exc
         return value
 
-    @field_validator("image_models", "vision_models", mode="before")
+    @field_validator("image_models", "vision_models", "auto_approve_skills", mode="before")
     @classmethod
     def parse_model_id_lists(cls, value: object) -> object:
-        """Accept a comma-separated env string or a JSON list of model ids."""
+        """Accept a comma-separated env string or a JSON list of ids/skills."""
         if value in (None, ""):
             return []
         if isinstance(value, str):

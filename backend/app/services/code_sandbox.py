@@ -204,7 +204,12 @@ def _git_subcommand(args: list[str]) -> str | None:
     return None
 
 
-_ALLOWED_EXEC = frozenset({"git", "pytest"})
+_ALLOWED_EXEC = frozenset({"git", "pytest", "python", "npm"})
+_EXACT_ARGS = {
+    ("python", "-m", "compileall", "-q", "."),
+    ("npm", "run", "build"),
+    ("npm", "test"),
+}
 _GIT_SUBCOMMANDS = frozenset(
     {"status", "diff", "log", "add", "commit", "init", "rev-parse", "ls-files", "show", "branch"}
 )
@@ -226,6 +231,8 @@ def run_workspace_command(
     if command[0] == "git":
         if _git_subcommand(command[1:]) not in _GIT_SUBCOMMANDS:
             return {"status": "failed", "error": "git subcommand not allowed"}
+    elif command[0] in {"python", "npm"} and tuple(command) not in _EXACT_ARGS:
+        return {"status": "failed", "error": "command arguments not allowed"}
     if runner_url.strip():
         import httpx
 
@@ -300,12 +307,27 @@ def create_checkpoint(workspace: str, name: str = "", runner_url: str = "") -> d
         except (httpx.HTTPError, ValueError) as exc:
             return {"status": "failed", "error": f"песочница недоступна: {exc}"}
     base = _local_workspace(workspace)
-    target = _local_snapshots(workspace) / checkpoint
+    root = _local_snapshots(workspace)
+    target = root / checkpoint
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(base, target)
+    # Keep history bounded: auto-checkpoints can be frequent.
+    _prune_snapshots(root, keep=20)
     files = sum(1 for item in target.rglob("*") if item.is_file())
     return {"status": "ok", "name": checkpoint, "files": files}
+
+
+def _prune_snapshots(root: Path, keep: int) -> None:
+    try:
+        dirs = sorted(
+            (item for item in root.iterdir() if item.is_dir()),
+            key=lambda item: item.stat().st_mtime,
+        )
+    except OSError:
+        return
+    for stale in dirs[:-keep] if len(dirs) > keep else []:
+        shutil.rmtree(stale, ignore_errors=True)
 
 
 def list_checkpoints(workspace: str, runner_url: str = "") -> dict:
