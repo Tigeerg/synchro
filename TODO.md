@@ -6,9 +6,10 @@
 
 Блокеры (P0, до беты):
 - [x] Б1: удалён мёртвый `PresetSection.tsx` + `lib/presetSidebar.ts` (+ тест); vitest зелёный.
-- [ ] Б2: изоляция воркспейсов песочницы между пользователями. Записка Архитектора —
-      `docs/06-contracts/step-3.2.1-sandbox-isolation-design.md` (вариант bwrap + явная
-      деградация); реализация ждёт ворот Безопасности.
+- [x] Б2: изоляция воркспейсов песочницы — вариант **B2** (per-uid внутри песочницы):
+      свой UID на чат, папка `0700`, код и `/exec` после `setuid`; чужой воркспейс →
+      `EACCES`. Проверено живьём (`isolation: uid`, `blocked: PermissionError`).
+      Записка — `docs/06-contracts/step-3.2.1-sandbox-isolation-design.md`.
 - [x] Б3: git-операции вынесены в threadpool (`project_git.py`: `run_git_async`, запись
       дерева в воркере); API не блокируется.
 
