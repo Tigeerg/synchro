@@ -43,9 +43,7 @@ async def _pending_delete(app, owner: dict, conversation_id, name: str) -> uuid.
         conversation = await session.get(Conversation, conversation_id)
         user = await session.get(User, uuid.UUID(owner["user"]["id"]))
         allowed = {skill.key: skill for skill in _resolve_skills(conversation, app.state.settings)}
-        call = ToolCall(
-            id="c1", name="delete_file", arguments=json.dumps({"name": name})
-        )
+        call = ToolCall(id="c1", name="delete_file", arguments=json.dumps({"name": name}))
         outcome = await _execute_tool_call(
             session, user, conversation, allowed, call, settings=app.state.settings
         )

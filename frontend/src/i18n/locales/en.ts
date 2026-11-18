@@ -12,6 +12,7 @@ export const en: TranslationCatalog = {
     owner: 'Owner',
     untitled: 'Untitled',
     cancel: 'Cancel',
+    confirm: 'Confirm',
     save: 'Save',
     edit: 'Edit',
     done: 'Done',
@@ -343,7 +344,6 @@ export const en: TranslationCatalog = {
   extract: {
     view: 'View',
     viewAria: 'View anonymized text of “{{name}}”',
-    retry: 'Retry',
     retryAria: 'Retry text extraction for “{{name}}”',
     retryTitle: 'Failed to extract the text. Click to try again.',
     refresh: 'Refresh',
