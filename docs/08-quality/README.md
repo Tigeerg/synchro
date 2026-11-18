@@ -47,3 +47,4 @@
 - `../09-process/standards.md` — правила кода, данных, безопасности, git.
 - `../01-business/business-model.md` §11 — юридические риски и налоги.
 - `../03-architecture/architecture.md` §10 — стек и лицензии.
+- [`code-review-1.23.0.md`](code-review-1.23.0.md) — ревью нового функционала и план исправления.
