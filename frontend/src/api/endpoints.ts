@@ -1000,9 +1000,6 @@ export const assistantApi = {
     create(input: GoalInput): Promise<Goal> {
       return request<Goal>('/goals', jsonBody(input))
     },
-    update(id: string, input: Partial<GoalInput>): Promise<Goal> {
-      return request<Goal>(`/goals/${encodeURIComponent(id)}`, jsonBodyWith(input, { method: 'PATCH' }))
-    },
     remove(id: string): Promise<void> {
       return request<void>(`/goals/${encodeURIComponent(id)}`, { method: 'DELETE' })
     },
@@ -1017,15 +1014,6 @@ export const assistantApi = {
     },
     create(input: EventInput): Promise<CalendarEvent> {
       return request<CalendarEvent>('/events', jsonBody(input))
-    },
-    update(id: string, input: Partial<EventInput>): Promise<CalendarEvent> {
-      return request<CalendarEvent>(
-        `/events/${encodeURIComponent(id)}`,
-        jsonBodyWith(input, { method: 'PATCH' }),
-      )
-    },
-    remove(id: string): Promise<void> {
-      return request<void>(`/events/${encodeURIComponent(id)}`, { method: 'DELETE' })
     },
   },
 
@@ -1095,12 +1083,6 @@ export const newsApi = {
 export const bugReportsApi = {
   create(input: BugReportInput): Promise<BugReport> {
     return request<BugReport>('/bug-reports', jsonBody(input))
-  },
-  list(signal?: AbortSignal): Promise<BugReportList> {
-    return request<BugReportList>('/bug-reports', signalInit(signal))
-  },
-  remove(id: string): Promise<void> {
-    return request<void>(`/bug-reports/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
   async uploadScreenshot(id: string, file: File | Blob, filename = 'screenshot.png'): Promise<BugReport> {
     // multipart/form-data: the browser sets the boundary, so no Content-Type header.

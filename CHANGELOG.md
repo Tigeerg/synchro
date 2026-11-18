@@ -3,6 +3,24 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.37.0] - 2026-11-18
+
+### Изменено (ревью 1.23.0, P2)
+
+- Удалены низкокардинальные индексы `ix_conversations_hidden` и `ix_bug_reports_status`
+  (миграция `0068`); композитный `ix_bug_reports_status_created` остаётся.
+- Alembic autogenerate игнорирует `messages.content_tsv` и его GIN-индекс (колонка создаётся
+  миграцией `0066` на PostgreSQL и намеренно не объявлена в ORM-модели) — больше нет дрейфа.
+- Хардкод id Google-формы убран: `FORM_ID` берётся из Script Properties.
+- Черновые `scripts/survey/build_google_form_short.gs` и `gsplit/` вынесены в `_scratch/`
+  и удалены из репозитория.
+- Удалены неиспользуемые клиенты API (`bugReportsApi.list/remove`, `goals.update`,
+  `events.update/remove`).
+
+### Изменено
+
+- Версия 1.37.0.
+
 ## [1.36.0] - 2026-11-18
 
 ### Изменено (ревью 1.23.0, блокер Б2 — финальный вариант)

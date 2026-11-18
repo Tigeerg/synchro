@@ -110,7 +110,7 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # System chat hidden from the hub list (e.g. the embedded assistant chat,
     # which lives only inside the Assistant section). Still reachable by id.
     hidden: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default=text("false"), index=True
+        Boolean, nullable=False, default=False, server_default=text("false")
     )
 
     user: Mapped[User] = relationship(back_populates="conversations", lazy="raise")

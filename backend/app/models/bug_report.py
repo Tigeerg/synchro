@@ -40,7 +40,7 @@ class BugReport(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     expected: Mapped[str | None] = mapped_column(Text, nullable=True)
     actual: Mapped[str | None] = mapped_column(Text, nullable=True)
     severity: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="new", index=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="new")
     # Browser/OS, app version, URL, chat/project, last request id, client errors.
     context: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

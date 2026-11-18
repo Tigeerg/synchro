@@ -20,6 +20,20 @@ config.set_main_option("sqlalchemy.url", settings.database_url)
 target_metadata = Base.metadata
 
 
+def _include_object(object_, name, type_, reflected, compare_to):  # noqa: ANN001
+    """Keep autogenerate from touching DB-only objects.
+
+    ``messages.content_tsv`` is a PostgreSQL generated tsvector column created by
+    migration 0066; it is intentionally not mapped on the ORM model (SQLite
+    tests cannot create it), so autogenerate must ignore it and its GIN index.
+    """
+    if type_ == "column" and name == "content_tsv":
+        return False
+    if type_ == "index" and name == "ix_messages_content_tsv":
+        return False
+    return True
+
+
 def run_migrations_offline() -> None:
     context.configure(
         url=settings.database_url,
@@ -27,6 +41,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        include_object=_include_object,
         render_as_batch=settings.database_url.startswith("sqlite"),
     )
     with context.begin_transaction():
@@ -38,6 +53,7 @@ def do_run_migrations(connection: Connection) -> None:
         connection=connection,
         target_metadata=target_metadata,
         compare_type=True,
+        include_object=_include_object,
         render_as_batch=connection.dialect.name == "sqlite",
     )
     with context.begin_transaction():
