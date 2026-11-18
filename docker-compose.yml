@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
     environment:
       SYNCHRO_ENVIRONMENT: production
-      SYNCHRO_VERSION: ${SYNCHRO_VERSION:-1.35.0}
+      SYNCHRO_VERSION: ${SYNCHRO_VERSION:-1.36.0}
       SYNCHRO_DATABASE_URL: postgresql+asyncpg://synchro:${POSTGRES_PASSWORD}@db:5432/synchro
       SYNCHRO_JWT_SECRET: ${SYNCHRO_JWT_SECRET:?set SYNCHRO_JWT_SECRET in .env}
       SYNCHRO_SECRETS_KEY: ${SYNCHRO_SECRETS_KEY:-}
@@ -110,8 +110,8 @@ services:
       - "8080"
 
   # Isolated code runner for the agent sandbox (Step 3.2 A3). No internet egress
-  # (internal-only network), read-only rootfs, non-root, hard memory/cpu limits:
-  # a runaway or hostile script can only kill this container, never the backend.
+  # (internal-only network), read-only rootfs, hard memory/cpu limits. Starts as
+  # root only to drop each chat to its own UID (B2); user code never runs as root.
   sandbox:
     build:
       context: ./sandbox
@@ -124,9 +124,17 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    # The runner starts as root only to allocate a per-chat UID and chown that
+    # chat's workspace, then setuid()s before running any user code (B2).
+    cap_add:
+      - SETUID
+      - SETGID
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
     mem_limit: 256m
     cpus: "1.0"
-    pids_limit: 64
+    pids_limit: 128
     networks:
       - sandbox_internal
     expose:

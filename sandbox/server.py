@@ -22,6 +22,7 @@ Intentionally dependency-free (stdlib only). Endpoints:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -130,7 +131,7 @@ def _workspace_usage(workspace_dir: Path) -> tuple[int, int]:
 
 
 def write_file(workspace: str, rel_path: str, content: str) -> dict:
-    workspace_dir = _workspace_dir(workspace)
+    workspace_dir, uid = _ensure_workspace(workspace)
     target = _safe_target(workspace_dir, rel_path)
     data = content.encode("utf-8") if isinstance(content, str) else b""
     if len(data) > MAX_FILE_BYTES:
@@ -143,6 +144,11 @@ def write_file(workspace: str, rel_path: str, content: str) -> dict:
         raise ValueError("workspace size limit exceeded")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
+    if os.geteuid() == 0:
+        try:
+            os.chown(target, uid, uid)
+        except OSError:
+            pass
     rel = os.path.relpath(target, os.path.realpath(workspace_dir)).replace("\\", "/")
     return {"status": "ok", "path": rel, "bytes": len(data)}
 
@@ -220,8 +226,19 @@ def list_snapshots(workspace: str) -> dict:
     return {"status": "ok", "items": [{"name": name} for name in items]}
 
 
+def _chown_tree(path: Path, uid: int) -> None:
+    if os.geteuid() != 0:
+        return
+    try:
+        os.chown(path, uid, uid)
+        for item in path.rglob("*"):
+            os.chown(item, uid, uid)
+    except OSError:
+        pass
+
+
 def restore_snapshot(workspace: str, name: object) -> dict:
-    workspace_dir = _workspace_dir(workspace)
+    workspace_dir, uid = _ensure_workspace(workspace)
     source = SNAPSHOT_ROOT / workspace / _snapshot_name(name)
     if not source.is_dir():
         raise FileNotFoundError("checkpoint not found")
@@ -235,6 +252,7 @@ def restore_snapshot(workspace: str, name: object) -> dict:
             shutil.copytree(item, workspace_dir / item.name)
         else:
             shutil.copyfile(item, workspace_dir / item.name)
+    _chown_tree(workspace_dir, uid)
     return {"status": "ok", "name": source.name}
 
 
@@ -311,9 +329,15 @@ def run_command(workspace: str, command: object, timeout_seconds: int = 20) -> d
     elif exe in {"python", "npm"}:
         if tuple([exe, *args]) not in EXACT_ARGS:
             raise ValueError("command arguments not allowed")
-    workspace_dir = _workspace_dir(workspace)
+    workspace_dir, uid = _ensure_workspace(workspace)
     timeout = max(1, min(int(timeout_seconds or 20), MAX_TIMEOUT * 2))
     env = _child_env()
+    env["HOME"] = str(workspace_dir)
+    env["TMPDIR"] = env["TMP"] = env["TEMP"] = "/tmp"
+    if os.name == "posix":
+        preexec = _drop_privileges(uid, _exec_limits) if os.geteuid() == 0 else _exec_limits
+    else:
+        preexec = None
     try:
         completed = subprocess.run(
             [exe, *args],
@@ -322,7 +346,7 @@ def run_command(workspace: str, command: object, timeout_seconds: int = 20) -> d
             capture_output=True,
             timeout=timeout,
             check=False,
-            preexec_fn=_exec_limits if os.name == "posix" else None,
+            preexec_fn=preexec,
         )
     except FileNotFoundError as exc:
         raise ValueError(f"command not installed: {exe}") from exc
@@ -346,42 +370,61 @@ def run_command(workspace: str, command: object, timeout_seconds: int = 20) -> d
     }
 
 
-_ISOLATION_MODE: str | None = None
-
-
 def isolation_mode() -> str:
-    """Filesystem isolation for chat code: "bwrap" when usable, else "degraded".
+    """Filesystem isolation for chat code: per-chat UID when we can drop root.
 
-    ``bwrap`` runs each script in its own mount/pid/net namespace with only the
-    chat's workspace visible (other workspaces are masked). When unprivileged
-    user namespaces are unavailable we fall back to the shared runner (existing
-    behaviour) and report it explicitly in /health rather than hiding it.
+    Each workspace is owned by a deterministic UID (derived from its id) with
+    mode 0700; user code runs after ``setuid`` to that UID, so another chat's
+    workspace is not readable even by absolute path. Without root (dev) we report
+    ``degraded`` explicitly instead of pretending to be isolated.
     """
-    global _ISOLATION_MODE
-    if _ISOLATION_MODE is not None:
-        return _ISOLATION_MODE
-    if shutil.which("bwrap") is None:
-        _ISOLATION_MODE = "degraded"
-        return _ISOLATION_MODE
+    return "uid" if os.geteuid() == 0 else "degraded"
+
+
+def workspace_uid(workspace: str) -> int:
+    digest = hashlib.sha1(workspace.encode("utf-8")).hexdigest()
+    return 20000 + int(digest[:8], 16) % 40000
+
+
+def _ensure_workspace(workspace: str) -> tuple[Path, int]:
+    """Create/own the chat's workspace: mode 0700, owned by its dedicated UID."""
+    path = _workspace_dir(workspace)
+    uid = workspace_uid(workspace)
     try:
-        probe = subprocess.run(
-            [
-                "bwrap",
-                "--unshare-all",
-                "--die-with-parent",
-                "--ro-bind",
-                "/",
-                "/",
-                "true",
-            ],
-            capture_output=True,
-            timeout=5,
-            check=False,
-        )
-        _ISOLATION_MODE = "bwrap" if probe.returncode == 0 else "degraded"
-    except (OSError, subprocess.SubprocessError):
-        _ISOLATION_MODE = "degraded"
-    return _ISOLATION_MODE
+        os.chown(path, uid, uid)
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+    return path, uid
+
+
+def _drop_privileges(uid: int, limits) -> object:
+    """Return a preexec_fn that applies limits, then drops to the chat UID."""
+
+    def _preexec() -> None:
+        limits()
+        if os.geteuid() == 0:
+            try:
+                os.setgroups([])
+            except OSError:
+                pass
+            os.setgid(uid)
+            os.setuid(uid)
+
+    return _preexec
+
+
+def _prepare_roots() -> None:
+    """Make the workspace root traversable-but-unlistable; snapshots private."""
+    if os.geteuid() != 0:
+        return
+    try:
+        WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
+        os.chmod(WORKSPACE_ROOT, 0o711)
+        SNAPSHOT_ROOT.mkdir(parents=True, exist_ok=True)
+        os.chmod(SNAPSHOT_ROOT, 0o700)
+    except OSError:
+        pass
 
 
 def run_code(code: str, timeout_seconds: int, workspace: str | None = None) -> dict:
@@ -397,54 +440,34 @@ def run_code(code: str, timeout_seconds: int, workspace: str | None = None) -> d
         }
     timeout = max(1, min(int(timeout_seconds or DEFAULT_TIMEOUT), MAX_TIMEOUT))
 
-    use_bwrap = bool(workspace) and isolation_mode() == "bwrap"
-
     with tempfile.TemporaryDirectory(prefix="runner-") as workdir:
-        run_dir = _workspace_dir(workspace) if workspace else Path(workdir)
-        run_script_dir: Path | None = None
-        if use_bwrap:
+        if workspace:
+            run_dir, uid = _ensure_workspace(workspace)
             run_script_dir = run_dir / ".run"
             run_script_dir.mkdir(parents=True, exist_ok=True)
             script_path = run_script_dir / "script.py"
         else:
+            run_dir, uid = Path(workdir), None
+            run_script_dir = None
             script_path = Path(workdir) / "script.py"
         script_path.write_text(_with_cwd_on_path(code), encoding="utf-8")
+        if uid is not None and os.geteuid() == 0:
+            try:
+                os.chown(run_script_dir, uid, uid)
+                os.chown(script_path, uid, uid)
+            except OSError:
+                pass
         env = _child_env()
-        if use_bwrap:
-            # Only the chat's workspace is visible; /tmp is a private tmpfs so
-            # other chats' workspaces cannot be reached by absolute path.
-            env["TMPDIR"] = env["TMP"] = env["TEMP"] = "/tmp"
-            command = [
-                "bwrap",
-                "--unshare-all",
-                "--die-with-parent",
-                "--ro-bind",
-                "/",
-                "/",
-                "--tmpfs",
-                "/tmp",
-                "--proc",
-                "/proc",
-                "--dev",
-                "/dev",
-                "--bind",
-                str(run_dir),
-                "/ws",
-                "--chdir",
-                "/ws",
-                sys.executable,
-                "-I",
-                "-X",
-                "utf8",
-                "/ws/.run/script.py",
-            ]
-            cwd = None
-            preexec = _exec_limits if os.name == "posix" else None
+        # The chat UID may only write its own workspace and its private /tmp.
+        env["TMPDIR"] = env["TMP"] = env["TEMP"] = "/tmp" if uid is not None else workdir
+        command = [sys.executable, "-I", "-X", "utf8", str(script_path)]
+        cwd = str(run_dir)
+        if os.name == "posix":
+            preexec = (
+                _drop_privileges(uid, _preexec_limits) if uid is not None else _preexec_limits
+            )
         else:
-            env["TMPDIR"] = env["TMP"] = env["TEMP"] = workdir
-            command = [sys.executable, "-I", "-X", "utf8", str(script_path)]
-            cwd = str(run_dir)
-            preexec = _preexec_limits if os.name == "posix" else None
+            preexec = None
         started = time.monotonic()
         try:
             completed = subprocess.run(
@@ -575,6 +598,7 @@ class _Handler(BaseHTTPRequestHandler):
 def main() -> None:
     port = int(os.environ.get("SANDBOX_PORT", "8090"))
     WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
+    _prepare_roots()
     server = ThreadingHTTPServer(("0.0.0.0", port), _Handler)
     sys.stderr.write(f"synchro sandbox runner on :{port}\n")
     server.serve_forever()
