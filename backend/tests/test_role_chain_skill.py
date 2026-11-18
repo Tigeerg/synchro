@@ -66,7 +66,8 @@ async def test_run_role_chain_requires_confirm(app, owner) -> None:
     outcome = await _execute_tool_call(
         session, user, conv, {skill.key: skill}, call, app.state.settings, {}
     )
-    assert outcome.status == "error"
+    assert outcome.status == "pending"
+    assert outcome.pending_tool_id is not None
     assert "подтверждения" in outcome.content
 
 

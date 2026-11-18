@@ -412,21 +412,20 @@ async def test_confirm_skill_requires_confirm_true(
     monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (danger_skill,))
     monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
 
-    # Without `confirm: true` the mutation is refused and never executed.
+    # Without `confirm: true` the call becomes a pending confirmation (1.45.0)
+    # and is never executed.
     app.state.provider = ScriptedProvider(
         ToolCall(id="call-danger", name="danger_zone", arguments="{}")
     )
     conversation = await create_plain_conversation(client, owner["headers"])
     events = await stream_message(client, owner["headers"], conversation["id"], "do it")
     tool_events = [data for name, data in events if name == "tool"]
-    assert tool_events[-1]["status"] == "error"
-    assert "подтвержд" in tool_events[-1]["summary"]
+    assert tool_events[-1]["status"] == "pending"
+    assert tool_events[-1].get("pending_tool_id")
     assert executed == []
 
     runs = await tool_runs(client, owner["headers"], conversation["id"])
-    assert runs["total"] == 1
-    assert runs["items"][0]["status"] == "error"
-    assert "подтвержд" in runs["items"][0]["error"]
+    assert runs["total"] == 0
 
     # With `confirm: true` (the user agreed in chat) the skill executes.
     app.state.provider = ScriptedProvider(
