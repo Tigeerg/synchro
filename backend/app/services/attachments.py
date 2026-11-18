@@ -24,11 +24,18 @@ _SYSTEM_PRESET_KEY = "personal_assistant"
 
 
 def _to_read(attachment: ConversationAttachment, file_row: WorkspaceFile) -> AttachmentRead:
+    # Generated files in a projectless chat live under ``chat-<id>/`` inside the
+    # shared hidden "Вложения" project; strip that internal prefix so the client
+    # (and the folder tree) sees the user-facing path.
+    path = file_row.path
+    prefix = f"chat-{attachment.conversation_id}/"
+    if path.startswith(prefix):
+        path = path[len(prefix) :]
     return AttachmentRead(
         id=attachment.id,
         file_id=file_row.id,
         name=file_row.name,
-        path=file_row.path,
+        path=path,
         mime=file_row.mime,
         size_bytes=file_row.size_bytes,
         extract_status=normalize_extract_status(file_row.extract_status),

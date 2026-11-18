@@ -58,25 +58,41 @@ export interface FileTree {
   folders: FileFolderGroup[]
 }
 
-export function groupWorkspaceFiles(files: WorkspaceFile[]): FileTree {
-  const root: WorkspaceFile[] = []
-  const byFolder = new Map<string, WorkspaceFile[]>()
-  for (const file of files) {
-    const slash = file.path.indexOf('/')
+export interface FolderItems<T> {
+  name: string
+  items: T[]
+}
+
+export interface FolderTree<T> {
+  root: T[]
+  folders: FolderItems<T>[]
+}
+
+/** Group any path-bearing items by their first path segment (single level). */
+export function groupByFolder<T extends { path: string }>(items: T[]): FolderTree<T> {
+  const root: T[] = []
+  const byFolder = new Map<string, T[]>()
+  for (const item of items) {
+    const slash = item.path.indexOf('/')
     if (slash === -1) {
-      root.push(file)
+      root.push(item)
+      continue
+    }
+    const folder = item.path.slice(0, slash)
+    const bucket = byFolder.get(folder)
+    if (bucket) {
+      bucket.push(item)
     } else {
-      const folder = file.path.slice(0, slash)
-      const bucket = byFolder.get(folder)
-      if (bucket) {
-        bucket.push(file)
-      } else {
-        byFolder.set(folder, [file])
-      }
+      byFolder.set(folder, [item])
     }
   }
-  const folders: FileFolderGroup[] = [...byFolder.entries()]
-    .map(([name, list]) => ({ name, files: list }))
+  const folders: FolderItems<T>[] = [...byFolder.entries()]
+    .map(([name, list]) => ({ name, items: list }))
     .sort((a, b) => a.name.localeCompare(b.name))
   return { root, folders }
+}
+
+export function groupWorkspaceFiles(files: WorkspaceFile[]): FileTree {
+  const { root, folders } = groupByFolder(files)
+  return { root, folders: folders.map((folder) => ({ name: folder.name, files: folder.items })) }
 }

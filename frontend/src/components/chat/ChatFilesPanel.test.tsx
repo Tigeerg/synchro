@@ -101,7 +101,7 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
     expect(screen.getAllByText('1.2 KB').length).toBeGreaterThan(0)
   })
 
-  it('shows the "No text" badge for attachments without extracted text', () => {
+  it('shows only icon, name, size and download for attachments (no status badge)', () => {
     renderPanel({
       open: true,
       onClose: vi.fn(),
@@ -113,7 +113,29 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
     })
-    expect(screen.getByText(i18n.t('attach.status.unsupported'))).toBeTruthy()
+    expect(screen.queryByText(i18n.t('attach.status.unsupported'))).toBeNull()
+    expect(screen.getAllByText('notes.txt').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('1.2 KB').length).toBeGreaterThan(0)
+  })
+
+  it('groups attachments into folders by their path', () => {
+    const folded = [
+      { ...attachments[0], path: 'Изображения/photo.png', name: 'photo.png' },
+      attachments[1],
+    ]
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: null,
+      attachments: folded,
+      attachmentsError: null,
+      attachmentsStuck: false,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+    expect(screen.getByText('Изображения')).toBeTruthy()
+    expect(screen.getByText('photo.png')).toBeTruthy()
   })
 
   it('filters attachments by name and path, case-insensitively', () => {

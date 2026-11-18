@@ -574,10 +574,82 @@ async def update_conversation(
             raise ValidationError("agent_key requires a project or preset")
     for field, value in data.items():
         setattr(conversation, field, value)
+    if project_changed and new_project is not None:
+        await _migrate_chat_files_to_project(session, settings, user, conversation, new_project)
     conversation.updated_at = datetime.now(UTC)
     await session.commit()
     loaded = await _reload_conversation(session, conversation.id)
     return await read_conversation(session, loaded)
+
+
+def _unique_path(candidate: str, taken: set[str]) -> str:
+    """Append " (2)", " (3)"… before the extension until ``candidate`` is free."""
+    if candidate not in taken:
+        return candidate
+    head, sep, tail = candidate.rpartition("/")
+    name, dot, ext = tail.partition(".")
+    n = 2
+    while True:
+        new_tail = f"{name} ({n}){dot}{ext}" if dot else f"{name} ({n})"
+        proposal = f"{head}{sep}{new_tail}"
+        if proposal not in taken:
+            return proposal
+        n += 1
+
+
+async def _migrate_chat_files_to_project(
+    session: AsyncSession, settings: Settings, user: User, conversation, new_project
+) -> None:
+    """Move a projectless chat's files into the target project on attach.
+
+    The project becomes the shared store for all its chats, so the per-chat
+    ``chat-<id>/`` namespace is stripped and the files are relocated on disk to
+    the project's directory (paths stay unique inside the project).
+    """
+    from sqlalchemy import select as _select
+    from starlette.concurrency import run_in_threadpool
+
+    from app.models.attachment import ConversationAttachment
+    from app.models.project import Project
+    from app.models.workspace import WorkspaceFile
+    from app.services.workspace import _file_path  # noqa: PLC2701 - internal path helper
+
+    rows = (
+        await session.execute(
+            _select(WorkspaceFile, Project)
+            .join(ConversationAttachment, ConversationAttachment.file_id == WorkspaceFile.id)
+            .join(Project, Project.id == WorkspaceFile.project_id)
+            .where(ConversationAttachment.conversation_id == conversation.id)
+        )
+    ).all()
+    system_files = [(row, project) for row, project in rows if project.is_system]
+    if not system_files:
+        return
+    taken = set(
+        (
+            await session.scalars(
+                _select(WorkspaceFile.path).where(WorkspaceFile.project_id == new_project.id)
+            )
+        ).all()
+    )
+    prefix = f"chat-{conversation.id}/"
+    for file_row, old_project in system_files:
+        rel = file_row.path[len(prefix) :] if file_row.path.startswith(prefix) else file_row.name
+        candidate = _unique_path(rel, taken)
+        taken.add(candidate)
+        old_disk = _file_path(settings, user.id, old_project.id, file_row.id)
+        new_disk = _file_path(settings, user.id, new_project.id, file_row.id)
+
+        def _move(src, dst) -> None:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if src.exists():
+                src.replace(dst)
+
+        await run_in_threadpool(_move, old_disk, new_disk)
+        file_row.project_id = new_project.id
+        file_row.storage_key = f"{user.id}/{new_project.id}/{file_row.id}"
+        file_row.path = candidate
+        file_row.name = candidate.rsplit("/", 1)[-1]
 
 
 async def delete_conversation(session: AsyncSession, conversation: Conversation) -> None:

@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { triggerBlobDownload } from '../../api/endpoints'
 import type { AttachmentRead, WorkspaceFile } from '../../api/types'
 import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
 import { cn } from '../../lib/cn'
 import { filterAttachments, filterWorkspaceFiles } from '../../lib/chatFilesPanel'
-import { formatFileSize, groupWorkspaceFiles } from '../../lib/workspaceFiles'
+import { formatFileSize, groupByFolder, groupWorkspaceFiles } from '../../lib/workspaceFiles'
 import {
   clampFilesPanelWidth,
   persistFilesPanelWidth,
@@ -13,7 +13,14 @@ import {
 } from '../../lib/filesPanelWidth'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
-import { AlertIcon, ArrowDownIcon, CloseIcon, FolderIcon, SearchIcon } from '../ui/Icons'
+import {
+  AlertIcon,
+  ArrowDownIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  FolderIcon,
+  SearchIcon,
+} from '../ui/Icons'
 import { FileTypeIcon } from '../ui/FileTypeIcon'
 import { Spinner } from '../ui/Spinner'
 import { WorkspaceFilePreviewer } from '../projects/WorkspaceFilePreviewer'
@@ -231,13 +238,11 @@ function AttachmentRow({
   onDownload: () => void
 }): JSX.Element {
   const { t } = useTranslation()
-  const noText = attachment.extract_status === 'none'
-  const pending = attachment.extract_status === 'pending'
   const action =
     'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-content-muted transition-colors hover:bg-elevated/[0.1] hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent'
   return (
     <li
-      className="group flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-elevated/[0.06]"
+      className="group relative flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-elevated/[0.06]"
       aria-label={t('attach.downloadAria', { name: attachment.name })}
     >
       <FileTypeIcon name={attachment.name} mime={attachment.mime} />
@@ -249,17 +254,10 @@ function AttachmentRow({
       >
         {attachment.name}
       </button>
-      {noText ? (
-        <span className="shrink-0 text-[10px] uppercase tracking-wide text-content-muted">
-          {t('attach.status.unsupported')}
-        </span>
-      ) : pending ? (
-        <span className="shrink-0 text-[10px] uppercase tracking-wide text-content-muted">…</span>
-      ) : null}
-      <span className="shrink-0 text-[10px] tabular-nums text-content-muted">
+      <span className="w-14 shrink-0 text-right text-[10px] tabular-nums text-content-muted">
         {formatFileSize(attachment.size_bytes)}
       </span>
-      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+      <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface px-0.5 opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100">
         <button
           type="button"
           onClick={onDownload}
@@ -293,6 +291,7 @@ function AttachmentsBody({
 }): JSX.Element {
   const { t } = useTranslation()
   const filtered = useMemo(() => filterAttachments(attachments, filter), [attachments, filter])
+  const groups = useMemo(() => groupByFolder(filtered), [filtered])
 
   if (error && attachments.length === 0) {
     return (
@@ -334,16 +333,67 @@ function AttachmentsBody({
           </Button>
         </div>
       ) : null}
-      <ul className="space-y-1.5" aria-label={t('chat.filesTitle')}>
-        {filtered.map((attachment) => (
-          <AttachmentRow
-            key={attachment.id}
-            attachment={attachment}
-            onView={() => onView(attachment)}
-            onDownload={() => onDownload(attachment)}
-          />
+      <div className="space-y-0.5">
+        {groups.root.length > 0 ? (
+          <ul className="space-y-1.5" aria-label={t('chat.filesTitle')}>
+            {groups.root.map((attachment) => (
+              <AttachmentRow
+                key={attachment.id}
+                attachment={attachment}
+                onView={() => onView(attachment)}
+                onDownload={() => onDownload(attachment)}
+              />
+            ))}
+          </ul>
+        ) : null}
+        {groups.folders.map((folder) => (
+          <AttachmentFolder key={folder.name} name={folder.name} count={folder.items.length}>
+            <ul className="ml-3 space-y-1.5 border-l border-line pl-1.5">
+              {folder.items.map((attachment) => (
+                <AttachmentRow
+                  key={attachment.id}
+                  attachment={attachment}
+                  onView={() => onView(attachment)}
+                  onDownload={() => onDownload(attachment)}
+                />
+              ))}
+            </ul>
+          </AttachmentFolder>
         ))}
-      </ul>
+      </div>
+    </div>
+  )
+}
+
+
+function AttachmentFolder({
+  name,
+  count,
+  children,
+}: {
+  name: string
+  count: number
+  children: ReactNode
+}): JSX.Element {
+  const { t } = useTranslation()
+  const [collapsed, setCollapsed] = useState(false)
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setCollapsed((current) => !current)}
+        aria-expanded={!collapsed}
+        aria-label={t('project.files.folderAria', { name })}
+        className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-content-muted transition-colors hover:bg-elevated/[0.06] hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        <ChevronDownIcon
+          className={`h-3.5 w-3.5 shrink-0 transition-transform ${collapsed ? '-rotate-90' : ''}`}
+        />
+        <FolderIcon className="h-4 w-4 shrink-0 text-accent-soft" />
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <span className="shrink-0 text-content-muted">{count}</span>
+      </button>
+      {!collapsed ? children : null}
     </div>
   )
 }

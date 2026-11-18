@@ -1184,45 +1184,83 @@ async def _conversation_project(context: SkillContext):
     return await get_or_create_attachments_project(context.session, settings, context.user)
 
 
-async def _find_chat_file(context: SkillContext, target: str):
-    """Resolve ``target`` (a file name or a full path) inside this chat's own
-    project. Returns ``(project, row)``; the row is ``None`` when not found."""
+def _chat_prefix(context: SkillContext) -> str | None:
+    """Internal path prefix for projectless chats (generated/uploaded files live
+    under ``chat-<id>/`` in the shared hidden "Вложения" project)."""
+    if context.conversation.project_id is not None:
+        return None
+    return f"chat-{context.conversation.id}"
+
+
+def _strip_prefix(path: str, prefix: str | None) -> str:
+    if prefix and path.startswith(prefix + "/"):
+        return path[len(prefix) + 1 :]
+    return path
+
+
+async def _chat_files(context: SkillContext):
+    """Files that belong to THIS chat.
+
+    A project chat sees the whole project (shared by design). A projectless chat
+    must see only the files attached to this conversation — never other
+    projectless chats that share the hidden "Вложения" project (isolation).
+    Returns ``(project, rows)``.
+    """
     from sqlalchemy import select
 
+    from app.models.attachment import ConversationAttachment
     from app.models.workspace import WorkspaceFile
 
     project = await _conversation_project(context)
-    row = await context.session.scalar(
-        select(WorkspaceFile).where(
-            WorkspaceFile.project_id == project.id,
-            WorkspaceFile.user_id == context.user.id,
-            (WorkspaceFile.name == target) | (WorkspaceFile.path == target),
-        )
-    )
-    return project, row
+    if context.conversation.project_id is not None:
+        rows = (
+            await context.session.scalars(
+                select(WorkspaceFile)
+                .where(
+                    WorkspaceFile.project_id == project.id,
+                    WorkspaceFile.user_id == context.user.id,
+                )
+                .order_by(WorkspaceFile.path)
+            )
+        ).all()
+    else:
+        rows = (
+            await context.session.scalars(
+                select(WorkspaceFile)
+                .join(ConversationAttachment, ConversationAttachment.file_id == WorkspaceFile.id)
+                .where(
+                    ConversationAttachment.conversation_id == context.conversation.id,
+                    ConversationAttachment.user_id == context.user.id,
+                    WorkspaceFile.user_id == context.user.id,
+                )
+                .order_by(WorkspaceFile.path)
+                .distinct()
+            )
+        ).all()
+    return project, list(rows)
+
+
+async def _find_chat_file(context: SkillContext, target: str):
+    """Resolve ``target`` (name or user-facing path) among THIS chat's files.
+
+    Returns ``(project, row)``; ``row`` is ``None`` when not found.
+    """
+    project, rows = await _chat_files(context)
+    prefix = _chat_prefix(context)
+    for row in rows:
+        if row.name == target or row.path == target or _strip_prefix(row.path, prefix) == target:
+            return project, row
+    return project, None
 
 
 async def list_files(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """List the chat/project files (paths) so the model can organise folders."""
-    from sqlalchemy import select
-
-    from app.models.workspace import WorkspaceFile
-
-    project = await _conversation_project(context)
-    rows = (
-        await context.session.scalars(
-            select(WorkspaceFile)
-            .where(
-                WorkspaceFile.project_id == project.id,
-                WorkspaceFile.user_id == context.user.id,
-            )
-            .order_by(WorkspaceFile.path)
-        )
-    ).all()
+    project, rows = await _chat_files(context)
+    prefix = _chat_prefix(context)
     items = [
         {
             "name": row.name,
-            "path": row.path,
+            "path": _strip_prefix(row.path, prefix),
             "size_bytes": row.size_bytes,
             "extract_status": row.extract_status,
         }
@@ -1271,11 +1309,15 @@ async def move_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     project, row = await _find_chat_file(context, target)
     if row is None:
         raise SkillError("файл не найден")
+    prefix = _chat_prefix(context)
     name = new_name or row.name
-    new_path = f"{folder}/{name}" if folder else name
+    rel = f"{folder}/{name}" if folder else name
+    new_path = f"{prefix}/{rel}" if prefix else rel
     if new_path == row.path:
         action = "переименован" if new_name else "уже в «%s»" % (folder or "корне")
-        return SkillResult(summary=f"Файл {action}", payload={"path": row.path})
+        return SkillResult(
+            summary=f"Файл {action}", payload={"path": _strip_prefix(row.path, prefix)}
+        )
     exists = await context.session.scalar(
         select(WorkspaceFile.id).where(
             WorkspaceFile.project_id == project.id,
@@ -1285,13 +1327,14 @@ async def move_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     )
     if exists is not None:
         raise SkillError(f"в папке уже есть файл {name}")
-    old_path = row.path
+    old_display = _strip_prefix(row.path, prefix)
     row.path = new_path
     row.name = name
     await context.session.commit()
+    new_display = _strip_prefix(new_path, prefix)
     return SkillResult(
-        summary=f"Файл перемещён: {old_path} → {new_path}",
-        payload={"path": new_path, "from": old_path},
+        summary=f"Файл перемещён: {old_display} → {new_display}",
+        payload={"path": new_display, "from": old_display},
     )
 
 

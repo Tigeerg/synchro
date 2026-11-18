@@ -171,6 +171,10 @@ async def upload_attachment(
         project = await get_or_create_attachments_project(session, settings, user)
     else:
         project = await get_owned_project(session, user, conversation.project_id)
+    # Namespace uploads per chat in the shared hidden project so two projectless
+    # chats never collide on the same file name (and never attach each other's
+    # file); generated files already live under ``chat-<id>/``.
+    folder = f"chat-{conversation.id}" if conversation.project_id is None else None
     row = None
     try:
         row = await create_file(
@@ -181,12 +185,12 @@ async def upload_attachment(
             file,
             file.filename or "",
             file.content_type,
-            None,
+            folder,
         )
     except ConflictError:
         # Re-uploading a previously detached file must not fail: the file still
         # lives in the project, so attach the existing one instead.
-        path, _name = normalize_path(None, file.filename or "")
+        path, _name = normalize_path(folder, file.filename or "")
         existing = await session.scalar(
             select(WorkspaceFile).where(
                 WorkspaceFile.project_id == project.id,

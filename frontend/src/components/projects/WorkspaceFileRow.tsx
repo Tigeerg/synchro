@@ -39,7 +39,7 @@ export function WorkspaceFileRow({
 
   return (
     <li
-      className="group flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-elevated/[0.06]"
+      className="group relative flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-elevated/[0.06]"
       aria-label={t('project.files.fileAria', {
         name: file.name,
         size: formatFileSize(file.size_bytes),
@@ -56,21 +56,11 @@ export function WorkspaceFileRow({
         {file.name}
       </button>
 
-      {file.extract_status === 'failed' ? (
-        <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-danger">
-          {t('extract.retry')}
-        </span>
-      ) : file.extract_status === 'pending' ? (
-        <span className="shrink-0 text-[10px] uppercase tracking-wide text-content-muted">
-          …
-        </span>
-      ) : null}
-
-      <span className="shrink-0 text-[10px] tabular-nums text-content-muted">
+      <span className="w-14 shrink-0 text-right text-[10px] tabular-nums text-content-muted">
         {formatFileSize(file.size_bytes)}
       </span>
 
-      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+      <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface px-0.5 opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100">
         {canView ? (
           <button
             type="button"

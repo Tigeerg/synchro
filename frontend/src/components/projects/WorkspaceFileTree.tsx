@@ -57,7 +57,7 @@ export function WorkspaceFileTree({
           <span className="min-w-0 flex-1 truncate text-xs font-semibold text-content">
             {rootLabel}
           </span>
-          <span className="shrink-0 text-[11px] text-content-muted">
+          <span className="shrink-0 w-14 text-right text-[11px] text-content-muted">
             {formatNumber(root.length + folders.reduce((sum, f) => sum + f.files.length, 0))}
           </span>
         </div>
@@ -98,7 +98,7 @@ export function WorkspaceFileTree({
               />
               <FolderIcon className="h-4 w-4 shrink-0 text-accent-soft" />
               <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-              <span className="shrink-0 text-content-muted">
+              <span className="shrink-0 w-14 text-right text-content-muted">
                 {formatNumber(folder.files.length)}
               </span>
             </button>
