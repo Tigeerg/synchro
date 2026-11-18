@@ -46,7 +46,8 @@ describe('exportApi', () => {
     const [url, init] = fetchMock.mock.calls[0] ?? []
     expect(url).toBe(`${API_BASE}/export`)
     expect(init.method ?? 'GET').toBe('GET')
-    expect(result).toBeInstanceOf(Blob)
+    // `Response.blob()` may come from a different realm/environment (jsdom vs
+    // undici) with a different Blob implementation; assert the observable shape.
     expect(result.size).toBeGreaterThan(0)
     expect(result.type).toBe('application/zip')
   })

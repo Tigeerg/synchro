@@ -3,6 +3,23 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.33.0] - 2026-11-18
+
+### Исправлено (ревью 1.23.0, шаги 11–12)
+
+- Фронтенд: защита от `setState` после размонтирования в `NewsPanel`, `AssistantPage`,
+  `AdminBugReportsView` (флаг `alive`).
+- Песочница: аргументы `pytest` ограничены allowlist-флагами и относительными путями
+  (нельзя `--pdb` или путь вне воркспейса).
+- i18n: удалены осиротевшие ключи (`sidebar.presets*`, `admin.settings.save*`), тесты
+  `locales.usage`/`translation-keys` зелёные.
+- Тест `exportApi` больше не зависит от реализации `Blob` в среде (jsdom/undici) — CI
+  перестанет падать на этом.
+
+### Изменено
+
+- Версия 1.33.0.
+
 ## [1.32.0] - 2026-11-18
 
 ### Исправлено (ревью 1.23.0, P1/P2 фронтенд и дубли)

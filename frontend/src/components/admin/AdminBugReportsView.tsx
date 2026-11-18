@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BugReport, BugSeverity, BugStatus } from '../../api/types'
 import { bugReportsApi } from '../../api/endpoints'
@@ -29,6 +29,8 @@ export function AdminBugReportsView(): JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
 
+  const aliveRef = useRef(true)
+
   const load = useCallback(async (): Promise<void> => {
     setError(null)
     try {
@@ -36,13 +38,26 @@ export function AdminBugReportsView(): JSX.Element {
         status: status || undefined,
         severity: severity || undefined,
       })
-      setItems(data.items)
+      if (aliveRef.current) {
+        setItems(data.items)
+      }
     } catch (caught) {
-      setError(toUserMessage(caught))
+      if (aliveRef.current) {
+        setError(toUserMessage(caught))
+      }
     } finally {
-      setLoading(false)
+      if (aliveRef.current) {
+        setLoading(false)
+      }
     }
   }, [status, severity])
+
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     void load()

@@ -231,6 +231,13 @@ def run_workspace_command(
     if command[0] == "git":
         if _git_subcommand(command[1:]) not in _GIT_SUBCOMMANDS:
             return {"status": "failed", "error": "git subcommand not allowed"}
+    elif command[0] == "pytest":
+        for arg in command[1:]:
+            if arg.startswith("-"):
+                if arg not in {"-q", "-x", "--maxfail=1", "--tb=short"}:
+                    return {"status": "failed", "error": "pytest flag not allowed"}
+            elif ".." in arg or arg.startswith("/") or ":" in arg:
+                return {"status": "failed", "error": "pytest path must stay in the workspace"}
     elif command[0] in {"python", "npm"} and tuple(command) not in _EXACT_ARGS:
         return {"status": "failed", "error": "command arguments not allowed"}
     if runner_url.strip():

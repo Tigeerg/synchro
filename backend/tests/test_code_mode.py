@@ -60,6 +60,18 @@ async def test_apply_diff_rejects_ambiguous_fragment(app) -> None:
         cleanup_workspace(workspace)
 
 
+def test_pytest_command_allowlist() -> None:
+    from app.services.code_sandbox import run_workspace_command
+
+    ws = "allowlistws12"
+    bad_flag = run_workspace_command(ws, ["pytest", "--pdb"])
+    assert bad_flag["status"] == "failed"
+    bad_path = run_workspace_command(ws, ["pytest", "../outside"])
+    assert bad_path["status"] == "failed"
+    ok = run_workspace_command(ws, ["pytest", "-q"])
+    assert ok.get("error") != "pytest flag not allowed"
+
+
 async def test_run_project_build_python(app) -> None:
     import shutil
 

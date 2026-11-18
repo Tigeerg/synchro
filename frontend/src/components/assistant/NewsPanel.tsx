@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { NewsDigest, NewsItem, NewsSource } from '../../api/types'
 import { newsApi } from '../../api/endpoints'
@@ -39,6 +39,8 @@ export function NewsPanel(): JSX.Element {
   const [url, setUrl] = useState('')
   const [topics, setTopics] = useState('')
 
+  const aliveRef = useRef(true)
+
   const load = useCallback(async (): Promise<void> => {
     setError(null)
     const [sourceR, itemR, digestR] = await Promise.allSettled([
@@ -46,6 +48,9 @@ export function NewsPanel(): JSX.Element {
       newsApi.items.list({ unread_only: unreadOnly, limit: 100 }),
       newsApi.digest(),
     ])
+    if (!aliveRef.current) {
+      return
+    }
     if (sourceR.status === 'fulfilled') {
       setSources(sourceR.value.items)
     }
@@ -60,6 +65,13 @@ export function NewsPanel(): JSX.Element {
     }
     setLoading(false)
   }, [unreadOnly])
+
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     void load()

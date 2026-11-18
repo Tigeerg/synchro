@@ -301,6 +301,13 @@ def run_command(workspace: str, command: object, timeout_seconds: int = 20) -> d
     if exe == "git":
         if _git_subcommand(args) not in GIT_SUBCOMMANDS:
             raise ValueError("git subcommand not allowed")
+    elif exe == "pytest":
+        for arg in args:
+            if arg.startswith("-"):
+                if arg not in {"-q", "-x", "--maxfail=1", "--tb=short"}:
+                    raise ValueError("pytest flag not allowed")
+            elif ".." in arg or arg.startswith("/") or ":" in arg:
+                raise ValueError("pytest path must stay in the workspace")
     elif exe in {"python", "npm"}:
         if tuple([exe, *args]) not in EXACT_ARGS:
             raise ValueError("command arguments not allowed")

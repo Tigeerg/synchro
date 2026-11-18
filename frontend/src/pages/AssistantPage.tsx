@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   AgendaToday,
@@ -68,6 +68,15 @@ export function AssistantPage(): JSX.Element {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [deleting, setDeleting] = useState(false)
 
+  const aliveRef = useRef(true)
+
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
+
   const load = useCallback(async (): Promise<void> => {
     setError(null)
     // Load sections independently: a single failed request must not hide the
@@ -83,6 +92,9 @@ export function AssistantPage(): JSX.Element {
       assistantApi.agendaToday(),
       newsApi.items.list({ unread_only: true, limit: 5 }),
     ])
+    if (!aliveRef.current) {
+      return
+    }
     const settled = [taskR, goalR, eventR, noteR, listR, agendaR]
     if (taskR.status === 'fulfilled') {
       setTasks(taskR.value.items)
