@@ -74,7 +74,14 @@ async def post_bug_report_screenshot(
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),
 ) -> BugReportRead:
-    data = await file.read()
+    # Bound the read: a huge multipart body must not be loaded fully into memory
+    # before the service can reject it by size (P1 review).
+    max_upload_bytes = 26 * 1024 * 1024
+    data = await file.read(max_upload_bytes + 1)
+    if len(data) > max_upload_bytes:
+        from app.services.errors import ValidationError
+
+        raise ValidationError("file is too large (max 25 MB)")
     return await service.add_file(
         session, settings, user, report_id, data, file.content_type or "", file.filename or ""
     )

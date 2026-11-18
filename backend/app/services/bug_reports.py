@@ -10,6 +10,7 @@ from pathlib import Path
 
 from PIL import Image
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -217,30 +218,42 @@ async def create_report(
     user: User,
     payload: BugReportCreate,
 ) -> BugReportRead:
-    public_id = await _next_public_id(session)
     now = datetime.now(UTC)
-    report = BugReport(
-        public_id=public_id,
-        user_id=user.id,
-        title=payload.title.strip(),
-        description=payload.description.strip(),
-        steps=(payload.steps or "").strip() or None,
-        expected=(payload.expected or "").strip() or None,
-        actual=(payload.actual or "").strip() or None,
-        severity=payload.severity,
-        status="new",
-        context=payload.context,
-        expires_at=now + timedelta(days=RETENTION_DAYS),
-    )
-    session.add(report)
-    await session.flush()
+    report: BugReport | None = None
+    public_id = ""
+    # `public_id` is derived from a count; a concurrent create can take the same
+    # number. Retry on the unique violation instead of returning a 500.
+    for _ in range(5):
+        public_id = await _next_public_id(session)
+        candidate = BugReport(
+            public_id=public_id,
+            user_id=user.id,
+            title=payload.title.strip(),
+            description=payload.description.strip(),
+            steps=(payload.steps or "").strip() or None,
+            expected=(payload.expected or "").strip() or None,
+            actual=(payload.actual or "").strip() or None,
+            severity=payload.severity,
+            status="new",
+            context=payload.context,
+            expires_at=now + timedelta(days=RETENTION_DAYS),
+        )
+        session.add(candidate)
+        try:
+            await session.flush()
+            report = candidate
+            break
+        except IntegrityError:
+            await session.rollback()
+    if report is None:
+        raise ValidationError("could not allocate a bug report id; try again")
 
     directory = _root(settings) / public_id
     files: list[BugReportFile] = []
 
     context_payload = payload.context or {}
     context_bytes = json.dumps(context_payload, ensure_ascii=False, indent=2).encode("utf-8")
-    _write_file(directory / "context.json", context_bytes)
+    await run_in_threadpool(_write_file, directory / "context.json", context_bytes)
     files.append(
         BugReportFile(
             report_id=report.id,
@@ -252,10 +265,10 @@ async def create_report(
         )
     )
 
-    logs_text = _masked_logs(settings) if payload.include_logs else ""
+    logs_text = await run_in_threadpool(_masked_logs, settings) if payload.include_logs else ""
     if logs_text:
         logs_bytes = logs_text.encode("utf-8")
-        _write_file(directory / "logs.txt", logs_bytes)
+        await run_in_threadpool(_write_file, directory / "logs.txt", logs_bytes)
         files.append(
             BugReportFile(
                 report_id=report.id,
@@ -269,7 +282,7 @@ async def create_report(
 
     markdown = _build_report_markdown(report, bool(logs_text))
     markdown_bytes = markdown.encode("utf-8")
-    _write_file(directory / "report.md", markdown_bytes)
+    await run_in_threadpool(_write_file, directory / "report.md", markdown_bytes)
     files.append(
         BugReportFile(
             report_id=report.id,
@@ -319,7 +332,9 @@ async def add_file(
             raise ValidationError("too many screenshots (max 5)")
         processed, ext = await run_in_threadpool(_process_image, data, content_type)
         name = f"{uuid.uuid4().hex}.{ext}"
-        _write_file(_root(settings) / row.public_id / "screenshots" / name, processed)
+        await run_in_threadpool(
+            _write_file, _root(settings) / row.public_id / "screenshots" / name, processed
+        )
         session.add(
             BugReportFile(
                 report_id=row.id,
@@ -345,7 +360,9 @@ async def add_file(
             _process_document, data, filename, content_type
         )
         name = f"{uuid.uuid4().hex}.{ext}"
-        _write_file(_root(settings) / row.public_id / "files" / name, processed)
+        await run_in_threadpool(
+            _write_file, _root(settings) / row.public_id / "files" / name, processed
+        )
         session.add(
             BugReportFile(
                 report_id=row.id,
