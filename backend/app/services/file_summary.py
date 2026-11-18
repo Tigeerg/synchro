@@ -15,9 +15,11 @@ from sqlalchemy import select, update
 
 from app.core.config import Settings
 from app.core.database import Database
+from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.services.ai.base import ProviderMessage
 from app.services.provider_resolution import resolve_user_provider
+from app.services.usage_accrual import accrue_user_totals
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +71,13 @@ def split_text(text: str, size: int = SUMMARIZE_CHUNK, overlap: int = OVERLAP) -
     return [part for part in parts if part.strip()]
 
 
-async def _summarize_once(provider, model: str, text: str, instruction: str) -> str:
+async def _summarize_once(
+    provider,
+    model: str,
+    text: str,
+    instruction: str,
+    usage_out: list[tuple[int, int, float]] | None = None,
+) -> str:
     result = await provider.complete(
         [
             ProviderMessage(role="system", content=_SYSTEM),
@@ -77,14 +85,23 @@ async def _summarize_once(provider, model: str, text: str, instruction: str) -> 
         ],
         model,
     )
+    if usage_out is not None:
+        usage_out.append((result.input_tokens, result.output_tokens, float(result.cost_rub)))
     return result.text.strip()
 
 
-async def summarize_text(provider, model: str, text: str) -> str:
+async def summarize_text(
+    provider,
+    model: str,
+    text: str,
+    usage_out: list[tuple[int, int, float]] | None = None,
+) -> str:
     """Summarise ``text`` sequentially, chunk by chunk, then reduce iteratively.
 
     Reduction groups all partial summaries (no tail truncation) and repeats until
     the combined text fits ``SUMMARY_MAX``, so long documents are not cut off.
+    Optional ``usage_out`` collects ``(input_tokens, output_tokens, cost_rub)``
+    of every LLM round so callers can meter the real spend (BUG-025).
     """
     chunks = split_text(text)
     if not chunks:
@@ -92,7 +109,9 @@ async def summarize_text(provider, model: str, text: str) -> str:
     partials: list[str] = []
     for chunk in chunks:
         partials.append(
-            await _summarize_once(provider, model, chunk, "Конспект фрагмента документа:")
+            await _summarize_once(
+                provider, model, chunk, "Конспект фрагмента документа:", usage_out
+            )
         )
     combined = "\n".join(part for part in partials if part)
 
@@ -106,11 +125,14 @@ async def summarize_text(provider, model: str, text: str) -> str:
                 model,
                 groups[0] if groups else combined,
                 "Сведи конспект в один краткий итог:",
+                usage_out,
             )
             break
         reduced: list[str] = []
         for group in groups:
-            reduced.append(await _summarize_once(provider, model, group, "Сократи конспект:"))
+            reduced.append(
+                await _summarize_once(provider, model, group, "Сократи конспект:", usage_out)
+            )
         combined = "\n".join(part for part in reduced if part)
 
     return combined[:SUMMARY_MAX].strip()
@@ -183,8 +205,9 @@ async def summarize_workspace_file(
             return "skipped"
 
         model = settings.file_summary_model or resolved.default_model or settings.default_model
+        usage_out: list[tuple[int, int, float]] = []
         try:
-            summary = await summarize_text(resolved.provider, model, text)
+            summary = await summarize_text(resolved.provider, model, text, usage_out=usage_out)
         except Exception:  # noqa: BLE001 - summarisation must never crash the task
             logger.exception("file_summary_failed", extra={"file_id": str(file_id)})
             row.summary = None
@@ -192,6 +215,11 @@ async def summarize_workspace_file(
         else:
             row.summary = summary or None
             row.summary_status = "ready" if summary else "failed"
+            if usage_out:
+                owner = await session.get(User, user_id)
+                if owner is not None:
+                    for _in, _out, _cost in usage_out:
+                        accrue_user_totals(owner, _in, _out, _cost)
         row.summary_updated_at = datetime.now(UTC)
         await session.commit()
         return row.summary_status

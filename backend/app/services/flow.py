@@ -44,6 +44,7 @@ from app.services.provider_resolution import (
     resolve_conversation_provider,
     resolve_project_profile,
 )
+from app.services.usage_accrual import accrue_user_totals
 
 logger = logging.getLogger(__name__)
 
@@ -521,6 +522,14 @@ async def refine_title_after_first_reply(
         if conversation.title not in ("New chat", placeholder):
             return
         title_model = await _resolved_title_model(session, settings, conversation)
+        owner = await session.get(User, conversation.user_id)
+
+        def _meter_title(in_tokens: int, out_tokens: int, cost_rub: float) -> None:
+            # Title generation runs on the user's provider/key; accrue this
+            # auxiliary spend into the lifetime totals (BUG-025).
+            if owner is not None:
+                accrue_user_totals(owner, in_tokens, out_tokens, cost_rub)
+
         try:
             refined = await generate_title_from_message(
                 content,
@@ -528,6 +537,7 @@ async def refine_title_after_first_reply(
                 provider=provider,
                 model=title_model,
                 title_fn=title_fn,
+                on_meter=_meter_title,
             )
         except Exception:
             logger.exception("chat title regeneration failed conversation=%s", conversation_id)

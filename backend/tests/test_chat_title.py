@@ -4,6 +4,7 @@ import asyncio
 import uuid
 
 import httpx
+import pytest
 
 from app.core.config import Settings
 from app.models.chat import CONVERSATION_MODE_FLOW, CONVERSATION_MODE_STANDARD, Conversation
@@ -74,6 +75,29 @@ async def test_generate_title_empty_result_falls_back() -> None:
     content = "Привет, как дела?"
     title = await generate_title_from_message(content, settings, provider=provider)
     assert title == _title_from(content)
+
+
+async def test_generate_title_reports_usage_via_on_meter() -> None:
+    """BUG-025: the title LLM call reports tokens/cost to ``on_meter``."""
+    from dataclasses import replace
+
+    settings = _settings()
+    metered: list[tuple[int, int, float]] = []
+
+    class MeterProvider(StubProvider):
+        async def complete(self, messages, model, tools=()):
+            result = await super().complete(messages, model, tools=tools)
+            return replace(result, input_tokens=15, output_tokens=5, cost_rub=0.03)
+
+    title = await generate_title_from_message(
+        "Спланируй проект",
+        settings,
+        provider=MeterProvider("Новый заголовок"),
+        model="test-model",
+        on_meter=lambda i, o, c: metered.append((i, o, c)),
+    )
+    assert title == "Новый заголовок"
+    assert metered == [(15, 5, pytest.approx(0.03))]
 
 
 async def test_generate_title_exception_falls_back() -> None:

@@ -1775,6 +1775,7 @@ async def generate_title_from_message(
     model: str | None = None,
     title_fn: Callable[[str], Awaitable[str]] | None = None,
     timeout_seconds: float | None = None,
+    on_meter: Callable[[int, int, float], None] | None = None,
 ) -> str:
     """Ask the model for a short chat title, falling back to the first line.
 
@@ -1782,7 +1783,9 @@ async def generate_title_from_message(
     ``title_fn`` is an injected dependency (``str -> str``) for tests and callers
     that already resolved a provider; it bypasses ``provider``. The call is
     bounded by ``timeout_seconds`` and never raises: on error, timeout or empty
-    output the plain message-prefix title is returned.
+    output the plain message-prefix title is returned. ``on_meter`` (if given)
+    receives ``(input_tokens, output_tokens, cost_rub)`` of the LLM call so the
+    caller can accrue this auxiliary spend into usage totals (BUG-025).
     """
     fallback = _title_from(content)
     effective_timeout = (
@@ -1801,6 +1804,8 @@ async def generate_title_from_message(
             [ProviderMessage(role="user", content=CHAT_TITLE_PROMPT.format(content=text))],
             target,
         )
+        if on_meter is not None:
+            on_meter(result.input_tokens, result.output_tokens, float(result.cost_rub))
         return result.text
 
     return await _call_title_generator(fallback, _llm_title, content, effective_timeout)
