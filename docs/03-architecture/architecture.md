@@ -457,6 +457,11 @@ build`, с лимитами), в образе песочницы есть `git` 
 сборку; `apply_diff` перед правкой снимает shadow-чекпоинт (история ≤20). `confirm`-скилы можно
 заранее доверить через `SYNCHRO_AUTO_APPROVE_SKILLS` (по умолчанию пусто).
 
+Изоляция воркспейсов песочницы (3.2.1, Б2): каждый `run` исполняется через
+`bwrap --unshare-all` — виден только свой воркспейс, `/tmp` — приватный tmpfs; при
+недоступности unprivileged userns раннер работает в режиме `degraded` (как раньше) и это
+**явно** сообщается в `/health` песочницы (`isolation: bwrap|degraded`), а не скрывается.
+
 Поиск сообщений: на PostgreSQL — полнотекстовый (`messages.content_tsv` tsvector + GIN,
 `plainto_tsquery`/`ts_rank`, миграция `0066`); на SQLite (dev/тесты) — прежний ILIKE.
 Просмотрщик документов (`/text`, `/download`) ограничен персональным rate limit (P1.1).

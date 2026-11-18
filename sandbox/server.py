@@ -346,6 +346,44 @@ def run_command(workspace: str, command: object, timeout_seconds: int = 20) -> d
     }
 
 
+_ISOLATION_MODE: str | None = None
+
+
+def isolation_mode() -> str:
+    """Filesystem isolation for chat code: "bwrap" when usable, else "degraded".
+
+    ``bwrap`` runs each script in its own mount/pid/net namespace with only the
+    chat's workspace visible (other workspaces are masked). When unprivileged
+    user namespaces are unavailable we fall back to the shared runner (existing
+    behaviour) and report it explicitly in /health rather than hiding it.
+    """
+    global _ISOLATION_MODE
+    if _ISOLATION_MODE is not None:
+        return _ISOLATION_MODE
+    if shutil.which("bwrap") is None:
+        _ISOLATION_MODE = "degraded"
+        return _ISOLATION_MODE
+    try:
+        probe = subprocess.run(
+            [
+                "bwrap",
+                "--unshare-all",
+                "--die-with-parent",
+                "--ro-bind",
+                "/",
+                "/",
+                "true",
+            ],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        _ISOLATION_MODE = "bwrap" if probe.returncode == 0 else "degraded"
+    except (OSError, subprocess.SubprocessError):
+        _ISOLATION_MODE = "degraded"
+    return _ISOLATION_MODE
+
+
 def run_code(code: str, timeout_seconds: int, workspace: str | None = None) -> dict:
     if len(code.encode("utf-8")) > MAX_SOURCE_BYTES:
         return {
@@ -359,22 +397,64 @@ def run_code(code: str, timeout_seconds: int, workspace: str | None = None) -> d
         }
     timeout = max(1, min(int(timeout_seconds or DEFAULT_TIMEOUT), MAX_TIMEOUT))
 
+    use_bwrap = bool(workspace) and isolation_mode() == "bwrap"
+
     with tempfile.TemporaryDirectory(prefix="runner-") as workdir:
         run_dir = _workspace_dir(workspace) if workspace else Path(workdir)
-        script_path = Path(workdir) / "script.py"
+        run_script_dir: Path | None = None
+        if use_bwrap:
+            run_script_dir = run_dir / ".run"
+            run_script_dir.mkdir(parents=True, exist_ok=True)
+            script_path = run_script_dir / "script.py"
+        else:
+            script_path = Path(workdir) / "script.py"
         script_path.write_text(_with_cwd_on_path(code), encoding="utf-8")
         env = _child_env()
-        env["TMPDIR"] = env["TMP"] = env["TEMP"] = workdir
+        if use_bwrap:
+            # Only the chat's workspace is visible; /tmp is a private tmpfs so
+            # other chats' workspaces cannot be reached by absolute path.
+            env["TMPDIR"] = env["TMP"] = env["TEMP"] = "/tmp"
+            command = [
+                "bwrap",
+                "--unshare-all",
+                "--die-with-parent",
+                "--ro-bind",
+                "/",
+                "/",
+                "--tmpfs",
+                "/tmp",
+                "--proc",
+                "/proc",
+                "--dev",
+                "/dev",
+                "--bind",
+                str(run_dir),
+                "/ws",
+                "--chdir",
+                "/ws",
+                sys.executable,
+                "-I",
+                "-X",
+                "utf8",
+                "/ws/.run/script.py",
+            ]
+            cwd = None
+            preexec = _exec_limits if os.name == "posix" else None
+        else:
+            env["TMPDIR"] = env["TMP"] = env["TEMP"] = workdir
+            command = [sys.executable, "-I", "-X", "utf8", str(script_path)]
+            cwd = str(run_dir)
+            preexec = _preexec_limits if os.name == "posix" else None
         started = time.monotonic()
         try:
             completed = subprocess.run(
-                [sys.executable, "-I", "-X", "utf8", str(script_path)],
-                cwd=str(run_dir),
+                command,
+                cwd=cwd,
                 env=env,
                 capture_output=True,
                 timeout=timeout,
                 check=False,
-                preexec_fn=_preexec_limits if os.name == "posix" else None,
+                preexec_fn=preexec,
             )
         except subprocess.TimeoutExpired as exc:
             duration = int((time.monotonic() - started) * 1000)
@@ -389,6 +469,9 @@ def run_code(code: str, timeout_seconds: int, workspace: str | None = None) -> d
                 "timed_out": True,
                 "truncated": False,
             }
+        finally:
+            if run_script_dir is not None:
+                shutil.rmtree(run_script_dir, ignore_errors=True)
         duration = int((time.monotonic() - started) * 1000)
         stdout, out_trunc = _truncate(completed.stdout)
         stderr, err_trunc = _truncate(completed.stderr)
@@ -416,7 +499,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path == "/health":
-            self._send(200, {"status": "ok"})
+            self._send(200, {"status": "ok", "isolation": isolation_mode()})
         else:
             self._send(404, {"error": "not found"})
 

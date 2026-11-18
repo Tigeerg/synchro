@@ -10,7 +10,7 @@ WORKDIR /app
 # and its Python tests can be run. Both are only reachable through the runner's
 # strict /exec allowlist (no shell), still running as the non-root sandbox user.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git bubblewrap \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir pytest==8.3.4
 
