@@ -110,17 +110,26 @@ async def get_attachment_files(
         # A chat without a project must not surface files from every other
         # projectless chat (they share the hidden "Вложения" project); list only
         # the files attached to this conversation.
+        attached_ids = select(ConversationAttachment.file_id).where(
+            ConversationAttachment.conversation_id == conversation.id,
+            ConversationAttachment.user_id == user.id,
+        )
+        # Include the chat's own namespace so a detached file remains visible in
+        # "Файлы чата" (BUG-028); plus legacy root files attached to the chat.
+        from sqlalchemy import or_
+
+        prefix = f"chat-{conversation.id}/"
         rows = list(
             await session.scalars(
                 select(WorkspaceFile)
-                .join(ConversationAttachment, ConversationAttachment.file_id == WorkspaceFile.id)
                 .where(
-                    ConversationAttachment.conversation_id == conversation.id,
-                    ConversationAttachment.user_id == user.id,
                     WorkspaceFile.user_id == user.id,
+                    or_(
+                        WorkspaceFile.path.startswith(prefix),
+                        WorkspaceFile.id.in_(attached_ids),
+                    ),
                 )
                 .order_by(WorkspaceFile.path)
-                .distinct()
             )
         )
         # Lazy reconciliation (BUG-019): schedule a guarded pass if any file is stuck.
@@ -393,6 +402,7 @@ async def export_attachment_image(
     attachment_id: uuid.UUID,
     request: Request,
     fmt: Literal["png", "pdf"] = Query("png"),
+    format_alias: Literal["png", "pdf"] | None = Query(default=None, alias="format"),
     scale: float = Query(0.0, ge=0.1, le=8.0),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
@@ -406,6 +416,10 @@ async def export_attachment_image(
     content hash (dedup) in a hidden TTL cache and never counted against
     quotas or the workspace.
     """
+    # Accept both `fmt` and `format` so a client never gets PNG bytes saved as
+    # a .pdf (BUG-030).
+    if format_alias is not None:
+        fmt = format_alias
     enforce(limiter, f"{rate_limit_key(SCOPE_DOCUMENTS, client_ip(request))}:{user.id}")
     file_row = await _get_diagram_file(session, user, conversation_id, attachment_id)
     if file_row.diagram_model is not None:

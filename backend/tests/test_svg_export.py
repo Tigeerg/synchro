@@ -146,6 +146,23 @@ async def test_export_png_endpoint(app, owner, client) -> None:
     assert "schema.png" in disposition
 
 
+async def test_export_pdf_endpoint_returns_pdf(app, owner, client) -> None:
+    """BUG-030: ?fmt=pdf must return real PDF bytes, not PNG saved as .pdf."""
+    conversation = await create_conversation(client, owner["headers"])
+    attachment_id = await _attach_svg(app, owner, conversation["id"])
+    response = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/attachments/{attachment_id}/export?fmt=pdf",
+        headers=owner["headers"],
+    )
+    if not _HAS_CAIRO:
+        assert response.status_code in (200, 503)
+        return
+    assert response.status_code == 200, response.text
+    assert response.content.startswith(b"%PDF")
+    assert response.headers.get("content-type", "").startswith("application/pdf")
+    assert "schema.pdf" in response.headers.get("content-disposition", "")
+
+
 async def test_export_foreign_attachment_is_404(app, owner, client) -> None:
     second = await register_second_user(client)
     conversation = await create_conversation(client, owner["headers"])

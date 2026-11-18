@@ -673,7 +673,7 @@ export const attachmentsApi = {
     signal?: AbortSignal,
   ): Promise<Blob> {
     const response = await authFetch(
-      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/export?format=${format}`,
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/export?fmt=${format}`,
       signalInit(signal),
     )
     if (!response.ok) {

@@ -1224,17 +1224,30 @@ async def _chat_files(context: SkillContext):
             )
         ).all()
     else:
+        # Use a subquery on file ids instead of JOIN + DISTINCT: WorkspaceFile has
+        # a `json` column and PostgreSQL's ``SELECT DISTINCT`` cannot compare the
+        # ``json`` type (no equality operator), unlike SQLite in tests (BUG-031).
+        # Include every file in this chat's own namespace (``chat-<id>/``) so a
+        # detached file stays visible in "Файлы чата" (BUG-028); legacy files
+        # attached to the conversation at the project root are included too.
+        from sqlalchemy import or_
+
+        prefix = f"chat-{context.conversation.id}/"
+        attached_ids = select(ConversationAttachment.file_id).where(
+            ConversationAttachment.conversation_id == context.conversation.id,
+            ConversationAttachment.user_id == context.user.id,
+        )
         rows = (
             await context.session.scalars(
                 select(WorkspaceFile)
-                .join(ConversationAttachment, ConversationAttachment.file_id == WorkspaceFile.id)
                 .where(
-                    ConversationAttachment.conversation_id == context.conversation.id,
-                    ConversationAttachment.user_id == context.user.id,
                     WorkspaceFile.user_id == context.user.id,
+                    or_(
+                        WorkspaceFile.path.startswith(prefix),
+                        WorkspaceFile.id.in_(attached_ids),
+                    ),
                 )
                 .order_by(WorkspaceFile.path)
-                .distinct()
             )
         ).all()
     return project, list(rows)

@@ -154,7 +154,7 @@ export function AssistantChat({
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
-      <div className="pointer-events-auto mx-auto w-full max-w-3xl px-3 sm:px-5">
+      <div className="pointer-events-auto mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-5">
         {/* Plain-text messages; the first lines fade to transparent */}
         {messages.length > 0 ? (
           <div className={cn('overflow-hidden', expanded ? 'max-h-[46vh]' : 'max-h-32')}>

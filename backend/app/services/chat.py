@@ -796,15 +796,30 @@ async def stream_reply(
                 kind="tool",
                 data={"phase": "start", "skill": call.name, "status": "running"},
             )
-            outcome = await _execute_tool_call(
-                session,
-                resolved_user,
-                conversation,
-                allowed,
-                call,
-                settings,
-                connections,
-            )
+            try:
+                outcome = await _execute_tool_call(
+                    session,
+                    resolved_user,
+                    conversation,
+                    allowed,
+                    call,
+                    settings,
+                    connections,
+                )
+            except Exception:
+                # Never let one tool crash the whole stream: recover, report an
+                # error tool event, and keep the turn going (yields `done`).
+                logger.exception(
+                    "tool execution crashed conversation=%s skill=%s",
+                    conversation.id,
+                    call.name,
+                )
+                await session.rollback()
+                outcome = ToolOutcome(
+                    status="error",
+                    content=f"Инструмент {call.name} завершился внутренней ошибкой.",
+                    summary="ошибка инструмента",
+                )
             if call.name in _FILE_PRODUCING_SKILLS and outcome.status != "ok":
                 file_failed = True
             generated_attachment_ids.update(outcome.attachment_ids)
@@ -1614,14 +1629,24 @@ async def _execute_tool_call(
         return await _record_error(session, user, conversation, call, arguments, str(exc))
     except Exception:
         logger.exception("skill %s failed for conversation %s", skill.key, conversation.id)
-        return await _record_error(
-            session,
-            user,
-            conversation,
-            call,
-            arguments,
-            "не удалось выполнить инструмент",
-        )
+        try:
+            return await _record_error(
+                session,
+                user,
+                conversation,
+                call,
+                arguments,
+                "не удалось выполнить инструмент",
+            )
+        except Exception:
+            # A DB error can leave the transaction unusable; recover with a plain
+            # outcome so one tool never aborts the whole stream (BUG-031).
+            await session.rollback()
+            return ToolOutcome(
+                status="error",
+                content=f"Инструмент {call.name} завершился внутренней ошибкой.",
+                summary="ошибка инструмента",
+            )
 
     content = _serialize_result(result)
     await _persist(

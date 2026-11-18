@@ -442,6 +442,36 @@ async def test_confirm_skill_requires_confirm_true(
     assert runs2["items"][0]["status"] == "ok"
 
 
+async def test_tool_exception_is_reported_without_aborting_stream(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A crashing skill must surface as an error tool event and still finish with
+    ``done`` — never abort the SSE stream (BUG-031 hardening)."""
+
+    async def handler(context, arguments):
+        raise RuntimeError("boom")
+
+    skill = Skill(
+        key="boom_skill",
+        name="Boom",
+        description="Explodes",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    app.state.provider = ScriptedProvider(
+        ToolCall(id="call-boom", name="boom_skill", arguments="{}")
+    )
+
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "go")
+    names = [name for name, _ in events]
+    assert "done" in names, "stream must complete instead of aborting"
+    done_tools = [data for name, data in events if name == "tool" and data.get("phase") == "done"]
+    assert done_tools and done_tools[-1]["status"] == "error"
+
+
 async def test_mock_tool_loop_is_bounded_to_one_tool_round(
     client: httpx.AsyncClient, owner: dict
 ) -> None:

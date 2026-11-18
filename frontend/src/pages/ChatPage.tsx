@@ -119,6 +119,19 @@ export function ChatPage(): JSX.Element {
   const streams = useChatStreams()
   const stream = streams.get(conversationId)
   const [confirmBusy, setConfirmBusy] = useState(false)
+  // Draft attachments are shown in the composer only if they were added in the
+  // current view session; older free attachments stay in "Файлы чата" (BUG-028).
+  const sessionStartedAtRef = useRef(Date.now())
+  useEffect(() => {
+    sessionStartedAtRef.current = Date.now()
+  }, [conversationId])
+  const composerAttachments = useMemo(
+    () =>
+      freeAttachments(attachments.attachments).filter(
+        (attachment) => new Date(attachment.created_at).getTime() >= sessionStartedAtRef.current,
+      ),
+    [attachments.attachments, conversationId],
+  )
   const handleCloseTab = useCallback(
     (id: string) => {
       // Pick the destination from the current list before closing so navigation
@@ -705,7 +718,7 @@ export function ChatPage(): JSX.Element {
       // Move the free attachments onto the message immediately (they leave the
       // composer and show under the optimistic bubble) instead of lingering in
       // the input while the reply streams.
-      const movingAttachments = stream.streaming ? [] : freeAttachments(attachments.attachments)
+      const movingAttachments = stream.streaming ? [] : composerAttachments
       if (movingAttachments.length > 0) {
         setPendingAttachments(movingAttachments)
       }
@@ -723,7 +736,7 @@ export function ChatPage(): JSX.Element {
         },
       })
     },
-    [attachments.attachments, refreshAfterStream, stream.streaming, streams],
+    [composerAttachments, refreshAfterStream, stream.streaming, streams],
   )
 
   /**
@@ -1152,7 +1165,7 @@ export function ChatPage(): JSX.Element {
         onToggleMic={voice.toggleRecognition}
         onStopAndSend={requestStopAndSend}
         canAttach={conversation.mode !== 'flow'}
-        attachments={freeAttachments(attachments.attachments).filter(
+        attachments={composerAttachments.filter(
           (attachment) => !pendingAttachments.some((pending) => pending.id === attachment.id),
         )}
         detachingId={attachments.detachingId}
