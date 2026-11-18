@@ -40,6 +40,17 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _normalize_labels(labels: list[str] | None) -> list[str]:
+    if not labels:
+        return []
+    result: list[str] = []
+    for item in labels:
+        text = str(item).strip().lstrip("#").lower()
+        if text and text not in result:
+            result.append(text[:40])
+    return result[:20]
+
+
 def start_of_day(now: datetime) -> datetime:
     return datetime.combine(now.date(), time.min, tzinfo=now.tzinfo or UTC)
 
@@ -80,6 +91,7 @@ async def list_tasks(
     due_to: datetime | None = None,
     q: str | None = None,
     list_id: uuid.UUID | None = None,
+    label: str | None = None,
     limit: int = 200,
     offset: int = 0,
 ) -> tuple[list[Task], int]:
@@ -89,6 +101,8 @@ async def list_tasks(
     else:
         # Flat views show real items, not list headings.
         conditions.append(Task.kind == "item")
+    # Labels are filtered in Python: JSON serialisation differs between SQLite and
+    # PostgreSQL, so a LIKE on the raw JSON is unreliable for non-ASCII labels.
     if status:
         conditions.append(Task.status == status)
     if category:
@@ -101,12 +115,21 @@ async def list_tasks(
         pattern = f"%{q.strip()}%"
         conditions.append(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
 
-    total = await session.scalar(select(func.count(Task.id)).where(*conditions)) or 0
     order = (
         (Task.position.asc(), Task.created_at.asc())
         if list_id is not None
         else (Task.due_at.is_(None), Task.due_at.asc(), Task.created_at.desc())
     )
+    if label:
+        wanted = label.strip().lower()
+        all_rows = list(await session.scalars(select(Task).where(*conditions).order_by(*order)))
+        filtered = [
+            task
+            for task in all_rows
+            if isinstance(task.labels, list) and wanted in [str(x).lower() for x in task.labels]
+        ]
+        return filtered[offset : offset + limit], len(filtered)
+    total = await session.scalar(select(func.count(Task.id)).where(*conditions)) or 0
     rows = await session.scalars(
         select(Task).where(*conditions).order_by(*order).limit(limit).offset(offset)
     )
@@ -140,6 +163,9 @@ async def create_task(session: AsyncSession, user: User, payload: TaskCreate) ->
         kind=payload.kind,
         list_id=list_id,
         position=position or 0,
+        labels=_normalize_labels(payload.labels),
+        parent_id=payload.parent_id,
+        reminder_at=payload.reminder_at,
         status="open",
     )
     session.add(task)
@@ -159,6 +185,15 @@ async def update_task(
         data["event_id"] = await _owned_reference(session, Event, user.id, data["event_id"])
     if "list_id" in data:
         data["list_id"] = await _owned_reference(session, TaskList, user.id, data["list_id"])
+    if "labels" in data:
+        data["labels"] = _normalize_labels(data["labels"])
+    if "parent_id" in data and data["parent_id"] is not None:
+        parent = await _task_or_404(session, user, data["parent_id"])
+        if parent.id == task.id:
+            raise NotFoundError("a task cannot be its own parent")
+        if parent.parent_id is not None:
+            raise NotFoundError("subtasks support one level only")
+        data["parent_id"] = parent.id
     for field, value in data.items():
         setattr(task, field, value)
     if "status" in data:
@@ -181,6 +216,49 @@ async def delete_task(session: AsyncSession, user: User, task_id: uuid.UUID) -> 
     task = await _task_or_404(session, user, task_id)
     await session.delete(task)
     await session.commit()
+
+
+async def add_subtask(session: AsyncSession, user: User, parent_id: uuid.UUID, title: str) -> Task:
+    """Create a one-level subtask under an owned parent task."""
+    parent = await _task_or_404(session, user, parent_id)
+    if parent.parent_id is not None:
+        raise NotFoundError("subtasks support one level only")
+    task = Task(
+        user_id=user.id,
+        title=title.strip()[:200],
+        kind="item",
+        parent_id=parent.id,
+        list_id=parent.list_id,
+        status="open",
+    )
+    session.add(task)
+    await session.commit()
+    await session.refresh(task)
+    return task
+
+
+async def quick_add_task(session: AsyncSession, user: User, text: str) -> Task:
+    """Deterministic quick-add: labels (#), priority (!), list (@), simple dates."""
+    from app.services.quick_add import parse_quick_add
+
+    parsed = parse_quick_add(text)
+    list_id = None
+    if parsed.list_name:
+        list_row = await session.scalar(
+            select(TaskList).where(
+                TaskList.user_id == user.id,
+                func.lower(TaskList.title) == parsed.list_name.lower(),
+            )
+        )
+        list_id = list_row.id if list_row is not None else None
+    payload = TaskCreate(
+        title=parsed.title or text.strip()[:200],
+        labels=parsed.labels,
+        priority=parsed.priority,
+        due_at=parsed.due_at,
+        list_id=list_id,
+    )
+    return await create_task(session, user, payload)
 
 
 # --- task lists -------------------------------------------------------------
@@ -373,13 +451,24 @@ async def _note_or_404(session: AsyncSession, user: User, note_id: uuid.UUID) ->
 
 
 async def list_notes(
-    session: AsyncSession, user: User, *, q: str | None = None, tag: str | None = None
+    session: AsyncSession,
+    user: User,
+    *,
+    q: str | None = None,
+    tag: str | None = None,
+    archived: bool = False,
+    trashed: bool = False,
 ) -> list[Note]:
     conditions = [Note.user_id == user.id]
+    conditions.append(Note.deleted_at.is_not(None) if trashed else Note.deleted_at.is_(None))
+    if not trashed:
+        conditions.append(Note.archived.is_(archived))
     if q:
         pattern = f"%{q.strip()}%"
         conditions.append(or_(Note.title.ilike(pattern), Note.body.ilike(pattern)))
-    rows = await session.scalars(select(Note).where(*conditions).order_by(Note.updated_at.desc()))
+    rows = await session.scalars(
+        select(Note).where(*conditions).order_by(Note.pinned.desc(), Note.updated_at.desc())
+    )
     notes = list(rows)
     if tag:
         notes = [note for note in notes if isinstance(note.tags, list) and tag in note.tags]
@@ -392,6 +481,10 @@ async def create_note(session: AsyncSession, user: User, payload: NoteCreate) ->
         title=payload.title,
         body=payload.body,
         tags=list(payload.tags or []),
+        kind=payload.kind,
+        color=payload.color,
+        checklist=payload.checklist,
+        reminder_at=payload.reminder_at,
     )
     session.add(note)
     await session.commit()
@@ -410,10 +503,25 @@ async def update_note(
     return note
 
 
-async def delete_note(session: AsyncSession, user: User, note_id: uuid.UUID) -> None:
+async def delete_note(
+    session: AsyncSession, user: User, note_id: uuid.UUID, *, hard: bool = False
+) -> None:
+    """Soft-delete (Keep-style trash) by default; ``hard`` removes it forever."""
     note = await _note_or_404(session, user, note_id)
-    await session.delete(note)
+    if hard:
+        await session.delete(note)
+    else:
+        note.deleted_at = _now()
     await session.commit()
+
+
+async def restore_note(session: AsyncSession, user: User, note_id: uuid.UUID) -> Note:
+    note = await _note_or_404(session, user, note_id)
+    note.deleted_at = None
+    note.archived = False
+    await session.commit()
+    await session.refresh(note)
+    return note
 
 
 # --- single-record reads ----------------------------------------------------

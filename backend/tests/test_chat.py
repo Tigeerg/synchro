@@ -199,6 +199,54 @@ async def test_tests_before_commit_hook_blocks_commit(
         settings.hooks_tests_before_commit = False
 
 
+async def test_orphan_generated_attachment_is_bound_to_note(app, owner: dict) -> None:
+    import uuid as _uuid
+
+    from sqlalchemy import select
+
+    from app.models.attachment import ConversationAttachment
+    from app.models.chat import Conversation, Message, MessageRole
+    from app.models.project import Project
+    from app.models.user import User
+    from app.services.attachments import attach_file
+    from app.services.chat import _attach_orphan_note
+    from app.services.file_versions import _BytesStream
+    from app.services.workspace import create_file
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, _uuid.UUID(owner["user"]["id"]))
+        project = Project(user_id=user.id, name="Orphans")
+        session.add(project)
+        await session.flush()
+        conversation = Conversation(user_id=user.id, model="test-model", project_id=project.id)
+        session.add(conversation)
+        await session.flush()
+        file_row = await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _BytesStream(b"data"),
+            "out.txt",
+            "text/plain",
+            None,
+        )
+        attachment = await attach_file(session, user, conversation, file_row.id, app.state.settings)
+        await _attach_orphan_note(session, conversation, None, {attachment.id})
+        await session.commit()
+        refreshed = await session.get(ConversationAttachment, attachment.id)
+        assert refreshed is not None and refreshed.message_id is not None
+        note = await session.get(Message, refreshed.message_id)
+        assert note is not None and note.role == MessageRole.assistant
+        assert "out.txt" in note.content
+        count = await session.scalar(
+            select(Message).where(
+                Message.conversation_id == conversation.id, Message.role == MessageRole.assistant
+            )
+        )
+        assert count is not None
+
+
 def test_has_malformed_arguments_detects_truncated_tool_calls() -> None:
     valid = ToolCall(id="1", name="create_diagram", arguments='{"title":"x","nodes":[]}')
     broken = ToolCall(id="2", name="create_diagram", arguments='{"title":"x","nodes":[{"id":')

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +22,7 @@ from app.schemas.assistant import (
     NoteList,
     NoteRead,
     NoteUpdate,
+    QuickAddRequest,
     TaskCreate,
     TaskList,
     TaskListCollection,
@@ -47,6 +48,7 @@ async def get_tasks(
     due_to: datetime | None = Query(default=None),
     q: str | None = Query(default=None),
     list_id: uuid.UUID | None = Query(default=None),
+    label: str | None = Query(default=None),
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
@@ -61,6 +63,7 @@ async def get_tasks(
         due_to=due_to,
         q=q,
         list_id=list_id,
+        label=label,
         limit=limit,
         offset=offset,
     )
@@ -74,6 +77,69 @@ async def post_task(
     session: AsyncSession = Depends(get_session),
 ) -> TaskRead:
     return TaskRead.model_validate(await service.create_task(session, user, payload))
+
+
+@router.post("/tasks/quick-add", response_model=TaskRead, status_code=status.HTTP_201_CREATED)
+async def quick_add_task(
+    payload: QuickAddRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TaskRead:
+    return TaskRead.model_validate(await service.quick_add_task(session, user, payload.text))
+
+
+@router.post(
+    "/tasks/{task_id}/subtasks", response_model=TaskRead, status_code=status.HTTP_201_CREATED
+)
+async def post_subtask(
+    task_id: uuid.UUID,
+    payload: TaskCreate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TaskRead:
+    return TaskRead.model_validate(await service.add_subtask(session, user, task_id, payload.title))
+
+
+def _open_tasks(items: list) -> list:
+    return [item for item in items if item.status != "done"]
+
+
+@router.get("/tasks/today", response_model=TaskList)
+async def get_today_tasks(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TaskList:
+    now = datetime.now(UTC)
+    start = service.start_of_day(now)
+    items, _ = await service.list_tasks(
+        session, user, due_from=start, due_to=start + timedelta(days=1), limit=500
+    )
+    visible = _open_tasks(items)
+    return TaskList(items=[TaskRead.model_validate(item) for item in visible], total=len(visible))
+
+
+@router.get("/tasks/upcoming", response_model=TaskList)
+async def get_upcoming_tasks(
+    days: int = Query(default=14, ge=1, le=30),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TaskList:
+    start = service.start_of_day(datetime.now(UTC)) + timedelta(days=1)
+    items, _ = await service.list_tasks(
+        session, user, due_from=start, due_to=start + timedelta(days=days), limit=500
+    )
+    visible = _open_tasks(items)
+    return TaskList(items=[TaskRead.model_validate(item) for item in visible], total=len(visible))
+
+
+@router.get("/tasks/inbox", response_model=TaskList)
+async def get_inbox_tasks(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TaskList:
+    items, _ = await service.list_tasks(session, user, limit=500)
+    visible = [item for item in _open_tasks(items) if item.list_id is None and item.due_at is None]
+    return TaskList(items=[TaskRead.model_validate(item) for item in visible], total=len(visible))
 
 
 @router.get("/tasks/{task_id}", response_model=TaskRead)
@@ -255,10 +321,14 @@ async def delete_event(
 async def get_notes(
     q: str | None = Query(default=None),
     tag: str | None = Query(default=None),
+    archived: bool = Query(default=False),
+    trashed: bool = Query(default=False),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> NoteList:
-    items = await service.list_notes(session, user, q=q, tag=tag)
+    items = await service.list_notes(
+        session, user, q=q, tag=tag, archived=archived, trashed=trashed
+    )
     return NoteList(items=[NoteRead.model_validate(item) for item in items])
 
 
@@ -284,10 +354,20 @@ async def patch_note(
 @router.delete("/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_note(
     note_id: uuid.UUID,
+    hard: bool = Query(default=False),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> None:
-    await service.delete_note(session, user, note_id)
+    await service.delete_note(session, user, note_id, hard=hard)
+
+
+@router.post("/notes/{note_id}/restore", response_model=NoteRead)
+async def restore_note(
+    note_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> NoteRead:
+    return NoteRead.model_validate(await service.restore_note(session, user, note_id))
 
 
 # --- agenda -----------------------------------------------------------------

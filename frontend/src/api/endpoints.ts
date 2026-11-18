@@ -1030,8 +1030,16 @@ export const assistantApi = {
   },
 
   notes: {
-    list(params: { q?: string; tag?: string } = {}, signal?: AbortSignal): Promise<NoteList> {
+    list(
+      params: { q?: string; tag?: string; archived?: boolean; trashed?: boolean } = {},
+      signal?: AbortSignal,
+    ): Promise<NoteList> {
       return request<NoteList>(`/notes${queryString(params)}`, signalInit(signal))
+    },
+    restore(id: string): Promise<AssistantNote> {
+      return request<AssistantNote>(`/notes/${encodeURIComponent(id)}/restore`, {
+        method: 'POST',
+      })
     },
     create(input: NoteInput): Promise<AssistantNote> {
       return request<AssistantNote>('/notes', jsonBody(input))

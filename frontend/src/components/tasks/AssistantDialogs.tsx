@@ -441,6 +441,9 @@ export function NoteDialog({
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [tags, setTags] = useState('')
+  const [kind, setKind] = useState<'text' | 'checklist'>('text')
+  const [color, setColor] = useState<string | null>(null)
+  const [checklistText, setChecklistText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -449,13 +452,25 @@ export function NoteDialog({
       setTitle('')
       setBody('')
       setTags('')
+      setKind('text')
+      setColor(null)
+      setChecklistText('')
       setError(null)
       setSaving(false)
     }
   }, [open])
 
   async function handleSave(): Promise<void> {
-    if (!body.trim()) {
+    const checklist = checklistText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((text, index) => ({ id: `item-${index}`, text, done: false }))
+    if (kind === 'checklist' && checklist.length === 0) {
+      setError(t('tasks.noteChecklistRequired'))
+      return
+    }
+    if (kind === 'text' && !body.trim()) {
       setError(t('tasks.noteBodyRequired'))
       return
     }
@@ -464,11 +479,14 @@ export function NoteDialog({
     try {
       const input: NoteInput = {
         title: title.trim() || null,
-        body: body.trim(),
+        body: kind === 'checklist' ? '' : body.trim(),
         tags: tags
           .split(',')
           .map((tag) => tag.trim())
           .filter(Boolean),
+        kind,
+        color,
+        checklist: kind === 'checklist' ? checklist : null,
       }
       await assistantApi.notes.create(input)
       onSaved()
@@ -498,6 +516,34 @@ export function NoteDialog({
     >
       <div className="space-y-3">
         <ErrorNotice error={error} />
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setKind('text')}
+            className={`rounded-lg border px-2.5 py-1 text-xs ${kind === 'text' ? 'border-accent/50 bg-accent/[0.08] text-content' : 'border-line text-content-muted'}`}
+          >
+            {t('tasks.noteKindText')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setKind('checklist')}
+            className={`rounded-lg border px-2.5 py-1 text-xs ${kind === 'checklist' ? 'border-accent/50 bg-accent/[0.08] text-content' : 'border-line text-content-muted'}`}
+          >
+            {t('tasks.noteKindChecklist')}
+          </button>
+          <div className="ml-auto flex items-center gap-1">
+            {['#fff8b8', '#d7f5d3', '#d3ecf5', '#f5d3e8', '#e8d3f5', '#f5ddd3'].map((value) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setColor(color === value ? null : value)}
+                aria-label={value}
+                className={`h-5 w-5 rounded-full border ${color === value ? 'border-accent' : 'border-line'}`}
+                style={{ backgroundColor: value }}
+              />
+            ))}
+          </div>
+        </div>
         <Field label={t('tasks.fieldTitle')}>
           <input
             className={controlClassName}
@@ -506,14 +552,26 @@ export function NoteDialog({
             maxLength={200}
           />
         </Field>
-        <Field label={t('tasks.fieldBody')}>
-          <textarea
-            className={`${controlClassName} min-h-[120px]`}
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
-            autoFocus
-          />
-        </Field>
+        {kind === 'checklist' ? (
+          <Field label={t('tasks.noteChecklistItems')}>
+            <textarea
+              className={`${controlClassName} min-h-[120px]`}
+              value={checklistText}
+              onChange={(event) => setChecklistText(event.target.value)}
+              placeholder={t('tasks.noteChecklistHint')}
+              autoFocus
+            />
+          </Field>
+        ) : (
+          <Field label={t('tasks.fieldBody')}>
+            <textarea
+              className={`${controlClassName} min-h-[120px]`}
+              value={body}
+              onChange={(event) => setBody(event.target.value)}
+              autoFocus
+            />
+          </Field>
+        )}
         <Field label={t('tasks.fieldTags')}>
           <input
             className={controlClassName}

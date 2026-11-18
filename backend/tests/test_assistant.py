@@ -50,6 +50,95 @@ async def test_task_crud(client: httpx.AsyncClient, owner: dict) -> None:
     assert missing.status_code == 404
 
 
+def test_parse_quick_add() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app.services.quick_add import parse_quick_add
+
+    now = datetime(2026, 11, 18, 8, 0, tzinfo=UTC)
+    parsed = parse_quick_add("#работа !p1 @Клиенты Позвонить завтра в 15:00", now=now)
+    assert parsed.title == "Позвонить"
+    assert parsed.labels == ["работа"]
+    assert parsed.priority == "high"
+    assert parsed.list_name == "Клиенты"
+    assert parsed.due_at == datetime(2026, 11, 19, 15, 0, tzinfo=UTC)
+    assert parsed.due_at - now < timedelta(days=2)
+
+
+async def test_quick_add_and_subtasks(client: httpx.AsyncClient, owner: dict) -> None:
+    created = await client.post(
+        "/api/v1/tasks/quick-add",
+        json={"text": "#дом Купить хлеб завтра"},
+        headers=owner["headers"],
+    )
+    assert created.status_code == 201, created.text
+    task = created.json()
+    assert task["title"] == "Купить хлеб"
+    assert task["labels"] == ["дом"]
+    assert task["due_at"] is not None
+
+    filtered = await client.get("/api/v1/tasks", params={"label": "дом"}, headers=owner["headers"])
+    assert any(item["id"] == task["id"] for item in filtered.json()["items"])
+
+    subtask = await client.post(
+        f"/api/v1/tasks/{task['id']}/subtasks",
+        json={"title": "Взять сдачу"},
+        headers=owner["headers"],
+    )
+    assert subtask.status_code == 201
+    assert subtask.json()["parent_id"] == task["id"]
+
+    inbox = await client.get("/api/v1/tasks/inbox", headers=owner["headers"])
+    assert inbox.status_code == 200
+    today = await client.get("/api/v1/tasks/today", headers=owner["headers"])
+    assert today.status_code == 200
+
+
+async def test_notes_keep_fields_and_trash(client: httpx.AsyncClient, owner: dict) -> None:
+    created = await client.post(
+        "/api/v1/notes",
+        json={
+            "title": "Список",
+            "kind": "checklist",
+            "color": "yellow",
+            "checklist": [{"id": "1", "text": "молоко", "done": False}],
+        },
+        headers=owner["headers"],
+    )
+    assert created.status_code == 201, created.text
+    note = created.json()
+    assert note["kind"] == "checklist"
+    assert note["color"] == "yellow"
+    assert note["pinned"] is False
+
+    pinned = await client.patch(
+        f"/api/v1/notes/{note['id']}",
+        json={"pinned": True, "checklist": [{"id": "1", "text": "молоко", "done": True}]},
+        headers=owner["headers"],
+    )
+    assert pinned.json()["pinned"] is True
+
+    archived = await client.patch(
+        f"/api/v1/notes/{note['id']}", json={"archived": True}, headers=owner["headers"]
+    )
+    assert archived.json()["archived"] is True
+    active = await client.get("/api/v1/notes", headers=owner["headers"])
+    assert all(item["id"] != note["id"] for item in active.json()["items"])
+    archived_list = await client.get(
+        "/api/v1/notes", params={"archived": "true"}, headers=owner["headers"]
+    )
+    assert any(item["id"] == note["id"] for item in archived_list.json()["items"])
+
+    await client.delete(f"/api/v1/notes/{note['id']}", headers=owner["headers"])
+    trashed = await client.get(
+        "/api/v1/notes", params={"trashed": "true"}, headers=owner["headers"]
+    )
+    assert any(item["id"] == note["id"] for item in trashed.json()["items"])
+    restored = await client.post(f"/api/v1/notes/{note['id']}/restore", headers=owner["headers"])
+    assert restored.status_code == 200
+    assert restored.json()["deleted_at"] is None
+
+
 async def test_task_search_and_filters(client: httpx.AsyncClient, owner: dict) -> None:
     await _create_task(client, _auth(owner), title="Позвонить маме", category="дом")
     await _create_task(client, _auth(owner), title="Отчёт за квартал", category="работа")

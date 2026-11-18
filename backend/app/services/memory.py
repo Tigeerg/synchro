@@ -267,9 +267,13 @@ async def _compress_batches(
         await accrue_summary_usage(session, conversation, result)
         await session.commit()
 
-        if result.finish_reason in {"length", "max_tokens"}:
+        # A truncated, filtered or unreported finish reason means the summary may
+        # be incomplete, so the cutoff must not advance (TODO hardening): None and
+        # content_filter are treated like length.
+        if result.finish_reason in {None, "length", "max_tokens", "content_filter"}:
             logger.warning(
-                "memory summary was truncated by the provider; cutoff unchanged conversation=%s",
+                "memory summary finish_reason=%s; cutoff unchanged conversation=%s",
+                result.finish_reason,
                 conversation.id,
             )
             return

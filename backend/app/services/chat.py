@@ -628,6 +628,7 @@ async def stream_reply(
                 kind="error",
                 data={"code": "provider_error", "message": str(exc)},
             )
+            await _attach_orphan_note(session, conversation, branch, generated_attachment_ids)
             return
         except Exception:
             logger.exception("unexpected chat failure for conversation %s", conversation.id)
@@ -635,6 +636,7 @@ async def stream_reply(
                 kind="error",
                 data={"code": "internal_error", "message": "Не удалось получить ответ"},
             )
+            await _attach_orphan_note(session, conversation, branch, generated_attachment_ids)
             return
 
         input_tokens += round_input
@@ -860,6 +862,7 @@ async def stream_reply(
                 ),
             },
         )
+        await _attach_orphan_note(session, conversation, branch, generated_attachment_ids)
         return
 
     # Ensure generated files are referenced by name in the reply text so the
@@ -1288,6 +1291,65 @@ async def _bind_generated_attachments(
         .values(message_id=message_id)
     )
     await session.commit()
+
+
+async def _attach_orphan_note(
+    session: AsyncSession,
+    conversation: Conversation,
+    branch: ConversationBranch | None,
+    attachment_ids: set[uuid.UUID],
+) -> None:
+    """Keep files a skill produced when the reply itself failed/empty.
+
+    Without this the attachments stay unbound (a free composer chip) until the
+    next message. We store a short assistant note that names them and bind the
+    files to it, so they belong to the reply that produced them.
+    """
+    if not attachment_ids:
+        return
+    from app.models.workspace import WorkspaceFile as _WF
+
+    file_ids = (
+        await session.scalars(
+            select(ConversationAttachment.file_id).where(
+                ConversationAttachment.id.in_(attachment_ids)
+            )
+        )
+    ).all()
+    names = (
+        [
+            name
+            for name in (await session.scalars(select(_WF.name).where(_WF.id.in_(file_ids)))).all()
+            if name
+        ]
+        if file_ids
+        else []
+    )
+    condition = Message.branch_id.is_(None) if branch is None else Message.branch_id == branch.id
+    last_sequence = (
+        await session.scalar(
+            select(func.max(Message.sequence)).where(
+                Message.conversation_id == conversation.id, condition
+            )
+        )
+        or 0
+    )
+    content = "Файлы готовы, но ответ модели не сформирован."
+    if names:
+        content += " Сохранено: " + ", ".join(f"`{name}`" for name in names)
+    note = Message(
+        conversation_id=conversation.id,
+        branch_id=branch.id if branch is not None else None,
+        sequence=last_sequence + 1,
+        role=MessageRole.assistant,
+        content=content,
+        model=conversation.model,
+    )
+    conversation.updated_at = datetime.now(UTC)
+    session.add(note)
+    await session.commit()
+    await session.refresh(note)
+    await _bind_generated_attachments(session, conversation, attachment_ids, note.id)
 
 
 async def _execute_tool_call(

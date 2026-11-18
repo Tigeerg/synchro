@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 TaskPriority = Literal["low", "medium", "high"]
 TaskStatus = Literal["open", "in_progress", "done"]
@@ -57,6 +57,14 @@ class TaskCreate(BaseModel):
     kind: TaskKind = "item"
     list_id: uuid.UUID | None = None
     position: int | None = None
+    labels: list[str] = Field(default_factory=list)
+    parent_id: uuid.UUID | None = None
+    reminder_at: datetime | None = None
+
+
+class QuickAddRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    list_id: uuid.UUID | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -75,6 +83,9 @@ class TaskUpdate(BaseModel):
     kind: TaskKind | None = None
     list_id: uuid.UUID | None = None
     position: int | None = None
+    labels: list[str] | None = None
+    parent_id: uuid.UUID | None = None
+    reminder_at: datetime | None = None
 
 
 class TaskRead(BaseModel):
@@ -95,7 +106,16 @@ class TaskRead(BaseModel):
     kind: str
     list_id: uuid.UUID | None
     position: int
+    labels: list[str] = Field(default_factory=list)
+    parent_id: uuid.UUID | None = None
+    reminder_at: datetime | None = None
     created_at: datetime
+
+    @field_validator("labels", mode="before")
+    @classmethod
+    def _labels_or_empty(cls, value: object) -> object:
+        return value or []
+
     updated_at: datetime
     completed_at: datetime | None
 
@@ -179,16 +199,29 @@ class EventList(BaseModel):
     items: list[EventRead] = Field(default_factory=list)
 
 
+NoteKind = Literal["text", "checklist"]
+
+
 class NoteCreate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
-    body: str = Field(min_length=1)
+    body: str = ""
     tags: list[str] = Field(default_factory=list)
+    kind: NoteKind = "text"
+    color: str | None = Field(default=None, max_length=16)
+    checklist: list[dict] | None = None
+    reminder_at: datetime | None = None
 
 
 class NoteUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
-    body: str | None = Field(default=None, min_length=1)
+    body: str | None = None
     tags: list[str] | None = None
+    kind: NoteKind | None = None
+    color: str | None = Field(default=None, max_length=16)
+    pinned: bool | None = None
+    archived: bool | None = None
+    checklist: list[dict] | None = None
+    reminder_at: datetime | None = None
 
 
 class NoteRead(BaseModel):
@@ -196,6 +229,13 @@ class NoteRead(BaseModel):
     title: str | None
     body: str
     tags: list[str]
+    kind: str
+    color: str | None
+    pinned: bool
+    archived: bool
+    checklist: list[dict] | None = None
+    reminder_at: datetime | None = None
+    deleted_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

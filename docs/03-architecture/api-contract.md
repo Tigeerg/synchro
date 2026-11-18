@@ -422,6 +422,21 @@ Git-зеркало проекта материализуется из логич
 только `https://github.com/...`, токен шифруется и не возвращается; push передаёт токен
 через env-конфиг git (не в argv). Без подключённого remote push отвечает ошибкой.
 
+## Задачи и заметки (Этап 4.5.2)
+
+Задачи:
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET | `/tasks` | `status, category, due_from, due_to, q, list_id, label` |
+| POST | `/tasks/quick-add` | `{text}` — разбор `#метка`, `!p1`, `@Список`, «завтра/сегодня/послезавтра», `HH:MM` |
+| GET | `/tasks/today`, `/tasks/upcoming?days=`, `/tasks/inbox` | выборки (открытые) |
+| POST | `/tasks/{id}/subtasks` | `{title}` — подзадача (1 уровень) |
+
+Заметки (Keep): `kind` (`text|checklist`), `color`, `pinned`, `archived`, `checklist`
+(`[{id,text,done}]`), `reminder_at`; `GET /notes?archived=&trashed=`, `DELETE /notes/{id}`
+мягко (корзина), `DELETE ?hard=true` — навсегда, `POST /notes/{id}/restore`.
+
 ## Ветки диалога
 
 | Метод | Путь | Тело | Ответ |

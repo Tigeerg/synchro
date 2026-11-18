@@ -1533,11 +1533,24 @@ export interface EventInput {
   reminder_minutes?: number | null
 }
 
+export interface NoteChecklistItem {
+  id: string
+  text: string
+  done: boolean
+}
+
 export interface AssistantNote {
   id: string
   title: string | null
   body: string
   tags: string[]
+  kind: 'text' | 'checklist'
+  color: string | null
+  pinned: boolean
+  archived: boolean
+  checklist: NoteChecklistItem[] | null
+  reminder_at: string | null
+  deleted_at: string | null
   created_at: string
   updated_at: string
 }
@@ -1548,8 +1561,14 @@ export interface NoteList {
 
 export interface NoteInput {
   title?: string | null
-  body: string
+  body?: string
   tags?: string[]
+  kind?: 'text' | 'checklist'
+  color?: string | null
+  checklist?: NoteChecklistItem[] | null
+  reminder_at?: string | null
+  pinned?: boolean
+  archived?: boolean
 }
 
 export interface AgendaToday {

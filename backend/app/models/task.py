@@ -44,6 +44,12 @@ class Task(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("task_lists.id", ondelete="CASCADE"), index=True, nullable=True
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Tags (#labels) and optional one-level subtask parent (Step 4.5.2).
+    labels: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tasks.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    reminder_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     goal_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("goals.id", ondelete="SET NULL"), index=True, nullable=True
     )

@@ -62,6 +62,32 @@ class TruncatedProvider(CapturingProvider):
         )
 
 
+class ContentFilteredProvider(TruncatedProvider):
+    async def complete(self, messages: list[ProviderMessage], model: str) -> ProviderResult:
+        self.prompts.append(messages[-1].content)
+        return ProviderResult(
+            text="filtered summary",
+            input_tokens=100,
+            output_tokens=20,
+            cost_rub=0.01,
+            model=model,
+            finish_reason="content_filter",
+        )
+
+
+class NoFinishProvider(TruncatedProvider):
+    async def complete(self, messages: list[ProviderMessage], model: str) -> ProviderResult:
+        self.prompts.append(messages[-1].content)
+        return ProviderResult(
+            text="unknown summary",
+            input_tokens=100,
+            output_tokens=20,
+            cost_rub=0.01,
+            model=model,
+            finish_reason=None,
+        )
+
+
 class FailSecondProvider(CapturingProvider):
     async def complete(self, messages: list[ProviderMessage], model: str) -> ProviderResult:
         self.prompts.append(messages[-1].content)
@@ -150,6 +176,31 @@ async def test_truncated_summary_does_not_move_cutoff(client, owner, app) -> Non
         assert conversation.summary is None
         assert conversation.summary_through_sequence == 0
         assert conversation.summary_input_tokens == 100
+
+
+async def test_filtered_and_unknown_finish_reason_do_not_move_cutoff(client, owner, app) -> None:
+    for provider in (ContentFilteredProvider(), NoFinishProvider()):
+        conversation_id = await _create_conversation(client, owner)
+        async with app.state.db.session_factory() as session:
+            from app.models.chat import Message, MessageRole
+
+            for index in range(1, 11):
+                session.add(
+                    Message(
+                        conversation_id=conversation_id,
+                        sequence=index,
+                        role=MessageRole.user,
+                        content=f"message {index}",
+                    )
+                )
+            await session.commit()
+        await summarize_if_needed(app.state.db, provider, app.state.settings, conversation_id)
+        async with app.state.db.session_factory() as session:
+            from app.models.chat import Conversation
+
+            conversation = await session.get(Conversation, conversation_id)
+            assert conversation is not None
+            assert conversation.summary_through_sequence == 0
 
 
 async def test_partial_run_records_spent_tokens(client, owner, app) -> None:

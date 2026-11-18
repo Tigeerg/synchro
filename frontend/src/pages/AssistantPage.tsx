@@ -47,6 +47,7 @@ export function AssistantPage(): JSX.Element {
   const [goals, setGoals] = useState<Goal[]>([])
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [notes, setNotes] = useState<AssistantNote[]>([])
+  const [noteView, setNoteView] = useState<'active' | 'archive' | 'trash'>('active')
   const [lists, setLists] = useState<AssistantTaskList[]>([])
   const [selectedListId, setSelectedListId] = useState<string | null>(null)
   const [listItems, setListItems] = useState<Task[]>([])
@@ -75,7 +76,9 @@ export function AssistantPage(): JSX.Element {
       assistantApi.tasks.list({ limit: 500 }),
       assistantApi.goals.list(),
       assistantApi.events.list(),
-      assistantApi.notes.list(),
+      assistantApi.notes.list(
+        noteView === 'archive' ? { archived: true } : noteView === 'trash' ? { trashed: true } : {},
+      ),
       assistantApi.taskLists.list(),
       assistantApi.agendaToday(),
       newsApi.items.list({ unread_only: true, limit: 5 }),
@@ -110,7 +113,7 @@ export function AssistantPage(): JSX.Element {
       }
     }
     setLoading(false)
-  }, [])
+  }, [noteView])
 
   useEffect(() => {
     void load()
@@ -574,48 +577,128 @@ export function AssistantPage(): JSX.Element {
     if (tab === 'chat') {
       return <p className="text-sm text-content-muted">{t('assistant.chatHint')}</p>
     }
-    return notes.length > 0 ? (
-      <ul className="space-y-2">
-        {notes.map((note) => (
-          <li key={note.id} className="rounded-xl border border-line bg-surface/60 px-3 py-2.5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                {note.title ? <p className="text-sm font-medium text-content">{note.title}</p> : null}
-                <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-content-muted">
-                  {note.body.length > 280 ? `${note.body.slice(0, 280)}…` : note.body}
-                </p>
-                {note.tags.length > 0 ? (
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {note.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-full bg-elevated/[0.08] px-2 py-0.5 text-[10px] text-content-muted"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  setDeleteTarget({
-                    kind: 'note',
-                    id: note.id,
-                    title: note.title ?? note.body.slice(0, 40),
-                  })
-                }
+    const refresh = (): void => void load()
+    const togglePinned = (note: AssistantNote): void => {
+      void assistantApi.notes.update(note.id, { pinned: !note.pinned }).then(refresh)
+    }
+    const toggleArchived = (note: AssistantNote): void => {
+      void assistantApi.notes.update(note.id, { archived: !note.archived }).then(refresh)
+    }
+    const trashNote = (note: AssistantNote): void => {
+      void assistantApi.notes.remove(note.id).then(refresh)
+    }
+    const restoreNote = (note: AssistantNote): void => {
+      void assistantApi.notes.restore(note.id).then(refresh)
+    }
+    const toggleItem = (note: AssistantNote, itemId: string): void => {
+      const checklist = (note.checklist ?? []).map((item) =>
+        item.id === itemId ? { ...item, done: !item.done } : item,
+      )
+      void assistantApi.notes.update(note.id, { checklist }).then(refresh)
+    }
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center gap-1.5">
+          {(['active', 'archive', 'trash'] as const).map((view) => (
+            <button
+              key={view}
+              type="button"
+              onClick={() => setNoteView(view)}
+              className={`rounded-lg border px-2.5 py-1 text-xs ${
+                noteView === view
+                  ? 'border-accent/50 bg-accent/[0.08] text-content'
+                  : 'border-line text-content-muted'
+              }`}
+            >
+              {t(
+                view === 'active'
+                  ? 'tasks.notesActive'
+                  : view === 'archive'
+                    ? 'tasks.notesArchive'
+                    : 'tasks.notesTrash',
+              )}
+            </button>
+          ))}
+        </div>
+        {notes.length > 0 ? (
+          <ul className="space-y-2">
+            {notes.map((note) => (
+              <li
+                key={note.id}
+                className="rounded-xl border border-line bg-surface/60 px-3 py-2.5"
+                style={note.color ? { backgroundColor: note.color } : undefined}
               >
-                {t('tasks.delete')}
-              </Button>
-            </div>
-          </li>
-        ))}
-      </ul>
-    ) : (
-      <EmptyState compact title={t('tasks.emptyNotes')} />
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      {note.pinned ? <span title="pin">📌</span> : null}
+                      {note.title ? (
+                        <p className="text-sm font-medium text-content">{note.title}</p>
+                      ) : null}
+                    </div>
+                    {note.kind === 'checklist' ? (
+                      <ul className="mt-1 space-y-0.5">
+                        {(note.checklist ?? []).map((item) => (
+                          <li key={item.id} className="flex items-start gap-1.5 text-sm text-content-muted">
+                            <input
+                              type="checkbox"
+                              checked={item.done}
+                              onChange={() => toggleItem(note, item.id)}
+                              className="mt-1 h-3.5 w-3.5 accent-accent"
+                            />
+                            <span className={item.done ? 'line-through opacity-60' : ''}>
+                              {item.text}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-content-muted">
+                        {note.body.length > 280 ? `${note.body.slice(0, 280)}…` : note.body}
+                      </p>
+                    )}
+                    {note.tags.length > 0 ? (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {note.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-full bg-elevated/[0.08] px-2 py-0.5 text-[10px] text-content-muted"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    {noteView === 'trash' ? (
+                      <Button variant="ghost" size="sm" onClick={() => restoreNote(note)}>
+                        {t('tasks.restore')}
+                      </Button>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-1">
+                          <Button variant="ghost" size="sm" onClick={() => togglePinned(note)}>
+                            {note.pinned ? t('tasks.unpin') : t('tasks.pin')}
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => toggleArchived(note)}>
+                            {note.archived ? t('tasks.unarchive') : t('tasks.archive')}
+                          </Button>
+                        </div>
+                        <Button variant="ghost" size="sm" onClick={() => trashNote(note)}>
+                          {t('tasks.trash')}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState compact title={t('tasks.emptyNotes')} />
+        )}
+      </div>
     )
   }
 
