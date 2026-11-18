@@ -24,6 +24,7 @@ from app.models.news_item import NewsItem
 from app.models.news_source import NewsSource
 from app.models.note import Note
 from app.models.oauth_account import UserOAuthAccount
+from app.models.pending_tool import PendingTool
 from app.models.platform_provider import PlatformProvider
 from app.models.project import Project
 from app.models.provider_billing import ProviderBilling
@@ -59,6 +60,7 @@ __all__ = [
     "ImageUsage",
     "Invite",
     "LLMAuxUsage",
+    "PendingTool",
     "Message",
     "MessageRole",
     "NewsItem",

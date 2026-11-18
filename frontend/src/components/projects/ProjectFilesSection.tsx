@@ -88,7 +88,11 @@ export function ProjectFilesSection({
       </div>
 
       <div className="mt-3">
-        <WorkspaceFileUploadForm busy={busy !== null} onUpload={state.upload} />
+        <WorkspaceFileUploadForm
+          busy={busy !== null}
+          onUpload={state.upload}
+          folders={tree.folders.map((folder) => folder.name)}
+        />
 
         {actionError ? (
           <p

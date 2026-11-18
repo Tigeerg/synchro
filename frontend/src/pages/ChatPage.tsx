@@ -13,6 +13,7 @@ import { PlanPanel } from '../components/chat/PlanPanel'
 import { RoleChainDialog } from '../components/chat/RoleChainDialog'
 import { AttachmentViewer } from '../components/chat/AttachmentViewer'
 import { ChatFilesPanel } from '../components/chat/ChatFilesPanel'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
 import { SplitPane } from '../components/chat/SplitPane'
 import { FlowHeader } from '../components/flow/FlowHeader'
@@ -24,7 +25,7 @@ import { Modal } from '../components/ui/Modal'
 import { useAutoScroll } from '../hooks/useAutoScroll'
 import { useBranches } from '../hooks/useBranches'
 import { useChatStreams } from '../hooks/useChatStream'
-import { attachmentsApi, branchesApi, classifyIncomingMessage } from '../api/endpoints'
+import { attachmentsApi, branchesApi, classifyIncomingMessage, resolvePendingTool } from '../api/endpoints'
 import { streamBranchMessage } from '../api/stream'
 import { useChatTabs } from '../hooks/useChatTabs'
 import { useChatFilesPanel } from '../hooks/useChatFilesPanel'
@@ -117,6 +118,7 @@ export function ChatPage(): JSX.Element {
   // running in another chat. Render the active chat's stream state only.
   const streams = useChatStreams()
   const stream = streams.get(conversationId)
+  const [confirmBusy, setConfirmBusy] = useState(false)
   const handleCloseTab = useCallback(
     (id: string) => {
       // Pick the destination from the current list before closing so navigation
@@ -676,6 +678,26 @@ export function ChatPage(): JSX.Element {
       void settledConversationId
     },
     [attachments.reload, messages.reload, refreshConversations, reload],
+  )
+
+  const handleConfirmTool = useCallback(
+    async (approve: boolean): Promise<void> => {
+      const pending = stream.pendingConfirm
+      if (!conversationId || !pending) {
+        return
+      }
+      setConfirmBusy(true)
+      try {
+        await resolvePendingTool(conversationId, pending.pendingToolId, approve)
+        streams.clearPendingConfirm(conversationId)
+        await refreshAfterStream(conversationId)
+      } catch {
+        // Keep the dialog open so the user can retry.
+      } finally {
+        setConfirmBusy(false)
+      }
+    },
+    [conversationId, refreshAfterStream, stream.pendingConfirm, streams],
   )
 
   const performSend = useCallback(
@@ -1270,6 +1292,17 @@ export function ChatPage(): JSX.Element {
           userId={user?.id ?? null}
         />
       ) : null}
+      <ConfirmDialog
+        open={stream.pendingConfirm !== null}
+        title={t('common.confirm')}
+        description={stream.pendingConfirm?.summary ?? ''}
+        confirmLabel={t('common.confirm')}
+        cancelLabel={t('common.cancel')}
+        danger={stream.pendingConfirm?.skill === 'delete_file'}
+        loading={confirmBusy}
+        onConfirm={() => void handleConfirmTool(true)}
+        onClose={() => void handleConfirmTool(false)}
+      />
       {splitPane.open ? (
         <SplitPane
           activeId={conversationId}

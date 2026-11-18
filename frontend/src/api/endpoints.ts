@@ -559,6 +559,31 @@ export async function classifyIncomingMessage(
   )
 }
 
+export interface PendingToolResolveResult {
+  status: 'approved' | 'rejected' | 'failed'
+  summary?: string
+}
+
+export async function resolvePendingTool(
+  conversationId: string,
+  pendingToolId: string,
+  approve: boolean,
+  argumentsOverride?: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<PendingToolResolveResult> {
+  return request<PendingToolResolveResult>(
+    `/conversations/${encodeURIComponent(conversationId)}/pending-tools/${encodeURIComponent(pendingToolId)}/resolve`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        approve,
+        ...(argumentsOverride ? { arguments: argumentsOverride } : {}),
+      }),
+      signal,
+    },
+  )
+}
+
 export const branchesApi = {
   list(conversationId: string, signal?: AbortSignal): Promise<BranchList> {
     return request<BranchList>(

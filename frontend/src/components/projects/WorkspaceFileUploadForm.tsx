@@ -20,11 +20,14 @@ const VALIDATION_MESSAGES: Record<
 interface WorkspaceFileUploadFormProps {
   busy: boolean
   onUpload: (file: File, folder: string) => Promise<boolean>
+  /** Existing folders offered as a dropdown (free text is still allowed). */
+  folders?: string[]
 }
 
 export function WorkspaceFileUploadForm({
   busy,
   onUpload,
+  folders = [],
 }: WorkspaceFileUploadFormProps): JSX.Element {
   const { t } = useTranslation()
   const [folder, setFolder] = useState('')
@@ -82,6 +85,7 @@ export function WorkspaceFileUploadForm({
         <input
           id="project-file-folder"
           type="text"
+          list="project-folder-options"
           value={folder}
           disabled={busy}
           onChange={(event) => {
@@ -91,6 +95,11 @@ export function WorkspaceFileUploadForm({
           placeholder={t('project.files.folderPlaceholder')}
           className="h-10 w-full rounded-xl border border-line bg-surface/80 px-3 text-sm text-content placeholder:text-content-muted focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50"
         />
+        <datalist id="project-folder-options">
+          {folders.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
       </div>
       <Button
         variant="primary"

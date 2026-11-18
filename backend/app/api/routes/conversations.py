@@ -8,13 +8,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.api.deps import get_app_settings, get_current_user, get_provider, get_session
 from app.core.config import Settings
-from app.models.chat import CONVERSATION_MODE_FLOW, Message
+from app.models.chat import CONVERSATION_MODE_FLOW, Message, MessageRole
+from app.models.pending_tool import PendingTool
 from app.models.user import User
 from app.schemas.chat import (
     ChainRequest,
@@ -31,8 +33,8 @@ from app.schemas.chat import (
     SummaryUpdate,
     UsageRead,
 )
-from app.services.ai.base import ChatProvider
-from app.services.chat import prepare_chat, stream_reply
+from app.services.ai.base import ChatProvider, ToolCall
+from app.services.chat import _execute_tool_call, _resolve_skills, prepare_chat, stream_reply
 from app.services.context_compaction import compact_conversation, should_compact
 from app.services.context_window import estimate_conversation_context
 from app.services.conversations import (
@@ -47,7 +49,7 @@ from app.services.conversations import (
     set_summary,
     update_conversation,
 )
-from app.services.errors import ValidationError
+from app.services.errors import NotFoundError, ValidationError
 from app.services.flow import run_post_chat_tasks
 from app.services.memory import force_summarize
 from app.services.messages import list_messages
@@ -354,6 +356,83 @@ async def classify_message(
         branch_title=result.branch_title,
         confidence=result.confidence,
     )
+
+
+class PendingToolResolve(BaseModel):
+    approve: bool
+    arguments: dict | None = None
+
+
+async def _append_assistant_message(session: AsyncSession, conversation, text: str) -> None:
+    from sqlalchemy import func
+
+    last = (
+        await session.scalar(
+            select(func.max(Message.sequence)).where(
+                Message.conversation_id == conversation.id, Message.branch_id.is_(None)
+            )
+        )
+        or 0
+    )
+    session.add(
+        Message(
+            conversation_id=conversation.id,
+            sequence=last + 1,
+            role=MessageRole.assistant,
+            content=text,
+            model="tool",
+        )
+    )
+    conversation.updated_at = datetime.now(UTC)
+
+
+@router.post("/{conversation_id}/pending-tools/{pending_id}/resolve")
+async def resolve_pending_tool(
+    conversation_id: uuid.UUID,
+    pending_id: uuid.UUID,
+    body: PendingToolResolve,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Approve or reject a confirm-gated tool the assistant asked to run.
+
+    Approve executes the stored skill (with ``confirm: true``) and appends a short
+    assistant message with the outcome; reject discards it. Ownership is enforced
+    (404 for other chats/users, or an already-resolved request).
+    """
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    pending = await session.get(PendingTool, pending_id)
+    if (
+        pending is None
+        or pending.conversation_id != conversation.id
+        or pending.user_id != user.id
+        or pending.status != "pending"
+    ):
+        raise NotFoundError("pending tool not found")
+    pending.resolved_at = datetime.now(UTC)
+    if not body.approve:
+        pending.status = "rejected"
+        await session.commit()
+        return {"status": "rejected"}
+    allowed = {skill.key: skill for skill in _resolve_skills(conversation, settings)}
+    arguments = dict(pending.arguments or {})
+    if body.arguments:
+        arguments.update(body.arguments)
+    arguments["confirm"] = True
+    call = ToolCall(
+        id=f"pending-{pending.id}",
+        name=pending.skill_key,
+        arguments=json.dumps(arguments, ensure_ascii=False),
+    )
+    outcome = await _execute_tool_call(
+        session, user, conversation, allowed, call, settings=settings
+    )
+    pending.status = "approved" if outcome.status == "ok" else "failed"
+    pending.result = outcome.summary[:2000]
+    await _append_assistant_message(session, conversation, outcome.summary)
+    await session.commit()
+    return {"status": pending.status, "summary": outcome.summary}
 
 
 @router.post("/{conversation_id}/subagents/stream")

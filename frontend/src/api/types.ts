@@ -834,6 +834,8 @@ export interface StreamToolEvent {
   status: StreamToolStatus
   summary?: string
   detail?: string
+  /** Set for a confirm-gated call awaiting the user's decision. */
+  pendingToolId?: string
 }
 
 export type ExtractStatus = 'pending' | 'ready' | 'failed' | 'unsupported'

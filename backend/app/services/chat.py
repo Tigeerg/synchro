@@ -215,6 +215,9 @@ class ToolOutcome:
     # Optional short, human-readable detail for the UI step feed (e.g. the
     # sandbox stdout/stderr for run_python). Never secrets; already truncated.
     detail: str | None = None
+    # Set when a confirm-gated skill awaits the user's decision in the UI; the
+    # stream surfaces it so the client can show a confirmation dialog.
+    pending_tool_id: uuid.UUID | None = None
 
 
 async def build_attachments_context(
@@ -816,6 +819,11 @@ async def stream_reply(
                     "status": outcome.status,
                     "summary": outcome.summary[:MAX_TOOL_SUMMARY_CHARS],
                     **detail,
+                    **(
+                        {"pending_tool_id": str(outcome.pending_tool_id)}
+                        if outcome.pending_tool_id is not None
+                        else {}
+                    ),
                 },
             )
             tool_content = outcome.content
@@ -1435,8 +1443,28 @@ async def _execute_tool_call(
         return await _record_error(session, user, conversation, call, arguments, error)
     auto_approved = bool(settings is not None and skill.key in (settings.auto_approve_skills or []))
     if skill.danger == "confirm" and not _is_confirmed(arguments) and not auto_approved:
-        error = f"инструмент {skill.key} требует подтверждения и не выполнен"
-        return await _record_error(session, user, conversation, call, arguments, error)
+        # Record the call and let the UI ask the user. The dialog resolves it via
+        # POST /conversations/{id}/pending-tools/{pid}/resolve (approve/reject).
+        from app.models.pending_tool import PendingTool
+
+        pending = PendingTool(
+            conversation_id=conversation.id,
+            user_id=user.id if user is not None else conversation.user_id,
+            skill_key=skill.key,
+            arguments=arguments,
+            summary=f"{skill.name}: {_pending_action(arguments)}"[:500],
+        )
+        session.add(pending)
+        await session.commit()
+        return ToolOutcome(
+            status="pending",
+            content=(
+                f"Инструмент {skill.key} требует подтверждения пользователя. "
+                "Кратко опиши действие и попроси подтвердить его в интерфейсе."
+            ),
+            summary=pending.summary,
+            pending_tool_id=pending.id,
+        )
 
     # Built-in hook (v1): tests before commit. If tests fail, the commit is
     # blocked instead of silently committing broken code.
@@ -1712,6 +1740,16 @@ def _safe_arguments(raw: str) -> dict[str, Any]:
 def _is_confirmed(arguments: dict[str, Any]) -> bool:
     """True only when the assistant passed an explicit ``confirm: true``."""
     return arguments.get("confirm") is True
+
+
+def _pending_action(arguments: dict[str, Any]) -> str:
+    """Short human-readable description of a pending skill's arguments."""
+    parts: list[str] = []
+    for key in ("name", "path", "folder", "new_name", "title", "preset_key", "model", "role_key"):
+        value = arguments.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+    return ", ".join(parts)[:300] or "подтвердите действие"
 
 
 def _serialize_result(result: SkillResult) -> str:
