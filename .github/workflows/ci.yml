@@ -33,7 +33,9 @@ jobs:
           ruff check .
           ruff format --check .
       - name: Tests
-        run: pytest -q
+        # Per-test timeout: a hung test (e.g. a websocket waiting on a peer)
+        # must fail the job instead of blocking CI for hours.
+        run: pytest -q --timeout=120 --timeout-method=thread
 
   frontend:
     runs-on: ubuntu-latest
