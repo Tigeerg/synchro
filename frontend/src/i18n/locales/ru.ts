@@ -388,6 +388,7 @@ export const ru = {
     restoreVersion: 'Восстановить',
     restoring: 'Восстанавливаем…',
     restoredVersion: 'Версия восстановлена: {{name}}',
+    branchDone: 'Ветка завершена',
     midTurnTitle: 'Новое сообщение',
     midTurnQuestion:
       'Похоже, это может быть как продолжение текущей задачи, так и новая. Куда отправить сообщение?',

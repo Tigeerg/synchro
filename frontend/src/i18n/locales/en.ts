@@ -390,6 +390,7 @@ export const en: TranslationCatalog = {
     restoreVersion: 'Restore',
     restoring: 'Restoring…',
     restoredVersion: 'Version restored: {{name}}',
+    branchDone: 'Branch finished',
     midTurnTitle: 'New message',
     midTurnQuestion:
       'This might be a continuation of the current task or a new one. Where should the message go?',

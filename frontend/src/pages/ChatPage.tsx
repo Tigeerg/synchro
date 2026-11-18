@@ -174,6 +174,7 @@ export function ChatPage(): JSX.Element {
   const [draft, setDraft] = useState('')
   const [viewingAttachment, setViewingAttachment] = useState<AttachmentRead | null>(null)
   const [roleChainOpen, setRoleChainOpen] = useState(false)
+  const [branchNotice, setBranchNotice] = useState<string | null>(null)
   const [midTurnChoice, setMidTurnChoice] = useState<{
     content: string
     parentMessageId: string
@@ -728,8 +729,9 @@ export function ChatPage(): JSX.Element {
         // A branch failure never affects the main stream; the branch shows its error.
       } finally {
         await branchesState.reload()
+        setBranchNotice(title || null)
+        window.setTimeout(() => setBranchNotice(null), 6000)
       }
-      void title
     },
     [branchesState, conversation],
   )
@@ -1037,6 +1039,12 @@ export function ChatPage(): JSX.Element {
         onDragLeave={handleChatDragLeave}
         onDrop={handleChatDrop}
       >
+        {branchNotice !== null ? (
+          <div className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full border border-accent/30 bg-surface/95 px-3 py-1.5 text-xs text-accent-soft shadow-lg">
+            {t('chat.branchDone')}
+            {branchNotice ? `: ${branchNotice}` : ''}
+          </div>
+        ) : null}
         {chatDragActive && !isFlow ? (
           <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-app/70 text-sm font-medium text-accent-soft">
             {t('attach.dropActive')}
