@@ -118,6 +118,7 @@ class OpenAICompatibleProvider(ChatProvider):
         transport: httpx.AsyncBaseTransport | None = None,
         exact_provider_cost: bool = True,
         output_limits: Mapping[str, int] | None = None,
+        price_markup: float = 1.0,
     ) -> None:
         self._api_key = (api_key or "").strip()
         self._base_url = base_url.rstrip("/")
@@ -131,6 +132,9 @@ class OpenAICompatibleProvider(ChatProvider):
         self._prices = prices or {}
         self._transport = transport
         self._exact_provider_cost = exact_provider_cost
+        # Platform-key usage is charged at the provider's actual cost x markup;
+        # a user's own (BYOK) key keeps markup 1.0 (BUG-025).
+        self._price_markup = max(1.0, float(price_markup))
 
     def _max_tokens_for(self, model: str) -> int:
         if model in self._output_limits:
@@ -176,13 +180,16 @@ class OpenAICompatibleProvider(ChatProvider):
         """Provider-actual per-request cost when enabled + AITunnel, else None."""
         if not self._exact_provider_cost or not request_id:
             return None
-        return await fetch_aitunnel_request_cost_rub(
+        actual = await fetch_aitunnel_request_cost_rub(
             self._base_url,
             self._api_key,
             request_id,
             timeout_seconds=self._timeout_seconds,
             transport=self._transport,
         )
+        if actual is None:
+            return None
+        return round(actual * self._price_markup, 6)
 
     async def stream(
         self,

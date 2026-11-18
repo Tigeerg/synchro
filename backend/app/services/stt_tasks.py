@@ -179,7 +179,10 @@ async def _meter(
     seconds = len(pcm) // (sample_rate * 2) if sample_rate > 0 else 0
     if seconds <= 0:
         return
-    cost = round(seconds / 60 * settings.yandex_stt_price_per_minute, 6)
+    cost = round(
+        seconds / 60 * settings.yandex_stt_price_per_minute * settings.price_markup,
+        6,
+    )
     session.add(
         STTUsage(
             user_id=user_id,

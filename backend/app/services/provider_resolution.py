@@ -285,7 +285,9 @@ async def _platform_resolved_provider(settings: Settings, platform_provider) -> 
 
     config = provider_config_from_platform(settings, platform_provider)
     prices = await _platform_chat_prices(settings, platform_provider)
-    config = _apply_prices(config, prices)
+    # Charge the platform key at provider cost x markup even when the exact
+    # per-request cost overrides the token price (BUG-025).
+    config = _apply_prices(config, prices, charge_markup=settings.price_markup)
     return ResolvedProvider(
         provider=create_provider(settings, config),
         config=config,

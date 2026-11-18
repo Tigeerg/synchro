@@ -8,6 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models.chat import Conversation, Message
+from app.models.image_usage import ImageUsage
+from app.models.stt_usage import STTUsage
+from app.models.tts_usage import TTSUsage
 from app.models.user import User
 from app.schemas.quota import QuotaList, QuotaRead, QuotaUpdate
 from app.services.errors import NotFoundError, QuotaExceededError
@@ -43,7 +46,20 @@ async def month_usage(
             .where(Conversation.user_id == user_id, Message.created_at >= month_start)
         )
     ).first()
-    return int(row[0] or 0), float(row[1] or 0)
+    tokens = int(row[0] or 0)
+    cost = float(row[1] or 0)
+
+    # Images, TTS and STT are paid calls with a timestamp, so they belong to the
+    # monthly quota basis too (BUG-025). Compaction summary counters are lifetime
+    # totals on the conversation (no per-month split), so they are not added here.
+    for model in (ImageUsage, TTSUsage, STTUsage):
+        value = await session.scalar(
+            select(func.coalesce(func.sum(model.cost_rub), 0)).where(
+                model.user_id == user_id, model.created_at >= month_start
+            )
+        )
+        cost += float(value or 0)
+    return tokens, cost
 
 
 async def check_quota(session: AsyncSession, user_id: uuid.UUID, settings: Settings) -> None:
@@ -71,33 +87,21 @@ async def check_quota(session: AsyncSession, user_id: uuid.UUID, settings: Setti
 
 async def list_quotas(session: AsyncSession, settings: Settings) -> QuotaList:
     """Return every user with their monthly limits and current-month usage."""
-    month_start = _month_start(datetime.now(UTC))
-    rows = (
-        await session.execute(
-            select(
-                Conversation.user_id,
-                func.coalesce(func.sum(Message.input_tokens + Message.output_tokens), 0),
-                func.coalesce(func.sum(Message.cost_rub), 0),
-            )
-            .select_from(Message)
-            .join(Conversation, Conversation.id == Message.conversation_id)
-            .where(Message.created_at >= month_start)
-            .group_by(Conversation.user_id)
-        )
-    ).all()
-    usage = {str(r[0]): (int(r[1] or 0), float(r[2] or 0)) for r in rows}
     users = (await session.execute(select(User).order_by(User.created_at))).scalars().all()
-    items = [
-        QuotaRead(
-            user_id=user.id,
-            email=user.email,
-            monthly_token_limit=user.monthly_token_limit,
-            monthly_cost_limit=_to_float(user.monthly_cost_limit),
-            used_tokens=usage.get(str(user.id), (0, 0.0))[0],
-            used_cost_rub=usage.get(str(user.id), (0, 0.0))[1],
+    items: list[QuotaRead] = []
+    for user in users:
+        # One shared basis with `/usage/summary` (messages + images + TTS + STT).
+        tokens, cost = await month_usage(session, user.id)
+        items.append(
+            QuotaRead(
+                user_id=user.id,
+                email=user.email,
+                monthly_token_limit=user.monthly_token_limit,
+                monthly_cost_limit=_to_float(user.monthly_cost_limit),
+                used_tokens=tokens,
+                used_cost_rub=cost,
+            )
         )
-        for user in users
-    ]
     return QuotaList(items=items)
 
 

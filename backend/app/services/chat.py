@@ -1533,7 +1533,13 @@ async def _execute_tool_call(
 
     try:
         result = await handler(
-            SkillContext(session=session, user=user, conversation=conversation, settings=settings),
+            SkillContext(
+                session=session,
+                user=user,
+                conversation=conversation,
+                settings=settings,
+                arguments=arguments,
+            ),
             arguments,
         )
     except SkillError as exc:

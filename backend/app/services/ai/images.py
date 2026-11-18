@@ -463,16 +463,24 @@ async def _record_image_usage(
     public catalog ``min_price_per_image`` -> 0. For a PLATFORM-key generation
     (managed/trial) the base price is the catalog's average range and every
     value is multiplied by ``settings.price_markup`` so platform usage never
-    goes below the provider's real cost.
+    goes below the provider's real cost. The provider's ACTUAL per-request cost
+    (``exact_cost_rub``) is authoritative and bypasses the table, but for a
+    platform key it is charged at cost x markup so the exact path never loses
+    the platform markup (BUG-025).
     """
     user_id = getattr(conversation, "user_id", None)
     if session is None or user_id is None:
         return
     try:
         if exact_cost_rub is not None:
-            # The provider's ACTUAL per-request cost is authoritative: it
-            # overrides the token x price estimate (and any markup).
-            price = exact_cost_rub
+            # The provider's ACTUAL per-request cost is authoritative and
+            # overrides the token x price estimate; a platform key still pays
+            # the markup so we never undercharge managed/trial users (BUG-025).
+            price = (
+                round(exact_cost_rub * settings.price_markup, 6)
+                if platform_provider is not None
+                else exact_cost_rub
+            )
         elif platform_provider is not None:
             price = await _platform_image_price(settings, platform_provider, used_model)
         else:

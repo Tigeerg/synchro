@@ -1,0 +1,90 @@
+"""BUG-023: implicit folders via list_files/create_folder/move_file and `folder`."""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+
+from app.models.chat import Conversation
+from app.models.project import Project
+from app.models.user import User
+from app.services.attachments import attach_file
+from app.services.file_versions import _BytesStream
+from app.services.workspace import create_file
+from app.skills.handlers import HANDLERS, SkillContext, SkillError
+
+
+async def _ctx(app, owner: dict, with_file: bool = True):
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        project = Project(user_id=user.id, name="Folders")
+        session.add(project)
+        await session.flush()
+        conversation = Conversation(user_id=user.id, model="test-model", project_id=project.id)
+        session.add(conversation)
+        await session.flush()
+        if with_file:
+            row = await create_file(
+                session,
+                user,
+                project,
+                app.state.settings,
+                _BytesStream(b"data"),
+                "a.txt",
+                "text/plain",
+                None,
+            )
+            await attach_file(session, user, conversation, row.id, app.state.settings)
+        await session.commit()
+        context = SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+        return context, project, session
+
+
+async def test_list_create_move_folder(app, owner: dict) -> None:
+    context, project, session = await _ctx(app, owner)
+    listed = await HANDLERS["list_files"](context, {})
+    assert listed.payload is not None
+    assert any(item["path"] == "a.txt" for item in listed.payload["items"])
+
+    created = await HANDLERS["create_folder"](context, {"folder": "графики"})
+    assert "подготовлена" in created.summary
+
+    moved = await HANDLERS["move_file"](context, {"name": "a.txt", "folder": "графики"})
+    assert moved.payload is not None and moved.payload["path"] == "графики/a.txt"
+
+    after = await HANDLERS["list_files"](context, {})
+    assert "графики" in after.payload["folders"]
+
+    await session.close()
+
+
+async def test_move_file_rejects_escape(app, owner: dict) -> None:
+    context, project, session = await _ctx(app, owner)
+    with pytest.raises(SkillError, match="папка"):
+        await HANDLERS["move_file"](context, {"name": "a.txt", "folder": "../evil"})
+    await session.close()
+
+
+async def test_generator_honours_folder(app, owner: dict) -> None:
+    context, project, session = await _ctx(app, owner, with_file=False)
+    svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>'
+    from dataclasses import replace
+
+    ctx = replace(context, arguments={"svg": svg, "title": "Схема", "folder": "схемы"})
+    result = await HANDLERS["render_svg"](ctx, {"svg": svg, "title": "Схема", "folder": "схемы"})
+    assert result.payload is not None
+
+    from sqlalchemy import select
+
+    from app.models.workspace import WorkspaceFile
+
+    row = await session.scalar(select(WorkspaceFile).where(WorkspaceFile.project_id == project.id))
+    assert row is not None and row.path.startswith("схемы/")
+    await session.close()

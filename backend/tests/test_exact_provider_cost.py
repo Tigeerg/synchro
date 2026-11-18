@@ -31,7 +31,11 @@ def _sse(*events: dict[str, Any]) -> bytes:
 
 
 def _provider(
-    handler: Any, *, base_url: str = AITUNNEL_BASE, exact: bool = True
+    handler: Any,
+    *,
+    base_url: str = AITUNNEL_BASE,
+    exact: bool = True,
+    markup: float = 1.0,
 ) -> OpenAICompatibleProvider:
     return OpenAICompatibleProvider(
         api_key="secret",
@@ -41,6 +45,7 @@ def _provider(
         prices=PRICES,
         transport=httpx.MockTransport(handler),
         exact_provider_cost=exact,
+        price_markup=markup,
     )
 
 
@@ -190,6 +195,34 @@ async def test_streaming_captures_id_and_uses_exact_cost() -> None:
     assert final.request_id == "chat-abc"
     assert final.cost_rub == pytest.approx(12.34)  # exact, not the 0.002 estimate
     assert exact_calls == [f"{AITUNNEL_BASE}/aitunnel/requests/chat-abc"]
+
+
+async def test_streaming_exact_cost_platform_key_applies_markup() -> None:
+    """BUG-025: a platform key pays provider cost x markup even on the exact path."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/aitunnel/requests/" in request.url.path:
+            return httpx.Response(200, json={"id": "chat-abc", "cost_rub": 12.34})
+        return httpx.Response(
+            200,
+            content=_sse(
+                {
+                    "id": "chat-abc",
+                    "model": MODEL,
+                    "choices": [{"index": 0, "delta": {"content": "hi"}}],
+                },
+                {
+                    "id": "chat-abc",
+                    "model": MODEL,
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+                },
+            ),
+        )
+
+    messages = [ProviderMessage(role="user", content="hi")]
+    chunks = [c async for c in _provider(handler, markup=1.2).stream(messages, MODEL)]
+    assert chunks[-1].cost_rub == pytest.approx(round(12.34 * 1.2, 6))
 
 
 async def test_streaming_exact_cost_failure_keeps_estimate() -> None:
@@ -465,6 +498,54 @@ async def test_generate_image_records_exact_cost(app, owner: dict, monkeypatch) 
         )
     assert row is not None
     assert float(row.cost_rub) == pytest.approx(2.5)  # exact, overriding estimate
+
+
+async def _record_usage_row(app, owner, *, exact_cost_rub, platform_provider) -> float:
+    """Meter one image directly and return the recorded cost_rub (no HTTP flow)."""
+    from types import SimpleNamespace
+
+    from sqlalchemy import select
+
+    import app.services.ai.images as images_mod
+    from app.models.image_usage import ImageUsage
+
+    async with app.state.db.session_factory() as session:
+        conv = Conversation(
+            user_id=uuid.UUID(owner["user"]["id"]), title="Chat", model="test-model"
+        )
+        session.add(conv)
+        await session.commit()
+        await session.refresh(conv)
+        provider = SimpleNamespace(kind="aitunnel") if platform_provider else None
+        await images_mod._record_image_usage(
+            session,
+            app.state.settings,
+            None,
+            conv,
+            "img-x",
+            platform_provider=provider,
+            exact_cost_rub=exact_cost_rub,
+        )
+    async with app.state.db.session_factory() as session:
+        row = await session.scalar(select(ImageUsage))
+    assert row is not None
+    return float(row.cost_rub)
+
+
+async def test_record_image_exact_platform_key_applies_markup(app, owner) -> None:
+    """BUG-025: exact cost on a platform key is charged at cost x markup."""
+    app.state.settings.price_markup = 1.2
+    try:
+        recorded = await _record_usage_row(app, owner, exact_cost_rub=2.5, platform_provider=True)
+    finally:
+        app.state.settings.price_markup = 1.0
+    assert recorded == pytest.approx(round(2.5 * 1.2, 6))
+
+
+async def test_record_image_exact_byok_keeps_actual_cost(app, owner) -> None:
+    """BUG-025: a BYOK/user profile keeps the provider's actual cost (no markup)."""
+    recorded = await _record_usage_row(app, owner, exact_cost_rub=2.5, platform_provider=False)
+    assert recorded == pytest.approx(2.5)
 
 
 async def test_generate_image_exact_cost_failure_falls_back(app, owner: dict, monkeypatch) -> None:

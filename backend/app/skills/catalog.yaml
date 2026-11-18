@@ -185,6 +185,10 @@
   input_schema:
     type: object
     properties:
+      folder:
+        type: string
+        maxLength: 200
+        description: "Необязательная подпапка (например «графики»); файл будет сохранён в неё"
       title:
         type: string
         minLength: 1
@@ -278,6 +282,10 @@
   input_schema:
     type: object
     properties:
+      folder:
+        type: string
+        maxLength: 200
+        description: "Необязательная подпапка (например «графики»); файл будет сохранён в неё"
       title:
         type: string
         minLength: 1
@@ -370,6 +378,10 @@
   input_schema:
     type: object
     properties:
+      folder:
+        type: string
+        maxLength: 200
+        description: "Необязательная подпапка (например «графики»); файл будет сохранён в неё"
       format:
         type: string
         enum: [docx, xlsx, pdf, markdown, html]
@@ -399,6 +411,10 @@
   input_schema:
     type: object
     properties:
+      folder:
+        type: string
+        maxLength: 200
+        description: "Необязательная подпапка (например «графики»); файл будет сохранён в неё"
       prompt:
         type: string
         minLength: 1
@@ -423,6 +439,10 @@
   input_schema:
     type: object
     properties:
+      folder:
+        type: string
+        maxLength: 200
+        description: "Необязательная подпапка (например «графики»); файл будет сохранён в неё"
       title:
         type: string
         minLength: 1
@@ -549,6 +569,10 @@
   input_schema:
     type: object
     properties:
+      folder:
+        type: string
+        maxLength: 200
+        description: "Необязательная подпапка (например «графики»); файл будет сохранён в неё"
       svg:
         type: string
         minLength: 1
@@ -1431,6 +1455,10 @@
   input_schema:
     type: object
     properties:
+      folder:
+        type: string
+        maxLength: 200
+        description: "Необязательная подпапка (например «графики»); файл будет сохранён в неё"
       title:
         type: string
         minLength: 1
@@ -1633,4 +1661,48 @@
         type: string
         enum: [python, npm]
         description: "Тип сборки (по умолчанию python)"
+    additionalProperties: false
+
+- key: list_files
+  name: "Список файлов"
+  description: "Показать файлы чата/проекта с путями и папками, чтобы понимать, куда класть сгенерированные файлы."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false
+
+- key: create_folder
+  name: "Создать папку"
+  description: "Подготовить папку для файлов (папки неявные: появляются, когда в них кладут файл). Возвращает подтверждённый путь."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      folder:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Путь папки относительно корня (например «отчёты/2026»)"
+    required: [folder]
+    additionalProperties: false
+
+- key: move_file
+  name: "Переместить файл"
+  description: "Переместить/переименовать файл чата или проекта в папку. Меняет путь, байты не трогает. Требует подтверждения."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      name:
+        type: string
+        description: "Имя файла или его текущий путь"
+      folder:
+        type: string
+        maxLength: 200
+        description: "Целевая папка (пусто — корень)"
+    required: [name]
     additionalProperties: false

@@ -3,6 +3,30 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.38.0] - 2026-11-18
+
+### Добавлено
+
+- **Папки в файлах (BUG-023):**
+  - скилы `list_files` (файлы и папки чата/проекта), `create_folder` (валидация пути;
+    папки неявные, появляются с первым файлом), `move_file` (перенос/переименование через
+    `path`, проверка коллизий и `..`-эскейпа, `danger: confirm`);
+  - у генераторов (`create_diagram`, `create_drawio`, `render_svg`, `doc_generate`,
+    `generate_image`, `webapp_generate`, `create_chart`) единый аргумент `folder` через
+    `SkillContext.arguments`; для чата без проекта — подпапка внутри `chat-<id>`;
+  - ролям `curator`/`documentalist`/`developer`/`architect` добавлены новые скилы.
+- **Учёт расхода (BUG-025):**
+  - наценка `price_markup` применяется и к фактической стоимости провайдера: платформенный
+    ключ в чате (`ProviderConfig.charge_markup` → `OpenAICompatibleProvider.price_markup`) и в
+    картинках (`exact × markup`) начисляются не по себестоимости; BYOK — без наценки;
+  - async-STT (`stt_tasks._meter`) начисляет с наценкой — паритет с синхронным путём;
+  - квоты (`month_usage`/`list_quotas`) учитывают изображения, TTS и STT за месяц — единый
+    базис с `/usage/summary`.
+
+### Изменено
+
+- Версия 1.38.0.
+
 ## [1.37.0] - 2026-11-18
 
 ### Изменено (ревью 1.23.0, P2)

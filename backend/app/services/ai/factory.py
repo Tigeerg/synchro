@@ -21,6 +21,8 @@ class ProviderConfig:
     models: Sequence[str]
     default_model: str
     prices: Mapping[str, Sequence[float]]
+    # Platform-key usage is charged at provider cost x markup (BUG-025).
+    charge_markup: float = 1.0
 
 
 def _resolved_base_url(kind: str, base_url: str | None) -> str:
@@ -45,6 +47,7 @@ def _from_config(settings: Settings, config: ProviderConfig) -> ChatProvider:
             prices=config.prices,
             exact_provider_cost=settings.exact_provider_cost,
             output_limits=settings.model_output_tokens,
+            price_markup=config.charge_markup,
         )
     if config.kind == "gemini_direct":
         return GeminiDirectProvider(

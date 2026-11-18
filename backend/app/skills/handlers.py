@@ -49,6 +49,9 @@ class SkillContext:
     # Provider/global settings used to validate model changes. Optional so direct
     # handler calls (tests) can omit it; chat.py always passes it.
     settings: Settings | None = None
+    # The tool-call arguments, so generators can honour a shared `folder` option
+    # without threading it through every handler signature (BUG-023).
+    arguments: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -883,9 +886,29 @@ async def _drop_previous_generated(
             continue
 
 
+def _clean_folder(value: str | None) -> str | None:
+    """Validate a relative folder for generated files (no escape, no drive/`.`).."""
+    if not value:
+        return None
+    parts = [part for part in str(value).replace("\\", "/").split("/") if part]
+    if not parts:
+        return None
+    for part in parts:
+        if part in {".", ".."} or ":" in part:
+            raise SkillError("недопустимая папка")
+    return "/".join(parts)[:200]
+
+
 async def _store_generated_attachment(
-    context: SkillContext, data: bytes, filename: str, mime: str
+    context: SkillContext,
+    data: bytes,
+    filename: str,
+    mime: str,
+    folder: str | None = None,
 ) -> Any:
+    # Generators accept a shared `folder` argument without extra plumbing.
+    if folder is None and context.arguments:
+        folder = _string_arg(context.arguments, "folder")
     # Lazy imports keep the service graph acyclic (app.services.* imports chat,
     # which imports this module).
     from app.services.attachments import attach_file, get_or_create_attachments_project
@@ -904,10 +927,12 @@ async def _store_generated_attachment(
         project = await get_or_create_attachments_project(session, settings, user)
         # Namespace generated files per chat so two chats never collide on the
         # same file name (no "(2)"/"(6)" numbering across chats).
-        folder: str | None = f"chat-{conversation.id}"
+        base = f"chat-{conversation.id}"
+        selected_folder = _clean_folder(folder)
+        folder = f"{base}/{selected_folder}" if selected_folder else base
     else:
         project = await get_owned_project(session, user, conversation.project_id)
-        folder = None
+        folder = _clean_folder(folder)
 
     # De-duplicate repeated generations: if this chat already has a *generated*
     # file with the same name (bound to an assistant message), drop it and its
@@ -1144,6 +1169,99 @@ async def write_file(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     return SkillResult(
         summary=f"Записан файл {result.get('path', path)} ({result.get('bytes', 0)} Б)",
         payload={"path": result.get("path", path), "bytes": result.get("bytes", 0)},
+    )
+
+
+async def _conversation_project(context: SkillContext):
+    """The project that owns this chat's files (hidden project for projectless chats)."""
+    from app.services.attachments import get_or_create_attachments_project
+    from app.services.projects import get_owned_project
+
+    conversation = context.conversation
+    settings = context.settings or get_settings()
+    if conversation.project_id is not None:
+        return await get_owned_project(context.session, context.user, conversation.project_id)
+    return await get_or_create_attachments_project(context.session, settings, context.user)
+
+
+async def list_files(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """List the chat/project files (paths) so the model can organise folders."""
+    from sqlalchemy import select
+
+    from app.models.workspace import WorkspaceFile
+
+    project = await _conversation_project(context)
+    rows = (
+        await context.session.scalars(
+            select(WorkspaceFile)
+            .where(
+                WorkspaceFile.project_id == project.id,
+                WorkspaceFile.user_id == context.user.id,
+            )
+            .order_by(WorkspaceFile.path)
+        )
+    ).all()
+    items = [{"name": row.name, "path": row.path, "size_bytes": row.size_bytes} for row in rows]
+    folders = sorted(
+        {"/".join(item["path"].split("/")[:-1]) for item in items if "/" in item["path"]}
+    )
+    return SkillResult(
+        summary=f"Файлов: {len(items)}, папок: {len(folders)}",
+        payload={"items": items[:200], "folders": folders[:100]},
+    )
+
+
+async def create_folder(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Validate a folder path; folders are implicit and appear with the first file."""
+    data = _as_object(arguments)
+    folder = _clean_folder(_string_arg(data, "folder", required=True))
+    if not folder:
+        raise SkillError("folder is required")
+    return SkillResult(
+        summary=f"Папка «{folder}» подготовлена (появится при добавлении файла)",
+        payload={"folder": folder},
+    )
+
+
+async def move_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Move/rename a chat/project file into a folder by updating its logical path."""
+    from sqlalchemy import select
+
+    from app.models.workspace import WorkspaceFile
+
+    data = _as_object(arguments)
+    target = _string_arg(data, "name") or _string_arg(data, "path")
+    if not target:
+        raise SkillError("name or path is required")
+    folder = _clean_folder(_string_arg(data, "folder"))
+    project = await _conversation_project(context)
+    row = await context.session.scalar(
+        select(WorkspaceFile).where(
+            WorkspaceFile.project_id == project.id,
+            WorkspaceFile.user_id == context.user.id,
+            (WorkspaceFile.name == target) | (WorkspaceFile.path == target),
+        )
+    )
+    if row is None:
+        raise SkillError("файл не найден")
+    new_path = f"{folder}/{row.name}" if folder else row.name
+    if new_path == row.path:
+        return SkillResult(summary=f"Файл уже в «{folder or 'корне'}»", payload={"path": row.path})
+    exists = await context.session.scalar(
+        select(WorkspaceFile.id).where(
+            WorkspaceFile.project_id == project.id,
+            WorkspaceFile.path == new_path,
+            WorkspaceFile.id != row.id,
+        )
+    )
+    if exists is not None:
+        raise SkillError(f"в папке уже есть файл {row.name}")
+    old_path = row.path
+    row.path = new_path
+    await context.session.commit()
+    return SkillResult(
+        summary=f"Файл перемещён: {old_path} → {new_path}",
+        payload={"path": new_path, "from": old_path},
     )
 
 
@@ -2903,6 +3021,9 @@ HANDLERS: dict[str, SkillHandler] = {
     "fetch_url": fetch_url,
     "update_plan": update_plan,
     "apply_diff": apply_diff,
+    "list_files": list_files,
+    "create_folder": create_folder,
+    "move_file": move_file,
     "create_checkpoint": create_checkpoint,
     "list_checkpoints": list_checkpoints,
     "restore_checkpoint": restore_checkpoint,

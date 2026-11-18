@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from alembic.config import Config
 
 from alembic import command
@@ -87,6 +88,55 @@ async def test_month_usage_counts_only_current_month(app, client, owner) -> None
         tokens, cost = await month_usage(session, uuid.UUID(owner["user"]["id"]))
     assert tokens == 2
     assert cost == 1.0
+
+
+async def test_month_usage_includes_images_tts_stt_ledgers(app, owner) -> None:
+    """BUG-025: the monthly quota basis matches /usage/summary (images+TTS+STT)."""
+    from app.models.image_usage import ImageUsage
+    from app.models.stt_usage import STTUsage
+    from app.models.tts_usage import TTSUsage
+
+    user_id = uuid.UUID(owner["user"]["id"])
+    past = datetime.now(UTC) - timedelta(days=40)
+    async with app.state.db.session_factory() as session:
+        session.add_all(
+            [
+                # Previous month: ignored.
+                ImageUsage(
+                    user_id=user_id,
+                    provider="aitunnel",
+                    model="img-x",
+                    images=1,
+                    cost_rub=Decimal("9.0"),
+                    created_at=past,
+                ),
+                # Current month: counted.
+                ImageUsage(
+                    user_id=user_id,
+                    provider="aitunnel",
+                    model="img-x",
+                    images=1,
+                    cost_rub=Decimal("1.5"),
+                ),
+                TTSUsage(
+                    user_id=user_id,
+                    provider="yandex",
+                    voice="zahar",
+                    characters=100,
+                    cost_rub=Decimal("0.1"),
+                ),
+                STTUsage(
+                    user_id=user_id,
+                    provider="yandex",
+                    seconds=30,
+                    cost_rub=Decimal("0.2"),
+                ),
+            ]
+        )
+        await session.commit()
+        tokens, cost = await month_usage(session, user_id)
+    assert tokens == 0
+    assert cost == pytest.approx(1.8)
 
 
 # --- chat blocking ---------------------------------------------------------

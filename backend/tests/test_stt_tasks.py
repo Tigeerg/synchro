@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 
 import httpx
+import pytest
 
 from app.core.config import Settings
 from app.main import create_app
@@ -135,6 +136,28 @@ async def test_task_meters_stt_usage(client, owner, app, monkeypatch) -> None:
         assert len(rows) == 1
         assert rows[0].seconds == 3
         assert str(rows[0].user_id) == owner["user"]["id"]
+
+
+async def test_async_stt_meter_applies_markup(app, owner) -> None:
+    """BUG-025: async STT meters at price x markup — parity with the sync path."""
+    from sqlalchemy import select
+
+    from app.models.stt_usage import STTUsage
+    from app.services import stt_tasks
+
+    app.state.settings.price_markup = 1.2
+    try:
+        async with app.state.db.session_factory() as session:
+            await stt_tasks._meter(
+                session, app.state.settings, uuid.UUID(owner["user"]["id"]), 16000, _pcm(60)
+            )
+        async with app.state.db.session_factory() as session:
+            row = await session.scalar(select(STTUsage))
+    finally:
+        app.state.settings.price_markup = 1.0
+    assert row is not None and row.seconds == 60
+    expected = round(60 / 60 * app.state.settings.yandex_stt_price_per_minute * 1.2, 6)
+    assert float(row.cost_rub) == pytest.approx(expected)
 
 
 async def test_multipart_upload(client, owner, monkeypatch) -> None:
