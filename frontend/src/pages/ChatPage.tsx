@@ -19,6 +19,8 @@ import { FlowHeader } from '../components/flow/FlowHeader'
 import { UserPresetManagerModal } from '../components/userPresets/UserPresetManagerModal'
 import { useShell } from '../components/layout/ShellContext'
 import { ArrowDownIcon } from '../components/ui/Icons'
+import { Button } from '../components/ui/Button'
+import { Modal } from '../components/ui/Modal'
 import { useAutoScroll } from '../hooks/useAutoScroll'
 import { useBranches } from '../hooks/useBranches'
 import { useChatStreams } from '../hooks/useChatStream'
@@ -172,6 +174,12 @@ export function ChatPage(): JSX.Element {
   const [draft, setDraft] = useState('')
   const [viewingAttachment, setViewingAttachment] = useState<AttachmentRead | null>(null)
   const [roleChainOpen, setRoleChainOpen] = useState(false)
+  const [midTurnChoice, setMidTurnChoice] = useState<{
+    content: string
+    parentMessageId: string
+    title: string | null
+    sequence: number
+  } | null>(null)
   const [pendingAttachments, setPendingAttachments] = useState<AttachmentRead[]>([])
   const filesPanel = useChatFilesPanel(conversationId ?? null, conversation?.mode === 'flow')
   const [waitingSend, setWaitingSend] = useState<{
@@ -766,6 +774,14 @@ export function ChatPage(): JSX.Element {
         }
         if (decision && decision.intent === 'branch' && decision.confidence >= 0.6) {
           await startMidTurnBranch(content, parentMessage.id, decision.branch_title)
+        } else if (decision && decision.confidence < 0.6) {
+          // Low confidence: let the user choose instead of guessing (3.3 B3).
+          setMidTurnChoice({
+            content,
+            parentMessageId: parentMessage.id,
+            title: decision.branch_title,
+            sequence: lastSequence,
+          })
         } else {
           performSend(content, sendConversationId, lastSequence)
         }
@@ -1129,6 +1145,46 @@ export function ChatPage(): JSX.Element {
           void reload()
         }}
       />
+
+      <Modal
+        open={midTurnChoice !== null}
+        onClose={() => setMidTurnChoice(null)}
+        title={t('chat.midTurnTitle')}
+        description={t('chat.midTurnQuestion')}
+        size="sm"
+        footer={
+          midTurnChoice ? (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const choice = midTurnChoice
+                  setMidTurnChoice(null)
+                  performSend(choice.content, conversation.id, choice.sequence)
+                }}
+              >
+                {t('chat.midTurnQueue')}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  const choice = midTurnChoice
+                  setMidTurnChoice(null)
+                  void startMidTurnBranch(choice.content, choice.parentMessageId, choice.title)
+                }}
+              >
+                {t('chat.midTurnBranch')}
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        {midTurnChoice?.title ? (
+          <p className="text-xs text-content-muted">{midTurnChoice.title}</p>
+        ) : null}
+      </Modal>
 
       <ChatDialogs
         conversation={conversation}

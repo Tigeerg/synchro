@@ -390,6 +390,11 @@ export const en: TranslationCatalog = {
     restoreVersion: 'Restore',
     restoring: 'Restoring…',
     restoredVersion: 'Version restored: {{name}}',
+    midTurnTitle: 'New message',
+    midTurnQuestion:
+      'This might be a continuation of the current task or a new one. Where should the message go?',
+    midTurnQueue: 'Queue (continuation)',
+    midTurnBranch: 'Separate branch',
     chainTitle: 'Role chain',
     chainIntro:
       'The task runs through several roles in turn (Curator → Executor → Reviewer). Each role works in its own context and passes the result to the next.',
