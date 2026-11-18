@@ -140,6 +140,16 @@ async def create_task(session: AsyncSession, user: User, payload: TaskCreate) ->
     goal_id = await _owned_reference(session, Goal, user.id, payload.goal_id)
     event_id = await _owned_reference(session, Event, user.id, payload.event_id)
     list_id = await _owned_reference(session, TaskList, user.id, payload.list_id)
+    # A task may reference a project/conversation; both must belong to the user
+    # (otherwise a guessed id would leak/attach to another account's rows).
+    if payload.project_id is not None:
+        from app.services.projects import get_owned_project
+
+        await get_owned_project(session, user, payload.project_id)
+    if payload.conversation_id is not None:
+        from app.services.conversations import get_owned_conversation
+
+        await get_owned_conversation(session, user, payload.conversation_id)
     position = payload.position
     if list_id is not None and position is None:
         max_pos = await session.scalar(

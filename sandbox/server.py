@@ -47,6 +47,10 @@ MAX_FILES = 50
 MAX_FILE_BYTES = 512 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024
 MAX_READ_BYTES = 64 * 1024
+# Snapshots live next to workspaces; cap a single snapshot and the total so they
+# cannot exhaust the (small) tmpfs and take every chat down with them.
+MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
+MAX_SNAPSHOT_TOTAL_BYTES = 48 * 1024 * 1024
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 
 
@@ -160,6 +164,9 @@ def reset_workspace(workspace: str) -> dict:
     path = WORKSPACE_ROOT / workspace
     if path.exists():
         shutil.rmtree(path, ignore_errors=True)
+    snapshots = SNAPSHOT_ROOT / workspace
+    if snapshots.exists():
+        shutil.rmtree(snapshots, ignore_errors=True)
     return {"status": "ok"}
 
 
@@ -168,21 +175,39 @@ def _snapshot_name(name: object) -> str:
     return cleaned or str(int(time.time()))
 
 
+def _tree_size(path: Path) -> int:
+    return sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
+
+
 def snapshot_workspace(workspace: str, name: object) -> dict:
     """Copy the workspace into a shadow checkpoint (no git; 3.4 C1)."""
     workspace_dir = _workspace_dir(workspace)
-    target = SNAPSHOT_ROOT / workspace / _snapshot_name(name)
+    if _tree_size(workspace_dir) > MAX_SNAPSHOT_BYTES:
+        raise ValueError("workspace is too large to snapshot")
+    root = SNAPSHOT_ROOT / workspace
+    target = root / _snapshot_name(name)
     if target.exists():
         shutil.rmtree(target, ignore_errors=True)
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(workspace_dir, target)
-    # Keep at most 20 checkpoints per workspace (auto-checkpoints are frequent).
+    # Keep at most 20 checkpoints and stay under the total size budget.
     siblings = sorted(
-        (item for item in target.parent.iterdir() if item.is_dir()),
+        (item for item in root.iterdir() if item.is_dir()),
         key=lambda item: item.stat().st_mtime,
     )
     for stale in siblings[:-20] if len(siblings) > 20 else []:
         shutil.rmtree(stale, ignore_errors=True)
+    siblings = sorted(
+        (item for item in root.iterdir() if item.is_dir()),
+        key=lambda item: item.stat().st_mtime,
+    )
+    total = 0
+    for item in reversed(siblings):
+        size = _tree_size(item)
+        if total + size > MAX_SNAPSHOT_TOTAL_BYTES:
+            shutil.rmtree(item, ignore_errors=True)
+            continue
+        total += size
     files = sum(1 for item in target.rglob("*") if item.is_file())
     return {"status": "ok", "name": target.name, "files": files}
 
@@ -424,7 +449,7 @@ class _Handler(BaseHTTPRequestHandler):
                 )
             elif route == "/read":
                 result = read_file(payload.get("workspace"), payload.get("path"))
-            elif route == "/reset":
+            elif route == "/reset" or route == "/cleanup":
                 result = reset_workspace(payload.get("workspace"))
             elif route == "/snapshot":
                 result = snapshot_workspace(
