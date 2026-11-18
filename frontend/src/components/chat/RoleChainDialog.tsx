@@ -87,7 +87,15 @@ export function RoleChainDialog({
           ...current,
           { role: event.role, index: event.index, total: event.total, status: 'running', text: '' },
         ])
-      } else if (event.kind === 'role_done' || event.kind === 'delta') {
+      } else if (event.kind === 'delta') {
+        setSteps((current) =>
+          current.map((step) =>
+            step.role === event.role && step.index === event.index
+              ? { ...step, status: 'running', text: event.text }
+              : step,
+          ),
+        )
+      } else if (event.kind === 'role_done') {
         setSteps((current) =>
           current.map((step) =>
             step.role === event.role && step.index === event.index

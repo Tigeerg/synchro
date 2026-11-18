@@ -58,16 +58,26 @@ export function MonthCalendar({
   }, [events])
 
   const weekdayLabels = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat(locale, { weekday: 'short' })
     const monday = new Date(2024, 0, 1) // 2024-01-01 is a Monday
     return Array.from({ length: 7 }, (_, index) => {
       const date = new Date(monday)
       date.setDate(monday.getDate() + index)
-      return new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date)
+      return formatter.format(date)
     })
   }, [locale])
 
-  const monthLabel = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(
-    new Date(cursor.year, cursor.month, 1),
+  const fullDateFormatter = useMemo(
+    () => new Intl.DateTimeFormat(locale, { dateStyle: 'full' }),
+    [locale],
+  )
+
+  const monthLabel = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(
+        new Date(cursor.year, cursor.month, 1),
+      ),
+    [locale, cursor.year, cursor.month],
   )
 
   const gridStart = startOfGrid(cursor.year, cursor.month)
@@ -150,8 +160,8 @@ export function MonthCalendar({
               )}
               aria-label={
                 holiday
-                  ? `${new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(date)}, ${holiday.fullName}`
-                  : new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(date)
+                  ? `${fullDateFormatter.format(date)}, ${holiday.fullName}`
+                  : fullDateFormatter.format(date)
               }
             >
               <span

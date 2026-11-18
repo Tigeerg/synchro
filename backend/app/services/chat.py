@@ -33,6 +33,7 @@ from app.services.context_compaction import compact_conversation, is_context_len
 from app.services.conversations import validate_model
 from app.services.errors import PayloadTooLargeError
 from app.services.memory import build_context
+from app.services.provider_models import _VISION_ID_HINTS
 from app.services.quotas import check_quota
 from app.services.skills_executors import available_executors_for_skill
 from app.services.tool_runs import record_tool_run
@@ -275,7 +276,7 @@ async def build_attachments_context(
 # Vision (multimodal) support: model ids that accept image input. Kept in sync
 # with the discovery markup (provider_models._VISION_ID_HINTS) plus the explicit
 # `settings.vision_models` list.
-_VISION_ID_HINTS = ("vision", "-vl", "/vl", "omni", "multimodal", "qwen2-vl", "minicpm-v")
+
 _MAX_IMAGE_ATTACHMENTS = 6
 _MAX_IMAGE_BYTES = 8 * 1024 * 1024
 _IMAGE_MIMES = {"image/png", "image/jpeg", "image/webp", "image/gif"}

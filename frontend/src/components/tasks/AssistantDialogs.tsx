@@ -3,10 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { assistantApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import type {
-  AssistantNote,
-  CalendarEvent,
   EventInput,
-  Goal,
   GoalHorizon,
   GoalInput,
   GoalStatus,
@@ -599,5 +596,4 @@ export function NoteDialog({
   )
 }
 
-/** Exported for tests/type-checking of the dialogs' public API. */
-export type AssistantDialogEntity = Task | Goal | CalendarEvent | AssistantNote
+
