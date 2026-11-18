@@ -581,8 +581,19 @@ type Device = {
 
 | Method | Path | Response |
 |---|---|---|
-| GET | `/health` | `{status:"ok", version, environment, provider}` |
+| GET | `/health` | `{status:"ok", version, environment, provider, provider_source}` |
 | GET | `/api/v1/health/db` | `{status:"ok"}` |
+
+## Возможности (Этап 3.1, Э5)
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/capabilities` | `{items: [{id, title, description, executors, status, reason?}]}` |
+
+Статус возможности (`status`) учитывает доступные исполнители: `server` — всегда, `cloud` —
+по ключу платформы, `device` — если подключено устройство с этой возможностью. Каталог —
+`backend/app/capabilities/catalog.yaml` (`code.compile`, `speech.stt/tts`, `mcp.run`,
+`webapp.*`, `skill.run` и др.).
 
 ## Личный ассистент (Этап 4.5, Э0)
 
