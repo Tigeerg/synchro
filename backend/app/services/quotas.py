@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.models.chat import Conversation, Message
 from app.models.image_usage import ImageUsage
+from app.models.llm_aux_usage import LLMAuxUsage
 from app.models.stt_usage import STTUsage
 from app.models.tts_usage import TTSUsage
 from app.models.user import User
@@ -59,6 +60,22 @@ async def month_usage(
             )
         )
         cost += float(value or 0)
+
+    # Auxiliary LLM calls (chat title, file summary) carry tokens and cost and
+    # must count toward the monthly quota too (BUG-025 p1).
+    aux_row = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(LLMAuxUsage.input_tokens + LLMAuxUsage.output_tokens), 0),
+                func.coalesce(func.sum(LLMAuxUsage.cost_rub), 0),
+            ).where(
+                LLMAuxUsage.user_id == user_id,
+                LLMAuxUsage.created_at >= month_start,
+            )
+        )
+    ).first()
+    tokens += int(aux_row[0] or 0)
+    cost += float(aux_row[1] or 0)
     return tokens, cost
 
 

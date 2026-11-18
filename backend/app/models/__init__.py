@@ -19,6 +19,7 @@ from app.models.file_version import WorkspaceFileVersion
 from app.models.goal import Goal
 from app.models.image_usage import ImageUsage
 from app.models.invite import Invite
+from app.models.llm_aux_usage import LLMAuxUsage
 from app.models.news_item import NewsItem
 from app.models.news_source import NewsSource
 from app.models.note import Note
@@ -57,6 +58,7 @@ __all__ = [
     "Goal",
     "ImageUsage",
     "Invite",
+    "LLMAuxUsage",
     "Message",
     "MessageRole",
     "NewsItem",

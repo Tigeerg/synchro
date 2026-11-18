@@ -32,6 +32,7 @@ from app.schemas.platform_providers import (
 )
 from app.schemas.preset_access import PresetAccessRead, PresetAccessUpdate
 from app.schemas.provider_billing import (
+    BillingReconciliation,
     ProviderBillingList,
     ProviderBillingRefreshRequest,
     ProviderBillingSnapshotRead,
@@ -50,6 +51,7 @@ from app.services.admin_users import list_admin_users, update_admin_user_access
 from app.services.analytics import get_analytics
 from app.services.audit import list_entries, record
 from app.services.auth import reset_user_password
+from app.services.billing_reconcile import reconcile_billing
 from app.services.diagnostics import build_bundle, build_history, build_snapshot, load_service_log
 from app.services.errors import NotFoundError, SecretsUnavailableError, ValidationError
 from app.services.invites import (
@@ -278,6 +280,15 @@ async def get_admin_provider_billing(
 ) -> ProviderBillingList:
     rows = await list_billing_snapshots(session, user.id, limit=limit)
     return ProviderBillingList(items=[ProviderBillingSnapshotRead.model_validate(r) for r in rows])
+
+
+@router.get("/provider-billing/reconcile", response_model=BillingReconciliation)
+async def get_admin_provider_billing_reconcile(
+    user: User = Depends(get_owner_user),
+    session: AsyncSession = Depends(get_session),
+) -> BillingReconciliation:
+    """Our estimated spend vs the latest AITunnel snapshot, per model + diff."""
+    return await reconcile_billing(session, user)
 
 
 @router.post(

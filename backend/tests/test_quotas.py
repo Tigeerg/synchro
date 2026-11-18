@@ -91,8 +91,9 @@ async def test_month_usage_counts_only_current_month(app, client, owner) -> None
 
 
 async def test_month_usage_includes_images_tts_stt_ledgers(app, owner) -> None:
-    """BUG-025: the monthly quota basis matches /usage/summary (images+TTS+STT)."""
+    """BUG-025: the monthly quota basis matches /usage/summary (images+TTS+STT+aux)."""
     from app.models.image_usage import ImageUsage
+    from app.models.llm_aux_usage import LLMAuxUsage
     from app.models.stt_usage import STTUsage
     from app.models.tts_usage import TTSUsage
 
@@ -108,6 +109,14 @@ async def test_month_usage_includes_images_tts_stt_ledgers(app, owner) -> None:
                     model="img-x",
                     images=1,
                     cost_rub=Decimal("9.0"),
+                    created_at=past,
+                ),
+                LLMAuxUsage(
+                    user_id=user_id,
+                    kind="title",
+                    input_tokens=100,
+                    output_tokens=100,
+                    cost_rub=Decimal("5.0"),
                     created_at=past,
                 ),
                 # Current month: counted.
@@ -131,12 +140,43 @@ async def test_month_usage_includes_images_tts_stt_ledgers(app, owner) -> None:
                     seconds=30,
                     cost_rub=Decimal("0.2"),
                 ),
+                LLMAuxUsage(
+                    user_id=user_id,
+                    kind="title",
+                    input_tokens=10,
+                    output_tokens=5,
+                    cost_rub=Decimal("0.3"),
+                ),
             ]
         )
         await session.commit()
         tokens, cost = await month_usage(session, user_id)
-    assert tokens == 0
-    assert cost == pytest.approx(1.8)
+    assert tokens == 15
+    assert cost == pytest.approx(2.1)
+
+
+async def test_add_aux_usage_writes_row_and_accrues_totals(app, owner) -> None:
+    """BUG-025 p1: auxiliary calls land in the timestamped ledger and the totals."""
+    from sqlalchemy import select
+
+    from app.models.llm_aux_usage import LLMAuxUsage
+    from app.models.user import User
+    from app.services.usage_accrual import add_aux_usage
+
+    user_id = uuid.UUID(owner["user"]["id"])
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        before_tokens = user.total_input_tokens
+        before_cost = user.total_cost_rub
+        add_aux_usage(session, user, kind="title", input_tokens=7, output_tokens=3, cost_rub="0.42")
+        await session.commit()
+        row = await session.scalar(select(LLMAuxUsage).where(LLMAuxUsage.user_id == user_id))
+        await session.refresh(user)
+        assert row is not None
+        assert row.kind == "title" and row.input_tokens == 7 and row.output_tokens == 3
+        assert user.total_input_tokens == before_tokens + 7
+        assert float(user.total_cost_rub - before_cost) == pytest.approx(0.42)
 
 
 # --- chat blocking ---------------------------------------------------------

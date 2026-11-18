@@ -19,7 +19,7 @@ from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.services.ai.base import ProviderMessage
 from app.services.provider_resolution import resolve_user_provider
-from app.services.usage_accrual import accrue_user_totals
+from app.services.usage_accrual import add_aux_usage
 
 logger = logging.getLogger(__name__)
 
@@ -218,8 +218,14 @@ async def summarize_workspace_file(
             if usage_out:
                 owner = await session.get(User, user_id)
                 if owner is not None:
-                    for _in, _out, _cost in usage_out:
-                        accrue_user_totals(owner, _in, _out, _cost)
+                    add_aux_usage(
+                        session,
+                        owner,
+                        kind="summary",
+                        input_tokens=sum(item[0] for item in usage_out),
+                        output_tokens=sum(item[1] for item in usage_out),
+                        cost_rub=sum(item[2] for item in usage_out),
+                    )
         row.summary_updated_at = datetime.now(UTC)
         await session.commit()
         return row.summary_status

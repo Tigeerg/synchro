@@ -651,6 +651,21 @@ type Device = {
 | PATCH | `/admin/bug-reports/{id}` | `{status?, severity?}` | `BugReport` (owner) |
 | GET | `/admin/bug-reports/export` | `status?, severity?` | ZIP (owner) |
 
+## Администрирование биллинга (владелец)
+
+| Метод | Путь | Параметры | Ответ |
+|---|---|---|---|
+| GET | `/admin/provider-billing` | `limit?` | `{items: ProviderBillingSnapshotRead[]}` |
+| POST | `/admin/provider-billing/refresh` | `{period?, from?, to?, timezone?, group_by?}` | `201 ProviderBillingSnapshotRead` |
+| GET | `/admin/provider-billing/reconcile` | — | `BillingReconciliation` |
+
+`ProviderBilling` — ручной снимок фактического расхода из `GET /aitunnel/usage`
+(истина провайдера). `GET .../reconcile` (BUG-025) сравнивает наш расчётный расход
+(сообщения + изображения + TTS + STT + вспомогательные LLM) с последним снимком за
+тот же период: `{snapshot_id, from_date, to_date, provider_total_rub, our_total_rub,
+diff_rub, by_model[{model, ours_rub, provider_rub?, diff_rub?}], notes[]}`. Если в
+снимке нет `from/to`, период оценивается по `period_preset` и времени снимка.
+
 ## Новости (Этап 4.5, Э2)
 
 Все эндпоинты требуют вход и скоупятся по `user_id`. Источники — RSS/Atom (другие

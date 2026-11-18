@@ -99,3 +99,25 @@ class ProviderBillingSnapshotRead(BaseModel):
 
 class ProviderBillingList(BaseModel):
     items: list[ProviderBillingSnapshotRead]
+
+
+class BillingReconcileModel(BaseModel):
+    """One model's comparison: our estimate vs the provider's actual cost."""
+
+    model: str
+    ours_rub: float
+    provider_rub: float | None = None
+    diff_rub: float | None = None
+
+
+class BillingReconciliation(BaseModel):
+    """Our spend vs the latest provider snapshot for the same window (BUG-025)."""
+
+    snapshot_id: uuid.UUID
+    from_date: datetime | None
+    to_date: datetime | None
+    provider_total_rub: float
+    our_total_rub: float
+    diff_rub: float
+    by_model: list[BillingReconcileModel] = []
+    notes: list[str] = []

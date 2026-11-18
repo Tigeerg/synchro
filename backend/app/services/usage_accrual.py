@@ -11,6 +11,7 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chat import Conversation
+from app.models.llm_aux_usage import LLMAuxUsage
 from app.models.user import User
 
 
@@ -42,3 +43,28 @@ async def accrue_summary_usage(
     owner = await session.get(User, conversation.user_id)
     if owner is not None:
         accrue_user_totals(owner, result.input_tokens, result.output_tokens, result.cost_rub)
+
+
+def add_aux_usage(
+    session: AsyncSession,
+    user: User,
+    *,
+    kind: str,
+    input_tokens: int,
+    output_tokens: int,
+    cost_rub: float | Decimal | str,
+    conversation_id=None,
+) -> None:
+    """Record an auxiliary LLM call (title/summary) in the timestamped ledger and
+    the user's lifetime totals. Persisted by the caller's commit (BUG-025 p1)."""
+    session.add(
+        LLMAuxUsage(
+            user_id=user.id,
+            conversation_id=conversation_id,
+            kind=kind,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_rub=_decimal(cost_rub),
+        )
+    )
+    accrue_user_totals(user, input_tokens, output_tokens, cost_rub)

@@ -692,6 +692,51 @@ async def test_truncated_answer_is_continued(app, client: httpx.AsyncClient, own
         assert row.content == "Начало ответа, и его конец."
 
 
+async def test_stalled_provider_first_token_times_out(app, client, owner) -> None:
+    """BUG-027: a provider that sends nothing within the first-token timeout
+    surfaces a clear provider_error instead of hanging the UI."""
+    import asyncio as _asyncio
+
+    from app.models.chat import Conversation
+    from app.services.chat import PreparedChat, stream_reply
+
+    conversation = await create_conversation(client, owner["headers"])
+
+    class StalledProvider:
+        name = "test-stalled"
+
+        async def stream(self, messages, model, tools=()):
+            await _asyncio.sleep(5)
+            yield ProviderChunk(text="never", model=model)
+
+    settings = app.state.settings
+    original = settings.ai_first_token_timeout_seconds
+    settings.ai_first_token_timeout_seconds = 0.05
+    try:
+        async with app.state.db.session_factory() as session:
+            row = await session.get(Conversation, uuid.UUID(str(conversation["id"])))
+            prepared = PreparedChat(
+                conversation_id=str(row.id),
+                user_message_id="00000000-0000-0000-0000-000000000000",
+                model="test-model",
+                title="T",
+                context=[],
+            )
+            events = [
+                event
+                async for event in stream_reply(
+                    session, StalledProvider(), row, prepared, settings=settings
+                )
+            ]
+    finally:
+        settings.ai_first_token_timeout_seconds = original
+
+    errors = [event for event in events if event.kind == "error"]
+    assert errors, "a stalled provider must yield an error event"
+    assert errors[0].data["code"] == "provider_error"
+    assert "не начал отвечать" in errors[0].data["message"]
+
+
 async def test_offloads_large_tool_output_to_workspace() -> None:
     from app.services.chat import _offload_tool_content
     from app.services.code_sandbox import cleanup_workspace

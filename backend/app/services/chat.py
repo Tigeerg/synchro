@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
@@ -565,8 +566,38 @@ async def stream_reply(
         round_cost = 0.0
         round_model = response_model
 
+        first_token_timeout = (
+            settings.ai_first_token_timeout_seconds if settings is not None else 75.0
+        )
+        stream = _provider_stream(provider, messages, prepared.model, tools)
+        iterator = stream.__aiter__()
+        first_event = True
+        started_at = time.monotonic()
         try:
-            async for chunk in _provider_stream(provider, messages, prepared.model, tools):
+            while True:
+                try:
+                    if first_event:
+                        # BUG-027: a provider that never emits reasoning/content
+                        # would otherwise leave the UI "thinking" for minutes.
+                        chunk = await asyncio.wait_for(
+                            iterator.__anext__(), timeout=first_token_timeout
+                        )
+                    else:
+                        chunk = await iterator.__anext__()
+                except StopAsyncIteration:
+                    break
+                except TimeoutError as exc:
+                    raise ProviderError(
+                        "провайдер не начал отвечать за "
+                        f"{int(first_token_timeout)} с — повторите запрос"
+                    ) from exc
+                if first_event:
+                    first_event = False
+                    logger.info(
+                        "chat first token latency conversation=%s seconds=%.2f",
+                        conversation.id,
+                        time.monotonic() - started_at,
+                    )
                 if chunk.model:
                     round_model = chunk.model
                 if chunk.reasoning:

@@ -44,7 +44,7 @@ from app.services.provider_resolution import (
     resolve_conversation_provider,
     resolve_project_profile,
 )
-from app.services.usage_accrual import accrue_user_totals
+from app.services.usage_accrual import add_aux_usage
 
 logger = logging.getLogger(__name__)
 
@@ -528,7 +528,15 @@ async def refine_title_after_first_reply(
             # Title generation runs on the user's provider/key; accrue this
             # auxiliary spend into the lifetime totals (BUG-025).
             if owner is not None:
-                accrue_user_totals(owner, in_tokens, out_tokens, cost_rub)
+                add_aux_usage(
+                    session,
+                    owner,
+                    kind="title",
+                    input_tokens=in_tokens,
+                    output_tokens=out_tokens,
+                    cost_rub=cost_rub,
+                    conversation_id=conversation.id,
+                )
 
         try:
             refined = await generate_title_from_message(
