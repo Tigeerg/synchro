@@ -2182,6 +2182,69 @@ async def apply_preset_to_chat(context: SkillContext, arguments: dict[str, Any])
     )
 
 
+async def run_role_chain(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Run a task through a chain of roles with isolated contexts (skill entry).
+
+    The chain is heavy and quota-spending: it writes the task and the final
+    result into the chat, so it requires confirmation and is refused in Flow
+    chats (Flow keeps only distilled notes, not a role pipeline).
+    """
+    from app.models.chat import CONVERSATION_MODE_FLOW
+    from app.services.provider_resolution import resolve_conversation_provider
+    from app.services.role_chain import run_role_chain as _run_chain
+
+    if context.conversation.mode == CONVERSATION_MODE_FLOW:
+        raise SkillError("цепочка ролей недоступна во Флоу")
+    data = await _confirm_gate(context, _as_object(arguments), "run_role_chain")
+    task = _string_arg(data, "task", required=True)
+    if task is None:  # pragma: no cover - _string_arg raises for missing/empty
+        raise SkillError("argument 'task' is required")
+    roles = data.get("roles")
+    if roles is not None:
+        if not isinstance(roles, list) or not roles:
+            raise SkillError("roles должен быть непустым списком ключей ролей")
+        roles = [str(item) for item in roles]
+        if len(roles) > 5:
+            raise SkillError("roles: не более 5 ролей")
+
+    settings = context.settings or get_settings()
+    try:
+        resolved = await resolve_conversation_provider(
+            context.session, settings, context.conversation
+        )
+    except Exception as exc:  # ProviderConfigurationError et al. -> model-facing message
+        raise SkillError(f"провайдер недоступен: {exc}") from exc
+
+    roles_run: list[str] = []
+    final_text = ""
+    async for event in _run_chain(
+        context.session,
+        resolved.provider,
+        settings,
+        context.user,
+        context.conversation,
+        task,
+        roles=roles,
+        persist=True,
+    ):
+        if event.kind == "error":
+            await _record_skill_run(
+                context, "run_role_chain", data, "error", error=event.error or "ошибка цепочки"
+            )
+            raise SkillError(event.error or "ошибка цепочки ролей")
+        if event.kind == "role_done":
+            roles_run.append(event.role)
+        if event.kind == "done":
+            final_text = event.text
+
+    summary = f"цепочка ролей выполнена: {' → '.join(roles_run) or 'без ролей'}"
+    await _record_skill_run(context, "run_role_chain", data, "ok", result=summary)
+    return SkillResult(
+        summary=summary,
+        payload={"roles": roles_run, "final_text": final_text},
+    )
+
+
 # --- assistant: tasks / goals / events / notes (Step 4.5.1) ------------------
 #
 # The secretary agent's tools: a personal journal (tasks, goals, events, notes)
@@ -2863,6 +2926,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "set_role_skills": set_role_skills,
     "set_preset_overrides": set_preset_overrides,
     "apply_preset_to_chat": apply_preset_to_chat,
+    "run_role_chain": run_role_chain,
     "create_task": assistant_create_task,
     "list_tasks": assistant_list_tasks,
     "get_task": assistant_get_task,

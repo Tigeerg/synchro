@@ -966,6 +966,9 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "set_role_skills",
     "set_preset_overrides",
     "apply_preset_to_chat",
+    # Orchestration: the model can decide from context to run a task through a
+    # role chain (confirm-gated; quota-spending; writes the task+result to chat).
+    "run_role_chain",
 )
 
 
