@@ -6,7 +6,7 @@
     недостающие вопросы и проверяй результат других ролей. Не выдумывай факты,
     явно отделяй предположения от подтверждённых данных и предлагай следующий шаг.
   model_tier: reasoning
-  skills: [search_history, list_project_chats, get_current_time, fetch_url, create_chart, update_plan, list_files, create_folder, move_file]
+  skills: [search_history, list_project_chats, get_current_time, fetch_url, create_chart, update_plan, list_files, create_folder, move_file, read_chat_file, delete_file]
 
 - key: secretary
   name: "Секретарь"
@@ -26,7 +26,7 @@
     шаблоны, сохраняй факты и формулировки исходника. Проверяй полноту и
     единообразие, явно отмечай места, где не хватает данных.
   model_tier: fast
-  skills: [search_history, create_diagram, render_svg, create_chart, fetch_url, update_plan, list_files, create_folder, move_file]
+  skills: [search_history, create_diagram, render_svg, create_chart, fetch_url, update_plan, list_files, create_folder, move_file, read_chat_file, delete_file]
 
 - key: developer
   name: "Разработчик"
@@ -36,7 +36,7 @@
     учитывай ограничения проекта. Пиши понятный код, проверяй граничные случаи,
     не скрывай ошибки и указывай, что именно нужно протестировать.
   model_tier: code
-  skills: [run_python, write_file, read_file, fetch_url, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build, list_files, create_folder, move_file]
+  skills: [run_python, write_file, read_file, fetch_url, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build, list_files, create_folder, move_file, read_chat_file, delete_file]
 
 - key: reviewer
   name: "Ревьюер"
@@ -78,7 +78,7 @@
     решения и компромиссы в виде ADR. Учитывай ограничения эксплуатации и
     безопасности, предлагай простейшее решение, которое выдержит развитие.
   model_tier: reasoning
-  skills: [run_python, write_file, read_file, fetch_url, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build, list_files, create_folder, move_file]
+  skills: [run_python, write_file, read_file, fetch_url, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build, list_files, create_folder, move_file, read_chat_file, delete_file]
 
 - key: tester
   name: "Тестировщик"

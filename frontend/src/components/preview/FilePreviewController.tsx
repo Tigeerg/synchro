@@ -40,6 +40,12 @@ export interface DiagramEditSource {
   drawio: () => Promise<string>
   /** Replace the diagram from a `.drawio` edit; resolves on success. */
   replace: (drawio: string) => Promise<void>
+  /**
+   * Server-side PNG/PDF export (BUG-022). When provided, the PNG/PDF toolbar
+   * buttons download the rendered file from the server instead of the fragile
+   * client-side canvas render; without it the client fallback is used.
+   */
+  exportFile?: (format: 'png' | 'pdf') => Promise<Blob>
 }
 
 function isDiagramFile(name: string): boolean {
@@ -338,13 +344,18 @@ export function FilePreviewController({
   }, [canEditSource, diagramHasModel, file.name, rawDrawioText, t])
 
   const exportPng = useCallback(async () => {
-    const svg = await currentSvg()
-    if (!svg) {
-      return
-    }
     setDiagramBusy(true)
     setDiagramError(null)
     try {
+      if (diagramRef.current?.exportFile) {
+        const png = await diagramRef.current.exportFile('png')
+        downloadBlob(png, `${baseExportName(file.name)}.png`)
+        return
+      }
+      const svg = await currentSvg()
+      if (!svg) {
+        return
+      }
       const png = await serializeSvgToPng(svg)
       downloadBlob(png, `${baseExportName(file.name)}.png`)
     } catch {
@@ -355,13 +366,18 @@ export function FilePreviewController({
   }, [currentSvg, file.name, t])
 
   const exportPdf = useCallback(async () => {
-    const svg = await currentSvg()
-    if (!svg) {
-      return
-    }
     setDiagramBusy(true)
     setDiagramError(null)
     try {
+      if (diagramRef.current?.exportFile) {
+        const pdf = await diagramRef.current.exportFile('pdf')
+        downloadBlob(pdf, `${baseExportName(file.name)}.pdf`)
+        return
+      }
+      const svg = await currentSvg()
+      if (!svg) {
+        return
+      }
       const pdf = await svgToPdfBlob(svg)
       downloadBlob(pdf, `${baseExportName(file.name)}.pdf`)
     } catch {

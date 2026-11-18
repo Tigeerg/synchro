@@ -12,15 +12,17 @@ WORKDIR /app
 # espeak-ng provides espeak-ng-data used by the Piper TTS binary at runtime.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends antiword catdoc ca-certificates curl espeak-ng git \
+    libcairo2 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --gid 10001 appuser \
     && useradd --uid 10001 --gid appuser --no-create-home --shell /usr/sbin/nologin appuser
 
 # The named volume inherits this directory's ownership on first creation, so the
-# unprivileged app user can write uploaded project files.
-RUN mkdir -p /data/workspace /data/bug_reports \
-    && chown -R appuser:appuser /data/workspace /data/bug_reports
+# unprivileged app user can write uploaded project files. /data/exports is the
+# hidden SVG-export cache (BUG-022): ephemeral, not backed up.
+RUN mkdir -p /data/workspace /data/bug_reports /data/exports \
+    && chown -R appuser:appuser /data/workspace /data/bug_reports /data/exports
 
 # Piper TTS: the Linux x86_64 release plus the Russian Dmitri medium voice are
 # fetched during the build so the runtime needs no network and no Python

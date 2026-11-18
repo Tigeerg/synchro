@@ -1690,8 +1690,8 @@
     additionalProperties: false
 
 - key: move_file
-  name: "Переместить файл"
-  description: "Переместить/переименовать файл чата или проекта в папку. Меняет путь, байты не трогает. Требует подтверждения."
+  name: "Переместить/переименовать файл"
+  description: "Переместить файл чата или проекта в папку и/или переименовать (new_name). Меняет только путь, байты не трогает. Требует подтверждения."
   danger: confirm
   tier: base
   input_schema:
@@ -1704,5 +1704,37 @@
         type: string
         maxLength: 200
         description: "Целевая папка (пусто — корень)"
+      new_name:
+        type: string
+        maxLength: 255
+        description: "Новое имя файла (необязательно; без него файл сохраняет имя)"
+    required: [name]
+    additionalProperties: false
+
+- key: read_chat_file
+  name: "Прочитать файл чата"
+  description: "Вернуть метаданные и обезличенный извлечённый текст (или конспект) файла чата/проекта, чтобы модель работала с содержимым. Текст усекается до 12000 символов."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      name:
+        type: string
+        description: "Имя файла или его текущий путь"
+    required: [name]
+    additionalProperties: false
+
+- key: delete_file
+  name: "Удалить файл"
+  description: "Удалить файл чата или проекта (стирает хранилище; вложения удаляются по внешнему ключу). Необратимо, требует подтверждения."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      name:
+        type: string
+        description: "Имя файла или его текущий путь"
     required: [name]
     additionalProperties: false

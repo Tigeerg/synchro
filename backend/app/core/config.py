@@ -311,6 +311,15 @@ class Settings(BaseSettings):
     workspace_max_project_bytes: int = 200 * 1024 * 1024  # 200 MB per project
     workspace_max_files_per_project: int = 200
 
+    # Server-side diagram export (BUG-022). Rendered PNG/PDF live in a hidden
+    # cache directory (never in the workspace, never backed up, never counted
+    # against quotas) and are swept opportunistically after the TTL. compose
+    # maps it to /data/exports (writable by appuser).
+    export_cache_dir: str = "./exports"
+    export_cache_ttl_hours: int = 24
+    export_default_scale: float = 2.0
+    export_max_svg_bytes: int = 5 * 1024 * 1024  # 5 MB source cap
+
     # Document/archive text extraction (Step 2.7.3). Named defaults match the
     # frozen contract; the rlimit-only values tune the isolated subprocess on
     # POSIX and are intentionally large (best-effort guards, not sizing knobs).

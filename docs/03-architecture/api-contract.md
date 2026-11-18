@@ -463,6 +463,15 @@ Git-зеркало проекта материализуется из логич
 | DELETE | `/conversations/{id}/attachments/{aid}` | — | `204` |
 | GET | `/conversations/{id}/attachments/versions` | — | `{items: FileVersion[]}` |
 | POST | `/conversations/{id}/attachments/versions/{vid}/restore` | — | `201 AttachmentRead` |
+| GET | `/conversations/{id}/attachments/{aid}/export` | `format=png\|pdf`, `scale` | attachment (PNG/PDF) |
+
+`.../export` (Step 2.6.9 / BUG-022) — серверный рендер SVG-схемы владения
+(просмотрщик) в PNG/PDF. Источник — каноническая модель диаграммы, если она
+есть, иначе сохранённый blob; внешние ресурсы не запрашиваются. Результат
+кэшируется по `sha256(SVG+format+scale)` в скрытый TTL-кэш (24 ч, не в
+workspace, не в квотах), дедуплицируется; `scale` по умолчанию 2.0. Ошибки:
+`401/403` (нет доступа), `404` (нет вложения), `422` (не SVG), `413` (SVG
+слишком большой), `503` (серверный рендерер недоступен).
 
 `FileVersion` — снапшот сгенерированного файла (чекпоинт): `{id, name, path, mime,
 size_bytes, reason, created_at}`. При пересоздании файла с тем же именем прежняя версия

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from pathlib import Path
+from typing import Literal
 from urllib.parse import quote
 
 from anyio import to_thread
@@ -51,6 +53,7 @@ from app.services.conversations import get_owned_conversation
 from app.services.document_extract import is_extractable
 from app.services.errors import ConflictError, NotFoundError
 from app.services.projects import get_owned_project
+from app.services.svg_export import SvgExportUnavailable, render_svg_to_file
 from app.services.workspace import (
     create_file,
     list_files,
@@ -67,6 +70,10 @@ from app.services.workspace_extract import (
     schedule_reconcile,
 )
 from app.skills.diagrams import render_drawio_xml, render_svg_diagram
+
+# MIME stored by the diagram generators (handlers._CD_MIME); used to accept a
+# plain SVG attachment for export when no canonical model is stored.
+_SVG_MIME = "image/svg+xml"
 
 router = APIRouter(prefix="/conversations", tags=["attachments"])
 
@@ -371,6 +378,71 @@ async def download_diagram_drawio(
         media_type="application/vnd.jgraph.mxfile",
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{safe_name}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/{conversation_id}/attachments/{attachment_id}/export")
+async def export_attachment_image(
+    conversation_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    request: Request,
+    fmt: Literal["png", "pdf"] = Query("png"),
+    scale: float = Query(0.0, ge=0.1, le=8.0),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    limiter: InMemoryRateLimiter = Depends(get_doc_rate_limiter),
+) -> FileResponse:
+    """Server-side render of an attached SVG schema into PNG/PDF (BUG-022).
+
+    The SVG source is the canonical diagram model when present, otherwise the
+    stored blob; external resources are never fetched. The result is cached by
+    content hash (dedup) in a hidden TTL cache and never counted against
+    quotas or the workspace.
+    """
+    enforce(limiter, f"{rate_limit_key(SCOPE_DOCUMENTS, client_ip(request))}:{user.id}")
+    file_row = await _get_diagram_file(session, user, conversation_id, attachment_id)
+    if file_row.diagram_model is not None:
+        model = file_row.diagram_model
+        svg, _width, _height = render_svg_diagram(
+            str(model.get("title") or "схема"),
+            [dict(node) for node in model.get("nodes") or []],
+            [dict(edge) for edge in model.get("edges") or []],
+            str(model.get("direction") or "vertical"),
+        )
+        svg_bytes = svg.encode("utf-8")
+    else:
+        if file_row.mime != _SVG_MIME and not file_row.name.lower().endswith(".svg"):
+            raise HTTPException(status_code=422, detail="вложение не является SVG-схемой")
+        disk_path = resolve_file_path(settings, file_row)
+        if not disk_path.is_file():
+            raise NotFoundError("file not found")
+        svg_bytes = disk_path.read_bytes()
+    if len(svg_bytes) > settings.export_max_svg_bytes:
+        raise HTTPException(status_code=413, detail="SVG слишком большой для экспорта")
+
+    effective_scale = scale if scale > 0 else settings.export_default_scale
+    try:
+        out = await render_svg_to_file(
+            svg_bytes,
+            fmt,
+            cache_dir=Path(settings.export_cache_dir),
+            ttl_hours=settings.export_cache_ttl_hours,
+            scale=effective_scale,
+        )
+    except SvgExportUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    stem = Path(file_row.name).stem or "schema"
+    media = "image/png" if fmt == "png" else "application/pdf"
+    return FileResponse(
+        out,
+        media_type=media,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(f'{stem}.{fmt}')}",
+            "Cache-Control": "private, max-age=3600",
             "X-Content-Type-Options": "nosniff",
         },
     )

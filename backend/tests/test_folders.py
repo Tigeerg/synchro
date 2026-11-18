@@ -88,3 +88,58 @@ async def test_generator_honours_folder(app, owner: dict) -> None:
     row = await session.scalar(select(WorkspaceFile).where(WorkspaceFile.project_id == project.id))
     assert row is not None and row.path.startswith("схемы/")
     await session.close()
+
+
+async def test_move_file_renames_with_new_name(app, owner: dict) -> None:
+    context, project, session = await _ctx(app, owner)
+    renamed = await HANDLERS["move_file"](context, {"name": "a.txt", "new_name": "b.txt"})
+    assert renamed.payload is not None and renamed.payload["path"] == "b.txt"
+    moved = await HANDLERS["move_file"](
+        context, {"name": "b.txt", "folder": "графики", "new_name": "c.txt"}
+    )
+    assert moved.payload is not None and moved.payload["path"] == "графики/c.txt"
+    await session.close()
+
+
+async def test_read_chat_file_returns_anonymized_text(app, owner: dict) -> None:
+    from sqlalchemy import select
+
+    from app.models.workspace import WorkspaceFile
+
+    context, project, session = await _ctx(app, owner)
+    row = await session.scalar(select(WorkspaceFile).where(WorkspaceFile.project_id == project.id))
+    assert row is not None
+    row.extract_status = "ready"
+    row.extracted_text = "Иван Иванов, телефон +7 900 000-00-00"
+    row.anonymized_text = "Пользователь, телефон [номер]"
+    await session.commit()
+
+    result = await HANDLERS["read_chat_file"](context, {"name": "a.txt"})
+    assert result.payload is not None
+    assert result.payload["content"] == "Пользователь, телефон [номер]"
+    assert result.payload["source"] == "anonymized_text"
+    assert result.payload["truncated"] is False
+    await session.close()
+
+
+async def test_delete_file_removes_row_and_storage(app, owner: dict) -> None:
+    from pathlib import Path
+
+    from sqlalchemy import select
+
+    from app.models.workspace import WorkspaceFile
+
+    context, project, session = await _ctx(app, owner)
+    row = await session.scalar(select(WorkspaceFile).where(WorkspaceFile.project_id == project.id))
+    assert row is not None
+    storage = Path(context.settings.workspace_dir) / str(row.user_id) / str(row.project_id)
+    assert (storage / str(row.id)).exists() or (storage / f"{row.id}.bin").exists()
+
+    result = await HANDLERS["delete_file"](context, {"name": "a.txt"})
+    assert result.payload is not None and result.payload["path"] == "a.txt"
+
+    remaining = (
+        await session.scalars(select(WorkspaceFile).where(WorkspaceFile.project_id == project.id))
+    ).all()
+    assert remaining == []
+    await session.close()

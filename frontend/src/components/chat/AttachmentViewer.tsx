@@ -54,6 +54,7 @@ export function AttachmentViewer({
         replace: async (drawio: string) => {
           await diagramApi.replace(conversationId, attachment.id, { drawio })
         },
+        exportFile: (format) => attachmentsApi.exportImage(conversationId, attachment.id, format),
       }}
       onClose={onClose}
       onDownload={() => onDownload(attachment)}

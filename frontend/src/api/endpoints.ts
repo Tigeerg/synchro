@@ -640,6 +640,23 @@ export const attachmentsApi = {
     return await response.blob()
   },
 
+  /** Server-side SVG → PNG/PDF export (BUG-022): returns the rendered blob. */
+  async exportImage(
+    conversationId: string,
+    attachmentId: string,
+    format: 'png' | 'pdf',
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    const response = await authFetch(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/export?format=${format}`,
+      signalInit(signal),
+    )
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return await response.blob()
+  },
+
   /** The anonymised extracted text the model sees for an attached file (paged). */
   text(
     conversationId: string,

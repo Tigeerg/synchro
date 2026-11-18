@@ -164,9 +164,21 @@
 
 ### [BUG-022] Экспорт схемы в PNG/PDF не скачивается; нужен серверный рендер с TTL-кэшем и дедупликацией
 - **Тяжесть:** `СРЕДНИЙ` (экспорт схемы недоступен; есть обход — скриншот)
-- **Статус:** `открыт`
+- **Статус:** `исправлен (1.39.0)`
 - **Область:** frontend + backend
-- **Версия фикса:** —
+- **Версия фикса:** 1.39.0
+- **Сделано в 1.39.0:**
+  1. Бэкенд-эндпоинт `GET /conversations/{id}/attachments/{aid}/export?format=png|pdf`
+     (`attachments.py`, `_get_diagram_file`-скоуп владения; 404 для чужих).
+  2. Рендер `cairosvg` (SVG→PNG/PDF, `unsafe=False` — внешние ресурсы не
+     запрашиваются); системная библиотека `libcairo2` + шрифт `fonts-dejavu-core`
+     с кириллицей добавлены в Dockerfile и CI.
+  3. Скрытый кэш `export_cache_dir` (в compose `/data/exports`) с дедупликацией по
+     `sha256(SVG+format+scale)`, per-hash lock (конкуренция схлопывается),
+     TTL-очисткой 24 ч (оппортунистическая, при каждом экспорте); не в workspace,
+     не в квотах, не бэкапится.
+  4. Фронтенд: кнопки PNG/PDF у схемы в просмотрщике идут через сервер
+     (`attachmentsApi.exportImage`), клиентский canvas-рендер — фолбэк.
 - **Где (текущая реализация — в браузере):**
   - `frontend/src/components/preview/FilePreviewController.tsx`: `exportPng`/`exportPdf`
     (строки 340–372) вызывают `serializeSvgToPng` / `svgToPdfBlob` из

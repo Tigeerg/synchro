@@ -1184,6 +1184,24 @@ async def _conversation_project(context: SkillContext):
     return await get_or_create_attachments_project(context.session, settings, context.user)
 
 
+async def _find_chat_file(context: SkillContext, target: str):
+    """Resolve ``target`` (a file name or a full path) inside this chat's own
+    project. Returns ``(project, row)``; the row is ``None`` when not found."""
+    from sqlalchemy import select
+
+    from app.models.workspace import WorkspaceFile
+
+    project = await _conversation_project(context)
+    row = await context.session.scalar(
+        select(WorkspaceFile).where(
+            WorkspaceFile.project_id == project.id,
+            WorkspaceFile.user_id == context.user.id,
+            (WorkspaceFile.name == target) | (WorkspaceFile.path == target),
+        )
+    )
+    return project, row
+
+
 async def list_files(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """List the chat/project files (paths) so the model can organise folders."""
     from sqlalchemy import select
@@ -1201,7 +1219,15 @@ async def list_files(context: SkillContext, arguments: dict[str, Any]) -> SkillR
             .order_by(WorkspaceFile.path)
         )
     ).all()
-    items = [{"name": row.name, "path": row.path, "size_bytes": row.size_bytes} for row in rows]
+    items = [
+        {
+            "name": row.name,
+            "path": row.path,
+            "size_bytes": row.size_bytes,
+            "extract_status": row.extract_status,
+        }
+        for row in rows
+    ]
     folders = sorted(
         {"/".join(item["path"].split("/")[:-1]) for item in items if "/" in item["path"]}
     )
@@ -1224,7 +1250,7 @@ async def create_folder(context: SkillContext, arguments: dict[str, Any]) -> Ski
 
 
 async def move_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
-    """Move/rename a chat/project file into a folder by updating its logical path."""
+    """Move and/or rename a chat/project file by updating its logical path."""
     from sqlalchemy import select
 
     from app.models.workspace import WorkspaceFile
@@ -1234,19 +1260,22 @@ async def move_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     if not target:
         raise SkillError("name or path is required")
     folder = _clean_folder(_string_arg(data, "folder"))
-    project = await _conversation_project(context)
-    row = await context.session.scalar(
-        select(WorkspaceFile).where(
-            WorkspaceFile.project_id == project.id,
-            WorkspaceFile.user_id == context.user.id,
-            (WorkspaceFile.name == target) | (WorkspaceFile.path == target),
-        )
-    )
+    new_name = _string_arg(data, "new_name")
+    if new_name:
+        from app.services.workspace import _clean_filename
+
+        try:
+            new_name = _clean_filename(new_name)
+        except Exception as exc:  # noqa: BLE001 - surface a friendly skill error
+            raise SkillError(f"недопустимое имя файла: {exc}") from exc
+    project, row = await _find_chat_file(context, target)
     if row is None:
         raise SkillError("файл не найден")
-    new_path = f"{folder}/{row.name}" if folder else row.name
+    name = new_name or row.name
+    new_path = f"{folder}/{name}" if folder else name
     if new_path == row.path:
-        return SkillResult(summary=f"Файл уже в «{folder or 'корне'}»", payload={"path": row.path})
+        action = "переименован" if new_name else "уже в «%s»" % (folder or "корне")
+        return SkillResult(summary=f"Файл {action}", payload={"path": row.path})
     exists = await context.session.scalar(
         select(WorkspaceFile.id).where(
             WorkspaceFile.project_id == project.id,
@@ -1255,14 +1284,70 @@ async def move_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
         )
     )
     if exists is not None:
-        raise SkillError(f"в папке уже есть файл {row.name}")
+        raise SkillError(f"в папке уже есть файл {name}")
     old_path = row.path
     row.path = new_path
+    row.name = name
     await context.session.commit()
     return SkillResult(
         summary=f"Файл перемещён: {old_path} → {new_path}",
         payload={"path": new_path, "from": old_path},
     )
+
+
+# Truncation for file content returned to the model (keeps tool payloads small).
+_FILE_READ_MAX_CHARS = 12_000
+
+
+async def read_chat_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Read a chat/project file's anonymised extracted text (or its summary)."""
+    data = _as_object(arguments)
+    target = _string_arg(data, "name") or _string_arg(data, "path")
+    if not target:
+        raise SkillError("name or path is required")
+    project, row = await _find_chat_file(context, target)
+    if row is None:
+        raise SkillError("файл не найден")
+    content = row.anonymized_text or row.summary or ""
+    source = "anonymized_text" if row.anonymized_text else ("summary" if row.summary else None)
+    truncated = len(content) > _FILE_READ_MAX_CHARS
+    content = content[:_FILE_READ_MAX_CHARS]
+    if not content:
+        content = (
+            f"Текст не извлечён: extract_status={row.extract_status}, "
+            f"summary_status={row.summary_status}"
+        )
+    return SkillResult(
+        summary=f"Файл «{row.path}» ({row.size_bytes} байт)",
+        payload={
+            "name": row.name,
+            "path": row.path,
+            "mime": row.mime,
+            "size_bytes": row.size_bytes,
+            "extract_status": row.extract_status,
+            "summary_status": row.summary_status,
+            "source": source,
+            "truncated": truncated,
+            "content": content,
+        },
+    )
+
+
+async def delete_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Delete a chat/project file (removes storage, attachments follow by FK)."""
+    from app.services.workspace import delete_file as delete_workspace_file
+
+    data = _as_object(arguments)
+    target = _string_arg(data, "name") or _string_arg(data, "path")
+    if not target:
+        raise SkillError("name or path is required")
+    project, row = await _find_chat_file(context, target)
+    if row is None:
+        raise SkillError("файл не найден")
+    old_path = row.path
+    settings = context.settings or get_settings()
+    await delete_workspace_file(context.session, context.user, settings, project.id, row.id)
+    return SkillResult(summary=f"Файл удалён: {old_path}", payload={"path": old_path})
 
 
 async def apply_diff(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
@@ -3024,6 +3109,8 @@ HANDLERS: dict[str, SkillHandler] = {
     "list_files": list_files,
     "create_folder": create_folder,
     "move_file": move_file,
+    "read_chat_file": read_chat_file,
+    "delete_file": delete_file,
     "create_checkpoint": create_checkpoint,
     "list_checkpoints": list_checkpoints,
     "restore_checkpoint": restore_checkpoint,
