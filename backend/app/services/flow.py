@@ -302,6 +302,21 @@ async def compress_flow_if_needed(
             logger.exception("flow compression crashed for conversation %s", conversation_id)
             return 0
 
+        # Flow compression is a real LLM call: record its spend (BUG-025).
+        if result.input_tokens or result.output_tokens or result.cost_rub:
+            owner = await session.get(User, conversation.user_id)
+            if owner is not None:
+                add_aux_usage(
+                    session,
+                    owner,
+                    kind="flow_notes",
+                    input_tokens=result.input_tokens,
+                    output_tokens=result.output_tokens,
+                    cost_rub=result.cost_rub,
+                    conversation_id=conversation.id,
+                )
+                await session.commit()
+
         if result.finish_reason in {"length", "max_tokens"}:
             logger.warning(
                 "flow compression was truncated by the provider; keeping history conversation=%s",
@@ -731,6 +746,21 @@ async def _summarize_exchange(
     except Exception:
         logger.exception("flow promote crashed for conversation %s", conversation.id)
         return fallback
+
+    # Promote summary is a real LLM call: record its spend (BUG-025).
+    if result.input_tokens or result.output_tokens or result.cost_rub:
+        owner = await session.get(User, conversation.user_id)
+        if owner is not None:
+            add_aux_usage(
+                session,
+                owner,
+                kind="flow_summary",
+                input_tokens=result.input_tokens,
+                output_tokens=result.output_tokens,
+                cost_rub=result.cost_rub,
+                conversation_id=conversation.id,
+            )
+            await session.commit()
 
     if result.finish_reason in {"length", "max_tokens"}:
         logger.warning(

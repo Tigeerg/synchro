@@ -337,9 +337,17 @@ async def classify_message(
     )
     # The classifier is a real LLM call; charge its tokens/cost like summaries.
     if result.input_tokens or result.output_tokens or result.cost_rub:
-        from app.services.usage_accrual import accrue_user_totals
+        from app.services.usage_accrual import add_aux_usage
 
-        accrue_user_totals(user, result.input_tokens, result.output_tokens, result.cost_rub)
+        add_aux_usage(
+            session,
+            user,
+            kind="classifier",
+            input_tokens=result.input_tokens,
+            output_tokens=result.output_tokens,
+            cost_rub=result.cost_rub,
+            conversation_id=conversation.id,
+        )
         await session.commit()
     return ClassifyMessageRead(
         intent=result.intent,

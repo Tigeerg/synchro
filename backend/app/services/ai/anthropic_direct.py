@@ -191,7 +191,14 @@ class AnthropicDirectProvider(ChatProvider):
                         if event_type == "message_start":
                             message = _mapping(event.get("message"))
                             usage = _mapping(message.get("usage"))
-                            input_tokens = _as_int(usage.get("input_tokens"))
+                            # Prompt caching: input_tokens excludes the cached
+                            # read/creation tokens, but the provider bills them
+                            # (BUG-025 p2) — count them as input.
+                            input_tokens = (
+                                _as_int(usage.get("input_tokens"))
+                                + _as_int(usage.get("cache_read_input_tokens"))
+                                + _as_int(usage.get("cache_creation_input_tokens"))
+                            )
                             event_model = _as_str(message.get("model"))
                             if event_model:
                                 response_model = event_model
@@ -265,7 +272,11 @@ class AnthropicDirectProvider(ChatProvider):
                 raise ValueError("response body must be a JSON object")
             text = _extract_text(body)
             usage = _mapping(body.get("usage"))
-            input_tokens = _as_int(usage.get("input_tokens"))
+            input_tokens = (
+                _as_int(usage.get("input_tokens"))
+                + _as_int(usage.get("cache_read_input_tokens"))
+                + _as_int(usage.get("cache_creation_input_tokens"))
+            )
             output_tokens = _as_int(usage.get("output_tokens"))
             finish_reason = map_stop_reason(_as_str(body.get("stop_reason")))
         except (ValueError, TypeError, KeyError, IndexError) as exc:

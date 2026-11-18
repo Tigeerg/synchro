@@ -42,7 +42,17 @@ async def accrue_summary_usage(
     conversation.summary_cost_rub += _decimal(result.cost_rub)
     owner = await session.get(User, conversation.user_id)
     if owner is not None:
-        accrue_user_totals(owner, result.input_tokens, result.output_tokens, result.cost_rub)
+        # Also lands in the timestamped aux ledger so monthly quotas include it
+        # (BUG-025 p1/p2); accrue_user_totals is called once inside.
+        add_aux_usage(
+            session,
+            owner,
+            kind="summary",
+            input_tokens=result.input_tokens,
+            output_tokens=result.output_tokens,
+            cost_rub=result.cost_rub,
+            conversation_id=conversation.id,
+        )
 
 
 def add_aux_usage(

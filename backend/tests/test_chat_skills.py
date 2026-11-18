@@ -30,6 +30,12 @@ CHAT_MANAGEMENT_KEYS = (
     "set_chat_archived",
     "list_presets",
     "list_models",
+    # File/folder management is always available (own chat scope).
+    "list_files",
+    "create_folder",
+    "move_file",
+    "read_chat_file",
+    "delete_file",
 )
 
 

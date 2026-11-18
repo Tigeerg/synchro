@@ -219,6 +219,55 @@ async def test_anthropic_stream_maps_request_and_parses_events() -> None:
     assert final.cost_rub == pytest.approx(0.00125)
 
 
+async def test_anthropic_stream_counts_cache_tokens_as_input() -> None:
+    """BUG-025 p2: prompt-caching tokens are billed input, not counted by
+    ``input_tokens`` alone, so they must be added."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = "".join(
+            [
+                _event(
+                    "message_start",
+                    {
+                        "type": "message_start",
+                        "message": {
+                            "model": MODEL,
+                            "usage": {
+                                "input_tokens": 10,
+                                "cache_read_input_tokens": 40,
+                                "cache_creation_input_tokens": 5,
+                                "output_tokens": 1,
+                            },
+                        },
+                    },
+                ),
+                _event(
+                    "content_block_delta",
+                    {
+                        "type": "content_block_delta",
+                        "index": 0,
+                        "delta": {"type": "text_delta", "text": "x"},
+                    },
+                ),
+                _event(
+                    "message_delta",
+                    {
+                        "type": "message_delta",
+                        "delta": {"stop_reason": "end_turn"},
+                        "usage": {"output_tokens": 2},
+                    },
+                ),
+                _event("message_stop", {"type": "message_stop"}),
+            ]
+        ).encode()
+        return httpx.Response(200, content=body)
+
+    chunks = [chunk async for chunk in _provider(handler).stream(_messages(), MODEL)]
+    final = chunks[-1]
+    assert final.input_tokens == 55  # 10 + 40 + 5
+    assert final.output_tokens == 2
+
+
 async def test_anthropic_stream_omits_empty_system_and_ignores_non_text_delta() -> None:
     captured: dict[str, Any] = {}
 

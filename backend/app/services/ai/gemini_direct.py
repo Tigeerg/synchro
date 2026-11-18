@@ -126,7 +126,10 @@ def _parse_usage(payload: Mapping[str, Any]) -> _TokenUsage:
         return _TokenUsage()
     return _TokenUsage(
         input_tokens=_as_int(usage.get("promptTokenCount")),
-        output_tokens=_as_int(usage.get("candidatesTokenCount")),
+        # Thinking tokens are billed as output; candidatesTokenCount excludes
+        # them (BUG-025 p2), so add them to avoid undercounting reasoning.
+        output_tokens=_as_int(usage.get("candidatesTokenCount"))
+        + _as_int(usage.get("thoughtsTokenCount")),
     )
 
 

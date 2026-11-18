@@ -3,6 +3,28 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.43.0] - 2026-11-18
+
+### Исправлено
+
+- **Полный учёт токенов (BUG-025 p2).**
+  - Anthropic: `input_tokens` дополняется `cache_read_input_tokens` +
+    `cache_creation_input_tokens` — провайдер их биллит, а в `input_tokens` их нет
+    (был недоучёт при prompt-кэше);
+  - Gemini: `thoughtsTokenCount` добавлен к выводу (reasoning биллится как output);
+  - все внетайловые LLM-вызовы теперь пишутся в леджер `llm_aux_usage` (квоты +
+    итоги): classifier (mid-turn), сводки памяти/компакции, role-chain/субагент без
+    persist, компрессия «Флоу» и сводка переноса «Флоу».
+- **Скилы папок/файлов доступны в любом чате (BUG-023):** `list_files`,
+  `create_folder`, `move_file`, `read_chat_file`, `delete_file` добавлены в
+  `CHAT_MANAGEMENT_SKILL_KEYS` — раньше они были только у ролей curator/
+  documentalist/developer/architect. Работают и для чата без проекта (скрытый
+  «Вложения»), и для чата в проекте.
+
+### Изменено
+
+- Версия 1.43.0.
+
 ## [1.42.0] - 2026-11-18
 
 ### Добавлено

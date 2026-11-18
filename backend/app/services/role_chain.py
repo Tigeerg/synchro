@@ -15,7 +15,7 @@ from app.models.project import Project
 from app.models.user import User
 from app.services.ai.base import ChatProvider, ProviderError, ProviderMessage
 from app.services.quotas import check_quota
-from app.services.usage_accrual import accrue_user_totals
+from app.services.usage_accrual import accrue_user_totals, add_aux_usage
 from app.skills.registry import Skill, can_run_on_server, skills_for_agent
 
 # Roles may use a small, safe, server-side tool set. Heavy/file-producing and
@@ -254,7 +254,20 @@ async def run_role_chain(
         # Charge each completed role immediately: if the client disconnects mid-
         # chain the spend up to here is still recorded.
         if user is not None and (in_tok or out_tok or cost):
-            accrue_user_totals(user, in_tok, out_tok, cost)
+            if persist:
+                # A persisted Message carries this spend in month_usage; only
+                # the lifetime totals need accruing here.
+                accrue_user_totals(user, in_tok, out_tok, cost)
+            else:
+                add_aux_usage(
+                    session,
+                    user,
+                    kind="subagent",
+                    input_tokens=in_tok,
+                    output_tokens=out_tok,
+                    cost_rub=cost,
+                    conversation_id=conversation.id,
+                )
             await session.commit()
         yield ChainEvent(kind="delta", role=role, index=index, total=total, text=text)
         yield ChainEvent(kind="role_done", role=role, index=index, total=total, text=text)

@@ -269,6 +269,34 @@ async def test_gemini_complete_parses_text_usage_and_finish_reason() -> None:
     assert result.finish_reason == "length"
 
 
+async def test_gemini_counts_thinking_tokens_as_output() -> None:
+    """BUG-025 p2: thoughtsTokenCount is billed as output but excluded from
+    candidatesTokenCount, so it must be added."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "modelVersion": MODEL,
+                "candidates": [
+                    {
+                        "content": {"parts": [{"text": "Hi"}]},
+                        "finishReason": "STOP",
+                    }
+                ],
+                "usageMetadata": {
+                    "promptTokenCount": 10,
+                    "candidatesTokenCount": 5,
+                    "thoughtsTokenCount": 4,
+                },
+            },
+        )
+
+    result = await _provider(handler).complete(_messages(), MODEL)
+    assert result.input_tokens == 10
+    assert result.output_tokens == 9  # 5 candidates + 4 thinking
+
+
 async def test_gemini_skips_thinking_parts_in_answers() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(

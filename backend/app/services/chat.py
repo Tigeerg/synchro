@@ -987,6 +987,15 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "create_drawio",
     "webapp_generate",
     "send_file",
+    # File/folder management within the chat's own scope (project chats use the
+    # project; projectless chats use the hidden "Вложения" project). Offered in
+    # every chat so any role can organise files, not just curator/documentalist
+    # (mutation skills stay confirm-gated).
+    "list_files",
+    "create_folder",
+    "move_file",
+    "read_chat_file",
+    "delete_file",
     # Step 2.3.1 (direction B): assistant-side user preset / skill customisation.
     # Read-only skills run; mutation skills are confirm (refused until a user
     # confirm step applies them through the user-preset APIs).

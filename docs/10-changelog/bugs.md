@@ -86,9 +86,9 @@
 
 ### [BUG-025] Расход «по ключу» может расходиться с провайдером — аудит учёта
 - **Тяжесть:** `СРЕДНИЙ` (цифры расхода/квот неточны; деньги считаются неверно)
-- **Статус:** `частично исправлен (1.38.0, 1.40.0, 1.42.0)` — см. «Сделано» ниже
+- **Статус:** `частично исправлен (1.38.0, 1.40.0, 1.42.0, 1.43.0)` — см. «Сделано» ниже
 - **Область:** backend
-- **Версия фикса:** 1.38.0/1.40.0/1.42.0 (частично)
+- **Версия фикса:** 1.38.0/1.40.0/1.42.0/1.43.0 (частично)
 - **Полный разбор:** [`docs/analysis/usage-accounting.md`](../analysis/usage-accounting.md).
 - **Сделано в 1.38.0:**
   1. **Наценка на exact больше не теряется.** `openai_compatible` получил `price_markup`
@@ -117,13 +117,19 @@
   6. **Автосверка с провайдером.** `GET /admin/provider-billing/reconcile`:
      наш расход против последнего снимка `ProviderBilling` за тот же период —
      итог, разница и разбивка по моделям (`services/billing_reconcile.py`).
-- **Осталось открыто (не в 1.42.0):**
-  1. Учёт кэш/reasoning в оценке (`estimate_cost_rub`): парсить
-     `prompt_tokens_details.cached_tokens` / `completion_tokens_details.reasoning_tokens`;
-     у Anthropic — `cache_read/creation_input_tokens`; у Gemini —
-     `cachedContentTokenCount`; отдельные цены на кэш. (Для платформенного ключа
-     AITunnel фактическая стоимость и так перекрывает оценку.)
-  2. Тарифы из данных провайдера (TTS/STT/картинки) с датой/версией; лог, когда
+- **Полный учёт токенов в 1.43.0:**
+  7. **Кэш/reasoning в парсинге провайдеров (p2):** Anthropic — `input_tokens`
+     дополняется `cache_read_input_tokens` + `cache_creation_input_tokens` (провайдер
+     их биллит, а в `input_tokens` они не входят); Gemini —
+     `thoughtsTokenCount` добавлен к выводу (`candidatesTokenCount` его не включает);
+     у OpenAI-совместимых `prompt_tokens`/`completion_tokens` уже включают кэш и
+     reasoning (полный счёт — консервативно, без недоучёта).
+  8. **Все внетайловые LLM-вызовы пишутся в леджер `llm_aux_usage`** (квоты + итоги):
+     classifier (mid-turn), сводки памяти/компакции (`accrue_summary_usage`),
+     role-chain/субагент без persist, компрессия «Флоу» и сводка переноса «Флоу».
+     Ранее часть из них начислялась только в lifetime-итоги или не начислялась вовсе.
+- **Осталось открыто (не в 1.43.0):**
+  1. Тарифы из данных провайдера (TTS/STT/картинки) с датой/версией; лог, когда
      использована оценка вместо факта.
 - **Кратко (что найдено при аудите 2026-11-18):**
   1. **Фактическая стоимость перекрывает наценку:** `openai_compatible` (`cost_rub = exact`)
@@ -187,6 +193,10 @@
   - роли `curator`/`documentalist`/`developer`/`architect` получили новые скилы;
   - каталог скилов: 70 скилов (было 67); тесты `test_folders.py` + обновления `test_skills.py`
     (23 теста зелёные).
+- **Сделано в 1.43.0 (доступность):** скилы папок/файлов (`list_files`, `create_folder`,
+  `move_file`, `read_chat_file`, `delete_file`) добавлены в `CHAT_MANAGEMENT_SKILL_KEYS`
+  и теперь доступны **в любом чате**, а не только у ролей curator/documentalist/developer/
+  architect. Работают для чата без проекта (скрытый «Вложения») и для чата в проекте.
 - **Где / что есть сейчас:**
   - папки в файлах — **неявные**: `backend/app/models/workspace.py` хранит `path`
     (`docs/report.pdf`), уникальный в пределах проекта; `backend/app/services/workspace.py`,
