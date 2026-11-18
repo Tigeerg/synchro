@@ -19,7 +19,8 @@ MODELS_DEV_URL = "https://models.dev/api.json"
 CACHE_TTL_SECONDS = 24 * 60 * 60
 FETCH_TIMEOUT_SECONDS = 5.0
 
-_cache: dict[str, Any] = {"fetched_at": 0.0, "index": {}}
+_cache: dict[str, Any] = {"fetched_at": 0.0, "index": {}, "failed_at": 0.0}
+NEGATIVE_TTL_SECONDS = 60.0
 _lock = asyncio.Lock()
 
 
@@ -82,18 +83,26 @@ async def _refresh() -> dict[str, ModelLimits]:
 
 async def _index() -> dict[str, ModelLimits]:
     fetched_at = float(_cache.get("fetched_at") or 0.0)
+    failed_at = float(_cache.get("failed_at") or 0.0)
     index = _cache.get("index") or {}
     if index and time.monotonic() - fetched_at < CACHE_TTL_SECONDS:
         return index
+    # Negative cache: when the catalog is down, do not retry on every request.
+    if failed_at and time.monotonic() - failed_at < NEGATIVE_TTL_SECONDS:
+        return index or {}
     async with _lock:
         fetched_at = float(_cache.get("fetched_at") or 0.0)
+        failed_at = float(_cache.get("failed_at") or 0.0)
         index = _cache.get("index") or {}
         if index and time.monotonic() - fetched_at < CACHE_TTL_SECONDS:
             return index
+        if failed_at and time.monotonic() - failed_at < NEGATIVE_TTL_SECONDS:
+            return index or {}
         try:
             return await _refresh()
         except Exception:  # noqa: BLE001 - catalog is best-effort
             logger.warning("models.dev catalog unavailable", exc_info=True)
+            _cache["failed_at"] = time.monotonic()
             return index or {}
 
 

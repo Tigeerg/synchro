@@ -30,6 +30,9 @@ class ClassifyResult:
     intent: str  # "continue" | "branch"
     branch_title: str | None
     confidence: float
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_rub: float = 0.0
 
 
 def _model(settings: Settings, conversation: Conversation) -> str:
@@ -92,4 +95,12 @@ async def classify_incoming(
     except Exception:  # noqa: BLE001 - classifier is best-effort, never blocks
         logger.warning("message classification failed; defaulting to queue", exc_info=True)
         return ClassifyResult("continue", None, 0.0)
-    return _parse(result.text)
+    parsed = _parse(result.text)
+    return ClassifyResult(
+        intent=parsed.intent,
+        branch_title=parsed.branch_title,
+        confidence=parsed.confidence,
+        input_tokens=result.input_tokens,
+        output_tokens=result.output_tokens,
+        cost_rub=result.cost_rub,
+    )

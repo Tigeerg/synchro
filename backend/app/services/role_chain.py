@@ -251,6 +251,11 @@ async def run_role_chain(
         input_tokens += in_tok
         output_tokens += out_tok
         cost_rub += cost
+        # Charge each completed role immediately: if the client disconnects mid-
+        # chain the spend up to here is still recorded.
+        if user is not None and (in_tok or out_tok or cost):
+            accrue_user_totals(user, in_tok, out_tok, cost)
+            await session.commit()
         yield ChainEvent(kind="delta", role=role, index=index, total=total, text=text)
         yield ChainEvent(kind="role_done", role=role, index=index, total=total, text=text)
 
@@ -270,7 +275,6 @@ async def run_role_chain(
         )
         conversation.updated_at = datetime.now(UTC)
         session.add(assistant)
-        accrue_user_totals(user, input_tokens, output_tokens, cost_rub)
         await session.commit()
         await session.refresh(assistant)
         message_id = str(assistant.id)
