@@ -105,16 +105,79 @@ async def test_settings_get_owner_only_and_shape(client, owner) -> None:
     assert body["editable"]["trial_days"] == 14
     # Read-only, env-driven, non-secret.
     assert body["read_only"]["edition"] == "business"
+    # No platform provider is configured, so the effective provider falls back
+    # to the environment value.
     assert body["read_only"]["default_provider"] == "mock"
+    assert body["read_only"]["default_model"] == "test-model"
+    assert body["read_only"]["default_provider_source"] == "env"
+    assert body["read_only"]["default_provider_name"] is None
     # The read-only surface is exactly the documented, non-secret keys.
     assert set(body["read_only"]) == {
         "edition",
         "default_provider",
         "default_model",
+        "default_provider_source",
+        "default_provider_name",
         "allow_registration",
         "web_search_provider",
         "public_base_url",
     }
+
+
+async def _seed_platform_provider(app, **values) -> str:
+    from app.models.platform_provider import PlatformProvider
+
+    async with app.state.db.session_factory() as session:
+        provider = PlatformProvider(
+            name=values.get("name", "Серверный"),
+            kind=values.get("kind", "openai_compatible"),
+            base_url=values.get("base_url", "https://x"),
+            api_key_encrypted=values.get("api_key_encrypted", "x"),
+            default_model=values.get("default_model", "deepseek-v4.1-flash"),
+            enabled=values.get("enabled", True),
+            models=values.get("models", ["deepseek-v4.1-flash"]),
+        )
+        session.add(provider)
+        await session.commit()
+        await session.refresh(provider)
+        return str(provider.id)
+
+
+async def test_settings_read_only_reports_platform_provider(client, owner, app) -> None:
+    # A platform provider is configured and enabled, so the effective provider
+    # comes from the platform (not the env default "mock").
+    provider_id = await _seed_platform_provider(
+        app,
+        name="Серверный",
+        kind="openai_compatible",
+        base_url="https://x",
+        api_key_encrypted="x",
+        default_model="deepseek-v4.1-flash",
+        enabled=True,
+    )
+    assert provider_id
+
+    response = await client.get(SETTINGS, headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    ro = response.json()["read_only"]
+    assert ro["default_provider"] == "openai_compatible"
+    assert ro["default_model"] == "deepseek-v4.1-flash"
+    assert ro["default_provider_source"] == "platform"
+    assert ro["default_provider_name"] == "Серверный"
+    # No secrets leak through the provider surface.
+    assert "api_key" not in response.text
+
+
+async def test_settings_read_only_disabled_provider_falls_back_to_env(client, owner, app) -> None:
+    # A provider that is present but DISABLED is not effective -> env fallback.
+    await _seed_platform_provider(app, enabled=False)
+
+    response = await client.get(SETTINGS, headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    ro = response.json()["read_only"]
+    assert ro["default_provider"] == "mock"
+    assert ro["default_provider_source"] == "env"
+    assert ro["default_provider_name"] is None
 
 
 # --- PATCH settings ---------------------------------------------------------
@@ -169,6 +232,22 @@ async def test_settings_patch_persists(client, owner, app) -> None:
         assert invite.value is True
         quota = await session.get(ServerSetting, "default_quota_tokens")
         assert quota.value == 100
+
+
+async def test_settings_patch_invite_only_does_not_touch_quotas(client, owner) -> None:
+    # Pre-configure quotas, then PATCH only invite_only; quotas must stay put.
+    await client.patch(
+        SETTINGS,
+        headers=owner["headers"],
+        json={"default_quota_tokens": 123, "default_quota_rub": 4.5, "trial_days": 7},
+    )
+    response = await client.patch(SETTINGS, headers=owner["headers"], json={"invite_only": True})
+    assert response.status_code == 200, response.text
+    editable = response.json()["editable"]
+    assert editable["invite_only"] is True
+    assert editable["default_quota_tokens"] == 123
+    assert editable["default_quota_rub"] == 4.5
+    assert editable["trial_days"] == 7
 
 
 async def test_settings_partial_patch_keeps_other_keys(client, owner) -> None:

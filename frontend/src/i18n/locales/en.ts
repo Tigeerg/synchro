@@ -1247,6 +1247,9 @@ export const en: TranslationCatalog = {
       refresh: 'Refresh',
       loading: 'Loading settings…',
       registrationTitle: 'Registration',
+      saveRegistration: 'Save registration',
+      saveQuota: 'Save quota',
+      saveTrial: 'Save trial period',
       inviteOnlyLabel: 'Invite only',
       inviteOnlyHintChecked:
         'Registration is currently invite-only. Uncheck to allow open registration.',

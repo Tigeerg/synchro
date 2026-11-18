@@ -34,9 +34,7 @@ def upgrade() -> None:
             sa.Column("kind", sa.String(length=16), server_default="text", nullable=False)
         )
         batch.add_column(sa.Column("color", sa.String(length=16), nullable=True))
-        batch.add_column(
-            sa.Column("pinned", sa.Boolean(), server_default="false", nullable=False)
-        )
+        batch.add_column(sa.Column("pinned", sa.Boolean(), server_default="false", nullable=False))
         batch.add_column(
             sa.Column("archived", sa.Boolean(), server_default="false", nullable=False)
         )

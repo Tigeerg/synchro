@@ -1248,6 +1248,9 @@ export const ru = {
       refresh: 'Обновить',
       loading: 'Загружаем настройки…',
       registrationTitle: 'Регистрация',
+      saveRegistration: 'Сохранить регистрацию',
+      saveQuota: 'Сохранить квоты',
+      saveTrial: 'Сохранить пробный период',
       inviteOnlyLabel: 'Только по инвайтам',
       inviteOnlyHintChecked:
         'Сейчас регистрация только по инвайтам. Снимите галочку, чтобы разрешить свободную.',

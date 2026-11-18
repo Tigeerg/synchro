@@ -42,15 +42,23 @@ function isUsed(key: string): boolean {
   // Dynamic keys: `'prefix.' + value` / `` `prefix.${value}` `` /
   // camelCase suffix `` `prefix${value}` ``.
   const parent = key.includes('.') ? key.slice(0, key.lastIndexOf('.')) + '.' : key
+  const stem = parent.endsWith('.') ? parent.slice(0, -1) : parent
   if (
     sources.includes(`'${parent}' +`) ||
     sources.includes(`"${parent}" +`) ||
-    sources.includes('`' + parent + '${')
+    sources.includes('`' + parent + '${') ||
+    // `labelKey = 'admin.settings.save' + capital(section)` then `t(labelKey)`.
+    sources.includes(`'${stem}' +`)
   ) {
     return true
   }
   for (let index = key.length - 1; index >= 6; index -= 1) {
-    if (sources.includes('`' + key.slice(0, index) + '${')) {
+    const prefix = key.slice(0, index)
+    if (
+      sources.includes('`' + prefix + '${') ||
+      // `'prefix' + capital(section)` composed prefixes.
+      sources.includes(`'${prefix}' +`)
+    ) {
       return true
     }
   }

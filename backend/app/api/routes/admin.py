@@ -64,6 +64,7 @@ from app.services.invites import (
 from app.services.platform_providers import (
     create_platform_provider,
     delete_platform_provider,
+    effective_platform_provider,
     get_platform_provider,
     list_platform_providers,
     update_platform_provider,
@@ -421,9 +422,9 @@ async def post_admin_platform_provider_discover_models(
     encrypted and is not a ``ProviderProfile``, so the generic discovery endpoint
     cannot decrypt it. This route decrypts the stored key (never logging or
     returning it), builds a discovery request from the provider's base URL and
-    key, and returns the usual model catalog. A ``mock`` provider or a provider
-    without a stored key has no usable key and is rejected with 422 by the
-    discovery service if models are requested anyway.
+    key, and returns the usual model catalog. A provider without a stored key
+    has no usable key and is rejected with 422 by the discovery service if
+    models are requested anyway.
     """
     provider = await get_platform_provider(session, provider_id)
     base_url = (provider.base_url or "").strip()
@@ -431,7 +432,7 @@ async def post_admin_platform_provider_discover_models(
         raise ValidationError("platform provider has no base URL; cannot discover models")
 
     api_key: str | None = None
-    if provider.kind != "mock" and provider.api_key_encrypted:
+    if provider.api_key_encrypted:
         try:
             api_key = decrypt_secret(provider.api_key_encrypted, settings.secrets_key) or None
         except SecretsNotConfigured as exc:
@@ -449,16 +450,36 @@ async def post_admin_platform_provider_discover_models(
 # --- server settings (Step A5.3) -------------------------------------------
 
 
-def _read_only_server_settings(settings: Settings) -> dict[str, object]:
+async def _read_only_server_settings(
+    session: AsyncSession, settings: Settings
+) -> dict[str, object]:
     """Non-secret, env-driven values the owner needs but cannot edit from the DB.
 
-    Deliberately excludes anything holding a credential or a secret so the admin
-    panel never exposes a key over the wire.
+    ``default_provider``/``default_model`` report the EFFECTIVE provider: the
+    kind and default model of the first ENABLED platform provider when one
+    exists, otherwise the environment fallback. ``default_provider_source`` says
+    where that value came from (``"platform"`` vs ``"env"``) and
+    ``default_provider_name`` carries the platform provider's display name so the
+    admin can see which key is active. As before, credentials/keys are excluded
+    so the panel never exposes a secret over the wire.
     """
+    provider = await effective_platform_provider(session)
+    if provider is not None:
+        default_provider = provider.kind
+        default_model = provider.default_model or settings.default_model
+        provider_source = "platform"
+        provider_name = provider.name
+    else:
+        default_provider = settings.ai_provider
+        default_model = settings.default_model
+        provider_source = "env"
+        provider_name = None
     return {
         "edition": settings.edition,
-        "default_provider": settings.ai_provider,
-        "default_model": settings.default_model,
+        "default_provider": default_provider,
+        "default_model": default_model,
+        "default_provider_source": provider_source,
+        "default_provider_name": provider_name,
         "allow_registration": settings.allow_registration,
         "web_search_provider": settings.web_search_provider,
         "public_base_url": settings.public_base_url,
@@ -469,7 +490,7 @@ async def _settings_response(session: AsyncSession, settings: Settings) -> Serve
     editable = await get_server_settings(session)
     return ServerSettingsRead(
         editable=ServerSettingsEditable(**editable),
-        read_only=_read_only_server_settings(settings),
+        read_only=await _read_only_server_settings(session, settings),
     )
 
 
