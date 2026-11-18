@@ -102,4 +102,15 @@ async def _resolved_limit(
         profile = await resolve_conversation_profile(session, conversation)
     except Exception:
         profile = None
-    return resolve_context_window(settings, profile, conversation.model)
+    limit = resolve_context_window(settings, profile, conversation.model)
+    if limit == settings.default_context_window:
+        # Unknown model: fall back to the public models.dev catalog (best effort).
+        from app.services.models_catalog import model_limits
+
+        try:
+            dev = await model_limits(conversation.model)
+        except Exception:  # noqa: BLE001 - catalog is best-effort
+            dev = None
+        if dev is not None and dev.context:
+            return dev.context
+    return limit

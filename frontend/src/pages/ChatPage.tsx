@@ -1151,6 +1151,7 @@ export function ChatPage(): JSX.Element {
         onFinished={() => {
           void messages.reload()
           void reload()
+          void branchesState.reload()
         }}
       />
 

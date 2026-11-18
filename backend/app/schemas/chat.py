@@ -190,6 +190,22 @@ class ChainRequest(BaseModel):
         return stripped
 
 
+class SubagentRequest(BaseModel):
+    """Run one role as a subagent whose result lands in a branch."""
+
+    task: str = Field(min_length=1, max_length=20_000)
+    role: str = Field(default="curator", max_length=64)
+    parent_message_id: uuid.UUID | None = None
+
+    @field_validator("task")
+    @classmethod
+    def strip_task(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("task is empty")
+        return stripped
+
+
 class ClassifyMessageRequest(BaseModel):
     """A mid-turn message to classify as a continuation or a new branch."""
 

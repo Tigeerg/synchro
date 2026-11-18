@@ -179,6 +179,32 @@ async def test_role_chain_persists_messages(app, client: httpx.AsyncClient, owne
     assert rows[1].content == "result-1"
 
 
+async def test_subagent_stream_writes_branch(client: httpx.AsyncClient, owner: dict) -> None:
+    created = await client.post(
+        "/api/v1/conversations", json={"model": "test-model"}, headers=owner["headers"]
+    )
+    conversation_id = created.json()["id"]
+    await client.post(
+        f"/api/v1/conversations/{conversation_id}/messages/stream",
+        json={"content": "стартовое сообщение"},
+        headers=owner["headers"],
+    )
+    response = await client.post(
+        f"/api/v1/conversations/{conversation_id}/subagents/stream",
+        json={"task": "Проверь отчёт", "role": "curator"},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200
+    assert "event: meta" in response.text
+    branches = await client.get(
+        f"/api/v1/conversations/{conversation_id}/branches", headers=owner["headers"]
+    )
+    items = branches.json()["items"]
+    assert len(items) == 1
+    assert items[0]["message_count"] >= 1
+    assert items[0]["run_status"] in {"running", "done"}
+
+
 async def test_chain_stream_endpoint(client: httpx.AsyncClient, owner: dict) -> None:
     created = await client.post(
         "/api/v1/conversations", json={"model": "test-model"}, headers=owner["headers"]

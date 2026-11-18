@@ -401,6 +401,7 @@ export const en: TranslationCatalog = {
       'The task runs through several roles in turn (Curator → Executor → Reviewer). Each role works in its own context and passes the result to the next.',
     chainTaskPlaceholder: 'Describe the task for the role chain…',
     chainRolesPlaceholder: 'Roles, comma-separated (default — project roles)',
+    chainAsBranch: 'Run as a subagent in a separate branch',
     chainStart: 'Run chain',
     chainStop: 'Stop',
     chainRoleRunning: 'working…',

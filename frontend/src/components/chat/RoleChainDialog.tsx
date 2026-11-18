@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { streamRoleChain } from '../../api/chainStream'
+import { streamRoleChain, streamSubagent } from '../../api/chainStream'
 import { toUserMessage } from '../../api/errors'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
@@ -36,6 +36,7 @@ export function RoleChainDialog({
   const [task, setTask] = useState('')
   const [rolesInput, setRolesInput] = useState('')
   const [running, setRunning] = useState(false)
+  const [asBranch, setAsBranch] = useState(false)
   const [steps, setSteps] = useState<Step[]>([])
   const [finalText, setFinalText] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -72,49 +73,50 @@ export function RoleChainDialog({
     setSteps([])
     setFinalText('')
     setError(null)
+    const handleEvent = (event: {
+      kind: string
+      role: string
+      index: number
+      total: number
+      text: string
+      error: string
+      messageId: string
+    }): void => {
+      if (event.kind === 'role_start') {
+        setSteps((current) => [
+          ...current,
+          { role: event.role, index: event.index, total: event.total, status: 'running', text: '' },
+        ])
+      } else if (event.kind === 'role_done' || event.kind === 'delta') {
+        setSteps((current) =>
+          current.map((step) =>
+            step.role === event.role && step.index === event.index
+              ? { ...step, status: 'done', text: event.text }
+              : step,
+          ),
+        )
+      } else if (event.kind === 'error') {
+        setError(event.error || t('chat.chainError'))
+      } else if (event.kind === 'done') {
+        setFinalText(event.text)
+        if (event.messageId) {
+          onFinished?.()
+        }
+      }
+    }
     try {
-      await streamRoleChain(
-        conversationId,
-        trimmed,
-        roles.length > 0 ? roles : undefined,
-        (event) => {
-          if (event.kind === 'role_start') {
-            setSteps((current) => [
-              ...current,
-              {
-                role: event.role,
-                index: event.index,
-                total: event.total,
-                status: 'running',
-                text: '',
-              },
-            ])
-          } else if (event.kind === 'role_done' || event.kind === 'delta') {
-            setSteps((current) =>
-              current.map((step) =>
-                step.role === event.role && step.index === event.index
-                  ? { ...step, status: 'done', text: event.text }
-                  : step,
-              ),
-            )
-          } else if (event.kind === 'error') {
-            setError(event.error || t('chat.chainError'))
-            setSteps((current) =>
-              current.map((step) =>
-                step.role === event.role && step.index === event.index
-                  ? { ...step, status: 'error' }
-                  : step,
-              ),
-            )
-          } else if (event.kind === 'done') {
-            setFinalText(event.text)
-            if (event.messageId) {
-              onFinished?.()
-            }
-          }
-        },
-        controller.signal,
-      )
+      if (asBranch) {
+        const role = roles[0] || 'curator'
+        await streamSubagent(conversationId, trimmed, role, handleEvent, controller.signal)
+      } else {
+        await streamRoleChain(
+          conversationId,
+          trimmed,
+          roles.length > 0 ? roles : undefined,
+          handleEvent,
+          controller.signal,
+        )
+      }
     } catch (caught) {
       if (!controller.signal.aborted) {
         setError(toUserMessage(caught))
@@ -166,6 +168,16 @@ export function RoleChainDialog({
           disabled={running}
           className="w-full rounded-lg border border-line bg-surface/80 px-3 py-1.5 text-xs text-content placeholder:text-content-muted focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
         />
+        <label className="flex items-center gap-2 text-xs text-content-muted">
+          <input
+            type="checkbox"
+            checked={asBranch}
+            onChange={(event) => setAsBranch(event.target.checked)}
+            disabled={running}
+            className="h-4 w-4 accent-accent"
+          />
+          {t('chat.chainAsBranch')}
+        </label>
         {error ? (
           <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
             {error}

@@ -456,3 +456,9 @@ Focus Chain — постоянный план чата в `conversations.plan` (
 build`, с лимитами), в образе песочницы есть `git` и `pytest`. `run_project_build` проверяет
 сборку; `apply_diff` перед правкой снимает shadow-чекпоинт (история ≤20). `confirm`-скилы можно
 заранее доверить через `SYNCHRO_AUTO_APPROVE_SKILLS` (по умолчанию пусто).
+
+Субагенты: `POST /conversations/{id}/subagents/stream` исполняет одну роль с изолированным
+контекстом и пишет результат в отдельную ветку (`branch_id`), не трогая основную нить.
+Лимиты контекста неизвестных моделей — из каталога models.dev (кэш 24 ч, фолбэк на
+`default_context_window`). Маршрутизация моделей — опционально (`SYNCHRO_AUTO_ROUTING`,
+модель `auto`).

@@ -231,6 +231,12 @@ class Settings(BaseSettings):
     # (e.g. git_commit in a sandboxed workspace). Empty by default: every
     # `confirm` skill still requires an explicit confirmation.
     auto_approve_skills: Annotated[list[str], NoDecode] = Field(default_factory=lambda: [])
+    # Optional model routing: when a chat's model is the literal "auto" (and
+    # routing is enabled), pick the strong model for research/long requests and
+    # the cheap one otherwise. Off by default; explicit chat models never change.
+    auto_routing: bool = False
+    routing_cheap_model: str = ""
+    routing_strong_model: str = ""
     # Cheap but strong model used only to auto-name chats. It is preferred when
     # the conversation's provider supports it; otherwise the platform falls back
     # to a chain of cheap titling models and finally to the chat's own model.

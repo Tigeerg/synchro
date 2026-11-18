@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -134,6 +135,18 @@ async def _run_role_step(
     return text, input_tokens, output_tokens, cost_rub, step_model
 
 
+async def _next_sequence(
+    session: AsyncSession, conversation_id: uuid.UUID, branch_id: uuid.UUID | None
+) -> int:
+    condition = Message.branch_id.is_(None) if branch_id is None else Message.branch_id == branch_id
+    value = await session.scalar(
+        select(func.max(Message.sequence)).where(
+            Message.conversation_id == conversation_id, condition
+        )
+    )
+    return value or 0
+
+
 async def _role_model(conversation: Conversation, project: Project | None, role: str) -> str:
     """Model for a role: the project's per-role choice, else the chat's model."""
     if project is not None and isinstance(project.agent_models, dict):
@@ -153,6 +166,7 @@ async def run_role_chain(
     roles: Sequence[str] | None = None,
     *,
     persist: bool = True,
+    branch_id: uuid.UUID | None = None,
 ) -> AsyncIterator[ChainEvent]:
     """Run a task through a chain of roles, each with an isolated context.
 
@@ -185,21 +199,14 @@ async def run_role_chain(
         return
 
     if persist:
-        last_sequence = (
-            await session.scalar(
-                select(func.max(Message.sequence)).where(
-                    Message.conversation_id == conversation.id,
-                    Message.branch_id.is_(None),
-                )
-            )
-            or 0
-        )
-        if last_sequence == 0 and conversation.title == "New chat":
+        last_sequence = await _next_sequence(session, conversation.id, branch_id)
+        if branch_id is None and last_sequence == 0 and conversation.title == "New chat":
             conversation.title = task[:60]
         conversation.updated_at = datetime.now(UTC)
         session.add(
             Message(
                 conversation_id=conversation.id,
+                branch_id=branch_id,
                 sequence=last_sequence + 1,
                 role=MessageRole.user,
                 content=task,
@@ -249,17 +256,10 @@ async def run_role_chain(
 
     message_id = ""
     if persist and final_text:
-        last_sequence = (
-            await session.scalar(
-                select(func.max(Message.sequence)).where(
-                    Message.conversation_id == conversation.id,
-                    Message.branch_id.is_(None),
-                )
-            )
-            or 0
-        )
+        last_sequence = await _next_sequence(session, conversation.id, branch_id)
         assistant = Message(
             conversation_id=conversation.id,
+            branch_id=branch_id,
             sequence=last_sequence + 1,
             role=MessageRole.assistant,
             content=final_text,

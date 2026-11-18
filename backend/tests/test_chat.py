@@ -124,6 +124,43 @@ async def test_load_message_images_reads_bound_image(
     assert images[0].startswith("data:image/png;base64,")
 
 
+async def test_auto_routing_picks_cheap_or_strong(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    from app.models.chat import Conversation
+    from app.schemas.chat import ChatRequest
+    from app.services.chat import prepare_chat
+
+    created = await create_conversation(client, owner["headers"])
+    settings = app.state.settings
+    settings.auto_routing = True
+    settings.routing_cheap_model = "cheap-model"
+    settings.routing_strong_model = "strong-model"
+    try:
+        async with app.state.db.session_factory() as session:
+            conversation = await session.get(Conversation, uuid.UUID(created["id"]))
+            short = await prepare_chat(
+                session,
+                settings,
+                conversation,
+                ChatRequest(content="короткий вопрос", model="auto"),
+                allowed_models=["cheap-model", "strong-model"],
+                default_model="strong-model",
+            )
+            long = await prepare_chat(
+                session,
+                settings,
+                conversation,
+                ChatRequest(content="длинный " * 400, model="auto"),
+                allowed_models=["cheap-model", "strong-model"],
+                default_model="strong-model",
+            )
+            assert short.model == "cheap-model"
+            assert long.model == "strong-model"
+    finally:
+        settings.auto_routing = False
+
+
 def test_has_malformed_arguments_detects_truncated_tool_calls() -> None:
     valid = ToolCall(id="1", name="create_diagram", arguments='{"title":"x","nodes":[]}')
     broken = ToolCall(id="2", name="create_diagram", arguments='{"title":"x","nodes":[{"id":')

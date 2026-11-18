@@ -3,16 +3,18 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.api.deps import get_app_settings, get_current_user, get_provider, get_session
 from app.core.config import Settings
-from app.models.chat import CONVERSATION_MODE_FLOW
+from app.models.chat import CONVERSATION_MODE_FLOW, Message
 from app.models.user import User
 from app.schemas.chat import (
     ChainRequest,
@@ -25,6 +27,7 @@ from app.schemas.chat import (
     ConversationRead,
     ConversationUpdate,
     MessageList,
+    SubagentRequest,
     SummaryUpdate,
     UsageRead,
 )
@@ -336,6 +339,92 @@ async def classify_message(
         intent=result.intent,
         branch_title=result.branch_title,
         confidence=result.confidence,
+    )
+
+
+@router.post("/{conversation_id}/subagents/stream")
+async def stream_subagent(
+    conversation_id: uuid.UUID,
+    payload: SubagentRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    provider: ChatProvider = Depends(get_provider),
+) -> StreamingResponse:
+    """Run one role as a subagent; its result is stored in a new branch (3.3/3.4).
+
+    The main thread is never touched: the subagent gets an isolated context and
+    writes its user/assistant messages under the branch.
+    """
+    from app.services.branches import create_branch
+    from app.services.role_chain import run_role_chain
+
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    resolved = await resolve_conversation_provider(session, settings, conversation, provider)
+    parent_id = payload.parent_message_id
+    if parent_id is None:
+        parent_id = await session.scalar(
+            select(Message.id)
+            .where(
+                Message.conversation_id == conversation.id,
+                Message.branch_id.is_(None),
+            )
+            .order_by(Message.sequence.desc())
+            .limit(1)
+        )
+    if parent_id is None:
+        raise ValidationError("в чате ещё нет сообщений для точки ветвления")
+    branch = await create_branch(session, user, conversation, parent_id)
+    branch.title = payload.task[:60]
+    branch.run_status = "running"
+    branch.started_at = datetime.now(UTC)
+    await session.commit()
+
+    async def event_stream():
+        final_status = "done"
+        try:
+            meta = json.dumps({"branch_id": str(branch.id)}, ensure_ascii=False)
+            yield f"event: meta\ndata: {meta}\n\n"
+            async for event in run_role_chain(
+                session,
+                resolved.provider,
+                settings,
+                user,
+                conversation,
+                payload.task,
+                [payload.role],
+                persist=True,
+                branch_id=branch.id,
+            ):
+                if await request.is_disconnected():
+                    final_status = "failed"
+                    break
+                data = json.dumps(
+                    {
+                        "role": event.role,
+                        "index": event.index,
+                        "total": event.total,
+                        "text": event.text,
+                        "error": event.error,
+                        "message_id": event.message_id,
+                    },
+                    ensure_ascii=False,
+                )
+                yield f"event: {event.kind}\ndata: {data}\n\n"
+        finally:
+            branch.run_status = final_status
+            branch.finished_at = datetime.now(UTC)
+            await session.commit()
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

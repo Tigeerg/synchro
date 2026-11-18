@@ -390,6 +390,11 @@ assistant text is. Tool failures never abort the stream; the model receives the 
 `continue` (любая ошибка/таймаут классификатора). При `confidence < 0.6` клиент показывает
 пользователю выбор «в очередь / в отдельную ветку» (3.3 B3) вместо автоматического решения.
 
+`POST /conversations/{id}/subagents/stream` body `{task: string, role?: string,
+parent_message_id?: uuid}` → SSE. Одна роль исполняется как субагент в **отдельной ветке**
+(свои сообщения под `branch_id`, основная нить не меняется). События `meta {branch_id}`,
+`role_start`, `delta`, `role_done`, `error`, `done {text,message_id}`.
+
 `POST /conversations/{id}/chain/stream` body `{task: string, roles?: string[]}` →
 `text/event-stream` — цепочка ролей (Куратор → Исполнитель → Ревьюер). Каждая роль получает
 **изолированный контекст** (только задача + результат предыдущей роли) и свою модель
