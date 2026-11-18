@@ -188,6 +188,83 @@ def read_workspace_file(workspace: str, path: str, runner_url: str = "") -> dict
     }
 
 
+def _git_subcommand(args: list[str]) -> str | None:
+    """First git subcommand, skipping global options and their values (-c <v>)."""
+    skip_next = False
+    for item in args:
+        if skip_next:
+            skip_next = False
+            continue
+        if item in {"-c", "-C", "--git-dir", "--work-tree"}:
+            skip_next = True
+            continue
+        if item.startswith("-"):
+            continue
+        return item
+    return None
+
+
+_ALLOWED_EXEC = frozenset({"git", "pytest"})
+_GIT_SUBCOMMANDS = frozenset(
+    {"status", "diff", "log", "add", "commit", "init", "rev-parse", "ls-files", "show", "branch"}
+)
+
+
+def run_workspace_command(
+    workspace: str,
+    command: list[str],
+    runner_url: str = "",
+    timeout_seconds: int = 20,
+) -> dict:
+    """Run an allowlisted command (git/pytest) inside the chat's workspace.
+
+    Mirrors the runner's strict allowlist locally; never uses a shell, so no
+    injection is possible. Used by the code-mode git/test skills.
+    """
+    if not command or command[0] not in _ALLOWED_EXEC:
+        return {"status": "failed", "error": "command not allowed"}
+    if command[0] == "git":
+        if _git_subcommand(command[1:]) not in _GIT_SUBCOMMANDS:
+            return {"status": "failed", "error": "git subcommand not allowed"}
+    if runner_url.strip():
+        import httpx
+
+        try:
+            return _post(
+                runner_url.strip(),
+                "/exec",
+                {"workspace": workspace, "command": command, "timeout_seconds": timeout_seconds},
+                timeout_seconds + 5,
+            )
+        except (httpx.HTTPError, ValueError) as exc:
+            return {"status": "failed", "error": f"песочница недоступна: {exc}"}
+    import subprocess
+
+    base = _local_workspace(workspace)
+    env = {
+        key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if key in os.environ
+    }
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=str(base),
+            env=env,
+            capture_output=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+    except FileNotFoundError:
+        return {"status": "failed", "error": f"команда не установлена: {command[0]}"}
+    except subprocess.TimeoutExpired:
+        return {"status": "timeout", "exit_code": None, "stdout": "", "stderr": "таймаут"}
+    return {
+        "status": "ok" if completed.returncode == 0 else "failed",
+        "exit_code": completed.returncode,
+        "stdout": completed.stdout.decode("utf-8", "replace")[:_MAX_OUTPUT_BYTES],
+        "stderr": completed.stderr.decode("utf-8", "replace")[:_MAX_OUTPUT_BYTES],
+    }
+
+
 def _local_workspace(workspace: str) -> Path:
     base = Path(tempfile.gettempdir()) / "synchro-ws" / _workspace_component(workspace)
     base.mkdir(parents=True, exist_ok=True)

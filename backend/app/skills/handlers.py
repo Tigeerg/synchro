@@ -1262,6 +1262,89 @@ async def restore_checkpoint(context: SkillContext, arguments: dict[str, Any]) -
     )
 
 
+def _run_sandbox_command(context: SkillContext, command: list[str], timeout: int = 20) -> dict:
+    from app.services.code_sandbox import run_workspace_command
+
+    runner_url = context.settings.sandbox_url if context.settings is not None else ""
+    return run_workspace_command(
+        _sandbox_workspace(context), command, runner_url=runner_url, timeout_seconds=timeout
+    )
+
+
+async def git_status(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Show git status and a diff stat for the chat's workspace (3.4 C1)."""
+    status = await asyncio.to_thread(_run_sandbox_command, context, ["git", "status", "--short"])
+    if status.get("status") == "failed" and "not a git repository" in str(status.get("stderr", "")):
+        return SkillResult(
+            summary="Это не git-репозиторий (используй git_commit, чтобы инициализировать)",
+            payload={"initialized": False},
+        )
+    diff = await asyncio.to_thread(_run_sandbox_command, context, ["git", "diff", "--stat"])
+    combined = (
+        (status.get("stdout") or "").strip() + "\n" + (diff.get("stdout") or "").strip()
+    ).strip()
+    return SkillResult(
+        summary="git status получен",
+        payload={
+            "status": (status.get("stdout") or "").strip()[:10_000],
+            "diffstat": (diff.get("stdout") or "").strip()[:10_000],
+            "text": combined[:16_000],
+            "exit_code": status.get("exit_code"),
+        },
+    )
+
+
+async def git_commit(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Initialise (if needed), stage all and commit in the workspace (confirm)."""
+    data = _as_object(arguments)
+    message = _string_arg(data, "message", required=True)
+    if message is None:  # pragma: no cover
+        raise SkillError("message is required")
+    probe = await asyncio.to_thread(
+        _run_sandbox_command, context, ["git", "rev-parse", "--is-inside-work-tree"]
+    )
+    if probe.get("status") != "ok":
+        init = await asyncio.to_thread(_run_sandbox_command, context, ["git", "init"])
+        if init.get("status") != "ok":
+            raise SkillError(init.get("error") or init.get("stderr") or "git init не удался")
+    add = await asyncio.to_thread(_run_sandbox_command, context, ["git", "add", "-A"])
+    if add.get("status") not in {"ok"}:
+        raise SkillError(add.get("stderr") or "git add не удался")
+    commit = await asyncio.to_thread(
+        _run_sandbox_command,
+        context,
+        [
+            "git",
+            "-c",
+            "user.email=synchro@local",
+            "-c",
+            "user.name=Synchro",
+            "commit",
+            "-m",
+            message,
+        ],
+    )
+    out = ((commit.get("stdout") or "") + (commit.get("stderr") or "")).strip()
+    if commit.get("status") != "ok" and "nothing to commit" not in out:
+        raise SkillError(out or "git commit не удался")
+    return SkillResult(
+        summary="Коммит создан" if commit.get("status") == "ok" else "Нечего коммитить",
+        payload={"output": out[:4_000]},
+    )
+
+
+async def run_project_tests(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Run the workspace's Python tests with pytest (3.4 C1)."""
+    probe = await asyncio.to_thread(_run_sandbox_command, context, ["pytest", "-q"])
+    out = ((probe.get("stdout") or "") + (probe.get("stderr") or "")).strip()
+    if probe.get("status") == "failed" and "not installed" in str(probe.get("error", "")):
+        raise SkillError("pytest не установлен в песочнице")
+    return SkillResult(
+        summary=("Тесты прошли" if probe.get("status") == "ok" else "Тесты упали / не найдены"),
+        payload={"exit_code": probe.get("exit_code"), "output": out[:16_000]},
+    )
+
+
 async def read_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Read a file from the chat's sandbox workspace."""
     from app.services.code_sandbox import read_workspace_file
@@ -2729,6 +2812,9 @@ HANDLERS: dict[str, SkillHandler] = {
     "create_checkpoint": create_checkpoint,
     "list_checkpoints": list_checkpoints,
     "restore_checkpoint": restore_checkpoint,
+    "git_status": git_status,
+    "git_commit": git_commit,
+    "run_project_tests": run_project_tests,
     "doc_generate": doc_generate,
     "generate_image": generate_image,
     "create_drawio": create_drawio,

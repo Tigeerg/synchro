@@ -450,5 +450,7 @@ Focus Chain — постоянный план чата в `conversations.plan` (
 Кодовый режим (3.4, C1): инструмент `apply_diff` правит файл в песочнице по точному
 уникальному фрагменту и возвращает unified diff (виден в «Ходе выполнения»). Shadow-чекпоинты —
 снимки рабочей папки чата без git: `create_checkpoint`/`list_checkpoints`/`restore_checkpoint`
-(раннер песочницы: `/snapshot`, `/snapshots`, `/restore-snapshot`). Git-цикл и запуск
-тестов/сборки — следующими шагами C1.
+(раннер песочницы: `/snapshot`, `/snapshots`, `/restore-snapshot`). Git-цикл и тесты —
+`git_status`/`git_commit`/`run_project_tests`: раннер исполняет allowlist-команды без shell
+(`/exec`, только `git`-подкоманды и `pytest`, с лимитами), в образе песочницы есть `git` и
+`pytest`. Сборка проекта (`npm`/build) и привязка чекпоинтов к шагам — дальше по C1.

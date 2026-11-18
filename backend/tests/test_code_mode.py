@@ -81,6 +81,29 @@ async def test_checkpoint_create_list_restore(app) -> None:
         cleanup_workspace(workspace)
 
 
+async def test_git_cycle_in_workspace(app) -> None:
+    import shutil
+
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed on this machine")
+    conversation = _Conv()
+    workspace = str(conversation.id)
+    write_workspace_file(workspace, "a.txt", "hello")
+    try:
+        committed = await HANDLERS["git_commit"](
+            _context(app, conversation), {"message": "initial commit"}
+        )
+        assert "Коммит" in committed.summary
+        status = await HANDLERS["git_status"](_context(app, conversation), {})
+        assert status.payload is not None
+        write_workspace_file(workspace, "a.txt", "hello again")
+        modified = await HANDLERS["git_status"](_context(app, conversation), {})
+        assert modified.payload is not None
+        assert "a.txt" in str(modified.payload.get("status", ""))
+    finally:
+        cleanup_workspace(workspace)
+
+
 async def test_apply_diff_rejects_missing_fragment(app) -> None:
     conversation = _Conv()
     workspace = str(conversation.id)

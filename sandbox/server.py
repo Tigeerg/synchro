@@ -206,6 +206,98 @@ def restore_snapshot(workspace: str, name: object) -> dict:
     return {"status": "ok", "name": source.name}
 
 
+def _git_subcommand(args: list[str]) -> str | None:
+    """First git subcommand, skipping global options and their values (-c <v>)."""
+    skip_next = False
+    for item in args:
+        if skip_next:
+            skip_next = False
+            continue
+        if item in {"-c", "-C", "--git-dir", "--work-tree"}:
+            skip_next = True
+            continue
+        if item.startswith("-"):
+            continue
+        return item
+    return None
+
+
+ALLOWED_EXEC = frozenset({"git", "pytest"})
+GIT_SUBCOMMANDS = frozenset(
+    {"status", "diff", "log", "add", "commit", "init", "rev-parse", "ls-files", "show", "branch"}
+)
+
+
+def _exec_limits() -> None:  # pragma: no cover - POSIX child only
+    """CPU/memory/file caps for an allowlisted command (no NPROC: git may fork)."""
+    try:
+        import resource
+    except ImportError:
+        return
+    for name, limit in (
+        ("RLIMIT_CPU", max(1, MAX_TIMEOUT)),
+        ("RLIMIT_AS", MEMORY_LIMIT_BYTES * 2),
+        ("RLIMIT_FSIZE", FSIZE_LIMIT_BYTES),
+    ):
+        res = getattr(resource, name, None)
+        if res is None:
+            continue
+        try:
+            resource.setrlimit(res, (limit, limit))
+        except (ValueError, OSError):
+            pass
+
+
+def run_command(workspace: str, command: object, timeout_seconds: int = 20) -> dict:
+    """Run an allowlisted command (git/pytest) in the workspace, no shell.
+
+    Only exact executables and git subcommands in allowlists are accepted, so
+    the endpoint cannot be used to run arbitrary programs or shell.
+    """
+    if not isinstance(command, list) or not command:
+        raise ValueError("command must be a non-empty list")
+    exe = str(command[0])
+    if exe not in ALLOWED_EXEC:
+        raise ValueError("command not allowed")
+    args = [str(item) for item in command[1:]]
+    if exe == "git":
+        if _git_subcommand(args) not in GIT_SUBCOMMANDS:
+            raise ValueError("git subcommand not allowed")
+    workspace_dir = _workspace_dir(workspace)
+    timeout = max(1, min(int(timeout_seconds or 20), MAX_TIMEOUT * 2))
+    env = _child_env()
+    try:
+        completed = subprocess.run(
+            [exe, *args],
+            cwd=str(workspace_dir),
+            env=env,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+            preexec_fn=_exec_limits if os.name == "posix" else None,
+        )
+    except FileNotFoundError as exc:
+        raise ValueError(f"command not installed: {exe}") from exc
+    except subprocess.TimeoutExpired as exc:
+        stdout, _ = _truncate(exc.stdout or b"")
+        stderr, _ = _truncate(exc.stderr or b"")
+        return {
+            "status": "timeout",
+            "exit_code": None,
+            "stdout": stdout,
+            "stderr": stderr or f"превышен таймаут {timeout} с",
+        }
+    stdout, out_trunc = _truncate(completed.stdout)
+    stderr, err_trunc = _truncate(completed.stderr)
+    return {
+        "status": "ok" if completed.returncode == 0 else "failed",
+        "exit_code": completed.returncode,
+        "stdout": stdout,
+        "stderr": stderr,
+        "truncated": out_trunc or err_trunc,
+    }
+
+
 def run_code(code: str, timeout_seconds: int, workspace: str | None = None) -> dict:
     if len(code.encode("utf-8")) > MAX_SOURCE_BYTES:
         return {
@@ -327,6 +419,12 @@ class _Handler(BaseHTTPRequestHandler):
             elif route == "/restore-snapshot":
                 result = restore_snapshot(
                     payload.get("workspace"), payload.get("name")
+                )
+            elif route == "/exec":
+                result = run_command(
+                    payload.get("workspace"),
+                    payload.get("command"),
+                    payload.get("timeout_seconds", 20),
                 )
             else:
                 self._send(404, {"error": "not found"})

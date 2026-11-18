@@ -1558,3 +1558,39 @@
         description: "Имя чекпоинта из list_checkpoints"
     required: [name]
     additionalProperties: false
+
+- key: git_status
+  name: "git status"
+  description: "Показать git status и diff --stat рабочей папки чата (3.4 C1)."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false
+
+- key: git_commit
+  name: "git commit"
+  description: "Инициализировать репозиторий (если нужно), добавить все изменения и сделать коммит. Требует подтверждения."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      message:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Сообщение коммита"
+    required: [message]
+    additionalProperties: false
+
+- key: run_project_tests
+  name: "Запустить тесты"
+  description: "Запустить pytest в рабочей папке чата и вернуть вывод (3.4 C1)."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false

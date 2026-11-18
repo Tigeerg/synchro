@@ -6,6 +6,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# git + pytest support the code-mode cycle (C1): a workspace can be a git repo
+# and its Python tests can be run. Both are only reachable through the runner's
+# strict /exec allowlist (no shell), still running as the non-root sandbox user.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir pytest==8.3.4
+
 # Non-root, no home, no shell: the container only runs the stdlib runner.
 RUN groupadd --gid 10002 sandbox \
     && useradd --uid 10002 --gid sandbox --no-create-home --shell /usr/sbin/nologin sandbox
