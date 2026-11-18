@@ -406,6 +406,22 @@ tool-loop (до 3 раундов). События: `role_start {role,index,total
 стоимости идёт в общие итоги). Роли по умолчанию — `agent_keys` проекта или
 `curator`/`documentalist`/`reviewer`.
 
+## Git проекта (хаб) и GitHub (опция)
+
+| Метод | Путь | Тело | Ответ |
+|---|---|---|---|
+| GET | `/projects/{id}/git/status` | — | `{status, files, written, skipped, initialized}` |
+| GET | `/projects/{id}/git/log` | `limit?` | `{items: [{sha, author, date, subject}]}` |
+| POST | `/projects/{id}/git/commit` | `{message}` | `{status, committed, output}` |
+| GET | `/projects/{id}/git/remote` | — | `{connected, url, provider}` (без токена) |
+| PUT | `/projects/{id}/git/remote` | `{url, token}` | `{connected, url, provider}` |
+| DELETE | `/projects/{id}/git/remote` | — | `{connected:false}` |
+| POST | `/projects/{id}/git/push` | `{message?}` | `{status, output}` |
+
+Git-зеркало проекта материализуется из логического дерева файлов. GitHub-remote — **опция**:
+только `https://github.com/...`, токен шифруется и не возвращается; push передаёт токен
+через env-конфиг git (не в argv). Без подключённого remote push отвечает ошибкой.
+
 ## Ветки диалога
 
 | Метод | Путь | Тело | Ответ |

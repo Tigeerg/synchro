@@ -161,6 +161,44 @@ async def test_auto_routing_picks_cheap_or_strong(
         settings.auto_routing = False
 
 
+async def test_tests_before_commit_hook_blocks_commit(
+    app, client: httpx.AsyncClient, owner: dict, monkeypatch
+) -> None:
+    from app.models.chat import Conversation
+    from app.models.user import User
+    from app.services.chat import _execute_tool_call
+    from app.skills.handlers import HANDLERS, SkillError
+    from app.skills.registry import get_skill
+
+    async def failing_tests(context, arguments):  # noqa: ANN001
+        raise SkillError("тесты не прошли")
+
+    monkeypatch.setitem(HANDLERS, "run_project_tests", failing_tests)
+    created = await create_conversation(client, owner["headers"])
+    settings = app.state.settings
+    settings.hooks_tests_before_commit = True
+    try:
+        async with app.state.db.session_factory() as session:
+            conversation = await session.get(Conversation, uuid.UUID(created["id"]))
+            user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+            allowed = {
+                "git_commit": get_skill("git_commit"),
+                "run_project_tests": get_skill("run_project_tests"),
+            }
+            outcome = await _execute_tool_call(
+                session,
+                user,
+                conversation,
+                allowed,
+                ToolCall(id="c1", name="git_commit", arguments='{"message":"x","confirm":true}'),
+                settings=settings,
+            )
+            assert outcome.status == "error"
+            assert "хук" in outcome.content
+    finally:
+        settings.hooks_tests_before_commit = False
+
+
 def test_has_malformed_arguments_detects_truncated_tool_calls() -> None:
     valid = ToolCall(id="1", name="create_diagram", arguments='{"title":"x","nodes":[]}')
     broken = ToolCall(id="2", name="create_diagram", arguments='{"title":"x","nodes":[{"id":')

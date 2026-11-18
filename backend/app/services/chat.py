@@ -387,6 +387,16 @@ async def prepare_chat(
         model = validate_model(settings, conversation.model, allowed_models)
     else:
         requested = payload.model or conversation.model
+        # Optional routing: the literal model "auto" maps to a strong model for
+        # research/long requests and to a cheap one otherwise (opt-in).
+        if settings.auto_routing and requested == "auto":
+            strong = settings.routing_strong_model or (
+                allowed_models[0] if allowed_models else settings.default_model
+            )
+            cheap = settings.routing_cheap_model or strong
+            requested = (
+                strong if conversation.research_mode or len(payload.content) > 1500 else cheap
+            ) or conversation.model
         if payload.model is None:
             candidates = settings.model_list if allowed_models is None else allowed_models
             if requested not in candidates:
@@ -1321,6 +1331,22 @@ async def _execute_tool_call(
     if skill.danger == "confirm" and not _is_confirmed(arguments) and not auto_approved:
         error = f"инструмент {skill.key} требует подтверждения и не выполнен"
         return await _record_error(session, user, conversation, call, arguments, error)
+
+    # Built-in hook (v1): tests before commit. If tests fail, the commit is
+    # blocked instead of silently committing broken code.
+    if (
+        skill.key == "git_commit"
+        and settings is not None
+        and settings.hooks_tests_before_commit
+        and "run_project_tests" in allowed
+    ):
+        hook_call = ToolCall(id=f"{call.id}-hook-tests", name="run_project_tests", arguments="{}")
+        tests = await _execute_tool_call(
+            session, user, conversation, allowed, hook_call, settings=settings
+        )
+        if tests.status != "ok":
+            error = "хук: тесты не прошли — коммит отменён"
+            return await _record_error(session, user, conversation, call, arguments, error)
 
     # Effective executor resolution (skills-platform plan, Parts G + J). Two
     # independent signals decide where this call runs:

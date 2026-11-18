@@ -47,6 +47,12 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
         nullable=True,
     )
+    # Optional GitHub storage (Step B): when a remote is connected the project
+    # content mirror can be pushed there. The token is encrypted at rest and
+    # never returned by the API.
+    git_remote_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    git_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    git_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     conversations: Mapped[list[Conversation]] = relationship(
         back_populates="project",

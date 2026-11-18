@@ -234,6 +234,9 @@ class Settings(BaseSettings):
     # Optional model routing: when a chat's model is the literal "auto" (and
     # routing is enabled), pick the strong model for research/long requests and
     # the cheap one otherwise. Off by default; explicit chat models never change.
+    # Built-in hook (v1): run the workspace tests before git_commit and block the
+    # commit if they fail. Off by default.
+    hooks_tests_before_commit: bool = False
     auto_routing: bool = False
     routing_cheap_model: str = ""
     routing_strong_model: str = ""

@@ -11,7 +11,7 @@ WORKDIR /app
 # short-lived subprocesses with the extractor's rlimits; the app image stays slim.
 # espeak-ng provides espeak-ng-data used by the Piper TTS binary at runtime.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends antiword catdoc ca-certificates curl espeak-ng \
+    && apt-get install -y --no-install-recommends antiword catdoc ca-certificates curl espeak-ng git \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --gid 10001 appuser \

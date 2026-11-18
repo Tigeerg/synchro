@@ -133,6 +133,19 @@ SYNCHRO_ROUTING_STRONG_MODEL=deepseek-v4-pro
 Действует только для чатов с моделью `auto`: длинные/исследовательские запросы идут на
 сильную модель, остальные — на дешёвую.
 
+Хук «тесты перед коммитом» (по умолчанию выключен):
+
+```
+SYNCHRO_HOOKS_TESTS_BEFORE_COMMIT=true
+```
+
+При включении `git_commit` сначала запускает `run_project_tests`; если тесты не прошли,
+коммит отменяется с понятной ошибкой.
+
+GitHub как хранилище проекта — опция, включается в проекте: `PUT /projects/{id}/git/remote`
+с `https://github.com/owner/repo.git` и токеном (`repo`). Токен шифруется `SYNCHRO_SECRETS_KEY`
+и не возвращается API; push — `POST /projects/{id}/git/push`.
+
 Для прямых провайдеров `SYNCHRO_AI_BASE_URL` можно не задавать — используется
 встроенный адрес. `SYNCHRO_DEFAULT_MODEL` и `SYNCHRO_AVAILABLE_MODELS` нужно задать явно:
 скопируйте точные идентификаторы из аккаунта провайдера (примеры выше намеренно

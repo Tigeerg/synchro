@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings, get_current_user, get_session
@@ -106,3 +107,123 @@ async def remove_project(
     settings: Settings = Depends(get_app_settings),
 ) -> None:
     await delete_project(session, user, project_id, settings)
+
+
+class GitCommitRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=200)
+
+
+class GitRemoteRequest(BaseModel):
+    url: str = Field(min_length=10, max_length=500)
+    token: str = Field(min_length=1, max_length=500)
+
+
+class GitPushRequest(BaseModel):
+    message: str = Field(default="synchro sync", min_length=1, max_length=200)
+
+
+@router.get("/projects/{project_id}/git/status")
+async def project_git_status(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Git status of the project's content mirror (hub versioning, step A)."""
+    from app.services.project_git import project_git_status as _status
+    from app.services.projects import get_owned_project
+
+    project = await get_owned_project(session, user, project_id)
+    return await _status(session, settings, project)
+
+
+@router.get("/projects/{project_id}/git/log")
+async def project_git_log(
+    project_id: uuid.UUID,
+    limit: int = Query(20, ge=1, le=100),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Recent commits of the project's content mirror."""
+    from app.services.project_git import project_git_log as _log
+    from app.services.projects import get_owned_project
+
+    project = await get_owned_project(session, user, project_id)
+    return {"items": await _log(session, settings, project, limit)}
+
+
+@router.post("/projects/{project_id}/git/commit")
+async def project_git_commit(
+    project_id: uuid.UUID,
+    payload: GitCommitRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Materialise the project tree and commit it to its git mirror."""
+    from app.services.project_git import project_git_commit as _commit
+    from app.services.projects import get_owned_project
+
+    project = await get_owned_project(session, user, project_id)
+    return await _commit(session, settings, project, payload.message)
+
+
+@router.get("/projects/{project_id}/git/remote")
+async def project_git_remote(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Whether a GitHub storage remote is connected (never returns the token)."""
+    from app.services.project_git import remote_info
+    from app.services.projects import get_owned_project
+
+    project = await get_owned_project(session, user, project_id)
+    return remote_info(project)
+
+
+@router.put("/projects/{project_id}/git/remote")
+async def connect_project_git_remote(
+    project_id: uuid.UUID,
+    payload: GitRemoteRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Connect an optional GitHub remote (token stored encrypted)."""
+    from app.services.project_git import connect_remote
+    from app.services.projects import get_owned_project
+
+    project = await get_owned_project(session, user, project_id)
+    return await connect_remote(session, settings, project, payload.url, payload.token)
+
+
+@router.delete("/projects/{project_id}/git/remote")
+async def disconnect_project_git_remote(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Disconnect the GitHub remote and forget its token."""
+    from app.services.project_git import disconnect_remote
+    from app.services.projects import get_owned_project
+
+    project = await get_owned_project(session, user, project_id)
+    return await disconnect_remote(session, project)
+
+
+@router.post("/projects/{project_id}/git/push")
+async def push_project_git(
+    project_id: uuid.UUID,
+    payload: GitPushRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Commit the project mirror and push it to the connected GitHub remote."""
+    from app.services.project_git import project_git_push
+    from app.services.projects import get_owned_project
+
+    project = await get_owned_project(session, user, project_id)
+    return await project_git_push(session, settings, project, payload.message)
