@@ -112,6 +112,15 @@ def test_xlsx_extract_is_ready(tmp_path: Path) -> None:
     assert "Alice" in result["text"] and "Name" in result["text"]
 
 
+def test_xlsx_extract_from_extensionless_blob(tmp_path: Path) -> None:
+    """BUG-026: workspace blobs are stored as extension-less UUIDs; openpyxl must
+    still parse them (it validates the extension when given a path)."""
+    file = _write(tmp_path, "blob-uuid", make_xlsx([["Name", "Value"], ["Alice", "42"]]))
+    result = extract_file(file, DEFAULT, filename="sheet.xlsx")
+    assert result["status"] == "ready"
+    assert "Alice" in result["text"]
+
+
 @pytest.mark.parametrize("ext", [".txt", ".md", ".csv"])
 def test_text_extract_is_ready(tmp_path: Path, ext: str) -> None:
     file = _write(tmp_path, f"note{ext}", b"line one\nline two\n")

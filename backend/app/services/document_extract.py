@@ -142,9 +142,14 @@ def _extract_pdf(path: Path) -> tuple[str, int]:
 
 
 def _extract_xlsx(path: Path) -> str:
+    # openpyxl validates the *file extension* when given a path, but workspace
+    # files are stored as extension-less UUID blobs — read the bytes and hand
+    # openpyxl a file-like object so it detects the format by content (BUG-026).
+    from io import BytesIO
+
     from openpyxl import load_workbook
 
-    workbook = load_workbook(str(path), read_only=True, data_only=True)
+    workbook = load_workbook(BytesIO(path.read_bytes()), read_only=True, data_only=True)
     parts: list[str] = []
     for sheet in workbook.worksheets:
         for row in sheet.iter_rows(values_only=True):
