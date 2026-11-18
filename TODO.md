@@ -5,10 +5,12 @@
 Полное ревью и план исправления — `docs/08-quality/code-review-1.23.0.md`.
 
 Блокеры (P0, до беты):
-- [ ] Б1: удалить мёртвый `frontend/src/components/layout/PresetSection.tsx` + `lib/presetSidebar.ts`
-      (+ тест) — сейчас фронтенд-тесты красные (`vitest run translation-keys.test.ts` → 1).
-- [ ] Б2: изоляция воркспейсов песочницы между пользователями (`sandbox/server.py`, `code_sandbox.py`).
-- [ ] Б3: вынести git-операции в `to_thread` (`services/project_git.py`, `api/routes/projects.py`).
+- [x] Б1: удалён мёртвый `PresetSection.tsx` + `lib/presetSidebar.ts` (+ тест); vitest зелёный.
+- [ ] Б2: изоляция воркспейсов песочницы между пользователями. Записка Архитектора —
+      `docs/06-contracts/step-3.2.1-sandbox-isolation-design.md` (вариант bwrap + явная
+      деградация); реализация ждёт ворот Безопасности.
+- [x] Б3: git-операции вынесены в threadpool (`project_git.py`: `run_git_async`, запись
+      дерева в воркере); API не блокируется.
 
 Средние (P1) и мелочи (P2) — по разделам 4–5 документа выше.
 

@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from anyio import to_thread
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -120,11 +121,32 @@ def _clear_worktree(repo: Path) -> None:
             item.unlink(missing_ok=True)
 
 
+def _write_tree(repo: Path, files: list[tuple[str, bytes]]) -> int:
+    """Replace the worktree contents with ``files`` (runs in a worker thread)."""
+    repo.mkdir(parents=True, exist_ok=True)
+    _clear_worktree(repo)
+    written = 0
+    for rel, data in files:
+        target = repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        written += 1
+    return written
+
+
+async def run_git_async(
+    repo: Path,
+    args: list[str],
+    timeout_seconds: int = GIT_TIMEOUT_SECONDS,
+    env_extra: dict[str, str] | None = None,
+) -> dict:
+    """Run git off the event loop so a slow repository never blocks the worker."""
+    return await to_thread.run_sync(lambda: run_git(repo, args, timeout_seconds, env_extra))
+
+
 async def materialize(session: AsyncSession, settings: Settings, project: Project) -> dict:
     """Copy the project's logical file tree into the git mirror directory."""
     repo = mirror_dir(settings, project)
-    repo.mkdir(parents=True, exist_ok=True)
-    _clear_worktree(repo)
     rows = (
         await session.scalars(
             select(WorkspaceFile)
@@ -132,35 +154,39 @@ async def materialize(session: AsyncSession, settings: Settings, project: Projec
             .order_by(WorkspaceFile.path)
         )
     ).all()
-    written = 0
+    files: list[tuple[str, bytes]] = []
     skipped = 0
     for row in rows:
-        if written >= MAX_MIRROR_FILES:
+        if len(files) >= MAX_MIRROR_FILES:
             skipped += 1
             continue
         if row.size_bytes > MAX_MIRROR_FILE_BYTES:
             skipped += 1
             continue
         rel = row.path or row.name
-        if not rel or rel.startswith("/") or ".." in Path(rel).parts:
+        if (
+            not rel
+            or rel.startswith("/")
+            or ".." in Path(rel).parts
+            or ":" in rel
+            or Path(rel).is_absolute()
+        ):
             skipped += 1
             continue
         try:
-            data = resolve_file_path(settings, row).read_bytes()
+            data = await to_thread.run_sync(resolve_file_path(settings, row).read_bytes)
         except OSError:
             skipped += 1
             continue
-        target = repo / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-        written += 1
+        files.append((rel, data))
+    written = await to_thread.run_sync(_write_tree, repo, files)
     return {"repo": repo, "written": written, "skipped": skipped}
 
 
 async def ensure_repo(session: AsyncSession, settings: Settings, project: Project) -> Path:
     repo = mirror_dir(settings, project)
     if not (repo / ".git").exists():
-        result = run_git(repo, ["init"])
+        result = await run_git_async(repo, ["init"])
         if result.get("status") != "ok":
             raise RuntimeError(result.get("error") or result.get("stderr") or "git init failed")
     return repo
@@ -169,7 +195,7 @@ async def ensure_repo(session: AsyncSession, settings: Settings, project: Projec
 async def project_git_status(session: AsyncSession, settings: Settings, project: Project) -> dict:
     repo = await ensure_repo(session, settings, project)
     info = await materialize(session, settings, project)
-    status = run_git(repo, ["status", "--short"])
+    status = await run_git_async(repo, ["status", "--short"])
     return {
         "status": status.get("status"),
         "files": status.get("stdout", ""),
@@ -183,7 +209,7 @@ async def project_git_log(
     session: AsyncSession, settings: Settings, project: Project, limit: int = 20
 ) -> list[dict]:
     repo = await ensure_repo(session, settings, project)
-    result = run_git(
+    result = await run_git_async(
         repo,
         [
             "log",
@@ -296,14 +322,14 @@ async def project_git_push(
     commit = await project_git_commit(session, settings, project, message)
     if commit.get("status") != "ok":
         return commit
-    run_git(repo, ["remote", "remove", "origin"])
-    add_remote = run_git(repo, ["remote", "add", "origin", project.git_remote_url])
+    await run_git_async(repo, ["remote", "remove", "origin"])
+    add_remote = await run_git_async(repo, ["remote", "add", "origin", project.git_remote_url])
     if add_remote.get("status") != "ok":
         return {"status": "failed", "error": add_remote.get("stderr") or "remote add failed"}
-    pushed = run_git(
+    pushed = await run_git_async(
         repo,
         ["push", "origin", "HEAD"],
-        timeout=60,
+        timeout_seconds=60,
         env_extra=_auth_env(project.git_remote_url, token),
     )
     if pushed.get("status") != "ok":
@@ -322,10 +348,10 @@ async def project_git_commit(
         return {"status": "failed", "error": "message is required"}
     repo = await ensure_repo(session, settings, project)
     info = await materialize(session, settings, project)
-    add = run_git(repo, ["add", "-A"])
+    add = await run_git_async(repo, ["add", "-A"])
     if add.get("status") != "ok":
         return {"status": "failed", "error": add.get("stderr") or "git add failed"}
-    commit = run_git(repo, ["commit", "-m", message[:200]])
+    commit = await run_git_async(repo, ["commit", "-m", message[:200]])
     out = ((commit.get("stdout") or "") + (commit.get("stderr") or "")).strip()
     if commit.get("status") != "ok" and "nothing to commit" not in out:
         return {"status": "failed", "error": out or "git commit failed"}

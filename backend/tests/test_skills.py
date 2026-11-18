@@ -157,6 +157,7 @@ def test_catalog_loads_valid_skills() -> None:
         "remove_news_source",
         "restore_checkpoint",
         "git_commit",
+        "apply_diff",
     }
     assert all(skill.danger == "safe" for skill in skills if skill.danger != "confirm")
 
