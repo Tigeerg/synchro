@@ -109,15 +109,18 @@ async def process_stt_task(
         try:
             pcm = await _read_audio(task.audio_path)
             result, fragments = await _recognize_chunks(settings, pcm, sample_rate)
+            # Meter BEFORE marking the task done: "done" must imply the usage
+            # row is already committed, otherwise a client that polls "done"
+            # can observe the task before the ledger write (flaky race).
+            try:
+                await _meter(session, settings, user_id, sample_rate, pcm)
+            except Exception:  # noqa: BLE001 - metering must never fail recognition
+                logger.exception("stt_meter_failed")
             task.status = "done"
             task.result_json = result
             task.fragment_count = fragments
             task.error = None
             await session.commit()
-            try:
-                await _meter(session, settings, user_id, sample_rate, pcm)
-            except Exception:  # noqa: BLE001 - metering must never fail recognition
-                logger.exception("stt_meter_failed")
         except STTUnavailableError as exc:
             task.status = "failed"
             task.error = str(exc)
