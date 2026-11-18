@@ -295,12 +295,14 @@ async def _store_entries(
             topics=_match_topics(source, title, entry.get("summary")),
             read=False,
         )
-        session.add(item)
         try:
-            await session.flush()
+            # SAVEPOINT: a duplicate rolls back only this insert, never the whole
+            # batch or the source's last_fetched_at update.
+            async with session.begin_nested():
+                session.add(item)
+                await session.flush()
             created += 1
         except IntegrityError:
-            await session.rollback()
             duplicates += 1
     return created, duplicates
 
@@ -355,19 +357,21 @@ async def list_items(
         conditions.append(NewsItem.read.is_(False))
     if source_id is not None:
         conditions.append(NewsItem.source_id == source_id)
+    order = (NewsItem.published_at.desc().nullslast(), NewsItem.created_at.desc())
+    if topic:
+        # Topic lives in a JSON list; filter before pagination so `total` and the
+        # page agree (portable across SQLite/PostgreSQL).
+        needle = topic.strip().lower()
+        all_rows = list(await session.scalars(select(NewsItem).where(*conditions).order_by(*order)))
+        filtered = [
+            item for item in all_rows if any(needle == str(t).lower() for t in (item.topics or []))
+        ]
+        return filtered[offset : offset + limit], len(filtered)
     total = await session.scalar(select(func.count(NewsItem.id)).where(*conditions)) or 0
     rows = await session.scalars(
-        select(NewsItem)
-        .where(*conditions)
-        .order_by(NewsItem.published_at.desc().nullslast(), NewsItem.created_at.desc())
-        .limit(limit)
-        .offset(offset)
+        select(NewsItem).where(*conditions).order_by(*order).limit(limit).offset(offset)
     )
-    items = list(rows)
-    if topic:
-        needle = topic.strip().lower()
-        items = [item for item in items if any(needle == t.lower() for t in (item.topics or []))]
-    return items, total
+    return list(rows), total
 
 
 async def mark_read(session: AsyncSession, user: User, item_id, read: bool) -> NewsItem:
