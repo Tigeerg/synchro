@@ -519,6 +519,8 @@ export const ru = {
     filesFilterClear: 'Сбросить фильтр',
     newFolder: 'Создать папку',
     folderNamePrompt: 'Название папки',
+    createFolderConfirm: 'Создать',
+    renameConfirm: 'Переименовать',
     deleteFolderTitle: 'Удалить папку',
     deleteFolderDescription: 'Удалить папку «{{name}}» и все файлы в ней?',
     deleteFileTitle: 'Удалить файл',

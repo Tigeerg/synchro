@@ -26,6 +26,7 @@ import {
   TrashIcon,
 } from '../ui/Icons'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { PromptDialog } from '../ui/PromptDialog'
 import { FileTypeIcon } from '../ui/FileTypeIcon'
 import { Spinner } from '../ui/Spinner'
 import { WorkspaceFilePreviewer } from '../projects/WorkspaceFilePreviewer'
@@ -192,7 +193,7 @@ export function ChatFilesPanel({
           onMouseDown={beginResize}
           className="absolute left-0 top-0 hidden h-full w-1.5 -translate-x-1/2 cursor-col-resize hover:bg-accent/40 lg:block"
         />
-        <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
+        <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-3">
           <FolderIcon className="h-4 w-4 shrink-0 text-accent-soft" />
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-content">
             {projectId ? t('chat.filesProjectTitle') : t('chat.filesTitle')}
@@ -400,53 +401,73 @@ function AttachmentsBody({
   const [deleteTarget, setDeleteTarget] = useState<
     { kind: 'folder'; name: string } | { kind: 'file'; id: string; name: string } | null
   >(null)
+  const [promptTarget, setPromptTarget] = useState<{
+    title: string
+    label: string
+    initialValue: string
+    confirmLabel: string
+    onSubmit: (name: string) => void
+  } | null>(null)
 
-  async function createFolder(): Promise<void> {
-    const name = window.prompt(t('chat.folderNamePrompt'))?.trim()
-    if (!name) {
-      return
-    }
+  function askCreateFolder(): void {
+    setPromptTarget({
+      title: t('chat.newFolder'),
+      label: t('chat.folderNamePrompt'),
+      initialValue: '',
+      confirmLabel: t('chat.createFolderConfirm'),
+      onSubmit: createFolder,
+    })
+  }
+
+  function askRenameFile(attachment: AttachmentRead): void {
+    setPromptTarget({
+      title: t('chat.renameFileTitle'),
+      label: t('chat.renameFilePrompt'),
+      initialValue: attachment.name,
+      confirmLabel: t('chat.renameConfirm'),
+      onSubmit: (name) => renameFile(attachment, name),
+    })
+  }
+
+  function askRenameFolder(name: string): void {
+    setPromptTarget({
+      title: t('chat.renameFolderTitle'),
+      label: t('chat.renameFolderPrompt'),
+      initialValue: name,
+      confirmLabel: t('chat.renameConfirm'),
+      onSubmit: (next) => renameFolder(name, next),
+    })
+  }
+
+  async function commitPrompt(name: string): Promise<void> {
     setBusy(true)
     try {
-      await attachmentsApi.createFolder(conversationId, name)
+      await promptTarget?.onSubmit(name)
       await onReload()
     } catch {
       // ignore; the reload surfaces the state
     } finally {
       setBusy(false)
+      setPromptTarget(null)
     }
   }
 
-  async function renameFile(attachment: AttachmentRead): Promise<void> {
-    const name = window.prompt(t('chat.renameFilePrompt'), attachment.name)?.trim()
-    if (!name || name === attachment.name) {
-      return
-    }
-    setBusy(true)
-    try {
-      await attachmentsApi.renameFile(conversationId, attachment.file_id, name)
-      await onReload()
-    } catch {
-      // ignore
-    } finally {
-      setBusy(false)
-    }
+  async function createFolder(name: string): Promise<void> {
+    await attachmentsApi.createFolder(conversationId, name)
   }
 
-  async function renameFolder(name: string): Promise<void> {
-    const next = window.prompt(t('chat.renameFolderPrompt'), name)?.trim()
-    if (!next || next === name) {
+  async function renameFile(attachment: AttachmentRead, name: string): Promise<void> {
+    if (name === attachment.name) {
       return
     }
-    setBusy(true)
-    try {
-      await attachmentsApi.renameFolder(conversationId, name, next)
-      await onReload()
-    } catch {
-      // ignore
-    } finally {
-      setBusy(false)
+    await attachmentsApi.renameFile(conversationId, attachment.file_id, name)
+  }
+
+  async function renameFolder(name: string, next: string): Promise<void> {
+    if (next === name) {
+      return
     }
+    await attachmentsApi.renameFolder(conversationId, name, next)
   }
 
   async function handleDelete(): Promise<void> {
@@ -564,7 +585,7 @@ function AttachmentsBody({
     <div className="flex justify-end">
       <button
         type="button"
-        onClick={() => void createFolder()}
+        onClick={askCreateFolder}
         disabled={busy}
         aria-label={t('chat.newFolder')}
         title={t('chat.newFolder')}
@@ -685,7 +706,7 @@ function AttachmentsBody({
                   )
                 }
                 onDropPayload={(payload) => handleFileDrop(payload, attachment)}
-                onRename={() => void renameFile(attachment)}
+                onRename={() => askRenameFile(attachment)}
               />
             ))}
           </ul>
@@ -698,7 +719,7 @@ function AttachmentsBody({
             busy={busy}
             fileIds={folder.items.map((item) => item.file_id)}
             onDelete={() => setDeleteTarget({ kind: 'folder', name: folder.name })}
-            onRename={() => void renameFolder(folder.name)}
+            onRename={() => askRenameFolder(folder.name)}
             onDropPayload={(payload) => handleFolderDrop(payload, folder.name)}
           >
             <ul className="ml-3 space-y-1.5 border-l border-line pl-1.5">
@@ -722,7 +743,7 @@ function AttachmentsBody({
                     )
                   }
                   onDropPayload={(payload) => handleFileDrop(payload, attachment)}
-                  onRename={() => void renameFile(attachment)}
+                  onRename={() => askRenameFile(attachment)}
                   nested
                 />
               ))}
@@ -730,6 +751,20 @@ function AttachmentsBody({
           </AttachmentFolder>
         ))}
       </div>
+      <PromptDialog
+        open={promptTarget !== null}
+        title={promptTarget?.title ?? ''}
+        label={promptTarget?.label ?? ''}
+        initialValue={promptTarget?.initialValue ?? ''}
+        confirmLabel={promptTarget?.confirmLabel}
+        loading={busy}
+        onConfirm={(value) => void commitPrompt(value)}
+        onClose={() => {
+          if (!busy) {
+            setPromptTarget(null)
+          }
+        }}
+      />
       <ConfirmDialog
         open={deleteTarget !== null}
         title={

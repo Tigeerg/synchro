@@ -522,6 +522,8 @@ export const en: TranslationCatalog = {
     filesFilterClear: 'Clear filter',
     newFolder: 'New folder',
     folderNamePrompt: 'Folder name',
+    createFolderConfirm: 'Create',
+    renameConfirm: 'Rename',
     deleteFolderTitle: 'Delete folder',
     deleteFolderDescription: 'Delete the folder “{{name}}” and all its files?',
     deleteFileTitle: 'Delete file',
