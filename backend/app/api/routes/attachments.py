@@ -749,9 +749,7 @@ async def reorder_chat_files(
                 WorkspaceFile.id.in_(attached_ids),
             )
         )
-    allowed = set(
-        (await session.scalars(select(WorkspaceFile.id).where(*conditions))).all()
-    )
+    allowed = set((await session.scalars(select(WorkspaceFile.id).where(*conditions))).all())
     for index, file_id in enumerate(body.ordered_ids):
         if file_id not in allowed:
             continue
