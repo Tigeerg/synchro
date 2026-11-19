@@ -396,14 +396,14 @@ docs:
 
   - id: quality-manual-qa
     path: docs/08-quality/manual-qa-checklist.md
-    title: Ручной QA-чеклист (1.10–1.37)
+    title: Ручной QA-чеклист (1.10-1.45)
     audience: [owner]
     canonical_for: [manual-qa-checklist]
     status: active
     owner: verifier
     sources: [backend/app, frontend/src, sandbox]
     depends_on: [branch-08]
-    updated: 2026-11-18
+    updated: 2026-11-19
 
 # Группы: много однотипных файлов, общий владелец/статус.
 groups:
