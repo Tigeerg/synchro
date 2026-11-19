@@ -10,7 +10,7 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 # Allowed values (kept as module constants so schemas/services agree).
 TASK_PRIORITIES = ("low", "medium", "high")
-TASK_STATUSES = ("open", "in_progress", "done")
+TASK_STATUSES = ("open", "in_progress", "needs_info", "done")
 TASK_DUE_WINDOWS = ("week", "month", "quarter")
 
 

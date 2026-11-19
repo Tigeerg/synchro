@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { assistantApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import type {
+  AssistantNote,
   EventInput,
   GoalHorizon,
   GoalInput,
@@ -12,8 +13,15 @@ import type {
   TaskDueWindow,
   TaskInput,
   TaskPriority,
+  TaskStatus,
   TaskUpdateInput,
 } from '../../api/types'
+import {
+  NOTE_COLOR_KEYS,
+  normalizeNoteColor,
+  noteSwatchClass,
+  type NoteColorKey,
+} from '../../lib/noteColors'
 import { Button } from '../ui/Button'
 import { controlClassName } from '../ui/Input'
 import { Modal } from '../ui/Modal'
@@ -76,6 +84,7 @@ export function TaskDialog({
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState<TaskPriority>('medium')
+  const [status, setStatus] = useState<TaskStatus>('open')
   const [dueWindow, setDueWindow] = useState<TaskDueWindow | ''>('')
   const [dueAt, setDueAt] = useState('')
   const [category, setCategory] = useState('')
@@ -90,6 +99,7 @@ export function TaskDialog({
     setTitle(task?.title ?? '')
     setDescription(task?.description ?? '')
     setPriority(task?.priority ?? 'medium')
+    setStatus(task?.status ?? 'open')
     setDueWindow(task?.due_window ?? '')
     setDueAt(toLocalInput(task?.due_at ?? null))
     setCategory(task?.category ?? '')
@@ -119,7 +129,7 @@ export function TaskDialog({
     }
     try {
       if (task) {
-        await assistantApi.tasks.update(task.id, body as TaskUpdateInput)
+        await assistantApi.tasks.update(task.id, { ...(body as TaskUpdateInput), status })
       } else {
         await assistantApi.tasks.create(body)
       }
@@ -190,6 +200,20 @@ export function TaskDialog({
               <option value="quarter">{t('tasks.dueWindow.quarter')}</option>
             </select>
           </Field>
+          {task ? (
+            <Field label={t('tasks.fieldStatus')}>
+              <select
+                className={controlClassName}
+                value={status}
+                onChange={(event) => setStatus(event.target.value as TaskStatus)}
+              >
+                <option value="open">{t('tasks.status.open')}</option>
+                <option value="in_progress">{t('tasks.status.in_progress')}</option>
+                <option value="needs_info">{t('tasks.status.needs_info')}</option>
+                <option value="done">{t('tasks.status.done')}</option>
+              </select>
+            </Field>
+          ) : null}
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('tasks.fieldDueAt')}>
@@ -438,13 +462,15 @@ export function EventDialog({
   )
 }
 
-/** Create a note. */
+/** Create/edit a note (Google-Keep style). */
 export function NoteDialog({
   open,
+  note = null,
   onClose,
   onSaved,
 }: {
   open: boolean
+  note?: AssistantNote | null
   onClose: () => void
   onSaved: () => void
 }): JSX.Element {
@@ -453,30 +479,36 @@ export function NoteDialog({
   const [body, setBody] = useState('')
   const [tags, setTags] = useState('')
   const [kind, setKind] = useState<'text' | 'checklist'>('text')
-  const [color, setColor] = useState<string | null>(null)
+  const [color, setColor] = useState<NoteColorKey | null>(null)
   const [checklistText, setChecklistText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (open) {
-      setTitle('')
-      setBody('')
-      setTags('')
-      setKind('text')
-      setColor(null)
-      setChecklistText('')
-      setError(null)
-      setSaving(false)
+    if (!open) {
+      return
     }
-  }, [open])
+    setTitle(note?.title ?? '')
+    setBody(note?.kind === 'checklist' ? '' : (note?.body ?? ''))
+    setTags((note?.tags ?? []).join(', '))
+    setKind(note?.kind ?? 'text')
+    setColor(normalizeNoteColor(note?.color ?? null))
+    setChecklistText((note?.checklist ?? []).map((item) => item.text).join('\n'))
+    setError(null)
+    setSaving(false)
+  }, [open, note])
 
   async function handleSave(): Promise<void> {
-    const checklist = checklistText
+    const previous = note?.checklist ?? []
+    const lines = checklistText
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
-      .map((text, index) => ({ id: `item-${index}`, text, done: false }))
+    const checklist = lines.map((text, index) => ({
+      id: previous[index]?.id ?? `item-${index}`,
+      text,
+      done: previous[index]?.done ?? false,
+    }))
     if (kind === 'checklist' && checklist.length === 0) {
       setError(t('tasks.noteChecklistRequired'))
       return
@@ -499,7 +531,11 @@ export function NoteDialog({
         color,
         checklist: kind === 'checklist' ? checklist : null,
       }
-      await assistantApi.notes.create(input)
+      if (note) {
+        await assistantApi.notes.update(note.id, input)
+      } else {
+        await assistantApi.notes.create(input)
+      }
       onSaved()
       onClose()
     } catch (caught) {
@@ -513,7 +549,7 @@ export function NoteDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={t('tasks.newNote')}
+      title={note ? t('tasks.editNote') : t('tasks.newNote')}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -543,14 +579,14 @@ export function NoteDialog({
             {t('tasks.noteKindChecklist')}
           </button>
           <div className="ml-auto flex items-center gap-1">
-            {['#fff8b8', '#d7f5d3', '#d3ecf5', '#f5d3e8', '#e8d3f5', '#f5ddd3'].map((value) => (
+            {NOTE_COLOR_KEYS.map((key) => (
               <button
-                key={value}
+                key={key}
                 type="button"
-                onClick={() => setColor(color === value ? null : value)}
-                aria-label={value}
-                className={`h-5 w-5 rounded-full border ${color === value ? 'border-accent' : 'border-line'}`}
-                style={{ backgroundColor: value }}
+                onClick={() => setColor(color === key ? null : key)}
+                aria-label={t(`tasks.noteColor.${key}`)}
+                aria-pressed={color === key}
+                className={`h-5 w-5 rounded-full border ${noteSwatchClass(key)} ${color === key ? 'border-content ring-2 ring-content/40' : 'border-transparent'}`}
               />
             ))}
           </div>

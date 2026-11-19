@@ -1421,7 +1421,7 @@ export interface SpeechSttCapabilities {
 // --- Personal assistant (Step 4.5.1): tasks / goals / events / notes ---------
 
 export type TaskPriority = 'low' | 'medium' | 'high'
-export type TaskStatus = 'open' | 'in_progress' | 'done'
+export type TaskStatus = 'open' | 'in_progress' | 'needs_info' | 'done'
 export type TaskDueWindow = 'week' | 'month' | 'quarter'
 export type TaskKind = 'item' | 'heading'
 

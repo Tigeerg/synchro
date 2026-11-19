@@ -50,6 +50,20 @@ async def test_task_crud(client: httpx.AsyncClient, owner: dict) -> None:
     assert missing.status_code == 404
 
 
+async def test_task_needs_info_status(client: httpx.AsyncClient, owner: dict) -> None:
+    """The tracker's fourth column ("needs info") is a valid status."""
+    task = await _create_task(client, _auth(owner))
+    patched = await client.patch(
+        f"/api/v1/tasks/{task['id']}", json={"status": "needs_info"}, headers=_auth(owner)
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["status"] == "needs_info"
+
+    listing = await client.get("/api/v1/tasks", headers=_auth(owner))
+    statuses = {item["status"] for item in listing.json()["items"]}
+    assert "needs_info" in statuses
+
+
 def test_parse_quick_add() -> None:
     from datetime import UTC, datetime, timedelta
 

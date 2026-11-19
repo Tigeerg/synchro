@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 TaskPriority = Literal["low", "medium", "high"]
-TaskStatus = Literal["open", "in_progress", "done"]
+TaskStatus = Literal["open", "in_progress", "needs_info", "done"]
 TaskDueWindow = Literal["week", "month", "quarter"]
 TaskKind = Literal["item", "heading"]
 GoalHorizon = Literal["week", "month", "quarter", "year"]

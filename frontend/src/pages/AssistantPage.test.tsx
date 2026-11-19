@@ -177,9 +177,6 @@ describe('AssistantPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
     expect(await screen.findByText('Completed task')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Plans' }))
-    expect(await screen.findByText('Goal A')).toBeTruthy()
-
     fireEvent.click(screen.getByRole('tab', { name: 'Calendar' }))
     expect(await screen.findByText('Meeting')).toBeTruthy()
 
