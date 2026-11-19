@@ -7,7 +7,7 @@ import { streamChatMessage } from '../../api/stream'
 import { AssistantChat } from './AssistantChat'
 
 vi.mock('../../api/endpoints', () => ({
-  conversationsApi: { get: vi.fn(), create: vi.fn(), update: vi.fn() },
+  conversationsApi: { get: vi.fn(), create: vi.fn(), update: vi.fn(), messages: vi.fn() },
 }))
 vi.mock('../../api/stream', () => ({ streamChatMessage: vi.fn() }))
 
@@ -20,7 +20,45 @@ describe('AssistantChat', () => {
       model: 'm',
       hidden: true,
     })
+    ;(conversationsApi.messages as unknown as Mock).mockResolvedValue({ items: [], has_more: false })
     ;(streamChatMessage as unknown as Mock).mockResolvedValue(undefined)
+  })
+
+  it('restores persisted history on mount and strips the section prefix', async () => {
+    ;(conversationsApi.messages as unknown as Mock).mockResolvedValue({
+      items: [
+        {
+          id: 'm1',
+          conversation_id: 'c1',
+          sequence: 1,
+          role: 'user',
+          content: 'Section: Today.\nWhat about my tasks?',
+          model: null,
+          input_tokens: 0,
+          output_tokens: 0,
+          cost_rub: 0,
+          created_at: '2026-11-19T08:00:00Z',
+        },
+        {
+          id: 'm2',
+          conversation_id: 'c1',
+          sequence: 2,
+          role: 'assistant',
+          content: 'You have three tasks today.',
+          model: 'm',
+          input_tokens: 0,
+          output_tokens: 0,
+          cost_rub: 0,
+          created_at: '2026-11-19T08:00:01Z',
+        },
+      ],
+      has_more: false,
+    })
+    render(<AssistantChat section="chat" expanded />)
+    // The user turn is shown without the "Section: …" service line.
+    expect(await screen.findByText('What about my tasks?')).toBeTruthy()
+    expect(screen.getByText('You have three tasks today.')).toBeTruthy()
+    expect(screen.queryByText(/Section:/)).toBeNull()
   })
 
   it('makes the message list its own scroll container with a height cap', async () => {

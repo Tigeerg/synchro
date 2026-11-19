@@ -4,6 +4,7 @@ import type { Conversation } from '../../api/types'
 import { conversationsApi } from '../../api/endpoints'
 import { streamChatMessage } from '../../api/stream'
 import { toUserMessage } from '../../api/errors'
+import { fetchChatMessages } from '../../lib/chatExport'
 import { cn } from '../../lib/cn'
 import { Button } from '../ui/Button'
 import { SendIcon, StopIcon } from '../ui/Icons'
@@ -14,6 +15,15 @@ interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
   text: string
+}
+
+/**
+ * The assistant prepends "Раздел: …." to each user turn to scope the context.
+ * Strip that leading line so the restored history reads naturally in the UI.
+ */
+function stripScopePrefix(content: string): string {
+  const match = content.match(/^(?:Раздел|Section):[^\n]*\.\n/)
+  return match ? content.slice(match[0].length) : content
 }
 
 /**
@@ -68,17 +78,37 @@ export function AssistantChat({
 
   useEffect(() => {
     let alive = true
-    ensureConversation()
-      .then((conv) => {
-        if (alive) {
-          setConversation(conv)
+    void (async () => {
+      try {
+        const conv = await ensureConversation()
+        const history = await fetchChatMessages(conv.id)
+        if (!alive) {
+          return
         }
-      })
-      .catch((caught) => {
+        setConversation(conv)
+        const loaded = history.map((message) => ({
+          id: message.id,
+          role: message.role,
+          text:
+            message.role === 'user' ? stripScopePrefix(message.content) : message.content,
+        }))
+        // Don't clobber messages the user just sent while history was loading:
+        // if the list is empty, use history; otherwise prepend history entries
+        // that are not already shown.
+        setMessages((current) => {
+          if (current.length === 0) {
+            return loaded
+          }
+          const seen = new Set(current.map((message) => `${message.role}:${message.text}`))
+          const missing = loaded.filter((message) => !seen.has(`${message.role}:${message.text}`))
+          return [...missing, ...current]
+        })
+      } catch (caught) {
         if (alive) {
           setError(toUserMessage(caught))
         }
-      })
+      }
+    })()
     return () => {
       alive = false
     }
