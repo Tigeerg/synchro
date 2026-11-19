@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import difflib
+import math
 import re
 import uuid
 from collections.abc import Awaitable, Callable
@@ -76,6 +78,7 @@ def _string_arg(
     name: str,
     *,
     required: bool = False,
+    max_length: int | None = None,
 ) -> str | None:
     value = arguments.get(name)
     if value is None:
@@ -89,6 +92,8 @@ def _string_arg(
         if required:
             raise SkillError(f"argument '{name}' must not be empty")
         return None
+    if max_length is not None and len(cleaned) > max_length:
+        raise SkillError(f"argument '{name}' must be at most {max_length} characters")
     return cleaned
 
 
@@ -132,6 +137,33 @@ def _bool_arg(arguments: dict[str, Any], name: str, *, required: bool = False) -
     if not isinstance(value, bool):
         raise SkillError(f"argument '{name}' must be a boolean")
     return value
+
+
+def _number_arg(
+    arguments: dict[str, Any],
+    name: str,
+    *,
+    required: bool = False,
+    default: float | None = None,
+    minimum: float | None = None,
+    maximum: float | None = None,
+) -> float | None:
+    value = arguments.get(name)
+    if value is None:
+        if required:
+            raise SkillError(f"argument '{name}' is required")
+        return default
+    # bool is a subclass of int, so reject it explicitly before the numeric check.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise SkillError(f"argument '{name}' must be a number")
+    number = float(value)
+    if not math.isfinite(number):
+        raise SkillError(f"argument '{name}' must be a finite number")
+    if minimum is not None and number < minimum:
+        raise SkillError(f"argument '{name}' must be >= {minimum}")
+    if maximum is not None and number > maximum:
+        raise SkillError(f"argument '{name}' must be <= {maximum}")
+    return number
 
 
 async def search_history(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
@@ -1220,7 +1252,7 @@ async def _chat_files(context: SkillContext):
                     WorkspaceFile.project_id == project.id,
                     WorkspaceFile.user_id == context.user.id,
                 )
-                .order_by(WorkspaceFile.path)
+                .order_by(WorkspaceFile.sort_order, WorkspaceFile.path)
             )
         ).all()
     else:
@@ -1248,7 +1280,7 @@ async def _chat_files(context: SkillContext):
                         WorkspaceFile.id.in_(attached_ids),
                     ),
                 )
-                .order_by(WorkspaceFile.path)
+                .order_by(WorkspaceFile.sort_order, WorkspaceFile.path)
             )
         ).all()
     return project, list(rows)
@@ -1414,8 +1446,6 @@ async def apply_diff(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     model must give enough context. Returns a unified diff so the change is
     visible in the "Ход выполнения" log.
     """
-    import difflib
-
     from app.services.code_sandbox import read_workspace_file, write_workspace_file
 
     data = _as_object(arguments)
@@ -3143,6 +3173,375 @@ async def assistant_daily_digest(context: SkillContext, arguments: dict[str, Any
     )
 
 
+# --- business tools: unit economics, reconciliation, diff, positioning, matrix -
+#
+# Deterministic, pure-computation skills for the business roles (accountant,
+# documentalist, lawyer, marketer, strategist). No DB writes, no files, no
+# network: the model passes the numbers/texts and gets a computed answer back.
+
+
+def _first_separator_index(line: str) -> int | None:
+    positions = [index for index in (line.find(":"), line.find("="), line.find("\t")) if index >= 0]
+    return min(positions) if positions else None
+
+
+def _md_cell(text: str) -> str:
+    """Make text safe inside a markdown table cell (escape pipes, flatten newlines)."""
+    return text.replace("|", "\\|").replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+
+
+def _parse_amount(text: str) -> float | None:
+    """Parse a money amount: drop currency noise, allow "," as a decimal point."""
+    cleaned = text.strip()
+    for token in ("₽", "руб", "р."):
+        cleaned = cleaned.replace(token, "")
+    cleaned = cleaned.replace("\u00a0", "").replace(" ", "").replace(",", ".")
+    if not cleaned:
+        return None
+    try:
+        value = float(cleaned)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _parse_reconcile_side(text: str) -> tuple[dict[str, float], list[str]]:
+    """Parse ``key: amount`` rows (newline or ``;`` separated) into key->amount.
+
+    Rows without a separator, or whose amount is not a number, are returned as
+    unparsed strings so the user can see what was skipped.
+    """
+    entries: dict[str, float] = {}
+    unparsed: list[str] = []
+    for raw_line in re.split(r"[\n;]", text):
+        line = raw_line.strip()
+        if not line:
+            continue
+        index = _first_separator_index(line)
+        if index is None:
+            unparsed.append(line)
+            continue
+        key = line[:index].strip()
+        amount = _parse_amount(line[index + 1 :])
+        if not key or amount is None:
+            unparsed.append(line)
+            continue
+        entries[key] = amount
+    return entries, unparsed
+
+
+async def unit_economics(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Compute contribution, margin, break-even and optional revenue/profit."""
+    data = _as_object(arguments)
+    price = _number_arg(data, "price", required=True, maximum=1_000_000_000_000)
+    variable_cost = _number_arg(
+        data, "variable_cost", required=True, minimum=0, maximum=1_000_000_000_000
+    )
+    fee_percent = _number_arg(data, "fee_percent", default=0.0, minimum=0, maximum=100)
+    fixed_costs = _number_arg(
+        data, "fixed_costs", default=0.0, minimum=0, maximum=1_000_000_000_000
+    )
+    units = _optional_int(data, "units", minimum=0, maximum=100_000_000)
+    if price is None:  # pragma: no cover - _number_arg raises when required
+        raise SkillError("argument 'price' is required")
+    if price <= 0:
+        raise SkillError("argument 'price' must be greater than 0")
+    if variable_cost is None or fee_percent is None or fixed_costs is None:  # pragma: no cover
+        raise SkillError("arguments 'variable_cost', 'fee_percent', 'fixed_costs' are invalid")
+
+    fee = price * fee_percent / 100
+    contribution = price - variable_cost - fee
+    margin_percent = round(contribution / price * 100, 1)
+    if contribution > 0 and fixed_costs > 0:
+        break_even_units: int | None = math.ceil(fixed_costs / contribution)
+    elif fixed_costs == 0:
+        break_even_units = 0
+    else:
+        break_even_units = None
+
+    if units is not None:
+        revenue: float | None = round(price * units, 2)
+        profit: float | None = round(contribution * units - fixed_costs, 2)
+    else:
+        revenue = None
+        profit = None
+
+    # Safety net: never surface inf/nan to the model even if inputs slip past the
+    # bounds above (e.g. a huge product of price and units).
+    if not math.isfinite(contribution) or any(
+        value is not None and not math.isfinite(value) for value in (revenue, profit)
+    ):
+        raise SkillError("числа слишком большие")
+
+    summary = f"маржа {margin_percent}%"
+    if break_even_units is None:
+        summary += ", безубыточность не достижима (маржа <= 0)"
+    else:
+        summary += f", безубыточность {break_even_units} ед."
+    return SkillResult(
+        summary=summary,
+        payload={
+            "price": price,
+            "variable_cost": variable_cost,
+            "fee_percent": fee_percent,
+            "fee": round(fee, 2),
+            "contribution": round(contribution, 2),
+            "margin_percent": margin_percent,
+            "fixed_costs": fixed_costs,
+            "break_even_units": break_even_units,
+            "units": units,
+            "revenue": revenue,
+            "profit": profit,
+        },
+    )
+
+
+_RECONCILE_LIST_CAP = 100
+
+
+async def reconcile_lists(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Cross-check two ``key: amount`` lists and report matches and differences."""
+    data = _as_object(arguments)
+    left = _string_arg(data, "left", required=True)
+    right = _string_arg(data, "right", required=True)
+    label_left = _string_arg(data, "label_left", max_length=40) or "слева"
+    label_right = _string_arg(data, "label_right", max_length=40) or "справа"
+    tolerance = _number_arg(data, "tolerance", default=0.0, minimum=0)
+    if left is None or right is None:  # pragma: no cover - _string_arg raises when required
+        raise SkillError("arguments 'left' and 'right' are required")
+    if tolerance is None:  # pragma: no cover - default is always set
+        tolerance = 0.0
+    if len(left) > 50_000 or len(right) > 50_000:
+        raise SkillError("each list must be at most 50000 characters")
+
+    entries_left, unparsed_left = _parse_reconcile_side(left)
+    entries_right, unparsed_right = _parse_reconcile_side(right)
+
+    matched: list[dict[str, Any]] = []
+    mismatch: list[dict[str, Any]] = []
+    only_left: list[dict[str, Any]] = []
+    only_right: list[dict[str, Any]] = []
+    for key, left_value in entries_left.items():
+        if key not in entries_right:
+            only_left.append({"key": key, "value": round(left_value, 2)})
+            continue
+        right_value = entries_right[key]
+        if abs(left_value - right_value) <= tolerance:
+            matched.append(
+                {"key": key, "left": round(left_value, 2), "right": round(right_value, 2)}
+            )
+        else:
+            mismatch.append(
+                {
+                    "key": key,
+                    "left": round(left_value, 2),
+                    "right": round(right_value, 2),
+                    "diff": round(left_value - right_value, 2),
+                }
+            )
+    for key, right_value in entries_right.items():
+        if key not in entries_left:
+            only_right.append({"key": key, "value": round(right_value, 2)})
+
+    counts = {
+        "matched": len(matched),
+        "mismatch": len(mismatch),
+        "only_left": len(only_left),
+        "only_right": len(only_right),
+    }
+    summary = (
+        f"«{label_left}» ↔ «{label_right}»: совпало {counts['matched']}, "
+        f"расхождения {counts['mismatch']}, только слева {counts['only_left']}, "
+        f"только справа {counts['only_right']}"
+    )
+    return SkillResult(
+        summary=summary,
+        payload={
+            "label_left": label_left,
+            "label_right": label_right,
+            "tolerance": tolerance,
+            "matched": matched[:_RECONCILE_LIST_CAP],
+            "mismatch": mismatch[:_RECONCILE_LIST_CAP],
+            "only_left": only_left[:_RECONCILE_LIST_CAP],
+            "only_right": only_right[:_RECONCILE_LIST_CAP],
+            "unparsed_left": unparsed_left[:_RECONCILE_LIST_CAP],
+            "unparsed_right": unparsed_right[:_RECONCILE_LIST_CAP],
+            "counts": counts,
+        },
+    )
+
+
+async def doc_diff(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Return a unified diff between two texts plus added/removed line counts."""
+    data = _as_object(arguments)
+    left = _string_arg(data, "left", required=True)
+    right = _string_arg(data, "right", required=True)
+    context_lines = _int_arg(data, "context", default=0, minimum=0, maximum=5)
+    max_lines = _int_arg(data, "max_lines", default=200, minimum=1, maximum=1000)
+    if left is None or right is None:  # pragma: no cover - _string_arg raises when required
+        raise SkillError("arguments 'left' and 'right' are required")
+    if len(left) > 200_000 or len(right) > 200_000:
+        raise SkillError("each text must be at most 200000 characters")
+
+    diff_lines = list(
+        difflib.unified_diff(
+            left.splitlines(),
+            right.splitlines(),
+            lineterm="",
+            n=context_lines,
+        )
+    )
+    added = sum(1 for line in diff_lines if line.startswith("+") and not line.startswith("+++"))
+    removed = sum(1 for line in diff_lines if line.startswith("-") and not line.startswith("---"))
+    return SkillResult(
+        summary=f"добавлено {added}, удалено {removed} строк",
+        payload={
+            "added": added,
+            "removed": removed,
+            "diff": "\n".join(diff_lines[:max_lines]),
+        },
+    )
+
+
+async def positioning_statement(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Assemble a positioning statement and a markdown field table."""
+    data = _as_object(arguments)
+    target = _string_arg(data, "target", required=True, max_length=300)
+    need = _string_arg(data, "need", required=True, max_length=500)
+    product = _string_arg(data, "product", required=True, max_length=300)
+    benefit = _string_arg(data, "benefit", required=True, max_length=500)
+    alternative = _string_arg(data, "alternative", max_length=300)
+    proof = _string_arg(data, "proof", max_length=500)
+    if target is None or need is None or product is None or benefit is None:
+        raise SkillError("arguments 'target', 'need', 'product' and 'benefit' are required")
+
+    statement = f"Для {target}, которые {need}, {product} даёт {benefit}"
+    statement += f", в отличие от {alternative}." if alternative else "."
+
+    rows = [
+        ("Для кого", target),
+        ("Проблема", need),
+        ("Категория", product),
+        ("Выгода", benefit),
+        ("Отличие", alternative or "—"),
+        ("Подтверждение", proof or "—"),
+    ]
+    markdown_lines = ["| Поле | Значение |", "| --- | --- |"]
+    markdown_lines.extend(f"| {label} | {_md_cell(value)} |" for label, value in rows)
+    return SkillResult(
+        summary=f"позиционирование собрано: {product}",
+        payload={"statement": statement, "markdown": "\n".join(markdown_lines)},
+    )
+
+
+async def competency_matrix(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Score candidates against weighted criteria and rank them."""
+    data = _as_object(arguments)
+    role = _string_arg(data, "role", required=True, max_length=200)
+    raw_criteria = data.get("criteria")
+    if not isinstance(raw_criteria, list) or not (1 <= len(raw_criteria) <= 20):
+        raise SkillError("criteria must be an array of 1..20 items")
+
+    criteria: list[dict[str, Any]] = []
+    total_weight = 0.0
+    for index, raw in enumerate(raw_criteria):
+        if not isinstance(raw, dict):
+            raise SkillError(f"criteria[{index}] must be an object")
+        name = _string_arg(raw, "name", required=True, max_length=120)
+        weight = _number_arg(raw, "weight", required=True)
+        if weight is None:  # pragma: no cover - _number_arg raises when required
+            raise SkillError(f"criteria[{index}].weight is required")
+        if weight <= 0:
+            raise SkillError(f"criteria[{index}].weight must be greater than 0")
+        criteria.append({"name": name, "weight": weight})
+        total_weight += weight
+    if total_weight <= 0:  # pragma: no cover - weights are all > 0 above
+        raise SkillError("criteria weights must sum to a positive value")
+    for item in criteria:
+        item["weight_percent"] = round(item["weight"] / total_weight * 100, 1)
+
+    raw_candidates = data.get("candidates")
+    if raw_candidates is None:
+        raw_candidates = []
+    if not isinstance(raw_candidates, list):
+        raise SkillError("candidates must be an array")
+    if len(raw_candidates) > 30:
+        raise SkillError("candidates must contain at most 30 items")
+
+    scored: list[dict[str, Any]] = []
+    for index, raw in enumerate(raw_candidates):
+        if not isinstance(raw, dict):
+            raise SkillError(f"candidates[{index}] must be an object")
+        name = _string_arg(raw, "name", required=True, max_length=120)
+        raw_scores = raw.get("scores")
+        if raw_scores is None:
+            raw_scores = []
+        if not isinstance(raw_scores, list):
+            raise SkillError(f"candidates[{index}].scores must be an array")
+        if len(raw_scores) > len(criteria):
+            raise SkillError(f"candidates[{index}] has more scores than criteria")
+        scores: list[float] = []
+        for score in raw_scores:
+            if isinstance(score, bool) or not isinstance(score, (int, float)):
+                raise SkillError(f"candidates[{index}].scores must be numbers")
+            value = float(score)
+            if not math.isfinite(value) or value < 0 or value > 10:
+                raise SkillError(f"candidates[{index}].scores must be between 0 and 10")
+            scores.append(value)
+        weighted = sum(
+            score * criterion["weight"] for score, criterion in zip(scores, criteria, strict=False)
+        )
+        scored.append({"name": name, "score": round(weighted / total_weight, 2), "scores": scores})
+
+    ranked = sorted(scored, key=lambda candidate: candidate["score"], reverse=True)
+    candidates_out: list[dict[str, Any]] = []
+    for rank, candidate in enumerate(ranked, start=1):
+        candidates_out.append(
+            {"name": candidate["name"], "score": candidate["score"], "rank": rank}
+        )
+
+    header = ["Кандидат", *[_md_cell(item["name"]) for item in criteria], "Итог"]
+    total_percent = round(sum(item["weight_percent"] for item in criteria), 1)
+    markdown_lines = [
+        "| " + " | ".join(header) + " |",
+        "| " + " | ".join("---" for _ in header) + " |",
+        "| "
+        + " | ".join(
+            ["Вес, %", *[str(item["weight_percent"]) for item in criteria], str(total_percent)]
+        )
+        + " |",
+    ]
+    for candidate in ranked:
+        cells = [_md_cell(candidate["name"])]
+        cells.extend(
+            str(candidate["scores"][i]) if i < len(candidate["scores"]) else "—"
+            for i in range(len(criteria))
+        )
+        cells.append(str(candidate["score"]))
+        markdown_lines.append("| " + " | ".join(cells) + " |")
+
+    summary = f"матрица «{role}»: {len(criteria)} критериев, {len(candidates_out)} кандидатов"
+    if candidates_out:
+        best = candidates_out[0]
+        summary += f", лучший — {best['name']} ({best['score']})"
+    return SkillResult(
+        summary=summary,
+        payload={
+            "role": role,
+            "criteria": [
+                {
+                    "name": item["name"],
+                    "weight": item["weight"],
+                    "weight_percent": item["weight_percent"],
+                }
+                for item in criteria
+            ],
+            "candidates": candidates_out,
+            "markdown": "\n".join(markdown_lines),
+        },
+    )
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
@@ -3216,6 +3615,11 @@ HANDLERS: dict[str, SkillHandler] = {
     "news_digest": assistant_news_digest,
     "add_news_source": assistant_add_news_source,
     "remove_news_source": assistant_remove_news_source,
+    "unit_economics": unit_economics,
+    "reconcile_lists": reconcile_lists,
+    "doc_diff": doc_diff,
+    "positioning_statement": positioning_statement,
+    "competency_matrix": competency_matrix,
 }
 
 

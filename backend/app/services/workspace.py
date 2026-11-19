@@ -139,7 +139,7 @@ async def list_files(
                 # Hide the empty-folder marker created by the folders UI.
                 WorkspaceFile.name != ".keep",
             )
-            .order_by(WorkspaceFile.path)
+            .order_by(WorkspaceFile.sort_order, WorkspaceFile.path)
         )
     )
     used = (

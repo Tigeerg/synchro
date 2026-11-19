@@ -728,6 +728,22 @@ export const attachmentsApi = {
     )
   },
 
+  /** Persist a manual display order (drag-and-drop) for this chat's files. */
+  reorderFiles(conversationId: string, orderedIds: string[], signal?: AbortSignal): Promise<void> {
+    return request<void>(
+      `/conversations/${encodeURIComponent(conversationId)}/files/reorder`,
+      { method: 'POST', body: JSON.stringify({ ordered_ids: orderedIds }), signal },
+    )
+  },
+
+  /** Delete a single chat/project file (destructive). */
+  deleteFile(conversationId: string, fileId: string, signal?: AbortSignal): Promise<void> {
+    return request<void>(
+      `/conversations/${encodeURIComponent(conversationId)}/files/${encodeURIComponent(fileId)}`,
+      { method: 'DELETE', signal },
+    )
+  },
+
   /** Delete a folder and every file inside it (destructive). */
   deleteFolder(
     conversationId: string,

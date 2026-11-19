@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 72
-    assert len({skill.key for skill in skills}) == 72
+    assert len(skills) == 77
+    assert len({skill.key for skill in skills}) == 77
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -136,6 +136,11 @@ def test_catalog_loads_valid_skills() -> None:
         "move_file",
         "read_chat_file",
         "delete_file",
+        "unit_economics",
+        "reconcile_lists",
+        "doc_diff",
+        "positioning_statement",
+        "competency_matrix",
     }
     for skill in skills:
         assert skill.input_schema["type"] == "object"
@@ -191,7 +196,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "72"
+    assert result.stdout.strip() == "77"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -225,6 +230,8 @@ def test_agent_skill_references_resolve() -> None:
             "move_file",
             "read_chat_file",
             "delete_file",
+            "doc_diff",
+            "competency_matrix",
         ]
     for agent_key in ("reviewer",):
         assert [skill.key for skill in skills_for_agent(agent_key)] == [
@@ -349,6 +356,11 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "move_file",
         "read_chat_file",
         "delete_file",
+        "unit_economics",
+        "reconcile_lists",
+        "doc_diff",
+        "positioning_statement",
+        "competency_matrix",
     }
     assert all(item["danger"] in ("safe", "confirm") for item in items)
     assert all(item["input_schema"]["type"] == "object" for item in items)

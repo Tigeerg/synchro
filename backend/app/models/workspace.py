@@ -59,8 +59,11 @@ class WorkspaceFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Single source of truth for a diagram attachment so the SVG/.drawio served
     # via the diagram endpoints are always regenerated fresh from this JSON.
     diagram_model: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Manual display order within the chat/project (drag-and-drop reordering).
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     __table_args__ = (
         Index("ux_workspace_files_project_path", "project_id", "path", unique=True),
         Index("ix_workspace_files_user_project", "user_id", "project_id"),
+        Index("ix_workspace_files_project_sort", "project_id", "sort_order"),
     )

@@ -73,6 +73,19 @@ async def list_models(
                 models=list(default_profile.models),
             )
 
+    # The account's subscription (platform provider) defines which models the
+    # user may use. Prefer it over the global env so managed/trial users never
+    # see the test "mock" provider or stale env model lists.
+    from app.services.platform_providers import resolve_platform_provider_for_user
+
+    platform_provider = await resolve_platform_provider_for_user(session, user)
+    if platform_provider is not None and platform_provider.models:
+        return _model_list(
+            provider=platform_provider.kind,
+            default_model=platform_provider.default_model,
+            models=list(platform_provider.models),
+        )
+
     return _model_list(
         provider=settings.ai_provider,
         default_model=settings.default_model,

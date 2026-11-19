@@ -86,9 +86,10 @@ export function groupByFolder<T extends { path: string }>(items: T[]): FolderTre
       byFolder.set(folder, [item])
     }
   }
-  const folders: FolderItems<T>[] = [...byFolder.entries()]
-    .map(([name, list]) => ({ name, items: list }))
-    .sort((a, b) => a.name.localeCompare(b.name))
+  const folders: FolderItems<T>[] = [...byFolder.entries()].map(([name, list]) => ({
+    name,
+    items: list,
+  }))
   return { root, folders }
 }
 

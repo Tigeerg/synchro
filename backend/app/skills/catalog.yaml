@@ -1741,3 +1741,223 @@
         description: "true — пользователь подтвердил удаление (без этого не выполняется)"
     required: [name]
     additionalProperties: false
+
+# Продуктовые скиллы для бизнес-ролей (счёт, сверка, тексты, позиционирование,
+# оценка кандидатов). Детерминированные расчёты без БД, файлов и сети.
+
+- key: unit_economics
+  name: "Юнит-экономика"
+  description: "Посчитать юнит-экономику: маржу на единицу (contribution), маржу в процентах, точку безубыточности в единицах, а при заданном объёме — выручку и прибыль. Используй, когда нужно проверить, выгодна ли цена: «посчитай маржу», «сколько продать до плюса», «экономика продукта». Возвращает price, contribution, margin_percent, break_even_units, revenue и profit; НЕ учитывает налоги и постоянные затраты сверх заданных fixed_costs."
+  danger: safe
+  tier: base
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
+  input_schema:
+    type: object
+    properties:
+      price:
+        type: number
+        exclusiveMinimum: 0
+        maximum: 1000000000000
+        description: "Цена за единицу (больше 0)"
+      variable_cost:
+        type: number
+        minimum: 0
+        maximum: 1000000000000
+        description: "Переменные затраты на единицу"
+      fee_percent:
+        type: number
+        minimum: 0
+        maximum: 100
+        default: 0
+        description: "Комиссия платформы/эквайринга, % от цены (по умолчанию 0)"
+      fixed_costs:
+        type: number
+        minimum: 0
+        maximum: 1000000000000
+        default: 0
+        description: "Постоянные затраты для расчёта точки безубыточности"
+      units:
+        type: integer
+        minimum: 0
+        maximum: 100000000
+        description: "Объём продаж для выручки и прибыли (необязательно)"
+    required: [price, variable_cost]
+    additionalProperties: false
+
+- key: reconcile_lists
+  name: "Сверка списков"
+  description: "Сверить два списка «ключ: сумма» (по строкам или через ;) и показать совпадения, расхождения и записи только с одной стороны. Используй для сверки накладных, актов, ведомостей и реестров: «сверь списки», «найди расхождения». Возвращает matched, mismatch с diff, only_left, only_right и счётчики; НЕ тянет данные само — списки передаются текстом."
+  danger: safe
+  tier: base
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
+  input_schema:
+    type: object
+    properties:
+      left:
+        type: string
+        minLength: 1
+        maxLength: 50000
+        description: "Первый список: строки «ключ: сумма» (разделитель — перевод строки или ;)"
+      right:
+        type: string
+        minLength: 1
+        maxLength: 50000
+        description: "Второй список в том же формате"
+      label_left:
+        type: string
+        maxLength: 40
+        default: "слева"
+        description: "Подпись первого списка (по умолчанию «слева»)"
+      label_right:
+        type: string
+        maxLength: 40
+        default: "справа"
+        description: "Подпись второго списка (по умолчанию «справа»)"
+      tolerance:
+        type: number
+        minimum: 0
+        default: 0
+        description: "Допустимое расхождение, при котором суммы считаются совпавшими"
+    required: [left, right]
+    additionalProperties: false
+
+- key: doc_diff
+  name: "Сравнить тексты"
+  description: "Сравнить два текста построчно и вернуть unified diff с числом добавленных и удалённых строк. Используй, когда нужно показать, что изменилось между редакциями документа, договора или кода: «сравни версии», «что изменилось». Возвращает added, removed и первые max_lines строк diff; НЕ сравнивает файлы по ссылке — оба текста передаются целиком."
+  danger: safe
+  tier: base
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
+  input_schema:
+    type: object
+    properties:
+      left:
+        type: string
+        minLength: 1
+        maxLength: 200000
+        description: "Исходный текст (старая версия)"
+      right:
+        type: string
+        minLength: 1
+        maxLength: 200000
+        description: "Новый текст"
+      context:
+        type: integer
+        minimum: 0
+        maximum: 5
+        default: 0
+        description: "Сколько строк контекста вокруг изменений (0–5, по умолчанию 0)"
+      max_lines:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 200
+        description: "Сколько строк diff вернуть (1–1000, по умолчанию 200)"
+    required: [left, right]
+    additionalProperties: false
+
+- key: positioning_statement
+  name: "Позиционирование"
+  description: "Собрать формулировку позиционирования «Для кого, которые …, продукт даёт …» и markdown-таблицу полей (кому, проблема, категория, выгода, отличие, подтверждение). Используй для офферов, лендингов и презентаций: «сформулируй позиционирование», «сделай оффер». Возвращает statement и markdown; НЕ придумывает отличие и подтверждение — их нужно дать во входных данных."
+  danger: safe
+  tier: base
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
+  input_schema:
+    type: object
+    properties:
+      target:
+        type: string
+        minLength: 1
+        maxLength: 300
+        description: "Для кого продукт (целевой сегмент)"
+      need:
+        type: string
+        minLength: 1
+        maxLength: 500
+        description: "Потребность или проблема сегмента"
+      product:
+        type: string
+        minLength: 1
+        maxLength: 300
+        description: "Продукт или категория"
+      benefit:
+        type: string
+        minLength: 1
+        maxLength: 500
+        description: "Ключевая выгода"
+      alternative:
+        type: string
+        maxLength: 300
+        description: "Отличие от альтернативы (необязательно)"
+      proof:
+        type: string
+        maxLength: 500
+        description: "Подтверждение (цифра, кейс, отзыв) (необязательно)"
+    required: [target, need, product, benefit]
+    additionalProperties: false
+
+- key: competency_matrix
+  name: "Матрица компетенций"
+  description: "Построить матрицу оценки кандидатов по критериям с весами: нормировать веса, посчитать взвешенную оценку каждого кандидата (0–10) и присвоить места. Используй для отбора, рейтинга и сравнения сотрудников или решений: «оцени кандидатов», «построй таблицу по критериям». Возвращает criteria с weight_percent, candidates со score и rank и markdown-таблицу; НЕ хранит данные — расчёт разовый."
+  danger: safe
+  tier: base
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
+  input_schema:
+    type: object
+    properties:
+      role:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Роль или задача, по которой оценивают кандидатов"
+      criteria:
+        type: array
+        minItems: 1
+        maxItems: 20
+        description: "Критерии оценки с весами"
+        items:
+          type: object
+          properties:
+            name:
+              type: string
+              minLength: 1
+              maxLength: 120
+              description: "Название критерия"
+            weight:
+              type: number
+              exclusiveMinimum: 0
+              description: "Вес критерия (больше 0)"
+          required: [name, weight]
+          additionalProperties: false
+      candidates:
+        type: array
+        maxItems: 30
+        description: "Кандидаты с оценками по критериям (необязательно)"
+        items:
+          type: object
+          properties:
+            name:
+              type: string
+              minLength: 1
+              maxLength: 120
+              description: "Имя кандидата"
+            scores:
+              type: array
+              maxItems: 20
+              description: "Оценки по критериям в том же порядке (0–10); пропущенные считаются нулём"
+              items:
+                type: number
+                minimum: 0
+                maximum: 10
+          additionalProperties: false
+    required: [role, criteria]
+    additionalProperties: false

@@ -133,7 +133,7 @@ async def get_attachment_files(
                         WorkspaceFile.id.in_(attached_ids),
                     ),
                 )
-                .order_by(WorkspaceFile.path)
+                .order_by(WorkspaceFile.sort_order, WorkspaceFile.path)
             )
         )
         # Lazy reconciliation (BUG-019): schedule a guarded pass if any file is stuck.
@@ -714,6 +714,78 @@ async def move_chat_file(
         await session.commit()
     display = row.path[len(prefix) :] if prefix and row.path.startswith(prefix) else row.path
     return {"path": display}
+
+
+class ReorderBody(BaseModel):
+    ordered_ids: list[uuid.UUID]
+
+
+@router.post("/{conversation_id}/files/reorder", status_code=204)
+async def reorder_chat_files(
+    conversation_id: uuid.UUID,
+    body: ReorderBody,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> None:
+    """Persist a manual display order (drag-and-drop) for this chat's files."""
+    from sqlalchemy import or_
+
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    project = await _chat_project(session, user, conversation, settings)
+    prefix = _chat_prefix(conversation)
+    conditions = [
+        WorkspaceFile.project_id == project.id,
+        WorkspaceFile.user_id == user.id,
+        WorkspaceFile.name != ".keep",
+    ]
+    if conversation.project_id is None:
+        attached_ids = select(ConversationAttachment.file_id).where(
+            ConversationAttachment.conversation_id == conversation.id
+        )
+        conditions.append(
+            or_(
+                WorkspaceFile.path.startswith(prefix),
+                WorkspaceFile.id.in_(attached_ids),
+            )
+        )
+    allowed = set(
+        (await session.scalars(select(WorkspaceFile.id).where(*conditions))).all()
+    )
+    for index, file_id in enumerate(body.ordered_ids):
+        if file_id not in allowed:
+            continue
+        row = await session.get(WorkspaceFile, file_id)
+        if row is not None:
+            row.sort_order = index
+    await session.commit()
+
+
+@router.delete("/{conversation_id}/files/{file_id}", status_code=204)
+async def delete_chat_file(
+    conversation_id: uuid.UUID,
+    file_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> None:
+    """Delete a single chat/project file (destructive; the UI confirms)."""
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    project = await _chat_project(session, user, conversation, settings)
+    row = await session.get(WorkspaceFile, file_id)
+    if row is None or row.user_id != user.id or row.project_id != project.id:
+        raise NotFoundError("file not found")
+    prefix = _chat_prefix(conversation)
+    if conversation.project_id is None and not row.path.startswith(prefix):
+        attached = await session.scalar(
+            select(ConversationAttachment.id).where(
+                ConversationAttachment.conversation_id == conversation.id,
+                ConversationAttachment.file_id == row.id,
+            )
+        )
+        if attached is None:
+            raise NotFoundError("file not found")
+    await delete_workspace_file(session, user, settings, project.id, file_id)
 
 
 @router.delete("/{conversation_id}/folders", status_code=204)

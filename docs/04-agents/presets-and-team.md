@@ -83,13 +83,14 @@
 - обработчик — `async def handler(context, args) -> SkillResult`, где `SkillResult` — это
   короткая сводка и `payload` с данными.
 
-Сейчас в каталоге **72 скила**. Основные группы: поиск и история, веб-поиск, управление
+Сейчас в каталоге **77 скилов**. Основные группы: поиск и история, веб-поиск, управление
 чатом, документы (`doc_generate`, `send_file`), изображения (`generate_image`), диаграммы
 (`create_diagram`, `create_drawio`, `render_svg`), интерфейсы (`webapp_generate`),
 пользовательские пресеты и роли, оркестрация (`run_role_chain`), личный ассистент
 (дела, планы, события, заметки, новости), файлы и папки, чекпоинты и git, песочница
-(`run_python`, `write_file`, `read_file`). Изменяющие скилы имеют `danger: confirm`
-и выполняются только после подтверждения пользователя.
+(`run_python`, `write_file`, `read_file`), бизнес-инструменты (`unit_economics`,
+`reconcile_lists`, `doc_diff`, `positioning_statement`, `competency_matrix`). Изменяющие
+скилы имеют `danger: confirm` и выполняются только после подтверждения пользователя.
 
 **Всегда включены в любом чате** (поверх роли, назначать не нужно): настройки чата,
 переименовать, сменить пресет, сменить модель, закрепить, архивировать, список пресетов,
@@ -133,7 +134,7 @@
 
 ---
 
-## 7. Каталог: 12 пресетов × 16 ролей × 72 скила
+## 7. Каталог: 12 пресетов × 16 ролей × 77 скилов
 
 ![Каталог пресетов и их команд](../assets/presets.catalog-map.svg)
 
@@ -145,7 +146,7 @@
 - **16 ролей**: Куратор, Секретарь, Документалист, Разработчик, Ревьюер, Юрист, Бухгалтер,
   Архитектор, Тестировщик, Исследователь, Стратег, Маркетолог, Генератор изображений,
   Верстальщик, Инженер (САПР/CAD), Дизайнер.
-- **72 скила** (см. раздел 4).
+- **77 скилов** (см. раздел 4).
 
 «Куратор» есть почти в каждом пресете — он ведёт диалог; «Ревьюер» — независимая проверка
 результата.
@@ -192,6 +193,49 @@
   про то, кто исполняет (сервер / устройство / облако); не путать со скилами роли.
 
 ---
+
+## 9.1. Разбор пресетов и ролей по данным опроса (2026-11)
+
+Основа — [`../analysis/ai-experience-survey.md`](../analysis/ai-experience-survey.md) (раздел
+«Результаты опроса») и кейсы [`../01-business/business-model.md`](../01-business/business-model.md)
+§1. Сверено с `presets.yaml` (12) и `agents.yaml` (16).
+
+### Что уже покрыто
+
+| Потребность (опрос) | Пресет(ы) | Роли |
+|---|---|---|
+| Документы / готовый файл | `documents`, `accounting` | documentalist, accountant, layout_designer |
+| Расчёты / сверки | `accounting`, `personal_finance` | accountant (`unit_economics`, `reconcile_lists`, `create_chart`) |
+| Схемы / архитектура | `documents`, `software_development` | documentalist (`create_diagram`/`render_svg`), architect |
+| Исследование / поиск | `research_learning` | researcher (но без `web_search` — см. пробелы) |
+| Почта / дела / календарь | `personal_assistant` | secretary (tasks/notes/events; без почты) |
+| Код / сборка | `software_development` | developer, architect, tester |
+| Маркетинг / контент | `marketing_sales` | marketer |
+| Инженерия / САПР | `engineering_cad` | engineer_cad |
+| Дизайн / визуал | `design_visual` | designer, layout_designer, image_generator |
+| Личные финансы / быт | `personal_finance`, `personal_assistant` | accountant, secretary |
+
+### Пробелы (по опросу и кейсам)
+
+| # | Пробел | Почему | Что добавить | Приоритет |
+|---|---|---|---|---|
+| 1 | **Нет пресета «Таблицы и данные»** | 82% изучают таблицы/анализ, формулы — частая боль; `documents`/`accounting` лишь упоминают Excel | пресет `tables_analysis` + роль **«Аналитик данных»** (`create_chart`, после 3.5.1 — `spreadsheet_edit`) | **P0** |
+| 2 | **Нет пресета «Схемы и регламенты»** | схемы/регламенты — повторяющаяся боль; диаграммы размазаны по documentalist/architect | пресет `schemas_regulations` + роль **«Методолог/бизнес-аналитик»** (`create_diagram`/`create_drawio`/`render_svg` + `doc_generate`) | **P0** |
+| 3 | **`researcher` без `web_search`** | `research_learning` — ключевой для D/B, но роль без главного инструмента поиска | добавить `web_search` роли researcher; `research` — после контракта 2.2.3 | **P0** |
+| 4 | **Нет профиля «Малый бизнес» / «Фриланс»** (персоны C/H) | сейчас собирается из 4–5 пресетов вручную | пресеты `small_business` и `freelancer` (accounting+documents+marketing+secretary) | P1 |
+| 5 | **Нет роли HR в `hiring_team`** | найм-пресет без HR-специалиста (только curator/documentalist/reviewer) | роль `hr` (вакансии, скрининг, вопросы интервью) | P1 |
+| 6 | **`image_generator` без скилов** | `generate_image` доступен глобально, но роли явно не назначен | назначить `generate_image` (+ `render_svg` при необходимости) | P2 |
+| 7 | **Нет пресета «Семья/дом»** (персона E) | `personal_assistant` ближе к работе | пресет `family_home` (напоминания, детский контент, умный дом — после 2.13) | P2 |
+| 8 | **Пресеты «обещают» редактирование документов/таблиц**, а скиллов нет | `documents`/`accounting` говорят «редактируй», но есть только `doc_generate` (новый файл) и `doc_diff` | добавить `doc_edit` и `spreadsheet_edit` (см. [`../analysis/agent-skills.md`](../analysis/agent-skills.md) §8) | **P0** |
+
+### Рекомендация
+
+- Ближайшие: **`tables_analysis` + «Аналитик данных»**, **`schemas_regulations` + «Методолог»**,
+  **`web_search` в researcher**.
+- Затем: `small_business`/`freelancer`, роль `hr`, а также `doc_edit`/`spreadsheet_edit`
+  (устраняют разрыв «промпт обещает — скилл не умеет»).
+- Правило: новый пресет — только если закрывает кейс и не дублирует существующие роли;
+  иначе расширяем роли/скилы, а не плодим сущности.
 
 ## 10. Где детали
 

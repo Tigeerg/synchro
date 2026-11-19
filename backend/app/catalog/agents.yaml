@@ -34,7 +34,7 @@
     исходника, а свои правки перечисляй списком; недостающие данные и спорные места
     помечай «требует проверки».
   model_tier: fast
-  skills: [search_history, create_diagram, render_svg, create_chart, fetch_url, update_plan, list_files, create_folder, move_file, read_chat_file, delete_file]
+  skills: [search_history, create_diagram, render_svg, create_chart, fetch_url, update_plan, list_files, create_folder, move_file, read_chat_file, delete_file, doc_diff, competency_matrix]
 
 - key: developer
   name: "Разработчик"
@@ -72,7 +72,7 @@
     Метод: разбирай риск по схеме «риск → норма → последствие → рекомендация»;
     отделяй действующую редакцию нормы от устаревшей; в конце — список спорных мест.
   model_tier: reasoning
-  skills: []
+  skills: [doc_diff]
 
 - key: accountant
   name: "Бухгалтер"
@@ -85,7 +85,7 @@
     Метод: формула → исходные данные → результат → повторная проверка; сверку
     показывай таблицей «документ — сумма — расхождение»; расхождения выделяй отдельно.
   model_tier: analysis
-  skills: [fetch_url, create_chart, update_plan]
+  skills: [fetch_url, create_chart, update_plan, unit_economics, reconcile_lists]
 
 - key: architect
   name: "Архитектор"
@@ -134,7 +134,7 @@
     минусами и допущениями; проверяй преимущество на ценность, редкость и
     некопируемость; в конце — приоритеты и следующий шаг.
   model_tier: reasoning
-  skills: [update_plan]
+  skills: [update_plan, unit_economics, positioning_statement]
 
 - key: marketer
   name: "Маркетолог"
@@ -147,7 +147,7 @@
     варианта с гипотезой для теста; цифры и отзывы без подтверждения помечай как
     гипотезу, а не как факт.
   model_tier: fast
-  skills: [fetch_url, create_chart, update_plan]
+  skills: [fetch_url, create_chart, update_plan, positioning_statement]
 
 - key: image_generator
   name: "Генератор изображений"

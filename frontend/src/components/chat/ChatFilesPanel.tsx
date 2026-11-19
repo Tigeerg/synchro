@@ -29,6 +29,31 @@ import { Spinner } from '../ui/Spinner'
 import { WorkspaceFilePreviewer } from '../projects/WorkspaceFilePreviewer'
 import { WorkspaceFileTree } from '../projects/WorkspaceFileTree'
 
+/** Dragged item: a single file or a folder's whole file block. */
+interface DragPayload {
+  kind: 'file' | 'folder'
+  fileIds: string[]
+}
+
+function parseDragPayload(event: DragEvent<HTMLElement>): DragPayload | null {
+  try {
+    const parsed = JSON.parse(event.dataTransfer.getData('text/plain')) as {
+      kind?: unknown
+      fileIds?: unknown
+    }
+    if (!Array.isArray(parsed.fileIds)) {
+      return null
+    }
+    const fileIds = parsed.fileIds.filter((value): value is string => typeof value === 'string')
+    if (fileIds.length === 0) {
+      return null
+    }
+    return { kind: parsed.kind === 'folder' ? 'folder' : 'file', fileIds }
+  } catch {
+    return null
+  }
+}
+
 interface ChatFilesPanelProps {
   /** Panel visibility; only mounted while open, so this drives focus/Escape. */
   open: boolean
@@ -239,12 +264,16 @@ function AttachmentRow({
   attachment,
   onView,
   onDownload,
+  onDelete,
   onDragStart,
+  onDropPayload,
 }: {
   attachment: AttachmentRead
   onView: () => void
   onDownload: () => void
+  onDelete?: () => void
   onDragStart?: (event: DragEvent<HTMLElement>) => void
+  onDropPayload?: (payload: DragPayload) => void
 }): JSX.Element {
   const { t } = useTranslation()
   const action =
@@ -253,6 +282,22 @@ function AttachmentRow({
     <li
       draggable={onDragStart !== undefined}
       onDragStart={onDragStart}
+      onDragOver={(event) => {
+        if (onDropPayload) {
+          event.preventDefault()
+        }
+      }}
+      onDrop={(event) => {
+        if (!onDropPayload) {
+          return
+        }
+        event.preventDefault()
+        event.stopPropagation()
+        const payload = parseDragPayload(event)
+        if (payload) {
+          onDropPayload(payload)
+        }
+      }}
       className="group relative flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-elevated/[0.06]"
       aria-label={t('attach.downloadAria', { name: attachment.name })}
     >
@@ -278,6 +323,17 @@ function AttachmentRow({
         >
           <ArrowDownIcon className="h-3.5 w-3.5" />
         </button>
+        {onDelete ? (
+          <button
+            type="button"
+            onClick={onDelete}
+            aria-label={t('chat.deleteFileTitle')}
+            title={t('chat.deleteFileTitle')}
+            className={`${action} hover:text-danger`}
+          >
+            <TrashIcon className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
       </div>
     </li>
   )
@@ -317,7 +373,9 @@ function AttachmentsBody({
     [grouped],
   )
   const [busy, setBusy] = useState(false)
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<
+    { kind: 'folder'; name: string } | { kind: 'file'; id: string; name: string } | null
+  >(null)
 
   async function createFolder(): Promise<void> {
     const name = window.prompt(t('chat.folderNamePrompt'))?.trim()
@@ -335,13 +393,17 @@ function AttachmentsBody({
     }
   }
 
-  async function deleteFolder(): Promise<void> {
+  async function handleDelete(): Promise<void> {
     if (!deleteTarget) {
       return
     }
     setBusy(true)
     try {
-      await attachmentsApi.deleteFolder(conversationId, deleteTarget)
+      if (deleteTarget.kind === 'folder') {
+        await attachmentsApi.deleteFolder(conversationId, deleteTarget.name)
+      } else {
+        await attachmentsApi.deleteFile(conversationId, deleteTarget.id)
+      }
       setDeleteTarget(null)
       await onReload()
     } catch {
@@ -368,25 +430,100 @@ function AttachmentsBody({
     }
   }
 
-  function readDrag(event: DragEvent<HTMLElement>): string[] {
+  function folderOf(attachment: AttachmentRead): string {
+    const slash = attachment.path.indexOf('/')
+    return slash === -1 ? '' : attachment.path.slice(0, slash)
+  }
+
+  function flattenOrder(): string[] {
+    return [...groups.root, ...groups.folders.flatMap((folder) => folder.items)].map(
+      (item) => item.file_id,
+    )
+  }
+
+  async function reorderFiles(orderedIds: string[]): Promise<void> {
+    setBusy(true)
     try {
-      const parsed = JSON.parse(event.dataTransfer.getData('text/plain')) as {
-        fileIds?: unknown
-      }
-      return Array.isArray(parsed.fileIds)
-        ? parsed.fileIds.filter((value): value is string => typeof value === 'string')
-        : []
+      await attachmentsApi.reorderFiles(conversationId, orderedIds)
+      await onReload()
     } catch {
-      return []
+      // ignore
+    } finally {
+      setBusy(false)
     }
   }
 
-  const toolbar = <FolderToolbar busy={busy} onCreate={() => void createFolder()} />
+  function reorderBefore(draggedIds: string[], targetId: string): void {
+    const ids = flattenOrder().filter((id) => !draggedIds.includes(id))
+    const index = ids.indexOf(targetId)
+    ids.splice(index === -1 ? ids.length : index, 0, ...draggedIds)
+    void reorderFiles(ids)
+  }
+
+  function reorderFolderBefore(draggedIds: string[], targetFolder: string): void {
+    const blocks: { key: string; ids: string[] }[] = []
+    if (groups.root.length > 0) {
+      blocks.push({ key: '', ids: groups.root.map((item) => item.file_id) })
+    }
+    for (const folder of groups.folders) {
+      blocks.push({ key: folder.name, ids: folder.items.map((item) => item.file_id) })
+    }
+    const draggedBlock = blocks.find((block) => block.ids[0] === draggedIds[0])
+    const targetBlock = blocks.find((block) => block.key === targetFolder)
+    if (!draggedBlock || !targetBlock || draggedBlock === targetBlock) {
+      return
+    }
+    const without = blocks.filter((block) => block !== draggedBlock)
+    const index = without.indexOf(targetBlock)
+    without.splice(index === -1 ? without.length : index, 0, draggedBlock)
+    void reorderFiles(without.flatMap((block) => block.ids))
+  }
+
+  function handleFileDrop(payload: DragPayload, target: AttachmentRead): void {
+    if (payload.kind !== 'file') {
+      return
+    }
+    const dragged = attachments.find((item) => item.file_id === payload.fileIds[0])
+    if (dragged && folderOf(dragged) !== folderOf(target)) {
+      void moveFiles(payload.fileIds, folderOf(target))
+      return
+    }
+    reorderBefore(payload.fileIds, target.file_id)
+  }
+
+  function handleFolderDrop(payload: DragPayload, folderName: string): void {
+    if (payload.kind === 'folder') {
+      reorderFolderBefore(payload.fileIds, folderName)
+    } else {
+      void moveFiles(payload.fileIds, folderName)
+    }
+  }
+
+  function handleRootDrop(payload: DragPayload): void {
+    if (payload.kind === 'file') {
+      void moveFiles(payload.fileIds, '')
+    }
+  }
+
+  const addFolderButton = (
+    <div className="flex justify-end">
+      <button
+        type="button"
+        onClick={() => void createFolder()}
+        disabled={busy}
+        aria-label={t('chat.newFolder')}
+        title={t('chat.newFolder')}
+        className="flex h-7 w-7 items-center justify-center rounded-md text-content-muted transition-colors hover:bg-elevated/[0.1] hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent disabled:opacity-40"
+      >
+        <FolderPlusIcon className="h-4 w-4" />
+      </button>
+    </div>
+  )
 
   if (error && attachments.length === 0) {
     return (
       <div className="space-y-2">
-        {toolbar}
+        {addFolderButton}
         <EmptyState
           compact
           icon={<AlertIcon />}
@@ -404,7 +541,7 @@ function AttachmentsBody({
   if (attachments.length === 0) {
     return (
       <div className="space-y-2">
-        {toolbar}
+        {addFolderButton}
         <EmptyState compact title={t('chat.filesEmpty')} />
       </div>
     )
@@ -412,7 +549,7 @@ function AttachmentsBody({
   if (filtered.length === 0) {
     return (
       <div className="space-y-2">
-        {toolbar}
+        {addFolderButton}
         <EmptyState
           compact
           title={t('chat.filesPanelNoResults')}
@@ -434,13 +571,16 @@ function AttachmentsBody({
           </Button>
         </div>
       ) : null}
-      {toolbar}
+      {addFolderButton}
       <div
         className="space-y-0.5"
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           event.preventDefault()
-          void moveFiles(readDrag(event), '')
+          const payload = parseDragPayload(event)
+          if (payload) {
+            handleRootDrop(payload)
+          }
         }}
       >
         {groups.root.length > 0 ? (
@@ -451,12 +591,20 @@ function AttachmentsBody({
                 attachment={attachment}
                 onView={() => onView(attachment)}
                 onDownload={() => onDownload(attachment)}
+                onDelete={() =>
+                  setDeleteTarget({
+                    kind: 'file',
+                    id: attachment.file_id,
+                    name: attachment.name,
+                  })
+                }
                 onDragStart={(event) =>
                   event.dataTransfer.setData(
                     'text/plain',
-                    JSON.stringify({ fileIds: [attachment.file_id] }),
+                    JSON.stringify({ kind: 'file', fileIds: [attachment.file_id] }),
                   )
                 }
+                onDropPayload={(payload) => handleFileDrop(payload, attachment)}
               />
             ))}
           </ul>
@@ -468,9 +616,8 @@ function AttachmentsBody({
             count={folder.items.length}
             busy={busy}
             fileIds={folder.items.map((item) => item.file_id)}
-            onDelete={() => setDeleteTarget(folder.name)}
-            onDropFiles={(fileIds) => void moveFiles(fileIds, folder.name)}
-            onReadDrag={readDrag}
+            onDelete={() => setDeleteTarget({ kind: 'folder', name: folder.name })}
+            onDropPayload={(payload) => handleFolderDrop(payload, folder.name)}
           >
             <ul className="ml-3 space-y-1.5 border-l border-line pl-1.5">
               {folder.items.map((attachment) => (
@@ -479,12 +626,20 @@ function AttachmentsBody({
                   attachment={attachment}
                   onView={() => onView(attachment)}
                   onDownload={() => onDownload(attachment)}
+                  onDelete={() =>
+                    setDeleteTarget({
+                      kind: 'file',
+                      id: attachment.file_id,
+                      name: attachment.name,
+                    })
+                  }
                   onDragStart={(event) =>
                     event.dataTransfer.setData(
                       'text/plain',
-                      JSON.stringify({ fileIds: [attachment.file_id] }),
+                      JSON.stringify({ kind: 'file', fileIds: [attachment.file_id] }),
                     )
                   }
+                  onDropPayload={(payload) => handleFileDrop(payload, attachment)}
                 />
               ))}
             </ul>
@@ -493,32 +648,19 @@ function AttachmentsBody({
       </div>
       <ConfirmDialog
         open={deleteTarget !== null}
-        title={t('chat.deleteFolderTitle')}
-        description={t('chat.deleteFolderDescription', { name: deleteTarget ?? '' })}
+        title={
+          deleteTarget?.kind === 'file' ? t('chat.deleteFileTitle') : t('chat.deleteFolderTitle')
+        }
+        description={
+          deleteTarget?.kind === 'file'
+            ? t('chat.deleteFileDescription', { name: deleteTarget.name })
+            : t('chat.deleteFolderDescription', { name: deleteTarget?.name ?? '' })
+        }
         confirmLabel={t('common.delete')}
         loading={busy}
-        onConfirm={() => void deleteFolder()}
+        onConfirm={() => void handleDelete()}
         onClose={() => setDeleteTarget(null)}
       />
-    </div>
-  )
-}
-
-
-function FolderToolbar({ busy, onCreate }: { busy: boolean; onCreate: () => void }): JSX.Element {
-  const { t } = useTranslation()
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-content-muted">{t('chat.filesDragHint')}</span>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={busy}
-        onClick={onCreate}
-        icon={<FolderPlusIcon className="h-4 w-4" />}
-      >
-        {t('chat.newFolder')}
-      </Button>
     </div>
   )
 }
@@ -530,8 +672,7 @@ function AttachmentFolder({
   busy,
   fileIds,
   onDelete,
-  onDropFiles,
-  onReadDrag,
+  onDropPayload,
   children,
 }: {
   name: string
@@ -539,8 +680,7 @@ function AttachmentFolder({
   busy: boolean
   fileIds: string[]
   onDelete: () => void
-  onDropFiles: (fileIds: string[]) => void
-  onReadDrag: (event: DragEvent<HTMLElement>) => string[]
+  onDropPayload: (payload: DragPayload) => void
   children: ReactNode
 }): JSX.Element {
   const { t } = useTranslation()
@@ -552,7 +692,10 @@ function AttachmentFolder({
         className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors ${over ? 'bg-accent/10 text-content' : 'text-content-muted hover:bg-elevated/[0.06] hover:text-content'}`}
         draggable
         onDragStart={(event) =>
-          event.dataTransfer.setData('text/plain', JSON.stringify({ fileIds }))
+          event.dataTransfer.setData(
+            'text/plain',
+            JSON.stringify({ kind: 'folder', fileIds }),
+          )
         }
         onDragOver={(event) => {
           event.preventDefault()
@@ -561,8 +704,12 @@ function AttachmentFolder({
         onDragLeave={() => setOver(false)}
         onDrop={(event) => {
           event.preventDefault()
+          event.stopPropagation()
           setOver(false)
-          onDropFiles(onReadDrag(event))
+          const payload = parseDragPayload(event)
+          if (payload) {
+            onDropPayload(payload)
+          }
         }}
       >
         <button

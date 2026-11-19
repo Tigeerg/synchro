@@ -55,7 +55,7 @@ async def list_attachments(
                 ConversationAttachment.conversation_id == conversation.id,
                 ConversationAttachment.user_id == user.id,
             )
-            .order_by(ConversationAttachment.created_at)
+            .order_by(WorkspaceFile.sort_order, WorkspaceFile.path)
         )
     ).all()
     return [_to_read(attachment, file_row) for attachment, file_row in rows]
