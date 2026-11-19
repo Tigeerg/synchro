@@ -267,6 +267,7 @@ function AttachmentRow({
   onDelete,
   onDragStart,
   onDropPayload,
+  nested = false,
 }: {
   attachment: AttachmentRead
   onView: () => void
@@ -274,6 +275,7 @@ function AttachmentRow({
   onDelete?: () => void
   onDragStart?: (event: DragEvent<HTMLElement>) => void
   onDropPayload?: (payload: DragPayload) => void
+  nested?: boolean
 }): JSX.Element {
   const { t } = useTranslation()
   const action =
@@ -301,6 +303,12 @@ function AttachmentRow({
       className="group relative flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-elevated/[0.06]"
       aria-label={t('attach.downloadAria', { name: attachment.name })}
     >
+      {nested ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-1.5 top-1/2 h-px w-1.5 bg-line"
+        />
+      ) : null}
       <FileTypeIcon name={attachment.name} mime={attachment.mime} />
       <button
         type="button"
@@ -373,6 +381,7 @@ function AttachmentsBody({
     [grouped],
   )
   const [busy, setBusy] = useState(false)
+  const [rootOver, setRootOver] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<
     { kind: 'folder'; name: string } | { kind: 'file'; id: string; name: string } | null
   >(null)
@@ -500,9 +509,8 @@ function AttachmentsBody({
   }
 
   function handleRootDrop(payload: DragPayload): void {
-    if (payload.kind === 'file') {
-      void moveFiles(payload.fileIds, '')
-    }
+    // Both a file and a whole folder can be moved back to the root.
+    void moveFiles(payload.fileIds, '')
   }
 
   const addFolderButton = (
@@ -583,6 +591,30 @@ function AttachmentsBody({
           }
         }}
       >
+        <div
+          className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors ${rootOver ? 'bg-accent/10 text-content' : 'text-content-muted'}`}
+          onDragOver={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            setRootOver(true)
+          }}
+          onDragLeave={() => setRootOver(false)}
+          onDrop={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            setRootOver(false)
+            const payload = parseDragPayload(event)
+            if (payload) {
+              handleRootDrop(payload)
+            }
+          }}
+        >
+          <FolderIcon className="h-4 w-4 shrink-0 text-accent-soft" />
+          <span className="min-w-0 flex-1 truncate">{t('chat.filesRoot')}</span>
+          <span className="shrink-0 text-[10px] font-normal text-content-muted">
+            {t('chat.filesDropToRoot')}
+          </span>
+        </div>
         {groups.root.length > 0 ? (
           <ul className="space-y-1.5" aria-label={t('chat.filesTitle')}>
             {groups.root.map((attachment) => (
@@ -640,6 +672,7 @@ function AttachmentsBody({
                     )
                   }
                   onDropPayload={(payload) => handleFileDrop(payload, attachment)}
+                  nested
                 />
               ))}
             </ul>

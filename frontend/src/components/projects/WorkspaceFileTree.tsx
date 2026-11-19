@@ -115,6 +115,7 @@ export function WorkspaceFileTree({
                     onView={() => onView(file)}
                     onRetry={() => onRetry(file)}
                     onRefresh={() => onRefresh(file)}
+                    nested
                   />
                 ))}
               </ul>

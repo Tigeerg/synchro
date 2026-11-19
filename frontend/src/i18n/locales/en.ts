@@ -526,6 +526,8 @@ export const en: TranslationCatalog = {
     deleteFolderDescription: 'Delete the folder “{{name}}” and all its files?',
     deleteFileTitle: 'Delete file',
     deleteFileDescription: 'Delete the file “{{name}}”?',
+    filesRoot: 'Root',
+    filesDropToRoot: 'Drop here to move out of a folder',
     filesProjectTitle: 'Project files',
     filesPanelNoResults: 'Nothing found',
     filesPanelNoResultsHint: 'Change the query to see files.',

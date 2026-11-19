@@ -14,6 +14,8 @@ interface WorkspaceFileRowProps {
   onView: () => void
   onRetry: () => void
   onRefresh: () => void
+  /** Render a horizontal tree connector when the row sits inside a folder. */
+  nested?: boolean
 }
 
 const ROW_ACTION =
@@ -32,6 +34,7 @@ export function WorkspaceFileRow({
   onView,
   onRetry,
   onRefresh,
+  nested = false,
 }: WorkspaceFileRowProps): JSX.Element {
   const { t } = useTranslation()
   const busy = busyFor !== null || anyBusy
@@ -45,6 +48,12 @@ export function WorkspaceFileRow({
         size: formatFileSize(file.size_bytes),
       })}
     >
+      {nested ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-1.5 top-1/2 h-px w-1.5 bg-line"
+        />
+      ) : null}
       <FileTypeIcon name={file.name} />
       <button
         type="button"

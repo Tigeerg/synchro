@@ -523,6 +523,8 @@ export const ru = {
     deleteFolderDescription: 'Удалить папку «{{name}}» и все файлы в ней?',
     deleteFileTitle: 'Удалить файл',
     deleteFileDescription: 'Удалить файл «{{name}}»?',
+    filesRoot: 'Корень',
+    filesDropToRoot: 'Перетащите сюда, чтобы убрать из папки',
     filesProjectTitle: 'Файлы проекта',
     filesPanelNoResults: 'Ничего не найдено',
     filesPanelNoResultsHint: 'Измените запрос, чтобы увидеть файлы.',
