@@ -157,26 +157,27 @@ export function AssistantChat({
       <div className="pointer-events-auto mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-5">
         {/* Plain-text messages; the first lines fade to transparent */}
         {messages.length > 0 ? (
-          <div className={cn('overflow-hidden', expanded ? 'max-h-[46vh]' : 'max-h-32')}>
-            <div
-              ref={listRef}
-              aria-live="polite"
-              className="space-y-1 overflow-y-auto pb-2 [mask-image:linear-gradient(to_bottom,transparent,black_2.25rem)]"
-            >
-              {messages.map((message) => (
-                <p
-                  key={message.id}
-                  className={cn(
-                    'whitespace-pre-wrap break-words text-sm leading-6',
-                    message.role === 'assistant'
-                      ? 'text-content-muted'
-                      : 'text-right text-content',
-                  )}
-                >
-                  {message.text || (streaming ? '…' : '')}
-                </p>
-              ))}
-            </div>
+          <div
+            ref={listRef}
+            aria-live="polite"
+            className={cn(
+              'space-y-1 overflow-y-auto overscroll-contain pb-2 [mask-image:linear-gradient(to_bottom,transparent,black_2.25rem)]',
+              expanded ? 'max-h-[46vh]' : 'max-h-32',
+            )}
+          >
+            {messages.map((message) => (
+              <p
+                key={message.id}
+                className={cn(
+                  'whitespace-pre-wrap break-words text-sm leading-6',
+                  message.role === 'assistant'
+                    ? 'text-content-muted'
+                    : 'text-right text-content',
+                )}
+              >
+                {message.text || (streaming ? '…' : '')}
+              </p>
+            ))}
           </div>
         ) : (
           <p className="px-1 pb-1 text-xs text-content-muted/80">{t('assistant.chatEmbeddedHint')}</p>
