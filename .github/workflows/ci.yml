@@ -70,3 +70,5 @@ jobs:
           python-version: "3.12"
       - name: Link check
         run: python scripts/docs/check_links.py
+      - name: Changelog sync
+        run: python scripts/docs/changelog_sync.py --check

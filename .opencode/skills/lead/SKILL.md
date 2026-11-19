@@ -14,7 +14,8 @@ description: Plan and delegate work, freeze interfaces, run gates, accept result
 4. Before freezing a non-trivial contract, pressure-test the plan the way `grill-me`
    (mattpocock/skills) does: interview the request until shared understanding; for each
    decision provide a recommended answer; read the codebase to resolve what is answerable
-   instead of asking.
+   instead of asking. To turn a request into a problem statement, hypothesis and options,
+   use the `product` skill (JTBD, positioning, pre-mortem).
 5. Delegate implementation to `builder` or `product-ux`. Delegate verification to
    `verifier`. Never ask one subagent to review its own work.
 6. One file has one owner. If two tasks touch the same file, serialise them.

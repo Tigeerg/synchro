@@ -136,6 +136,8 @@ async def list_files(
             .where(
                 WorkspaceFile.project_id == project_id,
                 WorkspaceFile.user_id == user.id,
+                # Hide the empty-folder marker created by the folders UI.
+                WorkspaceFile.name != ".keep",
             )
             .order_by(WorkspaceFile.path)
         )

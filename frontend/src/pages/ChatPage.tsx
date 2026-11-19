@@ -1295,6 +1295,7 @@ export function ChatPage(): JSX.Element {
         <ChatFilesPanel
           open={filesPanel.open}
           onClose={filesPanel.close}
+          conversationId={conversationId ?? ''}
           projectId={conversation.project_id ?? null}
           attachments={attachments.attachments}
           attachmentsError={attachments.error}

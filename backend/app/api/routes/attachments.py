@@ -51,7 +51,7 @@ from app.services.attachments import (
 )
 from app.services.conversations import get_owned_conversation
 from app.services.document_extract import is_extractable
-from app.services.errors import ConflictError, NotFoundError
+from app.services.errors import ConflictError, NotFoundError, ValidationError
 from app.services.projects import get_owned_project
 from app.services.svg_export import SvgExportUnavailable, render_svg_to_file
 from app.services.workspace import (
@@ -60,6 +60,9 @@ from app.services.workspace import (
     normalize_path,
     resolve_file_path,
     workspace_to_read,
+)
+from app.services.workspace import (
+    delete_file as delete_workspace_file,
 )
 from app.services.workspace_extract import (
     TEXT_CACHE_CONTROL,
@@ -124,6 +127,7 @@ async def get_attachment_files(
                 select(WorkspaceFile)
                 .where(
                     WorkspaceFile.user_id == user.id,
+                    WorkspaceFile.name != ".keep",
                     or_(
                         WorkspaceFile.path.startswith(prefix),
                         WorkspaceFile.id.in_(attached_ids),
@@ -592,3 +596,149 @@ async def restore_attachment_version(
     project = await get_owned_project(session, user, version.project_id)
     file_row = await restore_version(session, settings, user, project, version)
     return await attach_file(session, user, conversation, file_row.id, settings)
+
+
+# --- folders (implicit, marker-based) and file move (chat files panel) -------
+
+# An empty folder has no row of its own (folders are implicit paths), so a tiny
+# hidden marker ``.keep`` represents it. Marker rows are filtered out of listings.
+_FOLDER_MARKER = ".keep"
+
+
+class FolderBody(BaseModel):
+    folder: str
+
+
+class FileMoveBody(BaseModel):
+    folder: str | None = None
+
+
+def _normalize_folder(value: str | None) -> str:
+    cleaned = (value or "").strip().replace("\\", "/").strip("/")
+    if not cleaned:
+        return ""
+    if any(part in ("", ".", "..") for part in cleaned.split("/")):
+        raise ValidationError("invalid folder")
+    return cleaned
+
+
+def _chat_prefix(conversation) -> str:
+    return "" if conversation.project_id is not None else f"chat-{conversation.id}/"
+
+
+async def _chat_project(session, user, conversation, settings):
+    if conversation.project_id is None:
+        return await get_or_create_attachments_project(session, settings, user)
+    return await get_owned_project(session, user, conversation.project_id)
+
+
+@router.post("/{conversation_id}/folders", status_code=201)
+async def create_chat_folder(
+    conversation_id: uuid.UUID,
+    body: FolderBody,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Create an (implicit) folder for this chat/project via a hidden marker."""
+    from app.services.file_versions import _BytesStream
+
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    project = await _chat_project(session, user, conversation, settings)
+    folder = _normalize_folder(body.folder)
+    if not folder:
+        raise ValidationError("folder is required")
+    marker_path = f"{_chat_prefix(conversation)}{folder}/{_FOLDER_MARKER}"
+    existing = await session.scalar(
+        select(WorkspaceFile.id).where(
+            WorkspaceFile.project_id == project.id, WorkspaceFile.path == marker_path
+        )
+    )
+    if existing is None:
+        file_row = await create_file(
+            session,
+            user,
+            project,
+            settings,
+            _BytesStream(b" "),
+            _FOLDER_MARKER,
+            "text/plain",
+            f"{_chat_prefix(conversation)}{folder}",
+        )
+        if conversation.project_id is None:
+            # The chat panel lists attachments, so attach the marker; the UI
+            # hides the marker row but keeps its folder visible.
+            await attach_file(session, user, conversation, file_row.id, settings)
+    return {"folder": folder}
+
+
+@router.patch("/{conversation_id}/files/{file_id}")
+async def move_chat_file(
+    conversation_id: uuid.UUID,
+    file_id: uuid.UUID,
+    body: FileMoveBody,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Move a chat/project file into a folder (or to the root)."""
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    project = await _chat_project(session, user, conversation, settings)
+    row = await session.get(WorkspaceFile, file_id)
+    if row is None or row.user_id != user.id or row.project_id != project.id:
+        raise NotFoundError("file not found")
+    prefix = _chat_prefix(conversation)
+    if conversation.project_id is None and not row.path.startswith(prefix):
+        attached = await session.scalar(
+            select(ConversationAttachment.id).where(
+                ConversationAttachment.conversation_id == conversation.id,
+                ConversationAttachment.file_id == row.id,
+            )
+        )
+        if attached is None:
+            raise NotFoundError("file not found")
+    folder = _normalize_folder(body.folder)
+    rel_path, _name = normalize_path(folder or None, row.name)
+    new_path = f"{prefix}{rel_path}"
+    if new_path != row.path:
+        exists = await session.scalar(
+            select(WorkspaceFile.id).where(
+                WorkspaceFile.project_id == project.id,
+                WorkspaceFile.path == new_path,
+                WorkspaceFile.id != row.id,
+            )
+        )
+        if exists is not None:
+            raise ConflictError("a file with this path already exists")
+        row.path = new_path
+        await session.commit()
+    display = row.path[len(prefix) :] if prefix and row.path.startswith(prefix) else row.path
+    return {"path": display}
+
+
+@router.delete("/{conversation_id}/folders", status_code=204)
+async def delete_chat_folder(
+    conversation_id: uuid.UUID,
+    folder: str = Query(..., min_length=1, max_length=500),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> None:
+    """Delete a folder and every file inside it (destructive; UI confirms)."""
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    project = await _chat_project(session, user, conversation, settings)
+    cleaned = _normalize_folder(folder)
+    if not cleaned:
+        raise ValidationError("folder is required")
+    base = f"{_chat_prefix(conversation)}{cleaned}/"
+    rows = (
+        await session.scalars(
+            select(WorkspaceFile).where(
+                WorkspaceFile.project_id == project.id,
+                WorkspaceFile.user_id == user.id,
+                WorkspaceFile.path.startswith(base),
+            )
+        )
+    ).all()
+    for row in rows:
+        await delete_workspace_file(session, user, settings, project.id, row.id)

@@ -63,6 +63,9 @@ contribution   = цена − себестоимость
 - **VRIO**: проверять преимущество на ценность/редкость/некопируемость/организованность.
 - **Pre-mortem**: «это провалилось — почему?» до запуска.
 - **Unit economics**: COGS, contribution, LTV/CAC, payback — для решений о цене.
+- **Pricing & packaging** (Corey Haines `marketingskills`, Dean Peters `finance-metrics-quickref`):
+  привязка цены к ценности и COGS, три тира, метрики (ARPU, CAC, payback) — проверять числа,
+  не копировать чужие бенчмарки как свои.
 
 ## Правила качества
 

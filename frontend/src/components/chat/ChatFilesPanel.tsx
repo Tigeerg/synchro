@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { triggerBlobDownload } from '../../api/endpoints'
+import { triggerBlobDownload, attachmentsApi } from '../../api/endpoints'
 import type { AttachmentRead, WorkspaceFile } from '../../api/types'
 import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
 import { cn } from '../../lib/cn'
@@ -19,8 +19,11 @@ import {
   ChevronDownIcon,
   CloseIcon,
   FolderIcon,
+  FolderPlusIcon,
   SearchIcon,
+  TrashIcon,
 } from '../ui/Icons'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { FileTypeIcon } from '../ui/FileTypeIcon'
 import { Spinner } from '../ui/Spinner'
 import { WorkspaceFilePreviewer } from '../projects/WorkspaceFilePreviewer'
@@ -30,6 +33,8 @@ interface ChatFilesPanelProps {
   /** Panel visibility; only mounted while open, so this drives focus/Escape. */
   open: boolean
   onClose: () => void
+  /** Active conversation id (for folder/file operations). */
+  conversationId?: string
   /** Chat's project, or null for chats without a project (show attachments). */
   projectId?: string | null
   /** Attachments of this chat, used when the chat has no project. */
@@ -54,6 +59,7 @@ interface ChatFilesPanelProps {
 export function ChatFilesPanel({
   open,
   onClose,
+  conversationId = '',
   projectId,
   attachments,
   attachmentsError,
@@ -213,6 +219,7 @@ export function ChatFilesPanel({
             <WorkspaceFilesBody projectId={projectId} filter={filter} />
           ) : (
             <AttachmentsBody
+              conversationId={conversationId}
               attachments={attachments}
               error={attachmentsError}
               stuck={attachmentsStuck}
@@ -232,16 +239,20 @@ function AttachmentRow({
   attachment,
   onView,
   onDownload,
+  onDragStart,
 }: {
   attachment: AttachmentRead
   onView: () => void
   onDownload: () => void
+  onDragStart?: (event: DragEvent<HTMLElement>) => void
 }): JSX.Element {
   const { t } = useTranslation()
   const action =
     'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-content-muted transition-colors hover:bg-elevated/[0.1] hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent'
   return (
     <li
+      draggable={onDragStart !== undefined}
+      onDragStart={onDragStart}
       className="group relative flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-elevated/[0.06]"
       aria-label={t('attach.downloadAria', { name: attachment.name })}
     >
@@ -273,6 +284,7 @@ function AttachmentRow({
 }
 
 function AttachmentsBody({
+  conversationId,
   attachments,
   error,
   stuck,
@@ -281,6 +293,7 @@ function AttachmentsBody({
   onView,
   onDownload,
 }: {
+  conversationId: string
   attachments: AttachmentRead[]
   error: string | null
   stuck: boolean
@@ -291,33 +304,121 @@ function AttachmentsBody({
 }): JSX.Element {
   const { t } = useTranslation()
   const filtered = useMemo(() => filterAttachments(attachments, filter), [attachments, filter])
-  const groups = useMemo(() => groupByFolder(filtered), [filtered])
+  const grouped = useMemo(() => groupByFolder(filtered), [filtered])
+  // Hide the empty-folder marker row but keep its folder in the tree.
+  const groups = useMemo(
+    () => ({
+      root: grouped.root.filter((item) => item.name !== '.keep'),
+      folders: grouped.folders.map((folder) => ({
+        name: folder.name,
+        items: folder.items.filter((item) => item.name !== '.keep'),
+      })),
+    }),
+    [grouped],
+  )
+  const [busy, setBusy] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+
+  async function createFolder(): Promise<void> {
+    const name = window.prompt(t('chat.folderNamePrompt'))?.trim()
+    if (!name) {
+      return
+    }
+    setBusy(true)
+    try {
+      await attachmentsApi.createFolder(conversationId, name)
+      await onReload()
+    } catch {
+      // ignore; the reload surfaces the state
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteFolder(): Promise<void> {
+    if (!deleteTarget) {
+      return
+    }
+    setBusy(true)
+    try {
+      await attachmentsApi.deleteFolder(conversationId, deleteTarget)
+      setDeleteTarget(null)
+      await onReload()
+    } catch {
+      // ignore
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function moveFiles(fileIds: string[], folder: string): Promise<void> {
+    if (fileIds.length === 0) {
+      return
+    }
+    setBusy(true)
+    try {
+      await Promise.all(
+        fileIds.map((id) => attachmentsApi.moveFile(conversationId, id, folder || null)),
+      )
+      await onReload()
+    } catch {
+      // ignore
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function readDrag(event: DragEvent<HTMLElement>): string[] {
+    try {
+      const parsed = JSON.parse(event.dataTransfer.getData('text/plain')) as {
+        fileIds?: unknown
+      }
+      return Array.isArray(parsed.fileIds)
+        ? parsed.fileIds.filter((value): value is string => typeof value === 'string')
+        : []
+    } catch {
+      return []
+    }
+  }
+
+  const toolbar = <FolderToolbar busy={busy} onCreate={() => void createFolder()} />
 
   if (error && attachments.length === 0) {
     return (
-      <EmptyState
-        compact
-        icon={<AlertIcon />}
-        title={t('chat.filesPanelError')}
-        description={error}
-        action={
-          <Button variant="secondary" size="sm" onClick={() => void onReload()}>
-            {t('common.retry')}
-          </Button>
-        }
-      />
+      <div className="space-y-2">
+        {toolbar}
+        <EmptyState
+          compact
+          icon={<AlertIcon />}
+          title={t('chat.filesPanelError')}
+          description={error}
+          action={
+            <Button variant="secondary" size="sm" onClick={() => void onReload()}>
+              {t('common.retry')}
+            </Button>
+          }
+        />
+      </div>
     )
   }
   if (attachments.length === 0) {
-    return <EmptyState compact title={t('chat.filesEmpty')} />
+    return (
+      <div className="space-y-2">
+        {toolbar}
+        <EmptyState compact title={t('chat.filesEmpty')} />
+      </div>
+    )
   }
   if (filtered.length === 0) {
     return (
-      <EmptyState
-        compact
-        title={t('chat.filesPanelNoResults')}
-        description={t('chat.filesPanelNoResultsHint')}
-      />
+      <div className="space-y-2">
+        {toolbar}
+        <EmptyState
+          compact
+          title={t('chat.filesPanelNoResults')}
+          description={t('chat.filesPanelNoResultsHint')}
+        />
+      </div>
     )
   }
   return (
@@ -333,7 +434,15 @@ function AttachmentsBody({
           </Button>
         </div>
       ) : null}
-      <div className="space-y-0.5">
+      {toolbar}
+      <div
+        className="space-y-0.5"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault()
+          void moveFiles(readDrag(event), '')
+        }}
+      >
         {groups.root.length > 0 ? (
           <ul className="space-y-1.5" aria-label={t('chat.filesTitle')}>
             {groups.root.map((attachment) => (
@@ -342,12 +451,27 @@ function AttachmentsBody({
                 attachment={attachment}
                 onView={() => onView(attachment)}
                 onDownload={() => onDownload(attachment)}
+                onDragStart={(event) =>
+                  event.dataTransfer.setData(
+                    'text/plain',
+                    JSON.stringify({ fileIds: [attachment.file_id] }),
+                  )
+                }
               />
             ))}
           </ul>
         ) : null}
         {groups.folders.map((folder) => (
-          <AttachmentFolder key={folder.name} name={folder.name} count={folder.items.length}>
+          <AttachmentFolder
+            key={folder.name}
+            name={folder.name}
+            count={folder.items.length}
+            busy={busy}
+            fileIds={folder.items.map((item) => item.file_id)}
+            onDelete={() => setDeleteTarget(folder.name)}
+            onDropFiles={(fileIds) => void moveFiles(fileIds, folder.name)}
+            onReadDrag={readDrag}
+          >
             <ul className="ml-3 space-y-1.5 border-l border-line pl-1.5">
               {folder.items.map((attachment) => (
                 <AttachmentRow
@@ -355,12 +479,46 @@ function AttachmentsBody({
                   attachment={attachment}
                   onView={() => onView(attachment)}
                   onDownload={() => onDownload(attachment)}
+                  onDragStart={(event) =>
+                    event.dataTransfer.setData(
+                      'text/plain',
+                      JSON.stringify({ fileIds: [attachment.file_id] }),
+                    )
+                  }
                 />
               ))}
             </ul>
           </AttachmentFolder>
         ))}
       </div>
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={t('chat.deleteFolderTitle')}
+        description={t('chat.deleteFolderDescription', { name: deleteTarget ?? '' })}
+        confirmLabel={t('common.delete')}
+        loading={busy}
+        onConfirm={() => void deleteFolder()}
+        onClose={() => setDeleteTarget(null)}
+      />
+    </div>
+  )
+}
+
+
+function FolderToolbar({ busy, onCreate }: { busy: boolean; onCreate: () => void }): JSX.Element {
+  const { t } = useTranslation()
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[11px] text-content-muted">{t('chat.filesDragHint')}</span>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={busy}
+        onClick={onCreate}
+        icon={<FolderPlusIcon className="h-4 w-4" />}
+      >
+        {t('chat.newFolder')}
+      </Button>
     </div>
   )
 }
@@ -369,30 +527,69 @@ function AttachmentsBody({
 function AttachmentFolder({
   name,
   count,
+  busy,
+  fileIds,
+  onDelete,
+  onDropFiles,
+  onReadDrag,
   children,
 }: {
   name: string
   count: number
+  busy: boolean
+  fileIds: string[]
+  onDelete: () => void
+  onDropFiles: (fileIds: string[]) => void
+  onReadDrag: (event: DragEvent<HTMLElement>) => string[]
   children: ReactNode
 }): JSX.Element {
   const { t } = useTranslation()
   const [collapsed, setCollapsed] = useState(false)
+  const [over, setOver] = useState(false)
   return (
     <div>
-      <button
-        type="button"
-        onClick={() => setCollapsed((current) => !current)}
-        aria-expanded={!collapsed}
-        aria-label={t('project.files.folderAria', { name })}
-        className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-content-muted transition-colors hover:bg-elevated/[0.06] hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      <div
+        className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors ${over ? 'bg-accent/10 text-content' : 'text-content-muted hover:bg-elevated/[0.06] hover:text-content'}`}
+        draggable
+        onDragStart={(event) =>
+          event.dataTransfer.setData('text/plain', JSON.stringify({ fileIds }))
+        }
+        onDragOver={(event) => {
+          event.preventDefault()
+          setOver(true)
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(event) => {
+          event.preventDefault()
+          setOver(false)
+          onDropFiles(onReadDrag(event))
+        }}
       >
-        <ChevronDownIcon
-          className={`h-3.5 w-3.5 shrink-0 transition-transform ${collapsed ? '-rotate-90' : ''}`}
-        />
-        <FolderIcon className="h-4 w-4 shrink-0 text-accent-soft" />
-        <span className="min-w-0 flex-1 truncate">{name}</span>
-        <span className="shrink-0 text-content-muted">{count}</span>
-      </button>
+        <button
+          type="button"
+          onClick={() => setCollapsed((current) => !current)}
+          aria-expanded={!collapsed}
+          aria-label={t('project.files.folderAria', { name })}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:outline-none"
+        >
+          <ChevronDownIcon
+            className={`h-3.5 w-3.5 shrink-0 transition-transform ${collapsed ? '-rotate-90' : ''}`}
+          />
+          <FolderIcon className="h-4 w-4 shrink-0 text-accent-soft" />
+          <span className="min-w-0 flex-1 truncate">{name}</span>
+          <span className="shrink-0">{count}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={busy}
+          aria-label={t('chat.deleteFolderTitle')}
+          title={t('chat.deleteFolderTitle')}
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-content-muted hover:bg-elevated/[0.1] hover:text-danger focus-visible:outline-none disabled:opacity-40"
+        >
+          <TrashIcon className="h-3.5 w-3.5" />
+        </button>
+      </div>
       {!collapsed ? children : null}
     </div>
   )

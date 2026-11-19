@@ -150,7 +150,7 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
     })
-    const input = screen.getByLabelText('Filter by name or path')
+    const input = screen.getByLabelText(i18n.t('chat.filesFilterAria'))
     fireEvent.change(input, { target: { value: 'NOTES' } })
     expect(screen.getAllByText('notes.txt').length).toBeGreaterThan(0)
     expect(screen.queryByText('plan.md')).toBeNull()
@@ -183,7 +183,7 @@ describe('ChatFilesPanel attachments (chat without a project)', () => {
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
     })
-    fireEvent.change(screen.getByLabelText('Filter by name or path'), {
+    fireEvent.change(screen.getByLabelText(i18n.t('chat.filesFilterAria')), {
       target: { value: 'zzz-nothing' },
     })
     expect(screen.getByText(i18n.t('chat.filesPanelNoResults'))).toBeTruthy()
@@ -253,7 +253,7 @@ describe('ChatFilesPanel workspace (chat in a project)', () => {
     await waitFor(() => expect(screen.getByText('plan.md')).toBeTruthy())
     expect(screen.getByText('readme.txt')).toBeTruthy()
 
-    fireEvent.change(screen.getByLabelText('Filter by name or path'), {
+    fireEvent.change(screen.getByLabelText(i18n.t('chat.filesFilterAria')), {
       target: { value: 'README' },
     })
     expect(screen.getByText('readme.txt')).toBeTruthy()
@@ -373,7 +373,7 @@ describe('ChatFilesPanel chrome', () => {
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
     })
-    expect(document.activeElement).toBe(screen.getByLabelText('Filter by name or path'))
+    expect(document.activeElement).toBe(screen.getByLabelText(i18n.t('chat.filesFilterAria')))
     vi.unstubAllGlobals()
   })
 
@@ -403,7 +403,7 @@ describe('ChatFilesPanel chrome', () => {
       onViewAttachment: vi.fn(),
       onDownloadAttachment: vi.fn(),
     })
-    expect(document.activeElement).not.toBe(screen.getByLabelText('Filter by name or path'))
+    expect(document.activeElement).not.toBe(screen.getByLabelText(i18n.t('chat.filesFilterAria')))
     vi.unstubAllGlobals()
   })
 

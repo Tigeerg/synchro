@@ -695,6 +695,51 @@ export const attachmentsApi = {
     )
   },
 
+  /** Move a chat/project file into a folder ('' or null = root). */
+  async moveFile(
+    conversationId: string,
+    fileId: string,
+    folder: string | null,
+    signal?: AbortSignal,
+  ): Promise<{ path: string }> {
+    return request<{ path: string }>(
+      `/conversations/${encodeURIComponent(conversationId)}/files/${encodeURIComponent(fileId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ folder }),
+        signal,
+      },
+    )
+  },
+
+  /** Create an (implicit) folder for this chat's files. */
+  createFolder(
+    conversationId: string,
+    folder: string,
+    signal?: AbortSignal,
+  ): Promise<{ folder: string }> {
+    return request<{ folder: string }>(
+      `/conversations/${encodeURIComponent(conversationId)}/folders`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ folder }),
+        signal,
+      },
+    )
+  },
+
+  /** Delete a folder and every file inside it (destructive). */
+  deleteFolder(
+    conversationId: string,
+    folder: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    return request<void>(
+      `/conversations/${encodeURIComponent(conversationId)}/folders?folder=${encodeURIComponent(folder)}`,
+      { method: 'DELETE', signal },
+    )
+  },
+
   /** Checkpointed versions of generated files in this chat (rollback). */
   versions(conversationId: string, signal?: AbortSignal): Promise<FileVersionList> {
     return request<FileVersionList>(

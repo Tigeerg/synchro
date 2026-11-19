@@ -1242,6 +1242,7 @@ async def _chat_files(context: SkillContext):
                 select(WorkspaceFile)
                 .where(
                     WorkspaceFile.user_id == context.user.id,
+                    WorkspaceFile.name != ".keep",
                     or_(
                         WorkspaceFile.path.startswith(prefix),
                         WorkspaceFile.id.in_(attached_ids),
