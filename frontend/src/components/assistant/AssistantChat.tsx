@@ -190,7 +190,7 @@ export function AssistantChat({
   // Full chat view (the "Чат" tab): opaque, fills the area, normal scrolling.
   if (expanded) {
     return (
-      <div className="absolute inset-0 z-10 flex flex-col bg-surface">
+      <div className="absolute inset-0 z-10 flex flex-col bg-app">
         {messages.length > 0 ? (
           <div
             ref={listRef}
