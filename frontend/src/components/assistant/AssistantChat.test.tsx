@@ -38,4 +38,16 @@ describe('AssistantChat', () => {
     expect(list.className).toContain('overflow-y-auto')
     expect(list.className).toContain('max-h-32')
   })
+
+  it('renders the expanded chat as a normal opaque list (no fade mask)', async () => {
+    render(<AssistantChat section="chat" expanded />)
+    const textbox = screen.getByRole('textbox') as HTMLTextAreaElement
+    fireEvent.change(textbox, { target: { value: 'hi there' } })
+    fireEvent.keyDown(textbox, { key: 'Enter' })
+
+    await waitFor(() => expect(screen.getByText('hi there')).toBeTruthy())
+    const list = screen.getByText('hi there').closest('[aria-live="polite"]') as HTMLElement
+    expect(list.className).toContain('overflow-y-auto')
+    expect(list.className).not.toContain('mask-image')
+  })
 })
