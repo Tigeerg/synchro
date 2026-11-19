@@ -17,13 +17,13 @@ import { DayView } from '../components/assistant/DayView'
 import { MonthCalendar } from '../components/assistant/MonthCalendar'
 import { NewsPanel } from '../components/assistant/NewsPanel'
 import { TaskBoard } from '../components/assistant/TaskBoard'
-import { noteCardClass } from '../lib/noteColors'
+import { NOTE_COLOR_KEYS, normalizeNoteColor, noteCardClass, noteSwatchClass } from '../lib/noteColors'
 import { Tabs, tabButtonId, tabPanelId } from '../components/ui/Tabs'
 import { EventDialog, NoteDialog, TaskDialog } from '../components/tasks/AssistantDialogs'
 import { Button } from '../components/ui/Button'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { EmptyState } from '../components/ui/EmptyState'
-import { AlertIcon, MenuIcon, PlusIcon, RefreshIcon } from '../components/ui/Icons'
+import { AlertIcon, ArchiveIcon, MenuIcon, PencilIcon, PinIcon, PlusIcon, RefreshIcon, TrashIcon } from '../components/ui/Icons'
 import { Spinner } from '../components/ui/Spinner'
 
 type Tab = 'today' | 'tasks' | 'calendar' | 'mail' | 'news' | 'notes' | 'chat'
@@ -66,6 +66,7 @@ export function AssistantPage(): JSX.Element {
   })
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [paletteFor, setPaletteFor] = useState<string | null>(null)
 
   const aliveRef = useRef(true)
 
@@ -354,21 +355,27 @@ export function AssistantPage(): JSX.Element {
       )
     }
     if (tab === 'calendar') {
+      const sameDay = (iso: string | null): boolean => {
+        if (!selectedDay || !iso) {
+          return false
+        }
+        const d = new Date(iso)
+        return (
+          !Number.isNaN(d.getTime()) &&
+          d.getFullYear() === selectedDay.getFullYear() &&
+          d.getMonth() === selectedDay.getMonth() &&
+          d.getDate() === selectedDay.getDate()
+        )
+      }
       const dayEvents = selectedDay
-        ? events.filter((event) => {
-            const d = new Date(event.starts_at)
-            return (
-              !Number.isNaN(d.getTime()) &&
-              d.getFullYear() === selectedDay.getFullYear() &&
-              d.getMonth() === selectedDay.getMonth() &&
-              d.getDate() === selectedDay.getDate()
-            )
-          })
+        ? events.filter((event) => sameDay(event.starts_at))
         : []
+      const dayTasks = selectedDay ? tasks.filter((task) => sameDay(task.due_at)) : []
       return (
         <div className="space-y-4">
           <MonthCalendar
             events={events}
+            tasks={tasks}
             selectedDay={selectedDay}
             onSelectDay={(date) => {
               setSelectedDay(date)
@@ -379,6 +386,8 @@ export function AssistantPage(): JSX.Element {
             <DayView
               date={selectedDay}
               events={dayEvents}
+              tasks={dayTasks}
+              onCompleteTask={(task) => void completeTask(task)}
               onNewEvent={() => setEventOpen(true)}
               onClose={() => setSelectedDay(null)}
             />
@@ -419,18 +428,170 @@ export function AssistantPage(): JSX.Element {
       )
       void assistantApi.notes.update(note.id, { checklist }).then(refresh)
     }
+    const iconBtn =
+      'inline-flex h-7 w-7 items-center justify-center rounded-md text-content-muted transition-colors hover:bg-elevated/[0.1] hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent'
+    const setNoteColor = (note: AssistantNote, key: string): void => {
+      void assistantApi.notes.update(note.id, { color: key }).then(() => {
+        setPaletteFor(null)
+        refresh()
+      })
+    }
+    const renderNote = (note: AssistantNote): JSX.Element => {
+      const cardColor = noteCardClass(note.color)
+      return (
+        <li
+          key={note.id}
+          className={`group/note mb-3 break-inside-avoid rounded-xl border px-3 py-2.5 transition-colors ${
+            cardColor || 'border-line bg-surface/60'
+          }`}
+        >
+          <div className="mb-1 flex items-start gap-1.5">
+            {note.pinned ? (
+              <PinIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-soft" />
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setNoteDialog({ open: true, note })}
+              className="min-w-0 flex-1 break-words text-left text-sm font-medium text-content hover:text-accent-soft"
+            >
+              {note.title || t('tasks.noteUntitled')}
+            </button>
+            <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/note:opacity-100 max-sm:opacity-100">
+              {noteView === 'trash' ? (
+                <button
+                  type="button"
+                  className={iconBtn}
+                  onClick={() => restoreNote(note)}
+                  aria-label={t('tasks.restore')}
+                  title={t('tasks.restore')}
+                >
+                  <RefreshIcon className="h-4 w-4" />
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className={iconBtn}
+                    onClick={() => setPaletteFor(paletteFor === note.id ? null : note.id)}
+                    aria-label={t('tasks.noteColorLabel')}
+                    aria-expanded={paletteFor === note.id}
+                    title={t('tasks.noteColorLabel')}
+                  >
+                    <span className="h-4 w-4 rounded-full border border-line bg-gradient-to-br from-amber-300 via-emerald-300 to-violet-300" />
+                  </button>
+                  <button
+                    type="button"
+                    className={iconBtn}
+                    onClick={() => setNoteDialog({ open: true, note })}
+                    aria-label={t('tasks.edit')}
+                    title={t('tasks.edit')}
+                  >
+                    <PencilIcon className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    className={iconBtn}
+                    onClick={() => togglePinned(note)}
+                    aria-label={note.pinned ? t('tasks.unpin') : t('tasks.pin')}
+                    title={note.pinned ? t('tasks.unpin') : t('tasks.pin')}
+                  >
+                    <PinIcon className={note.pinned ? 'h-4 w-4 text-accent-soft' : 'h-4 w-4'} />
+                  </button>
+                  <button
+                    type="button"
+                    className={iconBtn}
+                    onClick={() => toggleArchived(note)}
+                    aria-label={note.archived ? t('tasks.unarchive') : t('tasks.archive')}
+                    title={note.archived ? t('tasks.unarchive') : t('tasks.archive')}
+                  >
+                    <ArchiveIcon className={note.archived ? 'h-4 w-4 text-accent-soft' : 'h-4 w-4'} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`${iconBtn} hover:text-rose-400`}
+                    onClick={() => trashNote(note)}
+                    aria-label={t('tasks.trash')}
+                    title={t('tasks.trash')}
+                  >
+                    <TrashIcon className="h-4 w-4" />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+          {paletteFor === note.id && noteView !== 'trash' ? (
+            <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-line bg-surface/70 px-2 py-1.5">
+              {NOTE_COLOR_KEYS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setNoteColor(note, key)}
+                  aria-label={t(`tasks.noteColor.${key}`)}
+                  className={`h-5 w-5 rounded-full border ${noteSwatchClass(key)} ${
+                    normalizeNoteColor(note.color) === key ? 'border-content' : 'border-transparent'
+                  }`}
+                />
+              ))}
+            </div>
+          ) : null}
+          {note.kind === 'checklist' ? (
+            <ul className="space-y-1">
+              {(note.checklist ?? []).map((item) => (
+                <li key={item.id} className="flex items-start gap-1.5 text-sm text-content">
+                  <input
+                    type="checkbox"
+                    checked={item.done}
+                    onChange={() => toggleItem(note, item.id)}
+                    className="mt-1 h-3.5 w-3.5 accent-accent"
+                  />
+                  <span className={item.done ? 'line-through opacity-60' : ''}>{item.text}</span>
+                </li>
+              ))}
+            </ul>
+          ) : note.body ? (
+            <p className="whitespace-pre-wrap break-words text-sm text-content-muted">
+              {note.body.length > 320 ? `${note.body.slice(0, 320)}…` : note.body}
+            </p>
+          ) : null}
+          {note.tags.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {note.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full bg-elevated/[0.12] px-2 py-0.5 text-[10px] text-content-muted"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </li>
+      )
+    }
+    const pinnedNotes = noteView === 'active' ? notes.filter((note) => note.pinned) : []
+    const regularNotes = noteView === 'active' ? notes.filter((note) => !note.pinned) : notes
+    const gridClass = 'columns-1 gap-3 sm:columns-2 lg:columns-3 xl:columns-4'
     return (
       <div className="space-y-3">
-        <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setNoteDialog({ open: true, note: null })}
+          className="flex w-full items-center gap-2 rounded-xl border border-line bg-surface/60 px-4 py-3 text-left text-sm text-content-muted shadow-sm transition-colors hover:border-accent/40 hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+        >
+          <PlusIcon className="h-4 w-4" />
+          {t('tasks.noteComposerPlaceholder')}
+        </button>
+        <div className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-surface/60 p-0.5">
           {(['active', 'archive', 'trash'] as const).map((view) => (
             <button
               key={view}
               type="button"
               onClick={() => setNoteView(view)}
-              className={`rounded-lg border px-2.5 py-1 text-xs ${
+              aria-pressed={noteView === view}
+              className={`rounded-md px-2.5 py-1 text-xs transition-colors ${
                 noteView === view
-                  ? 'border-accent/50 bg-accent/[0.08] text-content'
-                  : 'border-line text-content-muted'
+                  ? 'bg-accent/15 text-accent-soft'
+                  : 'text-content-muted hover:text-content'
               }`}
             >
               {t(
@@ -444,103 +605,26 @@ export function AssistantPage(): JSX.Element {
           ))}
         </div>
         {notes.length > 0 ? (
-          <ul className="space-y-2">
-            {notes.map((note) => {
-              const cardColor = noteCardClass(note.color)
-              return (
-                <li
-                  key={note.id}
-                  className={
-                    cardColor
-                      ? `rounded-xl border px-3 py-2.5 ${cardColor}`
-                      : 'rounded-xl border border-line bg-surface/60 px-3 py-2.5'
-                  }
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        {note.pinned ? (
-                          <span aria-label={t('tasks.pinned')} title={t('tasks.pinned')}>
-                            📌
-                          </span>
-                        ) : null}
-                        {note.title ? (
-                          <button
-                            type="button"
-                            onClick={() => setNoteDialog({ open: true, note })}
-                            className="min-w-0 truncate text-left text-sm font-medium text-content hover:text-accent-soft"
-                          >
-                            {note.title}
-                          </button>
-                        ) : null}
-                      </div>
-                      {note.kind === 'checklist' ? (
-                        <ul className="mt-1 space-y-0.5">
-                          {(note.checklist ?? []).map((item) => (
-                            <li key={item.id} className="flex items-start gap-1.5 text-sm text-content">
-                              <input
-                                type="checkbox"
-                                checked={item.done}
-                                onChange={() => toggleItem(note, item.id)}
-                                className="mt-1 h-3.5 w-3.5 accent-accent"
-                              />
-                              <span className={item.done ? 'line-through opacity-60' : ''}>
-                                {item.text}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-content-muted">
-                          {note.body.length > 280 ? `${note.body.slice(0, 280)}…` : note.body}
-                        </p>
-                      )}
-                      {note.tags.length > 0 ? (
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          {note.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="rounded-full bg-elevated/[0.12] px-2 py-0.5 text-[10px] text-content-muted"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1">
-                      {noteView === 'trash' ? (
-                        <Button variant="ghost" size="sm" onClick={() => restoreNote(note)}>
-                          {t('tasks.restore')}
-                        </Button>
-                      ) : (
-                        <>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setNoteDialog({ open: true, note })}
-                          >
-                            {t('tasks.edit')}
-                          </Button>
-                          <div className="flex items-center gap-1">
-                            <Button variant="ghost" size="sm" onClick={() => togglePinned(note)}>
-                              {note.pinned ? t('tasks.unpin') : t('tasks.pin')}
-                            </Button>
-                            <Button variant="ghost" size="sm" onClick={() => toggleArchived(note)}>
-                              {note.archived ? t('tasks.unarchive') : t('tasks.archive')}
-                            </Button>
-                          </div>
-                          <Button variant="ghost" size="sm" onClick={() => trashNote(note)}>
-                            {t('tasks.trash')}
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+          <div className="space-y-4">
+            {pinnedNotes.length > 0 ? (
+              <section className="space-y-1">
+                <h2 className="text-[11px] font-semibold uppercase tracking-wide text-content-muted">
+                  {t('tasks.pinned')}
+                </h2>
+                <ul className={gridClass}>{pinnedNotes.map(renderNote)}</ul>
+              </section>
+            ) : null}
+            {regularNotes.length > 0 ? (
+              <section className="space-y-1">
+                {pinnedNotes.length > 0 ? (
+                  <h2 className="text-[11px] font-semibold uppercase tracking-wide text-content-muted">
+                    {t('tasks.notesOthers')}
+                  </h2>
+                ) : null}
+                <ul className={gridClass}>{regularNotes.map(renderNote)}</ul>
+              </section>
+            ) : null}
+          </div>
         ) : (
           <EmptyState compact title={t('tasks.emptyNotes')} />
         )}
@@ -609,7 +693,7 @@ export function AssistantPage(): JSX.Element {
             id={tabPanelId('assistant', tab)}
             role="tabpanel"
             aria-labelledby={tabButtonId('assistant', tab)}
-            className={`mx-auto w-full space-y-4 px-3 py-5 pb-40 sm:px-6 ${tab === 'tasks' ? 'max-w-6xl' : 'max-w-3xl'}`}
+            className={`mx-auto w-full space-y-4 px-3 py-5 pb-40 sm:px-6 ${tab === 'tasks' || tab === 'notes' ? 'max-w-6xl' : 'max-w-3xl'}`}
           >
             {error ? (
               <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200">

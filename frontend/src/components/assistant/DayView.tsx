@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { CalendarEvent } from '../../api/types'
+import type { CalendarEvent, Task } from '../../api/types'
 import { holidayFor } from '../../lib/holidays'
 import { Button } from '../ui/Button'
 import { CloseIcon, PlusIcon } from '../ui/Icons'
@@ -21,11 +21,15 @@ function formatTime(iso: string): string {
 export function DayView({
   date,
   events,
+  tasks = [],
+  onCompleteTask,
   onNewEvent,
   onClose,
 }: {
   date: Date
   events: CalendarEvent[]
+  tasks?: Task[]
+  onCompleteTask?: (task: Task) => void
   onNewEvent: () => void
   onClose: () => void
 }): JSX.Element {
@@ -36,6 +40,10 @@ export function DayView({
   const dayEvents = useMemo(
     () => [...events].sort((a, b) => a.starts_at.localeCompare(b.starts_at)),
     [events],
+  )
+  const dayTasks = useMemo(
+    () => [...tasks].sort((a, b) => (a.due_at ?? '').localeCompare(b.due_at ?? '')),
+    [tasks],
   )
 
   return (
@@ -92,9 +100,50 @@ export function DayView({
             </li>
           ))}
         </ul>
-      ) : (
+      ) : null}
+
+      {dayTasks.length > 0 ? (
+        <div className="mt-3 space-y-2">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
+            {t('tasks.tasksToday')}
+          </h4>
+          <ul className="space-y-2">
+            {dayTasks.map((task) => (
+              <li
+                key={task.id}
+                className="flex items-start gap-3 rounded-xl bg-amber-400/[0.08] px-3 py-2.5"
+              >
+                <input
+                  type="checkbox"
+                  checked={task.status === 'done'}
+                  onChange={() => onCompleteTask?.(task)}
+                  className="mt-1 h-4 w-4 shrink-0 accent-accent"
+                  aria-label={t('tasks.complete')}
+                />
+                <div className="min-w-0">
+                  <p
+                    className={
+                      task.status === 'done'
+                        ? 'text-sm text-content-muted line-through'
+                        : 'text-sm font-medium text-content'
+                    }
+                  >
+                    {task.title}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-content-muted">
+                    {task.due_at ? `${formatTime(task.due_at)} · ` : ''}
+                    {t(`tasks.priority.${task.priority}`)}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {dayEvents.length === 0 && dayTasks.length === 0 ? (
         <p className="text-sm text-content-muted">{t('assistant.emptyDaySchedule')}</p>
-      )}
+      ) : null}
     </div>
   )
 }

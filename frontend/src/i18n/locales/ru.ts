@@ -1761,7 +1761,6 @@ export const ru = {
     restore: 'Восстановить',
     noteKindText: 'Текст',
     noteKindChecklist: 'Список',
-    noteChecklistItems: 'Пункты списка',
     noteChecklistHint: 'Каждый пункт — с новой строки',
     noteChecklistRequired: 'Добавьте хотя бы один пункт.',
     confirmDeleteTitle: 'Удалить запись?',
@@ -1769,7 +1768,6 @@ export const ru = {
     titleRequired: 'Укажите название.',
     eventFieldsRequired: 'Нужны название и начало события.',
     noteBodyRequired: 'Текст заметки не может быть пустым.',
-    tagsPlaceholder: 'через запятую: работа, идеи',
     status: { open: 'Открыт', in_progress: 'В работе', needs_info: 'Требуется информация', done: 'Закрыт' },
     board: {
       all: 'Все дела',
@@ -1778,6 +1776,10 @@ export const ru = {
       addPlaceholder: 'Название и Enter',
     },
     editNote: 'Изменить заметку',
+    noteUntitled: 'Без названия',
+    noteComposerPlaceholder: 'Создать заметку…',
+    noteColorLabel: 'Цвет заметки',
+    notesOthers: 'Другие заметки',
     pinned: 'Закреплено',
     noteColor: {
       yellow: 'Жёлтый',

@@ -1765,7 +1765,6 @@ export const en: TranslationCatalog = {
     restore: 'Restore',
     noteKindText: 'Text',
     noteKindChecklist: 'List',
-    noteChecklistItems: 'List items',
     noteChecklistHint: 'One item per line',
     noteChecklistRequired: 'Add at least one item.',
     confirmDeleteTitle: 'Delete this item?',
@@ -1773,7 +1772,6 @@ export const en: TranslationCatalog = {
     titleRequired: 'Please enter a title.',
     eventFieldsRequired: 'Title and start time are required.',
     noteBodyRequired: 'The note text cannot be empty.',
-    tagsPlaceholder: 'comma-separated: work, ideas',
     status: { open: 'Open', in_progress: 'In progress', needs_info: 'Needs info', done: 'Closed' },
     board: {
       all: 'All tasks',
@@ -1782,6 +1780,10 @@ export const en: TranslationCatalog = {
       addPlaceholder: 'Title and Enter',
     },
     editNote: 'Edit note',
+    noteUntitled: 'Untitled',
+    noteComposerPlaceholder: 'Take a note…',
+    noteColorLabel: 'Note colour',
+    notesOthers: 'Others',
     pinned: 'Pinned',
     noteColor: {
       yellow: 'Yellow',

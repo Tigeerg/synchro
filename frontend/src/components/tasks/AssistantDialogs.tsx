@@ -552,10 +552,10 @@ export function NoteDialog({
       title={note ? t('tasks.editNote') : t('tasks.newNote')}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" size="sm" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" loading={saving} onClick={() => void handleSave()}>
+          <Button variant="primary" size="sm" loading={saving} onClick={() => void handleSave()}>
             {t('common.save')}
           </Button>
         </>
@@ -563,22 +563,47 @@ export function NoteDialog({
     >
       <div className="space-y-3">
         <ErrorNotice error={error} />
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setKind('text')}
-            className={`rounded-lg border px-2.5 py-1 text-xs ${kind === 'text' ? 'border-accent/50 bg-accent/[0.08] text-content' : 'border-line text-content-muted'}`}
-          >
-            {t('tasks.noteKindText')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setKind('checklist')}
-            className={`rounded-lg border px-2.5 py-1 text-xs ${kind === 'checklist' ? 'border-accent/50 bg-accent/[0.08] text-content' : 'border-line text-content-muted'}`}
-          >
-            {t('tasks.noteKindChecklist')}
-          </button>
-          <div className="ml-auto flex items-center gap-1">
+        <input
+          className="w-full bg-transparent text-base font-medium text-content placeholder:text-content-muted focus:outline-none"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder={t('tasks.fieldTitle')}
+          maxLength={200}
+          autoFocus
+        />
+        {kind === 'checklist' ? (
+          <textarea
+            className="min-h-[140px] w-full resize-y bg-transparent text-sm text-content placeholder:text-content-muted focus:outline-none"
+            value={checklistText}
+            onChange={(event) => setChecklistText(event.target.value)}
+            placeholder={t('tasks.noteChecklistHint')}
+          />
+        ) : (
+          <textarea
+            className="min-h-[140px] w-full resize-y bg-transparent text-sm text-content placeholder:text-content-muted focus:outline-none"
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            placeholder={t('tasks.fieldBody')}
+          />
+        )}
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          <div className="inline-flex items-center gap-0.5 rounded-lg border border-line p-0.5">
+            <button
+              type="button"
+              onClick={() => setKind('text')}
+              className={`rounded-md px-2 py-0.5 text-xs ${kind === 'text' ? 'bg-accent/15 text-accent-soft' : 'text-content-muted hover:text-content'}`}
+            >
+              {t('tasks.noteKindText')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setKind('checklist')}
+              className={`rounded-md px-2 py-0.5 text-xs ${kind === 'checklist' ? 'bg-accent/15 text-accent-soft' : 'text-content-muted hover:text-content'}`}
+            >
+              {t('tasks.noteKindChecklist')}
+            </button>
+          </div>
+          <div className="flex items-center gap-1">
             {NOTE_COLOR_KEYS.map((key) => (
               <button
                 key={key}
@@ -590,43 +615,13 @@ export function NoteDialog({
               />
             ))}
           </div>
-        </div>
-        <Field label={t('tasks.fieldTitle')}>
           <input
-            className={controlClassName}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            maxLength={200}
-          />
-        </Field>
-        {kind === 'checklist' ? (
-          <Field label={t('tasks.noteChecklistItems')}>
-            <textarea
-              className={`${controlClassName} min-h-[120px]`}
-              value={checklistText}
-              onChange={(event) => setChecklistText(event.target.value)}
-              placeholder={t('tasks.noteChecklistHint')}
-              autoFocus
-            />
-          </Field>
-        ) : (
-          <Field label={t('tasks.fieldBody')}>
-            <textarea
-              className={`${controlClassName} min-h-[120px]`}
-              value={body}
-              onChange={(event) => setBody(event.target.value)}
-              autoFocus
-            />
-          </Field>
-        )}
-        <Field label={t('tasks.fieldTags')}>
-          <input
-            className={controlClassName}
+            className="ml-auto w-full rounded-lg border border-line bg-surface/60 px-2 py-1 text-xs text-content placeholder:text-content-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent sm:w-44"
             value={tags}
             onChange={(event) => setTags(event.target.value)}
-            placeholder={t('tasks.tagsPlaceholder')}
+            placeholder={t('tasks.fieldTags')}
           />
-        </Field>
+        </div>
       </div>
     </Modal>
   )

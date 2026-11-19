@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { CalendarEvent } from '../../api/types'
+import type { CalendarEvent, Task } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { holidayFor } from '../../lib/holidays'
 import { Button } from '../ui/Button'
@@ -24,10 +24,12 @@ function startOfGrid(year: number, month: number): Date {
  */
 export function MonthCalendar({
   events,
+  tasks = [],
   selectedDay,
   onSelectDay,
 }: {
   events: CalendarEvent[]
+  tasks?: Task[]
   selectedDay: Date | null
   onSelectDay: (date: Date) => void
 }): JSX.Element {
@@ -56,6 +58,30 @@ export function MonthCalendar({
     }
     return map
   }, [events])
+
+  const tasksByDay = useMemo(() => {
+    const map = new Map<string, Task[]>()
+    for (const task of tasks) {
+      if (!task.due_at) {
+        continue
+      }
+      const date = new Date(task.due_at)
+      if (Number.isNaN(date.getTime())) {
+        continue
+      }
+      const key = dayKey(date)
+      const bucket = map.get(key)
+      if (bucket) {
+        bucket.push(task)
+      } else {
+        map.set(key, [task])
+      }
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => (a.due_at ?? '').localeCompare(b.due_at ?? ''))
+    }
+    return map
+  }, [tasks])
 
   const weekdayLabels = useMemo(() => {
     const formatter = new Intl.DateTimeFormat(locale, { weekday: 'short' })
@@ -141,6 +167,19 @@ export function MonthCalendar({
           const isSelected = selectedDay ? key === dayKey(selectedDay) : false
           const holiday = holidayFor(date)
           const dayEvents = byDay.get(key) ?? []
+          const dayTasks = tasksByDay.get(key) ?? []
+          const entries = [
+            ...dayEvents.map((event) => ({
+              id: `e-${event.id}`,
+              label: event.title,
+              kind: 'event' as const,
+            })),
+            ...dayTasks.map((task) => ({
+              id: `t-${task.id}`,
+              label: task.title,
+              kind: 'task' as const,
+            })),
+          ]
           return (
             <button
               key={key}
@@ -181,17 +220,24 @@ export function MonthCalendar({
                     {holiday.name}
                   </span>
                 ) : null}
-                {dayEvents.slice(0, 1).map((event) => (
+                {entries.slice(0, 2).map((entry) => (
                   <span
-                    key={event.id}
-                    className="block truncate rounded bg-accent/15 px-1 py-0.5 text-[10px] leading-4 text-accent-soft"
+                    key={entry.id}
+                    className={cn(
+                      'block truncate rounded px-1 py-0.5 text-[10px] leading-4',
+                      entry.kind === 'event'
+                        ? 'bg-accent/15 text-accent-soft'
+                        : 'bg-amber-400/15 text-amber-200',
+                    )}
+                    title={entry.label}
                   >
-                    {event.title}
+                    {entry.kind === 'task' ? '☐ ' : ''}
+                    {entry.label}
                   </span>
                 ))}
-                {dayEvents.length > 1 ? (
+                {entries.length > 2 ? (
                   <span className="block px-1 text-[10px] text-content-muted">
-                    +{dayEvents.length - 1}
+                    +{entries.length - 2}
                   </span>
                 ) : null}
               </span>
