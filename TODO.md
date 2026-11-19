@@ -1,5 +1,19 @@
 # Технический долг
 
+## Security-ревью 1.48.0 (2026-11-19)
+
+Полное ревью и план укрепления — `docs/08-quality/security-review-1.48.0.md`.
+
+Высокие (до беты):
+- [ ] H1: SSRF при обнаружении моделей — SSRF-гвард (`is_global`) в
+      `services/provider_profiles.py`, `services/provider_models.py`.
+- [ ] H2: SSRF DNS-rebinding — pin IP в `services/url_fetch.py`, `services/news.py`, `services/ai/images.py`.
+- [ ] H3: раннер песочницы без аутентификации от root — общий секрет + токен воркспейса
+      (`sandbox/server.py`).
+
+Принято сейчас: диагностическое чтение чатов (БД/SSH) — аудит и минимум прав (Фаза 0).
+Средние/низкие и Фазы 1–3 — в документе.
+
 ## Ревью кода 1.23.0 (2026-11-16) — блокеры и план
 
 Полное ревью и план исправления — `docs/08-quality/code-review-1.23.0.md`.

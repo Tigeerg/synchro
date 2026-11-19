@@ -3,7 +3,7 @@
 # status: active | draft | archive
 # owner:  роль, которая отвечает за актуальность (lead | builder | product-ux | verifier)
 version: 1
-updated: 2026-11-15
+updated: 2026-11-19
 revision_plan: docs/09-process/docs-revision-plan.md
 style_guide: docs/09-process/docs-style.md
 
@@ -393,6 +393,17 @@ docs:
     sources: [backend/app, frontend/src, sandbox, docker-compose.yml]
     depends_on: [branch-08]
     updated: 2026-11-16
+
+  - id: security-review-1.48.0
+    path: docs/08-quality/security-review-1.48.0.md
+    title: Security-ревью 1.48.0 и план укрепления
+    audience: [owner, agent]
+    canonical_for: [security-review-1.48]
+    status: active
+    owner: verifier
+    sources: [backend/app, frontend/src, desktop, sandbox, docker-compose.yml]
+    depends_on: [branch-08]
+    updated: 2026-11-19
 
   - id: quality-manual-qa
     path: docs/08-quality/manual-qa-checklist.md
