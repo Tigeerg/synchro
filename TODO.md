@@ -3,16 +3,47 @@
 ## Security-ревью 1.48.0 (2026-11-19)
 
 Полное ревью и план укрепления — `docs/08-quality/security-review-1.48.0.md`.
+Принято сейчас: диагностическое чтение чатов (БД/SSH) — с аудитом и минимумом прав (Фаза 0);
+закрытие — Фаза 3.
 
 Высокие (до беты):
-- [ ] H1: SSRF при обнаружении моделей — SSRF-гвард (`is_global`) в
-      `services/provider_profiles.py`, `services/provider_models.py`.
-- [ ] H2: SSRF DNS-rebinding — pin IP в `services/url_fetch.py`, `services/news.py`, `services/ai/images.py`.
+- [ ] H1: SSRF при обнаружении моделей — SSRF-гвард (`is_global`, блок CGNAT/metadata) в
+      `services/provider_profiles.py`, `services/provider_models.py`; лимит частоты на discovery.
+- [ ] H2: SSRF DNS-rebinding — pin IP в `services/url_fetch.py`, `services/news.py`,
+      `services/ai/images.py`; ограничить порты 80/443.
 - [ ] H3: раннер песочницы без аутентификации от root — общий секрет + токен воркспейса
-      (`sandbox/server.py`).
+      вместо UUID чата (`sandbox/server.py`, `sandbox/Dockerfile`); изоляция сети.
 
-Принято сейчас: диагностическое чтение чатов (БД/SSH) — аудит и минимум прав (Фаза 0).
-Средние/низкие и Фазы 1–3 — в документе.
+Средние:
+- [ ] Обход rate-limit через `X-Forwarded-For`: `proxy_set_header X-Forwarded-For $remote_addr`
+      (`frontend/nginx.conf`); доверять только сети nginx (`backend/docker-entrypoint.sh`).
+- [ ] Песочница достигает `http://backend:8000`: убрать backend из сети `sandbox_internal`
+      (`docker-compose.yml`).
+- [ ] Симлинки в снапшотах песочницы: `copytree(symlinks=True)`, отклонять симлинки
+      (`sandbox/server.py:198,240-256`, `services/code_sandbox.py:321`).
+- [ ] Импорт: zip-bomb и чтение аплоада в память — стриминг + проверка `file_size`/коэффициента
+      (`api/routes/export_import.py:53`, `services/export_import.py`).
+- [ ] Скриншоты: `Image.MAX_IMAGE_PIXELS` и отсечение до `load()` (`services/bug_reports.py:65-70`).
+- [ ] Маскирование логов обращений слабее диагностики: применять `redact_text`
+      (`services/bug_reports.py:149-175`); маскировать `context.json` (`:254-256`).
+- [ ] Refresh-токен в `localStorage` → `httpOnly`-cookie/память (`frontend/src/auth/tokens.ts`).
+- [ ] OAuth-токены в URL-фрагменте → одноразовый `code`-обмен (`services/oauth.py:313`).
+- [ ] HSTS на терминаторе TLS (`frontend/nginx.conf`, Caddy).
+- [ ] `SEARXNG_SECRET` обязателен (`docker-compose.yml:107`).
+- [ ] drawio-SVG через `DOMPurify` (`frontend/src/lib/documentPreview.ts:425-428`,
+      `frontend/src/components/chat/AttachmentViewerDialog.tsx:462`).
+
+Низкие (планово): владение `project_id` в `update_task`/`update_goal`; гейт `confirm` от модели;
+credentials/порты/пустой content-type в `news`; единая валидация пути (`:`, root-absolute);
+`defusedxml` в `diagram_roundtrip`/`web_search`; сузить allowlist git; allowlist-санитайзер SVG;
+sniffing картинок; 422 эхо `api_key`; `SYNCHRO_SECRETS_KEY` на старте; `--forwarded-allow-ips`;
+`CORS allow_credentials`; `sh -c` в desktop TTS; секреты десктопа; `no-new-privileges`/`cap_drop`
+остальным сервисам; пины образов; Origin/лимит на WS агента.
+
+Фаза 0 (сейчас): аудит диагностического чтения; убрать токены владельца из временных файлов;
+зафиксировать границу в политике.
+Фаза 3 (позже): убрать постоянный доступ к БД; диагностика — через аудируемый owner-эндпоинт
+с согласием; отозвать SSH-ключи с машин агента.
 
 ## Ревью кода 1.23.0 (2026-11-16) — блокеры и план
 
