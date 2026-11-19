@@ -407,7 +407,7 @@ docs:
 
   - id: quality-manual-qa
     path: docs/08-quality/manual-qa-checklist.md
-    title: Ручной QA-чеклист (1.10-1.47)
+    title: Ручной QA-чеклист (1.10-1.49)
     audience: [owner]
     canonical_for: [manual-qa-checklist]
     status: active
