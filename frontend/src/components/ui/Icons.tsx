@@ -197,6 +197,15 @@ export function FolderIcon(props: IconProps): JSX.Element {
   )
 }
 
+export function HomeIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5 9.5V21h14V9.5" />
+    </IconBase>
+  )
+}
+
 export function FolderPlusIcon(props: IconProps): JSX.Element {
   return (
     <IconBase {...props}>

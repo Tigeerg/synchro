@@ -20,6 +20,8 @@ import {
   CloseIcon,
   FolderIcon,
   FolderPlusIcon,
+  HomeIcon,
+  PencilIcon,
   SearchIcon,
   TrashIcon,
 } from '../ui/Icons'
@@ -265,6 +267,7 @@ function AttachmentRow({
   onView,
   onDownload,
   onDelete,
+  onRename,
   onDragStart,
   onDropPayload,
   nested = false,
@@ -273,6 +276,7 @@ function AttachmentRow({
   onView: () => void
   onDownload: () => void
   onDelete?: () => void
+  onRename?: () => void
   onDragStart?: (event: DragEvent<HTMLElement>) => void
   onDropPayload?: (payload: DragPayload) => void
   nested?: boolean
@@ -322,6 +326,17 @@ function AttachmentRow({
         {formatFileSize(attachment.size_bytes)}
       </span>
       <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface px-0.5 opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        {onRename ? (
+          <button
+            type="button"
+            onClick={onRename}
+            aria-label={t('chat.renameFileTitle')}
+            title={t('chat.renameFileTitle')}
+            className={action}
+          >
+            <PencilIcon className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={onDownload}
@@ -397,6 +412,38 @@ function AttachmentsBody({
       await onReload()
     } catch {
       // ignore; the reload surfaces the state
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function renameFile(attachment: AttachmentRead): Promise<void> {
+    const name = window.prompt(t('chat.renameFilePrompt'), attachment.name)?.trim()
+    if (!name || name === attachment.name) {
+      return
+    }
+    setBusy(true)
+    try {
+      await attachmentsApi.renameFile(conversationId, attachment.file_id, name)
+      await onReload()
+    } catch {
+      // ignore
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function renameFolder(name: string): Promise<void> {
+    const next = window.prompt(t('chat.renameFolderPrompt'), name)?.trim()
+    if (!next || next === name) {
+      return
+    }
+    setBusy(true)
+    try {
+      await attachmentsApi.renameFolder(conversationId, name, next)
+      await onReload()
+    } catch {
+      // ignore
     } finally {
       setBusy(false)
     }
@@ -592,7 +639,9 @@ function AttachmentsBody({
         }}
       >
         <div
-          className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors ${rootOver ? 'bg-accent/10 text-content' : 'text-content-muted'}`}
+          aria-label={t('chat.filesRoot')}
+          title={t('chat.filesRoot')}
+          className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-[13px] font-medium transition-colors ${rootOver ? 'bg-accent/10 text-content' : 'text-content-muted'}`}
           onDragOver={(event) => {
             event.preventDefault()
             event.stopPropagation()
@@ -609,9 +658,8 @@ function AttachmentsBody({
             }
           }}
         >
-          <FolderIcon className="h-4 w-4 shrink-0 text-accent-soft" />
-          <span className="min-w-0 flex-1 truncate">{t('chat.filesRoot')}</span>
-          <span className="shrink-0 text-[10px] font-normal text-content-muted">
+          <HomeIcon className="h-4 w-4 shrink-0 text-accent-soft" />
+          <span className="min-w-0 flex-1 truncate text-[10px] font-normal text-content-muted">
             {t('chat.filesDropToRoot')}
           </span>
         </div>
@@ -637,6 +685,7 @@ function AttachmentsBody({
                   )
                 }
                 onDropPayload={(payload) => handleFileDrop(payload, attachment)}
+                onRename={() => void renameFile(attachment)}
               />
             ))}
           </ul>
@@ -649,6 +698,7 @@ function AttachmentsBody({
             busy={busy}
             fileIds={folder.items.map((item) => item.file_id)}
             onDelete={() => setDeleteTarget({ kind: 'folder', name: folder.name })}
+            onRename={() => void renameFolder(folder.name)}
             onDropPayload={(payload) => handleFolderDrop(payload, folder.name)}
           >
             <ul className="ml-3 space-y-1.5 border-l border-line pl-1.5">
@@ -672,6 +722,7 @@ function AttachmentsBody({
                     )
                   }
                   onDropPayload={(payload) => handleFileDrop(payload, attachment)}
+                  onRename={() => void renameFile(attachment)}
                   nested
                 />
               ))}
@@ -705,6 +756,7 @@ function AttachmentFolder({
   busy,
   fileIds,
   onDelete,
+  onRename,
   onDropPayload,
   children,
 }: {
@@ -713,6 +765,7 @@ function AttachmentFolder({
   busy: boolean
   fileIds: string[]
   onDelete: () => void
+  onRename?: () => void
   onDropPayload: (payload: DragPayload) => void
   children: ReactNode
 }): JSX.Element {
@@ -722,7 +775,7 @@ function AttachmentFolder({
   return (
     <div>
       <div
-        className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors ${over ? 'bg-accent/10 text-content' : 'text-content-muted hover:bg-elevated/[0.06] hover:text-content'}`}
+        className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-[13px] font-medium transition-colors ${over ? 'bg-accent/10 text-content' : 'text-content-muted hover:bg-elevated/[0.06] hover:text-content'}`}
         draggable
         onDragStart={(event) =>
           event.dataTransfer.setData(
@@ -759,6 +812,18 @@ function AttachmentFolder({
           <span className="min-w-0 flex-1 truncate">{name}</span>
           <span className="shrink-0">{count}</span>
         </button>
+        {onRename ? (
+          <button
+            type="button"
+            onClick={onRename}
+            disabled={busy}
+            aria-label={t('chat.renameFolderTitle')}
+            title={t('chat.renameFolderTitle')}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-content-muted hover:bg-elevated/[0.1] hover:text-content focus-visible:outline-none disabled:opacity-40"
+          >
+            <PencilIcon className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={onDelete}

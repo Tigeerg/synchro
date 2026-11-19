@@ -30,7 +30,10 @@ export function attachmentsByMessage(
 
 /** Attachments still free in the composer (not yet bound to a sent message). */
 export function freeAttachments(attachments: AttachmentRead[]): AttachmentRead[] {
-  return attachments.filter((attachment) => attachment.message_id == null)
+  // The hidden empty-folder marker must never appear as a composer chip.
+  return attachments.filter(
+    (attachment) => attachment.message_id == null && attachment.name !== '.keep',
+  )
 }
 
 /** Builds the POST body for attaching a project file to a conversation. */

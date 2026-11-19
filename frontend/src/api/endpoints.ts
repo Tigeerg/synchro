@@ -695,6 +695,27 @@ export const attachmentsApi = {
     )
   },
 
+  /** Rename a chat/project file (keeps it in its folder). */
+  renameFile(
+    conversationId: string,
+    fileId: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<{ path: string }> {
+    return request<{ path: string }>(
+      `/conversations/${encodeURIComponent(conversationId)}/files/${encodeURIComponent(fileId)}`,
+      { method: 'PATCH', body: JSON.stringify({ name }), signal },
+    )
+  },
+
+  /** Rename a chat/project folder (moves its files). */
+  renameFolder(conversationId: string, oldName: string, newName: string, signal?: AbortSignal): Promise<void> {
+    return request<void>(
+      `/conversations/${encodeURIComponent(conversationId)}/folders`,
+      { method: 'PATCH', body: JSON.stringify({ old: oldName, new: newName }), signal },
+    )
+  },
+
   /** Move a chat/project file into a folder ('' or null = root). */
   async moveFile(
     conversationId: string,
@@ -706,7 +727,7 @@ export const attachmentsApi = {
       `/conversations/${encodeURIComponent(conversationId)}/files/${encodeURIComponent(fileId)}`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ folder }),
+        body: JSON.stringify({ folder: folder ?? '' }),
         signal,
       },
     )

@@ -611,6 +611,8 @@ class FolderBody(BaseModel):
 
 class FileMoveBody(BaseModel):
     folder: str | None = None
+    # Optional new file name (rename) — omit to keep the current name.
+    name: str | None = None
 
 
 def _normalize_folder(value: str | None) -> str:
@@ -672,6 +674,59 @@ async def create_chat_folder(
     return {"folder": folder}
 
 
+class FolderRenameBody(BaseModel):
+    old: str
+    new: str
+
+
+@router.patch("/{conversation_id}/folders", status_code=204)
+async def rename_chat_folder(
+    conversation_id: uuid.UUID,
+    body: FolderRenameBody,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> None:
+    """Rename a folder (moves every file, including the empty-folder marker)."""
+    from app.services.conversations import _unique_path
+
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    project = await _chat_project(session, user, conversation, settings)
+    old = _normalize_folder(body.old)
+    new = _normalize_folder(body.new)
+    if not old or not new:
+        raise ValidationError("folder is required")
+    if old == new:
+        return
+    prefix = _chat_prefix(conversation)
+    old_base = f"{prefix}{old}/"
+    new_base = f"{prefix}{new}/"
+    rows = (
+        await session.scalars(
+            select(WorkspaceFile).where(
+                WorkspaceFile.project_id == project.id,
+                WorkspaceFile.user_id == user.id,
+                WorkspaceFile.path.startswith(old_base),
+            )
+        )
+    ).all()
+    if not rows:
+        raise NotFoundError("folder not found")
+    taken = set(
+        (
+            await session.scalars(
+                select(WorkspaceFile.path).where(WorkspaceFile.project_id == project.id)
+            )
+        ).all()
+    )
+    for row in rows:
+        rel = row.path[len(old_base) :]
+        candidate = _unique_path(f"{new_base}{rel}", taken)
+        taken.add(candidate)
+        row.path = candidate
+    await session.commit()
+
+
 @router.patch("/{conversation_id}/files/{file_id}")
 async def move_chat_file(
     conversation_id: uuid.UUID,
@@ -697,8 +752,22 @@ async def move_chat_file(
         )
         if attached is None:
             raise NotFoundError("file not found")
-    folder = _normalize_folder(body.folder)
-    rel_path, _name = normalize_path(folder or None, row.name)
+    # `folder` omitted (None) keeps the file in its current folder (rename);
+    # an explicit empty string moves it to the root.
+    if body.folder is not None:
+        folder = _normalize_folder(body.folder)
+    else:
+        relative = row.path[len(prefix) :] if prefix and row.path.startswith(prefix) else row.path
+        folder = "/".join(relative.split("/")[:-1])
+    name = row.name
+    if body.name is not None:
+        from app.services.workspace import _clean_filename
+
+        try:
+            name = _clean_filename(body.name)
+        except Exception as exc:  # noqa: BLE001 - surface a 422
+            raise ValidationError(str(exc)) from exc
+    rel_path, _name = normalize_path(folder or None, name)
     new_path = f"{prefix}{rel_path}"
     if new_path != row.path:
         exists = await session.scalar(
@@ -711,6 +780,7 @@ async def move_chat_file(
         if exists is not None:
             raise ConflictError("a file with this path already exists")
         row.path = new_path
+        row.name = name
         await session.commit()
     display = row.path[len(prefix) :] if prefix and row.path.startswith(prefix) else row.path
     return {"path": display}

@@ -68,6 +68,46 @@ async def test_create_move_delete_folder(app, owner, client) -> None:
     assert not any(item["path"].startswith("графики/") for item in remaining)
 
 
+async def test_rename_file_and_folder(app, owner, client) -> None:
+    conversation_id, file_id = await _projectless(app, owner)
+    headers = owner["headers"]
+    # Folder + file inside it, then rename both.
+    assert (
+        await client.post(
+            f"/api/v1/conversations/{conversation_id}/folders",
+            json={"folder": "старая"},
+            headers=headers,
+        )
+    ).status_code == 201
+    moved = await client.patch(
+        f"/api/v1/conversations/{conversation_id}/files/{file_id}",
+        json={"folder": "старая"},
+        headers=headers,
+    )
+    assert moved.status_code == 200
+
+    renamed_file = await client.patch(
+        f"/api/v1/conversations/{conversation_id}/files/{file_id}",
+        json={"name": "b.txt"},
+        headers=headers,
+    )
+    assert renamed_file.status_code == 200, renamed_file.text
+    assert renamed_file.json()["path"] == "старая/b.txt"
+
+    renamed_folder = await client.patch(
+        f"/api/v1/conversations/{conversation_id}/folders",
+        json={"old": "старая", "new": "новая"},
+        headers=headers,
+    )
+    assert renamed_folder.status_code == 204, renamed_folder.text
+    items = (
+        await client.get(f"/api/v1/conversations/{conversation_id}/attachments", headers=headers)
+    ).json()["items"]
+    paths = {item["path"] for item in items}
+    assert "новая/b.txt" in paths
+    assert "новая/.keep" in paths
+
+
 async def test_move_foreign_file_is_404(app, owner, client) -> None:
     from tests.conftest import register_second_user
 
