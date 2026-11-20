@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import i18n from '../../i18n'
-import type { BugReport, BugSeverity } from '../../api/types'
+import type { BugReport, BugSeverity, BugStatus } from '../../api/types'
 import { bugReportsApi } from '../../api/endpoints'
 import { getLastRequestId } from '../../api/client'
 import { toUserMessage } from '../../api/errors'
@@ -20,6 +20,21 @@ const DOC_EXTENSIONS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'rtf
 function isDocument(file: File): boolean {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
   return DOC_EXTENSIONS.includes(ext)
+}
+
+function statusClass(status: BugStatus): string {
+  switch (status) {
+    case 'fixed':
+      return 'bg-emerald-400/15 text-emerald-300'
+    case 'rejected':
+      return 'bg-rose-400/15 text-rose-300'
+    case 'in_progress':
+      return 'bg-sky-400/15 text-sky-300'
+    case 'triaged':
+      return 'bg-amber-400/15 text-amber-300'
+    default:
+      return 'bg-elevated/[0.12] text-content-muted'
+  }
 }
 
 interface AttachedFile {
@@ -69,6 +84,8 @@ export function BugReportDialog({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<BugReport | null>(null)
+  const [mine, setMine] = useState<BugReport[]>([])
+  const [mineOpen, setMineOpen] = useState(false)
   const filesRef = useRef(files)
   filesRef.current = files
 
@@ -97,6 +114,27 @@ export function BugReportDialog({
       reset()
     }
   }, [open, reset])
+
+  // Re-issue #13: let the user see their own report history.
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    let alive = true
+    void bugReportsApi
+      .listMine()
+      .then((data) => {
+        if (alive) {
+          setMine(data.items)
+        }
+      })
+      .catch(() => {
+        // History is a convenience; a failed load must not block the form.
+      })
+    return () => {
+      alive = false
+    }
+  }, [open])
 
   /**
    * Attach screenshots (images) and documents (a saved chat/report, a zip).
@@ -184,6 +222,10 @@ export function BugReportDialog({
         latest = await bugReportsApi.uploadScreenshot(report.id, item.file, item.file.name)
       }
       setCreated(latest)
+      void bugReportsApi
+        .listMine()
+        .then((data) => setMine(data.items))
+        .catch(() => undefined)
     } catch (caught) {
       setError(toUserMessage(caught))
     } finally {
@@ -248,6 +290,35 @@ export function BugReportDialog({
               className="w-full resize-y rounded-lg border border-line bg-surface/80 px-3 py-2 text-sm text-content placeholder:text-content-muted focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20"
             />
           </label>
+
+          {mine.length > 0 ? (
+            <div className="rounded-xl border border-line bg-surface/40">
+              <button
+                type="button"
+                onClick={() => setMineOpen((value) => !value)}
+                aria-expanded={mineOpen}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-content-muted hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+              >
+                <span>{t('bugReport.myReports', { count: mine.length })}</span>
+                <span aria-hidden="true">{mineOpen ? '−' : '+'}</span>
+              </button>
+              {mineOpen ? (
+                <ul className="max-h-48 divide-y divide-line overflow-y-auto border-t border-line">
+                  {mine.map((report) => (
+                    <li key={report.id} className="flex items-center gap-2 px-3 py-2 text-xs">
+                      <span className="shrink-0 font-mono text-content-muted">{report.public_id}</span>
+                      <span className="min-w-0 flex-1 truncate text-content" title={report.title}>
+                        {report.title}
+                      </span>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${statusClass(report.status)}`}>
+                        {t(`bugReport.status.${report.status}`)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
 
           <button
             type="button"

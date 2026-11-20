@@ -1895,6 +1895,7 @@ export const en: TranslationCatalog = {
       high: 'High',
       critical: 'Critical',
     },
+    myReports: 'My reports ({{count}})',
     addScreenshot: 'Screenshot or file',
     pasteHint: 'or paste a screenshot from clipboard (Ctrl+V)',
     screenshotAlt: 'Problem screenshot',

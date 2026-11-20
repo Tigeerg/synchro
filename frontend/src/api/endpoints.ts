@@ -1208,6 +1208,10 @@ export const bugReportsApi = {
   create(input: BugReportInput): Promise<BugReport> {
     return request<BugReport>('/bug-reports', jsonBody(input))
   },
+  /** The current user's own reports (newest first). */
+  listMine(signal?: AbortSignal): Promise<BugReportList> {
+    return request<BugReportList>('/bug-reports', signalInit(signal))
+  },
   async uploadScreenshot(id: string, file: File | Blob, filename = 'screenshot.png'): Promise<BugReport> {
     // multipart/form-data: the browser sets the boundary, so no Content-Type header.
     const form = new FormData()

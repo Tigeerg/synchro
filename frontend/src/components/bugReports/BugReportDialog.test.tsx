@@ -10,6 +10,7 @@ vi.mock('../../api/endpoints', () => ({
   bugReportsApi: {
     create: vi.fn(),
     uploadScreenshot: vi.fn(),
+    listMine: vi.fn(),
   },
 }))
 
@@ -28,6 +29,26 @@ beforeEach(() => {
   ;(bugReportsApi.uploadScreenshot as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
     id: 'br1',
     public_id: 'BR-2026-0001',
+  })
+  ;(bugReportsApi.listMine as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+    items: [
+      {
+        id: 'old1',
+        public_id: 'BR-2026-0009',
+        title: 'Earlier report',
+        description: 'x',
+        steps: null,
+        expected: null,
+        actual: null,
+        severity: 'medium',
+        status: 'triaged',
+        context: null,
+        created_at: '2026-11-18T20:38:00Z',
+        updated_at: '2026-11-18T20:38:00Z',
+        expires_at: null,
+      },
+    ],
+    total: 1,
   })
 })
 
@@ -58,5 +79,14 @@ describe('BugReportDialog', () => {
       expect(bugReportsApi.uploadScreenshot).toHaveBeenCalledWith('br1', file, 'shot.png'),
     )
     expect(await screen.findByText('BR-2026-0001')).toBeTruthy()
+  })
+
+  it('shows the user own report history', async () => {
+    render(<BugReportDialog open onClose={vi.fn()} />)
+    const toggle = await screen.findByRole('button', { name: /My reports/ })
+    fireEvent.click(toggle)
+    expect(await screen.findByText('BR-2026-0009')).toBeTruthy()
+    expect(screen.getByText('Earlier report')).toBeTruthy()
+    expect(screen.getByText('Triaged')).toBeTruthy()
   })
 })

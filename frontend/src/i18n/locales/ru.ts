@@ -1891,6 +1891,7 @@ export const ru = {
       high: 'Высокая',
       critical: 'Критичная',
     },
+    myReports: 'Мои обращения ({{count}})',
     addScreenshot: 'Скриншот или файл',
     pasteHint: 'или вставьте скриншот из буфера (Ctrl+V)',
     screenshotAlt: 'Скриншот проблемы',
