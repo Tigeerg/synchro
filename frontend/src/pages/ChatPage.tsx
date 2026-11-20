@@ -951,9 +951,6 @@ export function ChatPage(): JSX.Element {
       event.preventDefault()
       chatDragDepthRef.current = 0
       setChatDragActive(false)
-      if (isFlow) {
-        return
-      }
       const files = event.dataTransfer?.files
       if (!files || files.length === 0) {
         return
@@ -964,7 +961,7 @@ export function ChatPage(): JSX.Element {
         }
       })()
     },
-    [handleUploadAttachment, isFlow],
+    [handleUploadAttachment],
   )
 
   if (!conversationId) {
@@ -1080,7 +1077,7 @@ export function ChatPage(): JSX.Element {
             {branchNotice ? `: ${branchNotice}` : ''}
           </div>
         ) : null}
-        {chatDragActive && !isFlow ? (
+        {chatDragActive ? (
           <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-app/70 text-sm font-medium text-accent-soft">
             {t('attach.dropActive')}
           </div>
@@ -1164,7 +1161,7 @@ export function ChatPage(): JSX.Element {
         }
         onToggleMic={voice.toggleRecognition}
         onStopAndSend={requestStopAndSend}
-        canAttach={conversation.mode !== 'flow'}
+        canAttach
         attachments={composerAttachments.filter(
           (attachment) => !pendingAttachments.some((pending) => pending.id === attachment.id),
         )}
