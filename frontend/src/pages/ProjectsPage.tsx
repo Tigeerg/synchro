@@ -25,6 +25,7 @@ export function ProjectsPage(): JSX.Element {
     catalogLoading,
     catalogError,
     refreshCatalog,
+    refreshProjects,
   } = useWorkspace()
   const [createOpen, setCreateOpen] = useState(false)
 
@@ -32,6 +33,10 @@ export function ProjectsPage(): JSX.Element {
   const showLoading = loading && items.length === 0
 
   function handleCreated(project: ProjectDetail): void {
+    // Re-issue #8: the sidebar reads its own projects list — refresh it so a new
+    // project appears immediately, without a full page reload.
+    void refreshProjects()
+    void refresh()
     navigate(`/projects/${project.id}`)
   }
 

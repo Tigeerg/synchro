@@ -472,14 +472,16 @@ export function useChatStreams(): ChatStreamsApi {
     [patchState],
   )
 
-  // On unmount (navigating away from the chat page or logging out) abort every
-  // in-flight stream. The server still persists each user message, so nothing
-  // is lost; this simply frees the connections.
+  // When the chat page unmounts (navigating to other sections), do NOT abort an
+  // in-flight stream: closing the SSE connection makes the server stop and skip
+  // persisting the assistant reply (BR-2026-0009 — the answer was lost after
+  // leaving the chat). Letting the request finish means the server saves the
+  // full reply, so returning to the chat shows it. The user message is persisted
+  // regardless. Explicit "stop" and logout still abort via `stop()`/`reset()`.
   useEffect(() => {
     const live = runtimes
     return () => {
       for (const runtime of live.values()) {
-        runtime.controller?.abort()
         cancelFlush(runtime)
       }
       live.clear()

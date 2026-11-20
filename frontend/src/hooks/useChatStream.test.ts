@@ -249,19 +249,46 @@ interface StreamHandlersLike {
 describe('useChatStreams manager (per-chat streams)', () => {
   const pending: Deferred[] = []
   const handlersList: StreamHandlersLike[] = []
+  const signals: (AbortSignal | undefined)[] = []
 
   beforeEach(() => {
     pending.length = 0
     handlersList.length = 0
+    signals.length = 0
     streamChatMessage.mockReset()
     streamChatMessage.mockImplementation(
-      (_conversationId, _content, _model, handlers: StreamHandlersLike) => {
+      (
+        _conversationId,
+        _content,
+        _model,
+        handlers: StreamHandlersLike,
+        signal?: AbortSignal,
+      ) => {
         handlersList.push(handlers)
+        signals.push(signal)
         const d = deferred()
         pending.push(d)
         return d.promise
       },
     )
+  })
+
+  it('keeps an in-flight stream alive after unmount so the reply is persisted', async () => {
+    const { result, unmount } = renderHook(() => useChatStreams())
+    await act(async () => {
+      void result.current.send(makeInput({ conversationId: 'a', content: 'A' }))
+    })
+    const signal = signals[0]
+    expect(signal).toBeDefined()
+    expect(signal?.aborted).toBe(false)
+
+    unmount()
+    // Leaving the chat page must not abort the request; otherwise the server
+    // stops before saving the assistant reply (BR-0009).
+    expect(signal?.aborted).toBe(false)
+
+    pending[0].resolve()
+    await act(async () => {})
   })
 
   it('streams two chats concurrently and keeps both states independent', async () => {
