@@ -200,7 +200,7 @@ SVG**. Так вид всегда синхронен, а редактирова�
 
 | Корзина | Скиллы (из нашего каталога) | Условие |
 |---|---|---|
-| **Сервер (лёгкое)** | `search_history`, `list_project_chats`, `get_current_time`, `web_search`, всё управление чатом, `list_presets`, `list_models`, `list_skills`, `create_diagram`, `create_drawio`, `render_svg`, `doc_generate`, `webapp_generate`, `send_file`, CRUD пользовательских пресетов, `generate_image` (через облако) | всегда (облачные — при ключе) |
+| **Сервер (лёгкое)** | `search_history`, `list_project_chats`, `get_current_time`, `web_search`, всё управление чатом, `list_presets`, `list_models`, `list_skills`, `create_diagram`, `create_drawio`, `render_svg`, `doc_generate`, `webapp_generate`, `server_setup`, `send_file`, CRUD пользовательских пресетов, `generate_image` (через облако) | всегда (облачные — при ключе) |
 | **Десктоп / MCP (тяжёлое)** | `run_python`, `write_file`, `read_file` (в песочнице устройства), `code.compile`, `mcp.run`, `llm.local`, `webapp.deploy`/`webapp.preview`, `speech.stt`/`speech.tts` (локальные), тяжёлые офисные конвертации, синхронизация файлов | **только при онлайн-устройстве**; иначе «недоступно» |
 | **Нельзя / только с ревью** | произвольный shell; доступ к `.env`, БД, ключам; сеть из пользовательского кода; макросы/OLE; чужие данные; community-код без сканера/ревью | никогда на сервере; community — только десктоп после сканера |
 

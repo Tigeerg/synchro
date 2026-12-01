@@ -480,6 +480,51 @@
     required: [title, sections]
     additionalProperties: false
 
+- key: server_setup
+  name: "Настройка сервера"
+  description: "Сгенерировать готовые конфиги и пошаговый runbook для своего сервера (VDS). kind=docker — docker-compose.yml + .env.example + deploy.sh; kind=nginx — reverse-proxy с WebSocket/SSE и TLS через certbot; kind=systemd — unit-файл; kind=harden — базовое укрепление (UFW + fail2ban + sysctl + sshd). Все файлы приходят скачиваемыми вложениями. Безопасно: делается локально, БЕЗ подключения к серверу и без выполнения команд на нём. Используй для «настрой сервер», «подними сервис», «настрой nginx/докер/systemd», «защити VDS»."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      kind:
+        type: string
+        enum: [docker, nginx, systemd, harden]
+        description: "Что сгенерировать: docker | nginx | systemd | harden"
+      service_name:
+        type: string
+        minLength: 1
+        maxLength: 48
+        description: "Имя сервиса (латиницей), используется в именах файлов и конфигов"
+      domain:
+        type: string
+        maxLength: 255
+        description: "Домен для nginx/TLS (например vpn.example.com)"
+      app_port:
+        type: integer
+        minimum: 1
+        maximum: 65535
+        description: "Порт приложения за nginx (по умолчанию 8000)"
+      exec_start:
+        type: string
+        maxLength: 500
+        description: "systemd: команда запуска (ExecStart)"
+      workdir:
+        type: string
+        maxLength: 255
+        description: "systemd: рабочая директория (по умолчанию /opt/<сервис>)"
+      user:
+        type: string
+        maxLength: 64
+        description: "systemd: пользователь (по умолчанию appuser)"
+      folder:
+        type: string
+        maxLength: 200
+        description: "Необязательная подпапка для сохранения файлов"
+    required: [kind]
+    additionalProperties: false
+
 - key: run_python
   name: "Выполнить Python (песочница)"
   description: "Выполнить короткий Python-скрипт в изолированной песочнице (отдельный контейнер-раннер) и вернуть stdout/stderr и код возврата в чат: для расчётов, проверок и валидации. Изоляция: собственный контейнер без выхода в интернет, read-only файловая система, ограничения памяти/CPU, таймаут; окружение очищено от секретов. Требует подтверждения пользователя. Можно вызывать несколько раз подряд (прочитал вывод — уточнил — перезапустил)."

@@ -1017,6 +1017,7 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "render_svg",
     "create_drawio",
     "webapp_generate",
+    "server_setup",
     "send_file",
     # File/folder management within the chat's own scope (project chats use the
     # project; projectless chats use the hidden "Вложения" project). Offered in

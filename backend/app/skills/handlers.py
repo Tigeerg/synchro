@@ -1953,6 +1953,273 @@ async def webapp_generate(context: SkillContext, arguments: dict[str, Any]) -> S
     )
 
 
+# --- server setup recipes (adapted from common DevOps / agent skills) --------
+#
+# "Recipe" skills that generate real, downloadable server configuration files and
+# a runbook for a typical self-hosted deployment (e.g. a VPN service on a VDS).
+# Everything is built locally and saved as attachments — NO network or SSH access
+# is used, so the skill is safe. Recipes are adapted from widely used server-setup
+# practices (nginx reverse proxy + certbot, docker compose deploy, systemd unit,
+# VPS hardening with UFW/fail2ban/sshd) and trimmed to Synchro's file conventions.
+
+_SS_MIME: dict[str, str] = {
+    "yml": "text/yaml; charset=utf-8",
+    "sh": "text/x-shellscript; charset=utf-8",
+    "conf": "text/plain; charset=utf-8",
+    "service": "text/plain; charset=utf-8",
+    "md": "text/markdown; charset=utf-8",
+    "env": "text/plain; charset=utf-8",
+}
+_SS_KINDS = ("docker", "nginx", "systemd", "harden")
+
+
+def _ss_slug(value: str | None, fallback: str) -> str:
+    import re
+
+    cleaned = re.sub(r"[^a-zA-Z0-9_.-]+", "-", (value or "").strip()).strip("-._").lower()
+    return cleaned[:48] or fallback
+
+
+def _ss_nginx(service: str, domain: str, port: int) -> str:
+    return f"""# /etc/nginx/sites-available/{service}.conf
+# Enable: ln -s /etc/nginx/sites-available/{service}.conf /etc/nginx/sites-enabled/
+#         nginx -t && systemctl reload nginx
+# TLS: issue a certificate with certbot (see RUNBOOK) and it will add the 443 block.
+server {{
+    listen 80;
+    server_name {domain};
+
+    client_max_body_size 50m;
+
+    location / {{
+        proxy_pass http://127.0.0.1:{port};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # WebSocket / SSE streaming support
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+        proxy_buffering off;
+    }}
+}}
+"""
+
+
+def _ss_compose(service: str, port: int) -> str:
+    return f"""services:
+  {service}:
+    build: .
+    # image: {service}:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:{port}:{port}"   # bind to localhost; nginx handles TLS
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:{port}/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - ./data:/data
+"""
+
+
+def _ss_deploy() -> str:
+    return """#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+docker compose pull || true
+docker compose build
+docker compose up -d
+docker compose ps
+"""
+
+
+def _ss_env(service: str, port: int) -> str:
+    return f"""# {service} environment (copy to .env and fill in)
+APP_PORT={port}
+# APP_ENV=production
+# SECRET_KEY=change-me
+# DATABASE_URL=postgresql://user:pass@db:5432/{service}
+"""
+
+
+def _ss_systemd(service: str, exec_start: str, workdir: str, user: str) -> str:
+    return f"""[Unit]
+Description={service}
+After=network.target
+
+[Service]
+Type=simple
+User={user}
+WorkingDirectory={workdir}
+ExecStart={exec_start}
+Restart=on-failure
+RestartSec=3
+EnvironmentFile=-{workdir}/.env
+
+# Basic hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def _ss_harden_script() -> str:
+    return """#!/usr/bin/env bash
+set -euo pipefail
+# Basic VPS hardening for Ubuntu/Debian. Review before running!
+[ "$(id -u)" -eq 0 ] || { echo "run as root"; exit 1; }
+
+apt-get update
+apt-get install -y ufw fail2ban
+
+# Firewall: default deny, allow SSH + HTTP(S).
+ufw default deny incoming
+ufw default allow outgoing
+ufw allow 22/tcp
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw --force enable
+
+systemctl enable --now fail2ban
+
+# Kernel hardening.
+cat >/etc/sysctl.d/99-synchro-hardening.conf <<'EOF'
+net.ipv4.conf.all.rp_filter=1
+net.ipv4.conf.all.accept_redirects=0
+net.ipv6.conf.all.accept_redirects=0
+net.ipv4.conf.all.send_redirects=0
+kernel.dmesg_restrict=1
+EOF
+sysctl --system
+
+echo "Firewall + fail2ban + sysctl applied."
+echo "Next: review sshd_config.hardening, then 'sshd -t && systemctl reload ssh'."
+"""
+
+
+def _ss_sshd() -> str:
+    return """# Append/replace these lines in /etc/ssh/sshd_config, then:
+#   sshd -t && systemctl reload ssh
+# Keep an already-open session until you verify key login works!
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+PubkeyAuthentication yes
+X11Forwarding no
+MaxAuthTries 3
+ClientAliveInterval 300
+ClientAliveCountMax 2
+"""
+
+
+def _ss_runbook(kind: str, service: str, domain: str, port: int) -> str:
+    common = (
+        f"# Настройка сервера: {kind} ({service})\n\n"
+        "> Проверьте значения перед применением. Файлы лежат рядом во вложениях.\n\n"
+    )
+    if kind == "docker":
+        body = (
+            "## Запуск контейнера\n\n"
+            "1. Скопируйте `docker-compose.yml`, `.env.example` → `.env`, `deploy.sh` на сервер.\n"
+            f"2. Заполните `.env` (порт приложения {port}, секреты, БД).\n"
+            "3. `chmod +x deploy.sh && ./deploy.sh`\n"
+            "4. Проверьте `docker compose ps` и `curl 127.0.0.1:%d/health`.\n" % port
+        )
+    elif kind == "nginx":
+        body = (
+            "## Nginx + TLS\n\n"
+            f"1. Скопируйте `{service}.conf` в `/etc/nginx/sites-available/`.\n"
+            "2. `ln -s /etc/nginx/sites-available/%s.conf /etc/nginx/sites-enabled/`\n"
+            "3. `nginx -t && systemctl reload nginx`\n"
+            "4. Убедитесь, что DNS `%s` указывает на сервер.\n"
+            "5. `apt-get install -y certbot python3-certbot-nginx`\n"
+            "6. `certbot --nginx -d %s` — certbot добавит 443 и автообновление.\n"
+            % (service, domain, domain)
+        )
+    elif kind == "systemd":
+        body = (
+            "## systemd-сервис\n\n"
+            f"1. Скопируйте `{service}.service` в `/etc/systemd/system/`.\n"
+            "2. `systemctl daemon-reload`\n"
+            f"3. `systemctl enable --now {service}`\n"
+            f"4. Логи: `journalctl -u {service} -f`.\n"
+        )
+    else:  # harden
+        body = (
+            "## Базовое укрепление VDS\n\n"
+            "1. Скопируйте `harden.sh`, `chmod +x`, запустите от root (UFW + fail2ban + sysctl).\n"
+            "2. Проверьте `sshd_config.hardening`: **сначала** убедитесь, что вход по ключу\n"
+            "   работает, затем примените и `sshd -t && systemctl reload ssh`.\n"
+            "3. Откройте нужные порты (`ufw allow ...`) до включения firewall для сервисов.\n"
+        )
+    return common + body
+
+
+async def _ss_store_all(
+    context: SkillContext, entries: list[tuple[str, str, str]]
+) -> list[dict[str, str]]:
+    files: list[dict[str, str]] = []
+    for filename, content, ext in entries:
+        mime = _SS_MIME.get(ext, "text/plain; charset=utf-8")
+        attachment = await _store_generated_attachment(
+            context, content.encode("utf-8"), filename, mime
+        )
+        files.append({"attachment_id": str(attachment.id), "filename": filename})
+    return files
+
+
+async def server_setup(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Generate downloadable server config files + a runbook for a self-hosted VDS.
+
+    Adapted "recipe" skill: everything is produced locally and attached; no SSH
+    or network is touched, so it is safe. ``kind`` selects the recipe.
+    """
+    data = _as_object(arguments)
+    kind = _string_arg(data, "kind", required=True) or ""
+    if kind not in _SS_KINDS:
+        raise SkillError(f"kind должен быть одним из: {', '.join(_SS_KINDS)}")
+    service = _ss_slug(_string_arg(data, "service_name"), "app")
+    domain = (_string_arg(data, "domain") or "example.com").strip() or "example.com"
+    port = _int_arg(data, "app_port", default=8000, minimum=1, maximum=65535)
+    exec_start = (_string_arg(data, "exec_start") or f"/opt/{service}/run.sh").strip()
+    workdir = (_string_arg(data, "workdir") or f"/opt/{service}").strip()
+    user = (_string_arg(data, "user") or "appuser").strip()
+
+    entries: list[tuple[str, str, str]] = []
+    if kind == "docker":
+        entries = [
+            ("docker-compose.yml", _ss_compose(service, port), "yml"),
+            (".env.example", _ss_env(service, port), "env"),
+            ("deploy.sh", _ss_deploy(), "sh"),
+        ]
+    elif kind == "nginx":
+        entries = [(f"{service}.conf", _ss_nginx(service, domain, port), "conf")]
+    elif kind == "systemd":
+        entries = [
+            (f"{service}.service", _ss_systemd(service, exec_start, workdir, user), "service")
+        ]
+    else:  # harden
+        entries = [
+            ("harden.sh", _ss_harden_script(), "sh"),
+            ("sshd_config.hardening", _ss_sshd(), "conf"),
+        ]
+    entries.append((f"{service}-{kind}-runbook.md", _ss_runbook(kind, service, domain, port), "md"))
+
+    files = await _ss_store_all(context, entries)
+    names = ", ".join(item["filename"] for item in files)
+    return SkillResult(
+        summary=f"Настройка сервера ({kind}): готово {len(files)} файлов — {names}",
+        payload={"files": files, "kind": kind, "service": service},
+    )
+
+
 # --- send an existing project file into the chat (send_file) -----------------
 #
 # The assistant attaches a file that already exists in the chat's project files
@@ -3682,6 +3949,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "generate_image": generate_image,
     "create_drawio": create_drawio,
     "webapp_generate": webapp_generate,
+    "server_setup": server_setup,
     "run_python": run_python,
     "write_file": write_file,
     "read_file": read_file,

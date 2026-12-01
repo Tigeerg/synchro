@@ -15,6 +15,7 @@ from app.skills.handlers import (
     list_models,
     list_presets,
     rename_chat,
+    server_setup,
     set_chat_archived,
     set_chat_model,
     set_chat_pinned,
@@ -185,3 +186,28 @@ async def test_list_models_returns_available_models(app, owner: dict) -> None:
     models = result.payload["models"]
     assert models
     assert result.payload["current"] == context.conversation.model
+
+
+async def test_server_setup_generates_downloadable_configs(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner)
+    result = await server_setup(
+        context,
+        {
+            "kind": "nginx",
+            "service_name": "vpn",
+            "domain": "vpn.example.com",
+            "app_port": 8080,
+        },
+    )
+    files = (result.payload or {}).get("files") or []
+    names = [item["filename"] for item in files]
+    assert "vpn.conf" in names
+    assert any(name.endswith("-runbook.md") for name in names)
+    # Every generated file is a real attachment bound to the chat.
+    assert all(item.get("attachment_id") for item in files)
+
+
+async def test_server_setup_rejects_unknown_kind(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner)
+    with pytest.raises(SkillError, match="kind"):
+        await server_setup(context, {"kind": "kubernetes", "service_name": "x"})

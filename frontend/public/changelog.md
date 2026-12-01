@@ -3,6 +3,24 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [1.51.7] - 2026-12-01
+
+### Добавлено
+
+- **Новый продуктовый скилл `server_setup` — «Настройка сервера».** Адаптирован из практик
+  настройки VDS и доступен в каждом чате (safe, локально, без SSH и сети):
+  `kind=docker` — `docker-compose.yml` + `.env.example` + `deploy.sh`;
+  `kind=nginx` — reverse-proxy с WebSocket/SSE и TLS (certbot);
+  `kind=systemd` — unit-файл; `kind=harden` — `harden.sh` (UFW + fail2ban + sysctl) и
+  `sshd_config.hardening`. К каждому набору — runbook. Все файлы приходят скачиваемыми
+  вложениями.
+
+### Уточнено
+
+- **`set_role_skills` умеет несколько скилов за раз:** `extra_skills` — это массив, можно
+  передавать сразу набор (например `["web_search", "doc_generate"]`), а с `all_roles=true` —
+  этот набор всем ролям одним подтверждением.
+
 ## [1.51.6] - 2026-12-01
 
 ### Изменено
