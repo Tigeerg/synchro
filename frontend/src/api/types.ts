@@ -833,7 +833,7 @@ export interface StreamErrorPayload {
 }
 
 export type StreamToolPhase = 'start' | 'done'
-export type StreamToolStatus = 'running' | 'ok' | 'error'
+export type StreamToolStatus = 'running' | 'ok' | 'error' | 'pending'
 
 export interface StreamToolEvent {
   phase: StreamToolPhase

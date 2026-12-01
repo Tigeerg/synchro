@@ -63,6 +63,42 @@ describe('streamChatMessage tool events', () => {
     expect(result).toEqual({ completed: true, errored: false })
   })
 
+  it('parses a pending tool event and carries pendingToolId (confirm dialog)', async () => {
+    authFetch.mockResolvedValueOnce(
+      sse(
+        frame('meta', { conversation_id: 'c1', user_message_id: 'u1', model: 'mock' }) +
+          frame('tool', {
+            phase: 'done',
+            skill: 'apply_preset_to_chat',
+            status: 'pending',
+            summary: 'Применить пресет',
+            pending_tool_id: 'pt-1',
+          }) +
+          frame('done', {
+            message_id: 'm1',
+            model: 'mock',
+            title: 'Chat',
+            usage: { input_tokens: 1, output_tokens: 2, cost_rub: 0 },
+          }),
+      ),
+    )
+
+    const tools: StreamToolEvent[] = []
+    await streamChatMessage('c1', 'hi', 'mock', {
+      onTool: (event) => tools.push(event),
+    }, new AbortController().signal)
+
+    expect(tools).toEqual([
+      {
+        phase: 'done',
+        skill: 'apply_preset_to_chat',
+        status: 'pending',
+        summary: 'Применить пресет',
+        pendingToolId: 'pt-1',
+      },
+    ])
+  })
+
   it('ignores malformed tool payloads', async () => {
     authFetch.mockResolvedValueOnce(
       sse(

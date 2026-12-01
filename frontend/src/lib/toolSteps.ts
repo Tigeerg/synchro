@@ -1,6 +1,6 @@
 import type { StreamToolEvent } from '../api/types'
 
-export type ToolStepStatus = 'running' | 'ok' | 'error'
+export type ToolStepStatus = 'running' | 'ok' | 'error' | 'pending'
 
 export interface ToolStep {
   skill: string

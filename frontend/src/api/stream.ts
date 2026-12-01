@@ -101,7 +101,7 @@ function parseToolEvent(payload: unknown): StreamToolEvent | null {
   if (!skill || (phase !== 'start' && phase !== 'done')) {
     return null
   }
-  if (status !== 'running' && status !== 'ok' && status !== 'error') {
+  if (status !== 'running' && status !== 'ok' && status !== 'error' && status !== 'pending') {
     return null
   }
   const summary = stringField(payload, 'summary')
