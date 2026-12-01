@@ -1240,6 +1240,8 @@ export interface AdminSettingsEditable {
   trial_days: number
   trial_quota_tokens: number | null
   trial_quota_rub: number | null
+  /** RUB/USD rate for OpenRouter catalog prices (7.18); null = env default. */
+  openrouter_rub_per_usd: number | null
 }
 
 /** Owner-only server settings (Step A5.3): editable + read-only env-derived values. */

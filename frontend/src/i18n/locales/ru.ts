@@ -1271,6 +1271,7 @@ export const ru = {
       saveRegistration: 'Сохранить регистрацию',
       saveQuota: 'Сохранить квоты',
       saveTrial: 'Сохранить пробный период',
+      saveProviders: 'Сохранить провайдеров',
       inviteOnlyLabel: 'Только по инвайтам',
       inviteOnlyHintChecked:
         'Сейчас регистрация только по инвайтам. Снимите галочку, чтобы разрешить свободную.',
@@ -1291,6 +1292,10 @@ export const ru = {
       trialDaysLabel: 'Дней',
       trialTokensLabel: 'Токены',
       trialRubLabel: 'Рубли, ₽',
+      openrouterRateHint: 'RUB за 1$ для цен OpenRouter (курс покупки). Пусто = курс из окружения сервера.',
+      openrouterRateLabel: 'Курс OpenRouter (руб. за $)',
+      providersHint: 'Настройки, влияющие на провайдеров моделей.',
+      providersTitle: 'Провайдеры и курсы',
       readOnlyTitle: 'Из окружения сервера',
       readOnlyHint: 'Эти значения задаются переменными окружения и не меняются в панели.',
       editionLabel: 'Издание',

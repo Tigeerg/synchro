@@ -1270,6 +1270,7 @@ export const en: TranslationCatalog = {
       saveRegistration: 'Save registration',
       saveQuota: 'Save quota',
       saveTrial: 'Save trial period',
+      saveProviders: 'Save providers',
       inviteOnlyLabel: 'Invite only',
       inviteOnlyHintChecked:
         'Registration is currently invite-only. Uncheck to allow open registration.',
@@ -1290,6 +1291,10 @@ export const en: TranslationCatalog = {
       trialDaysLabel: 'Days',
       trialTokensLabel: 'Tokens',
       trialRubLabel: 'Rubles, ₽',
+      openrouterRateHint: 'RUB per $1 for OpenRouter prices (your purchase rate). Empty = server env value.',
+      openrouterRateLabel: 'OpenRouter rate (RUB per $)',
+      providersHint: 'Settings affecting model providers.',
+      providersTitle: 'Providers and rates',
       readOnlyTitle: 'From server environment',
       readOnlyHint: 'These values come from environment variables and are not editable here.',
       editionLabel: 'Edition',

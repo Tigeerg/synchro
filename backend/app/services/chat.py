@@ -1033,6 +1033,10 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     # Orchestration: the model can decide from context to run a task through a
     # role chain (confirm-gated; quota-spending; writes the task+result to chat).
     "run_role_chain",
+    # Project management from chat: the model could not create a project or move
+    # the current chat into one (user report) — both confirm-gated.
+    "create_project",
+    "move_chat_to_project",
 )
 
 

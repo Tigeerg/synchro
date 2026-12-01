@@ -861,3 +861,25 @@ async def test_openrouter_discovery_applies_rub_prices(app: Any, owner: dict) ->
     assert item.price_unit == "tokens"
     assert item.input_price == pytest.approx(225.0)
     assert item.output_price == pytest.approx(900.0)
+
+
+def test_openrouter_image_models_rerouted_to_images(app: Any) -> None:
+    from app.schemas.provider_profiles import DiscoveredModel
+    from app.services.provider_models import _reclassify_openrouter_modalities
+
+    data = {
+        "data": [
+            {"id": "openai/gpt-image-1", "modalities": {"input": ["text"], "output": ["image"]}},
+            {"id": "meta/llama", "modalities": {"input": ["text"], "output": ["text"]}},
+        ]
+    }
+    items = [
+        DiscoveredModel(id="openai/gpt-image-1", category="chat", selectable=True),
+        DiscoveredModel(id="meta/llama", category="chat", selectable=True),
+    ]
+    _reclassify_openrouter_modalities(data, items)
+    by_id = {i.id: i for i in items}
+    assert by_id["openai/gpt-image-1"].category == "images"
+    assert by_id["openai/gpt-image-1"].outputs == ["image"]
+    assert by_id["openai/gpt-image-1"].price_unit is None
+    assert by_id["meta/llama"].category == "chat"

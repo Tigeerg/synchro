@@ -132,6 +132,44 @@ def _usd_token_price(value: object) -> float | None:
     return number if number >= 0 else None
 
 
+def _reclassify_openrouter_modalities(data: object, items: Sequence[DiscoveredModel]) -> None:
+    """Route OpenRouter image-generation models into the ``images`` category.
+
+    OpenRouter's /models entries carry ``modalities.output`` (and, on newer
+    payloads, ``architecture.output_modalities``). Models that *produce* images
+    must not stay in the chat pool; they are moved to the ``images`` category so
+    they appear in the image-generation picker (idea: connect OpenRouter fully).
+    """
+    if not isinstance(data, dict):
+        return
+    raw_items = data.get("data")
+    if not isinstance(raw_items, list):
+        return
+    modalities_by_id: dict[str, list[str]] = {}
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            continue
+        mid = entry.get("id")
+        if not isinstance(mid, str):
+            continue
+        mod = entry.get("modalities")
+        outputs: list[str] = []
+        if isinstance(mod, dict):
+            outputs = _modalities_list(mod.get("output"))
+        if not outputs:
+            arch = entry.get("architecture")
+            if isinstance(arch, dict):
+                outputs = _modalities_list(arch.get("output_modalities"))
+        modalities_by_id[mid] = outputs
+    for item in items:
+        if "image" in modalities_by_id.get(item.id, []):
+            item.category = "images"
+            item.selectable = True
+            item.inputs = ["text"]
+            item.outputs = ["image"]
+            item.price_unit = None
+
+
 def _apply_openrouter_prices(
     data: object, items: Sequence[DiscoveredModel], rub_per_usd: float
 ) -> None:
@@ -626,9 +664,15 @@ async def discover_models(
     else:
         _mark_plain_chat_models(items)
         if _is_openrouter(base_url):
+            # OpenRouter image-generation models use modalities.output == image.
+            _reclassify_openrouter_modalities(data, items)
             # OpenRouter /models carries USD-per-token pricing; convert to the
             # RUB-per-1M convention at the owner's purchase rate (idea 7.18).
-            _apply_openrouter_prices(data, items, settings.openrouter_rub_per_usd)
+            # The rate is editable in the admin settings (fallback: env).
+            from app.services.server_settings import effective_openrouter_rub_per_usd
+
+            rub_per_usd = await effective_openrouter_rub_per_usd(session, settings)
+            _apply_openrouter_prices(data, items, rub_per_usd)
 
     # Catalog modalities win; explicit config and id hints only fill gaps.
     _apply_vision_markup(items, settings.vision_models, authoritative)

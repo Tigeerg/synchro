@@ -2535,6 +2535,89 @@ async def run_role_chain(context: SkillContext, arguments: dict[str, Any]) -> Sk
     )
 
 
+async def create_project(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Create a new project (folder of chats) on behalf of the owner."""
+    from app.schemas.projects import ProjectCreate
+    from app.services.projects import create_project as _create_project
+
+    data = await _confirm_gate(context, _as_object(arguments), "create_project")
+    name = _string_arg(data, "name", required=True)
+    if name is None:  # pragma: no cover - _string_arg raises for missing/empty
+        raise SkillError("argument 'name' is required")
+    description = _string_arg(data, "description")
+    settings = context.settings or get_settings()
+    try:
+        project = await _create_project(
+            context.session,
+            context.user,
+            ProjectCreate(name=name, description=description),
+            settings,
+        )
+    except Exception as exc:  # ValidationError / ConflictError -> model-facing message
+        raise SkillError(f"не удалось создать проект: {exc}") from exc
+    summary = f"создан проект «{project.name}»"
+    await _record_skill_run(context, "create_project", data, "ok", result=summary)
+    return SkillResult(
+        summary=summary,
+        payload={"project_id": str(project.id), "name": project.name},
+    )
+
+
+async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Move the current chat into a project (by id or by name)."""
+    from sqlalchemy import func, select
+
+    from app.models.project import Project
+    from app.schemas.chat import ConversationUpdate
+    from app.services.conversations import update_conversation
+
+    data = await _confirm_gate(context, _as_object(arguments), "move_chat_to_project")
+    project_id_raw = _string_arg(data, "project_id")
+    project_name = _string_arg(data, "project_name")
+    if not project_id_raw and not project_name:
+        raise SkillError("нужен project_id или project_name")
+
+    target_id: uuid.UUID | None = None
+    target_label = project_name or ""
+    if project_id_raw:
+        try:
+            target_id = uuid.UUID(project_id_raw)
+        except ValueError as exc:
+            raise SkillError("project_id должен быть uuid") from exc
+        project = await context.session.scalar(
+            select(Project).where(Project.id == target_id, Project.user_id == context.user.id)
+        )
+        if project is None:
+            raise SkillError("проект не найден")
+        target_label = project.name
+    else:
+        project = await context.session.scalar(
+            select(Project).where(
+                Project.user_id == context.user.id,
+                func.lower(Project.name) == (project_name or "").strip().lower(),
+            )
+        )
+        if project is None:
+            raise SkillError(f"проект «{project_name}» не найден")
+        target_id = project.id
+        target_label = project.name
+
+    settings = context.settings or get_settings()
+    try:
+        await update_conversation(
+            context.session,
+            settings,
+            context.user,
+            context.conversation,
+            ConversationUpdate(project_id=target_id),
+        )
+    except Exception as exc:  # Flow conflict / validation -> model-facing message
+        raise SkillError(f"не удалось перенести чат: {exc}") from exc
+    summary = f"чат перенесён в проект «{target_label}»"
+    await _record_skill_run(context, "move_chat_to_project", data, "ok", result=summary)
+    return SkillResult(summary=summary, payload={"project_id": str(target_id)})
+
+
 # --- assistant: tasks / goals / events / notes (Step 4.5.1) ------------------
 #
 # The secretary agent's tools: a personal journal (tasks, goals, events, notes)
@@ -3591,6 +3674,8 @@ HANDLERS: dict[str, SkillHandler] = {
     "set_preset_overrides": set_preset_overrides,
     "apply_preset_to_chat": apply_preset_to_chat,
     "run_role_chain": run_role_chain,
+    "create_project": create_project,
+    "move_chat_to_project": move_chat_to_project,
     "create_task": assistant_create_task,
     "list_tasks": assistant_list_tasks,
     "get_task": assistant_get_task,
