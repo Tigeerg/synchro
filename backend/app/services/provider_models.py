@@ -211,6 +211,45 @@ def _apply_openrouter_prices(
         )
 
 
+def _apply_openrouter_image_prices(
+    data: object, items: Sequence[DiscoveredModel], rub_per_usd: float
+) -> None:
+    """Convert OpenRouter ``pricing.image`` (USD per image) into RUB per image.
+
+    OpenRouter charges per generated image via the ``pricing.image`` field
+    (USD). Image-generation models land in the ``images`` category but carry no
+    token price, so they were previously shown without any price in the
+    image-model picker. Populate ``price_from``/``price_unit`` so the picker can
+    show a real per-image RUB cost at the owner's rate.
+    """
+    if rub_per_usd <= 0:
+        return
+    if not isinstance(data, dict):
+        return
+    raw_items = data.get("data")
+    if not isinstance(raw_items, list):
+        return
+    by_id: dict[str, dict] = {}
+    for entry in raw_items:
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+            by_id[str(entry["id"])] = entry
+    for item in items:
+        if item.category != "images" or item.price_from is not None:
+            continue
+        entry = by_id.get(item.id)
+        if not isinstance(entry, dict):
+            continue
+        pricing = entry.get("pricing")
+        if not isinstance(pricing, dict):
+            continue
+        per_image = _usd_token_price(pricing.get("image"))
+        if per_image is None:
+            continue
+        item.price_unit = "image"
+        item.price_from = round(per_image * rub_per_usd, 2)
+        item.price_to = item.price_from
+
+
 def _catalog_index(payload: object) -> dict[str, tuple[str, dict]]:
     if not isinstance(payload, dict):
         return {}
@@ -672,10 +711,13 @@ async def discover_models(
             rate = payload.rub_per_usd
             if rate is None and profile is not None:
                 rate = profile.rub_per_usd
-            rub_per_usd = float(rate) if rate and rate > 0 else float(
-                settings.openrouter_rub_per_usd
+            rub_per_usd = (
+                float(rate) if rate and rate > 0 else float(settings.openrouter_rub_per_usd)
             )
             _apply_openrouter_prices(data, items, rub_per_usd)
+            # OpenRouter image-generators are charged per image (pricing.image),
+            # not per token — give them a real per-image RUB price too.
+            _apply_openrouter_image_prices(data, items, rub_per_usd)
 
     # Catalog modalities win; explicit config and id hints only fill gaps.
     _apply_vision_markup(items, settings.vision_models, authoritative)

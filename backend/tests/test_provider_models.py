@@ -839,6 +839,51 @@ def test_openrouter_prices_convert_usd_to_rub_per_million(app: Any) -> None:
     assert deepseek.input_price == 5.0
 
 
+def test_openrouter_image_prices_convert_usd_to_rub_per_image(app: Any) -> None:
+    from app.schemas.provider_profiles import DiscoveredModel
+    from app.services.provider_models import _apply_openrouter_image_prices
+
+    data = {
+        "data": [
+            {
+                "id": "google/gemini-2.5-flash-image",
+                "pricing": {"image": "0.0400", "prompt": "0.00000005"},
+            },
+            {
+                "id": "google/gemini-3-pro-image",
+                # No per-image price published -> stays unpriced.
+                "pricing": {"prompt": "0.00000005"},
+            },
+        ]
+    }
+    items = [
+        DiscoveredModel(
+            id="google/gemini-2.5-flash-image",
+            category="images",
+            selectable=True,
+            price_unit=None,
+            price_from=None,
+            price_to=None,
+        ),
+        DiscoveredModel(
+            id="google/gemini-3-pro-image",
+            category="images",
+            selectable=True,
+            price_unit=None,
+            price_from=None,
+            price_to=None,
+        ),
+    ]
+    _apply_openrouter_image_prices(data, items, rub_per_usd=90.0)
+    priced, unpriced = items
+    assert priced.price_unit == "image"
+    assert priced.price_from == pytest.approx(3.6)  # 0.04 * 90, per image
+    assert priced.price_to == priced.price_from
+    # Token-priced/absent image cost must not fabricate a price.
+    assert unpriced.price_from is None
+    assert unpriced.price_unit is None
+
+
 async def test_openrouter_discovery_applies_rub_prices(app: Any, owner: dict) -> None:
     transport = json_transport(
         {
