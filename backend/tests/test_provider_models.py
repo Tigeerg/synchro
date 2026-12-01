@@ -796,6 +796,7 @@ async def test_discovery_persists_capabilities_in_profile_snapshot(app, client, 
         assert snapshot["image-only"]["inputs"] == ["text"]
         assert snapshot["image-only"]["outputs"] == ["text"]
 
+
 def test_openrouter_prices_convert_usd_to_rub_per_million(app: Any) -> None:
     from app.schemas.provider_profiles import DiscoveredModel
     from app.services.provider_models import _apply_openrouter_prices
@@ -814,12 +815,20 @@ def test_openrouter_prices_convert_usd_to_rub_per_million(app: Any) -> None:
     }
     items = [
         DiscoveredModel(
-            id="openai/gpt-5.6", category="chat", selectable=True,
-            price_unit="tokens", input_price=None, output_price=None,
+            id="openai/gpt-5.6",
+            category="chat",
+            selectable=True,
+            price_unit="tokens",
+            input_price=None,
+            output_price=None,
         ),
         DiscoveredModel(
-            id="deepseek/deepseek-v4", category="chat", selectable=True,
-            price_unit="tokens", input_price=5.0, output_price=None,
+            id="deepseek/deepseek-v4",
+            category="chat",
+            selectable=True,
+            price_unit="tokens",
+            input_price=5.0,
+            output_price=None,
         ),
     ]
     _apply_openrouter_prices(data, items, rub_per_usd=90.0)

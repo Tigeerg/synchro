@@ -4,6 +4,7 @@ Revision ID: 0072_provider_profile_proxy
 Revises: 0071_workspace_sort_order
 Create Date: 2026-12-01
 """
+
 from __future__ import annotations
 
 import sqlalchemy as sa
