@@ -26,7 +26,6 @@ const settings: AdminSettings = {
     trial_days: 7,
     trial_quota_tokens: 10000,
     trial_quota_rub: 50,
-    openrouter_rub_per_usd: null,
   },
   read_only: {
     edition: 'base',

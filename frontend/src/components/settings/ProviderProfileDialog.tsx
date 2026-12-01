@@ -56,6 +56,7 @@ export function ProviderProfileDialog({
   const [apiKey, setApiKey] = useState('')
   const [proxyUrl, setProxyUrl] = useState('')
   const [removeProxy, setRemoveProxy] = useState(false)
+  const [rateUsd, setRateUsd] = useState('')
   const [models, setModels] = useState<string[]>([])
   const [imageModels, setImageModels] = useState<string[]>([])
   const [videoModels, setVideoModels] = useState<string[]>([])
@@ -81,6 +82,7 @@ export function ProviderProfileDialog({
     setApiKey('')
     setProxyUrl('')
     setRemoveProxy(false)
+    setRateUsd(profile?.rub_per_usd != null ? String(profile.rub_per_usd) : '')
     setModels(profile?.models ?? [])
     setImageModels(profile?.image_models ?? [])
     setVideoModels(profile?.video_models ?? [])
@@ -181,6 +183,7 @@ export function ProviderProfileDialog({
       } else if (removeProxy) {
         payload.proxy_url = ''
       }
+      payload.rub_per_usd = rateUsd.trim() ? Number(rateUsd) : null
       if (profile) {
         await providerProfilesApi.update(profile.id, payload)
       } else {
@@ -324,11 +327,24 @@ export function ProviderProfileDialog({
           </label>
         ) : null}
 
+        <Input
+          label={t('providers.form.rateLabel')}
+          type="number"
+          min={0}
+          step="0.01"
+          inputMode="decimal"
+          value={rateUsd}
+          onChange={(event) => setRateUsd(event.target.value)}
+          placeholder={t('providers.form.ratePlaceholder')}
+          hint={t('providers.form.rateHint')}
+        />
+
         <ModelDiscovery
           kind={kind}
           baseUrl={baseUrl}
           apiKey={apiKey}
           proxyUrl={proxyUrl}
+          rubPerUsd={rateUsd.trim() ? Number(rateUsd) : undefined}
           profile={profile}
           selectedModels={models}
           onChange={(next, meta) => {

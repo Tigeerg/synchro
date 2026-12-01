@@ -31,6 +31,9 @@ class ProviderProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Fernet-encrypted like the API key; never returned by the API.
     proxy_url_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     proxy_url_hint: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # RUB-per-USD rate used to convert this provider's catalog prices (OpenRouter
+    # idea 7.18) at discovery time. NULL = fall back to the env default.
+    rub_per_usd: Mapped[float | None] = mapped_column(nullable=True)
     models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     # Per-category selected model ids (Step 2.6.12). ``models`` holds the text
     # models; ``image_models``/``video_models``/``speech_models`` hold the ids

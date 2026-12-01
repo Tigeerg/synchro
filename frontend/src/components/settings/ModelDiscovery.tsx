@@ -37,6 +37,7 @@ interface ModelDiscoveryProps {
   baseUrl: string
   apiKey: string
   proxyUrl?: string
+  rubPerUsd?: number
   profile: ProviderProfile | null
   /**
    * When the caller already saved a key server-side (e.g. the platform key
@@ -97,6 +98,7 @@ export function ModelDiscovery({
   baseUrl,
   apiKey,
   proxyUrl = '',
+  rubPerUsd,
   profile,
   hasSavedKey,
   discovery,
@@ -314,6 +316,7 @@ export function ModelDiscovery({
             base_url: trimmedBase || null,
             api_key: apiKey.trim() || undefined,
             proxy_url: proxyUrl.trim() || undefined,
+            rub_per_usd: rubPerUsd,
             profile_id: profile?.id,
           })
       const discovered = result.items?.length

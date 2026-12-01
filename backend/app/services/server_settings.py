@@ -23,10 +23,6 @@ EDITABLE_KEYS = (
     "trial_days",
     "trial_quota_tokens",
     "trial_quota_rub",
-    # RUB exchange rate for OpenRouter catalog prices (idea 7.18), editable from
-    # the admin settings. None = fall back to the SYNCHRO_OPENROUTER_RUB_PER_USD
-    # env value (see effective_openrouter_rub_per_usd).
-    "openrouter_rub_per_usd",
 )
 
 # Built-in defaults used when no `server_settings` row exists. ``invite_only``
@@ -41,7 +37,6 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "trial_days": 14,
     "trial_quota_tokens": None,
     "trial_quota_rub": None,
-    "openrouter_rub_per_usd": None,
 }
 
 
@@ -169,22 +164,6 @@ async def effective_invite_only(session: AsyncSession, settings: Settings | None
     if row is not None:
         return bool(row.value)
     return bool(settings.invite_only)
-
-
-async def effective_openrouter_rub_per_usd(
-    session: AsyncSession, settings: Settings | None = None
-) -> float:
-    """RUB/USD rate for OpenRouter price conversion (idea 7.18).
-
-    An editable ``server_settings.openrouter_rub_per_usd`` row wins; otherwise
-    fall back to the ``SYNCHRO_OPENROUTER_RUB_PER_USD`` env value (default 90.0).
-    A non-positive stored value is treated as unset (fall back to env).
-    """
-    settings = settings or get_config_settings()
-    row = await session.get(ServerSetting, "openrouter_rub_per_usd")
-    if row is not None and isinstance(row.value, (int, float)) and row.value > 0:
-        return float(row.value)
-    return float(settings.openrouter_rub_per_usd)
 
 
 async def defaults_for_new_user(

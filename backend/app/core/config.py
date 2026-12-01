@@ -28,7 +28,7 @@ def _read_app_version() -> str:
             continue
         if value:
             return value
-    return "1.51.0"
+    return "1.51.1"
 
 
 def shannon_entropy(value: str) -> float:
@@ -71,6 +71,16 @@ DEFAULT_MODEL_CONTEXT_WINDOWS: dict[str, int] = {
     "gpt-oss-": 131072,
     "qwen3-": 131072,
     "mistral-": 131072,
+    # OpenRouter uses "provider/model" ids (e.g. "deepseek/deepseek-v4.1-flash");
+    # the bare "deepseek-" prefix above does not match those, so add the
+    # provider-prefixed variants too (longest-prefix match picks these).
+    "deepseek/": 1_000_000,
+    "google/": 1_000_000,
+    "anthropic/": 200_000,
+    "openai/": 131072,
+    "qwen/": 131072,
+    "mistralai/": 131072,
+    "meta-llama/": 131072,
 }
 
 # Per-model MAX OUTPUT (generated) tokens -- a different knob from the context
@@ -91,6 +101,16 @@ DEFAULT_MODEL_OUTPUT_TOKENS: dict[str, int] = {
     "gpt-oss-": 16384,
     "qwen3-": 16384,
     "mistral-": 16384,
+    # OpenRouter "provider/model" ids (the bare prefixes above don't match them).
+    # Reasoning families (deepseek/google) get a large cap so the final answer
+    # is not truncated (the "размышление упёрлось в лимит" bug).
+    "deepseek/": 131072,
+    "google/": 65536,
+    "anthropic/": 16384,
+    "openai/": 16384,
+    "qwen/": 16384,
+    "mistralai/": 16384,
+    "meta-llama/": 16384,
 }
 
 

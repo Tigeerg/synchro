@@ -28,7 +28,6 @@ interface Draft {
   trial_days: string
   trial_quota_tokens: string
   trial_quota_rub: string
-  openrouter_rub_per_usd: string
 }
 
 /** Convert a nullable numeric editable value to an editable string; empty when unset. */
@@ -46,7 +45,6 @@ function draftFromEditable(editable: AdminSettings['editable']): Draft {
     trial_days: numStr(editable.trial_days),
     trial_quota_tokens: numStr(editable.trial_quota_tokens),
     trial_quota_rub: numStr(editable.trial_quota_rub),
-    openrouter_rub_per_usd: numStr(editable.openrouter_rub_per_usd),
   }
 }
 
@@ -81,12 +79,11 @@ export function AdminSettingsView(): JSX.Element {
     registration: useSectionState(),
     quota: useSectionState(),
     trial: useSectionState(),
-    providers: useSectionState(),
   }
 
   // Which section is pending confirmation, and the patch to send.
   const [pending, setPending] = useState<{
-    section: 'registration' | 'quota' | 'trial' | 'providers'
+    section: 'registration' | 'quota' | 'trial'
     patch: AdminSettingsPatch
   } | null>(null)
 
@@ -165,26 +162,13 @@ export function AdminSettingsView(): JSX.Element {
     }
   }
 
-  /** Validate & build the PATCH for the providers section (OpenRouter rate). */
-  function providersPatch(): AdminSettingsPatch | null {
-    const rate = parseQuota(draft!.openrouter_rub_per_usd)
-    if (!rate.ok) {
-      sectionsState.providers.setError(t('admin.settings.invalidNumber'))
-      return null
-    }
-    sectionsState.providers.setError(null)
-    return { openrouter_rub_per_usd: rate.value }
-  }
-
   /** On save click: build that section's patch and open its confirm dialog. */
-  function handleSaveRequest(section: 'registration' | 'quota' | 'trial' | 'providers'): void {
+  function handleSaveRequest(section: 'registration' | 'quota' | 'trial'): void {
     let patch: AdminSettingsPatch | null = null
     if (section === 'registration') {
       patch = registrationPatch()
     } else if (section === 'quota') {
       patch = quotaPatch()
-    } else if (section === 'providers') {
-      patch = providersPatch()
     } else {
       patch = trialPatch()
     }
@@ -388,39 +372,6 @@ export function AdminSettingsView(): JSX.Element {
                   t={t}
                 />
               </section>
-
-              {/* Providers / OpenRouter rate */}
-              <section
-                aria-label={t('admin.settings.providersTitle')}
-                className="rounded-2xl border border-line bg-surface p-4 sm:p-5"
-              >
-                <h3 className="text-base font-semibold text-content">
-                  {t('admin.settings.providersTitle')}
-                </h3>
-                <p className="mt-1 text-xs leading-5 text-content-muted">
-                  {t('admin.settings.providersHint')}
-                </p>
-                <div className="mt-3">
-                  <Input
-                    label={t('admin.settings.openrouterRateLabel')}
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    inputMode="decimal"
-                    value={draft.openrouter_rub_per_usd}
-                    onChange={(event) => setField('openrouter_rub_per_usd', event.target.value)}
-                    placeholder="105.2"
-                    hint={t('admin.settings.openrouterRateHint')}
-                  />
-                </div>
-                <SectionFeedback state={sectionsState.providers} t={t} />
-                <SectionActions
-                  sectionKey="providers"
-                  state={sectionsState.providers}
-                  onSave={() => handleSaveRequest('providers')}
-                  t={t}
-                />
-              </section>
             </div>
 
             {/* Read-only card */}
@@ -556,7 +507,7 @@ function SectionActions({
   onSave,
   t,
 }: {
-  sectionKey: 'registration' | 'quota' | 'trial' | 'providers'
+  sectionKey: 'registration' | 'quota' | 'trial'
   state: SectionRegistry
   onSave: () => void
   t: (key: string) => string

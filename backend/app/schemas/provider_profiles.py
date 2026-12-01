@@ -22,6 +22,7 @@ class ProviderProfileRead(BaseModel):
     api_key_hint: str | None
     has_proxy: bool = False
     proxy_url_hint: str | None = None
+    rub_per_usd: float | None = None
     models: list[str]
     image_models: list[str] = []
     video_models: list[str] = []
@@ -44,6 +45,7 @@ class ProviderProfileCreate(BaseModel):
     base_url: str | None = Field(default=None, max_length=500)
     api_key: str | None = Field(default=None, max_length=4096)
     proxy_url: str | None = Field(default=None, max_length=500)
+    rub_per_usd: float | None = Field(default=None, ge=0)
     models: list[str]
     image_models: list[str] = []
     video_models: list[str] = []
@@ -72,6 +74,7 @@ class ProviderProfileUpdate(BaseModel):
     base_url: str | None = Field(default=None, max_length=500)
     api_key: str | None = Field(default=None, max_length=4096)
     proxy_url: str | None = Field(default=None, max_length=500)
+    rub_per_usd: float | None = Field(default=None, ge=0)
     models: list[str] | None = None
     image_models: list[str] | None = None
     video_models: list[str] | None = None
@@ -106,6 +109,7 @@ class ModelDiscoveryRequest(BaseModel):
     base_url: str | None = Field(default=None, max_length=500)
     api_key: str | None = Field(default=None, max_length=4096)
     proxy_url: str | None = Field(default=None, max_length=500)
+    rub_per_usd: float | None = Field(default=None, ge=0)
     profile_id: uuid.UUID | None = None
 
 

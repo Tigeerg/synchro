@@ -36,6 +36,7 @@ def profile_to_read(profile: ProviderProfile) -> ProviderProfileRead:
         api_key_hint=profile.api_key_hint,
         has_proxy=bool(profile.proxy_url_encrypted),
         proxy_url_hint=profile.proxy_url_hint,
+        rub_per_usd=profile.rub_per_usd,
         models=list(profile.models),
         image_models=list(profile.image_models or []),
         video_models=list(profile.video_models or []),
@@ -302,6 +303,7 @@ async def create_profile(
         api_key_hint=hint,
         proxy_url_encrypted=proxy_encrypted,
         proxy_url_hint=proxy_hint,
+        rub_per_usd=payload.rub_per_usd,
         models=models,
         image_models=image_models,
         video_models=video_models,
@@ -473,6 +475,8 @@ async def update_profile(
     profile.default_video_model = default_video_model
     profile.default_audio_model = default_audio_model
     profile.prices = prices
+    if "rub_per_usd" in data:
+        profile.rub_per_usd = data["rub_per_usd"]
     profile.model_context_windows = context_windows
     if data.get("enabled") is not None:
         profile.enabled = bool(data["enabled"])

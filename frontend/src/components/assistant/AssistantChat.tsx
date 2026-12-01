@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Conversation } from '../../api/types'
-import { conversationsApi } from '../../api/endpoints'
+import { conversationsApi, resolvePendingTool } from '../../api/endpoints'
 import { streamChatMessage } from '../../api/stream'
 import { toUserMessage } from '../../api/errors'
 import { fetchChatMessages } from '../../lib/chatExport'
 import { cn } from '../../lib/cn'
 import { Button } from '../ui/Button'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { SendIcon, StopIcon } from '../ui/Icons'
 
 const STORAGE_KEY = 'synchro.assistantConversationId'
@@ -44,6 +45,10 @@ export function AssistantChat({
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [pendingConfirm, setPendingConfirm] = useState<{ id: string; summary: string } | null>(
+    null,
+  )
+  const [confirmBusy, setConfirmBusy] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
@@ -171,6 +176,11 @@ export function AssistantChat({
             )
           },
           onError: (payload) => setError(payload.message),
+          onTool: (event) => {
+            if (event.pendingToolId) {
+              setPendingConfirm({ id: event.pendingToolId, summary: event.summary ?? '' })
+            }
+          },
         },
         controller.signal,
       )
@@ -181,6 +191,42 @@ export function AssistantChat({
       controllerRef.current = null
     }
   }
+
+  async function handleConfirmPending(approve: boolean): Promise<void> {
+    if (!conversation || !pendingConfirm) {
+      return
+    }
+    setConfirmBusy(true)
+    try {
+      await resolvePendingTool(conversation.id, pendingConfirm.id, approve)
+      setPendingConfirm(null)
+      const history = await fetchChatMessages(conversation.id)
+      setMessages(
+        history.map((message) => ({
+          id: message.id,
+          role: message.role,
+          text: message.role === 'user' ? stripScopePrefix(message.content) : message.content,
+        })),
+      )
+    } catch (caught) {
+      setError(toUserMessage(caught))
+    } finally {
+      setConfirmBusy(false)
+    }
+  }
+
+  const confirmDialog = (
+    <ConfirmDialog
+      open={pendingConfirm !== null}
+      title={t('common.confirm')}
+      description={pendingConfirm?.summary ?? ''}
+      confirmLabel={t('common.confirm')}
+      cancelLabel={t('common.cancel')}
+      loading={confirmBusy}
+      onConfirm={() => void handleConfirmPending(true)}
+      onClose={() => void handleConfirmPending(false)}
+    />
+  )
 
   const inputRow = (
     <div className="flex items-end gap-2 rounded-2xl border border-line/70 bg-surface px-3 py-2 shadow-lg">
@@ -260,6 +306,7 @@ export function AssistantChat({
             {inputRow}
           </div>
         </div>
+        {confirmDialog}
       </div>
     )
   }
@@ -303,6 +350,7 @@ export function AssistantChat({
         ) : null}
 
         <div className="rounded-2xl bg-surface/95 backdrop-blur">{inputRow}</div>
+        {confirmDialog}
       </div>
     </div>
   )

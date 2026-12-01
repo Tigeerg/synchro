@@ -148,6 +148,7 @@ export interface ProviderProfile {
   api_key_hint: string | null
   has_proxy?: boolean
   proxy_url_hint?: string | null
+  rub_per_usd?: number | null
   models: string[]
   /** Text/chat models are `models`; the category-specific sets are added per category (Step 2.6.12). */
   image_models: string[]
@@ -176,6 +177,7 @@ export interface ProviderProfileCreate {
   base_url?: string | null
   api_key?: string
   proxy_url?: string
+  rub_per_usd?: number | null
   models: string[]
   image_models?: string[]
   video_models?: string[]
@@ -250,6 +252,7 @@ export interface ModelDiscoveryRequest {
   base_url?: string | null
   api_key?: string
   proxy_url?: string
+  rub_per_usd?: number
   profile_id?: string
 }
 
@@ -1240,8 +1243,6 @@ export interface AdminSettingsEditable {
   trial_days: number
   trial_quota_tokens: number | null
   trial_quota_rub: number | null
-  /** RUB/USD rate for OpenRouter catalog prices (7.18); null = env default. */
-  openrouter_rub_per_usd: number | null
 }
 
 /** Owner-only server settings (Step A5.3): editable + read-only env-derived values. */

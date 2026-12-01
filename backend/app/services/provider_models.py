@@ -666,12 +666,15 @@ async def discover_models(
         if _is_openrouter(base_url):
             # OpenRouter image-generation models use modalities.output == image.
             _reclassify_openrouter_modalities(data, items)
-            # OpenRouter /models carries USD-per-token pricing; convert to the
-            # RUB-per-1M convention at the owner's purchase rate (idea 7.18).
-            # The rate is editable in the admin settings (fallback: env).
-            from app.services.server_settings import effective_openrouter_rub_per_usd
-
-            rub_per_usd = await effective_openrouter_rub_per_usd(session, settings)
+            # Price conversion rate (idea 7.18): the dialog sends the owner's rate
+            # for an unsaved profile; a saved profile carries it; env is the last
+            # fallback. USD/token -> RUB per 1M tokens.
+            rate = payload.rub_per_usd
+            if rate is None and profile is not None:
+                rate = profile.rub_per_usd
+            rub_per_usd = float(rate) if rate and rate > 0 else float(
+                settings.openrouter_rub_per_usd
+            )
             _apply_openrouter_prices(data, items, rub_per_usd)
 
     # Catalog modalities win; explicit config and id hints only fill gaps.
