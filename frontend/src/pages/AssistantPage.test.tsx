@@ -65,10 +65,16 @@ function task(over: AnyRecord = {}): AnyRecord {
 }
 
 function event(over: AnyRecord = {}): AnyRecord {
+  // The calendar opens on the REAL current month (MonthCalendar uses new Date()),
+  // so a fixed historical date would make the event invisible after that month
+  // rolls away — a date-dependent CI failure (e.g. a Nov 16 event breaks on Dec 1).
+  // Use a fixed day in the CURRENT month so the Calendar tab always shows it.
+  const now = new Date()
+  const inCurrentMonth = new Date(now.getFullYear(), now.getMonth(), 10, 10, 0, 0)
   return {
     id: 'e1',
     title: 'Meeting',
-    starts_at: '2026-11-16T10:00:00Z',
+    starts_at: inCurrentMonth.toISOString(),
     ends_at: null,
     all_day: false,
     location: null,
