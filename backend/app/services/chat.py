@@ -1018,6 +1018,10 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "create_drawio",
     "webapp_generate",
     "server_setup",
+    "ssh_list",
+    "ssh_run",
+    "ssh_write_file",
+    "ssh_daemon",
     "send_file",
     # File/folder management within the chat's own scope (project chats use the
     # project; projectless chats use the hidden "Вложения" project). Offered in

@@ -3913,6 +3913,242 @@ async def competency_matrix(context: SkillContext, arguments: dict[str, Any]) ->
     )
 
 
+# --- SSH server management (Step 3.7, S1) ------------------------------------
+#
+# Owner-only remote servers. Auth material never leaves the backend: skills take
+# a profile id, the secret is decrypted per call inside ssh_client and is never
+# printed, logged or returned. All remote actions are confirm-gated; dangerous
+# commands (reboot/rm -rf/systemctl stop/firewall/docker rm -f) still run after
+# confirmation but the UI renders the confirm card as critical (red) and the run
+# is logged with the command masked.
+
+_SSH_MAX_COMMAND_CHARS = 4000
+_SSH_MAX_FILE_CHARS = 512_000
+
+
+async def _ssh_connection_arg(context: SkillContext, arguments: dict[str, Any]):
+    from app.services.server_connections import find_connection
+
+    data = _as_object(arguments)
+    connection_id = _uuid_arg(data, "connection_id", required=True)
+    if connection_id is None:  # pragma: no cover - _uuid_arg raises for missing
+        raise SkillError("argument 'connection_id' is required")
+    connection = await find_connection(context.session, context.user.id, connection_id)
+    if connection is None:
+        # Same message for missing and foreign profiles: no existence leak.
+        raise SkillError("профиль сервера не найден")
+    return connection
+
+
+def _ssh_mask_values(connection, settings) -> dict[str, str]:
+    from app.services.ssh_client import mask_values
+
+    return mask_values(connection, settings.secrets_key)
+
+
+def _ssh_log_args(connection, command: str, values: dict[str, str]) -> dict[str, Any]:
+    from app.services.ssh_client import masked_command
+
+    return {
+        "connection_id": str(connection.id),
+        "host": connection.host,
+        "command": masked_command(command, values),
+    }
+
+
+async def ssh_list(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    _as_object(arguments)
+    from app.services.server_connections import list_connections
+
+    items = [
+        {
+            "id": str(item.id),
+            "name": item.name,
+            "host": item.host,
+            "port": item.port,
+            "username": item.username,
+            "auth_kind": item.auth_kind,
+            "has_auth": item.has_auth,
+        }
+        for item in await list_connections(context.session, context.user)
+    ]
+    return SkillResult(
+        summary=f"серверов: {len(items)}",
+        payload={"items": items},
+    )
+
+
+async def ssh_run(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services.ssh_client import (
+        SSHError,
+        is_dangerous_command,
+        masked_command,
+        masked_text,
+        run_ssh_command,
+    )
+
+    data = await _confirm_gate(context, _as_object(arguments), "ssh_run")
+    connection = await _ssh_connection_arg(context, data)
+    command = _string_arg(data, "command", required=True) or ""
+    if len(command) > _SSH_MAX_COMMAND_CHARS:
+        raise SkillError(f"command не длиннее {_SSH_MAX_COMMAND_CHARS} символов")
+    timeout = _int_arg(data, "timeout", default=30, minimum=1, maximum=120)
+    settings = context.settings or get_settings()
+    values = _ssh_mask_values(connection, settings)
+    dangerous = is_dangerous_command(command)
+    try:
+        result = await run_ssh_command(connection, settings.secrets_key, command, float(timeout))
+    except SSHError as exc:
+        await _record_skill_run(
+            context,
+            "ssh_run",
+            _ssh_log_args(connection, command, values),
+            "error",
+            error=str(exc),
+        )
+        raise SkillError(str(exc)) from exc
+    masked = masked_command(command, values)
+    stdout = masked_text(result.stdout, values)
+    stderr = masked_text(result.stderr, values)
+    summary = f"SSH {connection.name}: код {result.exit_code}, {result.duration} с" + (
+        " (таймаут)" if result.timed_out else ""
+    )
+    await _record_skill_run(
+        context,
+        "ssh_run",
+        _ssh_log_args(connection, command, values),
+        "ok" if result.exit_code == 0 and not result.timed_out else "error",
+        result=f"exit={result.exit_code} duration={result.duration}s",
+        error=None if result.exit_code == 0 else f"stderr: {stderr[:500]}",
+    )
+    return SkillResult(
+        summary=summary,
+        payload={
+            "connection": connection.name,
+            "command": masked,
+            "exit_code": result.exit_code,
+            "stdout": stdout,
+            "stderr": stderr,
+            "duration": result.duration,
+            "timed_out": result.timed_out,
+            "dangerous": dangerous,
+        },
+    )
+
+
+async def ssh_write_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services.ssh_client import SSHError, write_ssh_file
+
+    data = await _confirm_gate(context, _as_object(arguments), "ssh_write_file")
+    connection = await _ssh_connection_arg(context, data)
+    path = _string_arg(data, "path", required=True) or ""
+    content = _string_arg(data, "content", required=True) or ""
+    if len(content) > _SSH_MAX_FILE_CHARS:
+        raise SkillError(f"content не длиннее {_SSH_MAX_FILE_CHARS} символов")
+    settings = context.settings or get_settings()
+    allowed_root = None
+    if isinstance(connection.restrictions, dict):
+        allowed_root = connection.restrictions.get("sftp_root")
+    try:
+        await write_ssh_file(
+            connection,
+            settings.secrets_key,
+            path,
+            content,
+            str(allowed_root) if allowed_root else None,
+        )
+    except SSHError as exc:
+        await _record_skill_run(
+            context,
+            "ssh_write_file",
+            {"connection_id": str(connection.id), "path": path},
+            "error",
+            error=str(exc),
+        )
+        raise SkillError(str(exc)) from exc
+    summary = f"Файл записан на {connection.name}: {path}"
+    await _record_skill_run(
+        context,
+        "ssh_write_file",
+        {"connection_id": str(connection.id), "path": path},
+        "ok",
+        result=f"{len(content.encode('utf-8'))} bytes",
+    )
+    return SkillResult(
+        summary=summary,
+        payload={"connection": connection.name, "path": path, "bytes": len(content)},
+    )
+
+
+async def ssh_daemon(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Run a long-lived service in the background (nohup or a systemd unit)."""
+    import shlex
+
+    from app.services.ssh_client import SSHError, masked_text, run_ssh_command, write_ssh_file
+
+    data = await _confirm_gate(context, _as_object(arguments), "ssh_daemon")
+    connection = await _ssh_connection_arg(context, data)
+    mode = _string_arg(data, "mode", required=True) or ""
+    settings = context.settings or get_settings()
+    values = _ssh_mask_values(connection, settings)
+    try:
+        if mode == "nohup":
+            command = _string_arg(data, "command", required=True) or ""
+            if not command.strip() or "\n" in command:
+                raise SkillError("command должен быть одной строкой")
+            log_path = (_string_arg(data, "log_path") or f"/var/log/{connection.name}.log").strip()
+            wrapped = f"nohup {command} >> {shlex.quote(log_path)} 2>&1 & echo $!"
+            result = await run_ssh_command(connection, settings.secrets_key, wrapped, 30.0)
+            pid = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else ""
+            summary = f"Запущено в фоне на {connection.name} (PID {pid or '?'}), лог: {log_path}"
+            payload: dict[str, Any] = {
+                "mode": mode,
+                "pid": pid or None,
+                "log": log_path,
+                "exit_code": result.exit_code,
+            }
+        elif mode == "unit":
+            unit = (_string_arg(data, "unit_name", required=True) or "").strip()
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", unit):
+                raise SkillError("unit_name: латиница/цифры/дефис, начинается с буквы или цифры")
+            exec_start = _string_arg(data, "exec_start") or _string_arg(data, "command")
+            if not exec_start or "\n" in exec_start:
+                raise SkillError("нужна одна строка запуска (exec_start или command)")
+            workdir = _string_arg(data, "workdir") or f"/opt/{unit}"
+            user = _string_arg(data, "user") or "root"
+            unit_text = _ss_systemd(unit, exec_start, workdir, user)
+            unit_path = f"/etc/systemd/system/{unit}.service"
+            await write_ssh_file(connection, settings.secrets_key, unit_path, unit_text)
+            reload_cmd = "systemctl daemon-reload && systemctl enable --now " + shlex.quote(
+                f"{unit}.service"
+            )
+            result = await run_ssh_command(connection, settings.secrets_key, reload_cmd, 60.0)
+            stderr = masked_text(result.stderr, values)
+            if result.exit_code != 0:
+                raise SkillError(f"systemctl завершился с кодом {result.exit_code}: {stderr[:500]}")
+            summary = f"Юнит {unit}.service установлен и запущен на {connection.name}"
+            payload = {"mode": mode, "unit": unit, "path": unit_path}
+        else:
+            raise SkillError("mode должен быть 'nohup' или 'unit'")
+    except SSHError as exc:
+        await _record_skill_run(
+            context,
+            "ssh_daemon",
+            {"connection_id": str(connection.id), "mode": mode},
+            "error",
+            error=str(exc),
+        )
+        raise SkillError(str(exc)) from exc
+    await _record_skill_run(
+        context,
+        "ssh_daemon",
+        {"connection_id": str(connection.id), "mode": mode},
+        "ok",
+        result=summary,
+    )
+    return SkillResult(summary=summary, payload=payload)
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
@@ -3950,6 +4186,10 @@ HANDLERS: dict[str, SkillHandler] = {
     "create_drawio": create_drawio,
     "webapp_generate": webapp_generate,
     "server_setup": server_setup,
+    "ssh_list": ssh_list,
+    "ssh_run": ssh_run,
+    "ssh_write_file": ssh_write_file,
+    "ssh_daemon": ssh_daemon,
     "run_python": run_python,
     "write_file": write_file,
     "read_file": read_file,

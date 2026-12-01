@@ -39,6 +39,10 @@ import type {
   ImportReport,
   InviteCreate,
   InviteCreated,
+  SSHTestResult,
+  ServerConnection,
+  ServerConnectionCreateInput,
+  ServerConnectionList,
   InviteList,
   InviteRead,
   InviteUpdate,
@@ -1262,6 +1266,34 @@ export const devicesApi = {
 
   revoke(id: string): Promise<void> {
     return request<void>(`/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+}
+
+/** SSH connection profiles (Step 3.7): secrets go in, never come back out. */
+export const serverConnectionsApi = {
+  list(signal?: AbortSignal): Promise<ServerConnectionList> {
+    return request<ServerConnectionList>('/server-connections', signalInit(signal))
+  },
+
+  create(payload: ServerConnectionCreateInput): Promise<ServerConnection> {
+    return request<ServerConnection>('/server-connections', jsonBody(payload))
+  },
+
+  update(id: string, payload: Partial<ServerConnectionCreateInput>): Promise<ServerConnection> {
+    return request<ServerConnection>(`/server-connections/${encodeURIComponent(id)}`, {
+      ...jsonBody(payload),
+      method: 'PATCH',
+    })
+  },
+
+  remove(id: string): Promise<void> {
+    return request<void>(`/server-connections/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+
+  test(id: string): Promise<SSHTestResult> {
+    return request<SSHTestResult>(`/server-connections/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
+    })
   },
 }
 

@@ -29,6 +29,7 @@ from app.models.platform_provider import PlatformProvider
 from app.models.project import Project
 from app.models.provider_billing import ProviderBilling
 from app.models.provider_profile import ProviderProfile
+from app.models.server_connection import ServerConnection
 from app.models.server_setting import ServerSetting
 from app.models.stt_task import SttTask
 from app.models.stt_usage import STTUsage
@@ -71,6 +72,7 @@ __all__ = [
     "ProviderBilling",
     "ProviderProfile",
     "RefreshSession",
+    "ServerConnection",
     "ServerSetting",
     "SttTask",
     "STTUsage",

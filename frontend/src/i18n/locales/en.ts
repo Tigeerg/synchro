@@ -1498,6 +1498,36 @@ export const en: TranslationCatalog = {
     revokeDescription:
       'The key of “{{name}}” will stop working. If the device is in use, it will need to be connected again with a new key.',
   },
+  servers: {
+    title: 'Servers (SSH)',
+    description:
+      'SSH connection profiles for your own servers. Keys and passwords are stored encrypted and never returned to the UI; the assistant runs commands only after your confirmation.',
+    add: 'Add server',
+    addTitle: 'New SSH profile',
+    addCancel: 'Cancel',
+    save: 'Save',
+    empty: 'No servers yet. Add a profile so the assistant can configure a server after confirmation.',
+    test: 'Test',
+    remove: 'Delete',
+    removeTitle: 'Delete profile?',
+    removeConfirm:
+      'Profile “{{name}}” will be deleted. The stored key/password is erased permanently.',
+    authKey: 'key',
+    authPassword: 'password',
+    fieldName: 'Name',
+    fieldNamePlaceholder: 'VPN server',
+    fieldHost: 'Host',
+    fieldPort: 'Port',
+    fieldUser: 'User',
+    fieldAuth: 'Authentication',
+    fieldKey: 'Private key (PEM)',
+    fieldPassphrase: 'Key passphrase (optional)',
+    fieldPassword: 'Password',
+    fieldNote: 'Note (no secrets)',
+    storageNote:
+      'Secrets are encrypted with the server key (2.4) and never reach the chat, logs or git. Confirmations: every command runs after the confirm card; dangerous ones (reboot, rm -rf, firewall…) are highlighted.',
+    portInvalid: 'Port must be a number from 1 to 65535',
+  },
   agentTasks: {
     title: 'Agent tasks',
     empty: 'No tasks for this device yet.',

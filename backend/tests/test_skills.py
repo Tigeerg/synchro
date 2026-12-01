@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 80
-    assert len({skill.key for skill in skills}) == 80
+    assert len(skills) == 84
+    assert len({skill.key for skill in skills}) == 84
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -83,6 +83,10 @@ def test_catalog_loads_valid_skills() -> None:
         "create_drawio",
         "webapp_generate",
         "server_setup",
+        "ssh_list",
+        "ssh_run",
+        "ssh_write_file",
+        "ssh_daemon",
         "send_file",
         "list_user_presets",
         "get_user_preset",
@@ -162,6 +166,9 @@ def test_catalog_loads_valid_skills() -> None:
         "move_chat_to_project",
         "run_python",
         "write_file",
+        "ssh_run",
+        "ssh_write_file",
+        "ssh_daemon",
         "update_task",
         "complete_task",
         "delete_task",
@@ -201,7 +208,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "80"
+    assert result.stdout.strip() == "84"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -308,6 +315,10 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "create_drawio",
         "webapp_generate",
         "server_setup",
+        "ssh_list",
+        "ssh_run",
+        "ssh_write_file",
+        "ssh_daemon",
         "send_file",
         "list_user_presets",
         "get_user_preset",

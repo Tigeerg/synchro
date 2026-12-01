@@ -525,6 +525,105 @@
     required: [kind]
     additionalProperties: false
 
+- key: ssh_list
+  name: "Список серверов"
+  description: "Показать SSH-профили соединений владельца: имя, хост, порт, пользователь, тип аутентификации и есть ли сохранённый ключ/пароль. Секреты не показываются. Используй, чтобы выбрать профиль для ssh_run/ssh_write_file/ssh_daemon."
+  danger: safe
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false
+
+- key: ssh_run
+  name: "Команда на сервере"
+  description: "Выполнить ОДНУ команду на сервере по SSH-профилю (без интерактивной сессии). Возвращает код выхода, stdout и stderr (обрезанные до 64 КБ), длительность. Таймаут по умолчанию 30 с, максимум 120 с. Опасные команды (reboot/shutdown, rm -rf, systemctl stop/disable, ufw/iptables, docker rm -f и т.п.) выполняются только после подтверждения и подсвечиваются как критичные. Требует подтверждения."
+  danger: confirm
+  input_schema:
+    type: object
+    properties:
+      connection_id:
+        type: string
+        minLength: 1
+        description: "id SSH-профиля (из ssh_list)"
+      command:
+        type: string
+        minLength: 1
+        maxLength: 4000
+        description: "Команда для выполнения (одна команда, не скрипт с новой строкой)"
+      timeout:
+        type: integer
+        minimum: 1
+        maximum: 120
+        description: "Таймаут в секундах (по умолчанию 30)"
+    required: [connection_id, command]
+    additionalProperties: false
+
+- key: ssh_write_file
+  name: "Файл на сервере (SFTP)"
+  description: "Записать/заменить файл на сервере через SFTP: абсолютный путь + содержимое (многострочный код, конфиг, юнит-файл). Создаёт недостающие каталоги. Если в профиле задан разрешённый каталог, путь вне него отвергается. Требует подтверждения."
+  danger: confirm
+  input_schema:
+    type: object
+    properties:
+      connection_id:
+        type: string
+        minLength: 1
+        description: "id SSH-профиля"
+      path:
+        type: string
+        minLength: 1
+        maxLength: 1024
+        description: "Абсолютный путь файла на сервере (например /opt/bot/bot.py)"
+      content:
+        type: string
+        minLength: 1
+        maxLength: 512000
+        description: "Содержимое файла. Секреты (токены) не вшивать — плейсхолдер + ввод владельца"
+    required: [connection_id, path, content]
+    additionalProperties: false
+
+- key: ssh_daemon
+  name: "Служба на сервере"
+  description: "Запустить долгоиграющий процесс на сервере в фоне. mode=nohup — обёртка «nohup … &» с логом (быстрый запуск); mode=unit — установить systemd-юнит (unit_name, exec_start/command, workdir, user) и выполнить daemon-reload + enable --now. Для постоянных сервисов (бот) предпочитайте mode=unit. Требует подтверждения."
+  danger: confirm
+  input_schema:
+    type: object
+    properties:
+      connection_id:
+        type: string
+        minLength: 1
+        description: "id SSH-профиля"
+      mode:
+        type: string
+        enum: [nohup, unit]
+        description: "nohup — фоновый процесс; unit — systemd-юнит"
+      command:
+        type: string
+        maxLength: 4000
+        description: "Команда (одна строка): для mode=nohup — что запустить; для mode=unit — можно вместо exec_start"
+      log_path:
+        type: string
+        maxLength: 1024
+        description: "mode=nohup: файл лога (по умолчанию /var/log/<имя профиля>.log)"
+      unit_name:
+        type: string
+        maxLength: 64
+        description: "mode=unit: имя юнита без .service (например bot)"
+      exec_start:
+        type: string
+        maxLength: 500
+        description: "mode=unit: команда запуска (ExecStart)"
+      workdir:
+        type: string
+        maxLength: 255
+        description: "mode=unit: рабочая директория (по умолчанию /opt/<unit>)"
+      user:
+        type: string
+        maxLength: 64
+        description: "mode=unit: пользователь (по умолчанию root)"
+    required: [connection_id, mode]
+    additionalProperties: false
+
 - key: run_python
   name: "Выполнить Python (песочница)"
   description: "Выполнить короткий Python-скрипт в изолированной песочнице (отдельный контейнер-раннер) и вернуть stdout/stderr и код возврата в чат: для расчётов, проверок и валидации. Изоляция: собственный контейнер без выхода в интернет, read-only файловая система, ограничения памяти/CPU, таймаут; окружение очищено от секретов. Требует подтверждения пользователя. Можно вызывать несколько раз подряд (прочитал вывод — уточнил — перезапустил)."

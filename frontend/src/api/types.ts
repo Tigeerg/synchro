@@ -779,6 +779,42 @@ export interface DeviceKeyCreated {
   key: string
 }
 
+/** SSH connection profile (Step 3.7): auth material is never returned. */
+export interface ServerConnection {
+  id: string
+  name: string
+  host: string
+  port: number
+  username: string
+  auth_kind: 'key' | 'password'
+  has_auth: boolean
+  auth_hint: string | null
+  note: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ServerConnectionList {
+  items: ServerConnection[]
+}
+
+export interface ServerConnectionCreateInput {
+  name: string
+  host: string
+  port?: number
+  username: string
+  auth_kind: 'key' | 'password'
+  key?: string
+  passphrase?: string
+  password?: string
+  note?: string
+}
+
+export interface SSHTestResult {
+  ok: boolean
+  detail: string
+}
+
 export type AgentTaskStatus = 'queued' | 'sent' | 'running' | 'ok' | 'failed' | 'cancelled'
 
 /** A task sent to an agent device (Step 3, agent tasks). */

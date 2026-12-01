@@ -8,6 +8,7 @@ import { DefaultProviderSection } from '../components/settings/DefaultProviderSe
 import { OAuthLinks } from '../components/settings/OAuthLinks'
 import { ProviderProfilesSection } from '../components/settings/ProviderProfilesSection'
 import { SecuritySection } from '../components/settings/SecuritySection'
+import { ServerConnectionsSection } from '../components/settings/ServerConnectionsSection'
 import { UsagePanel } from '../components/settings/UsagePanel'
 import { VoiceSettingsSection } from '../components/settings/VoiceSettingsSection'
 import { DataSection } from '../components/settings/DataSection'
@@ -152,6 +153,7 @@ export function SettingsPage(): JSX.Element {
               className="space-y-4"
             >
               <DevicesSection />
+              <ServerConnectionsSection />
             </div>
 
             <div

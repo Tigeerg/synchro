@@ -588,6 +588,45 @@ type Device = {
 
 `key` is returned once and is never stored in plaintext.
 
+## SSH-соединения (Этап 3.7, S1)
+
+Профили SSH-серверов владельца. Секреты (ключ/пароль) подаются только на вход,
+хранятся Fernet-шифром (как ключи провайдеров, 2.4) и **никогда** не возвращаются
+API: наружу — только `has_auth` и подсказка `auth_hint` (первые/последние символы).
+Чужой профиль и несуществующий возвращают одинаковый `404`.
+
+```ts
+type ServerConnection = {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  auth_kind: 'key' | 'password';
+  has_auth: boolean;
+  auth_hint: string | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+};
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/server-connections` | — | `{items: ServerConnection[]}` |
+| POST | `/server-connections` | `{name, host, port?, username, auth_kind, key?/password?, passphrase?, note?}` | `201 ServerConnection` |
+| GET | `/server-connections/{id}` | — | `ServerConnection` |
+| PATCH | `/server-connections/{id}` | частичное обновление (смена секрета — новая подача) | `ServerConnection` |
+| DELETE | `/server-connections/{id}` | — | `204` |
+| POST | `/server-connections/{id}/test` | — | `{ok, detail}` — `echo ok`-проба для проверки профиля |
+
+Скиллы (в каждом чате): `ssh_list` (safe), `ssh_run` / `ssh_write_file` (SFTP) /
+`ssh_daemon` (nohup или systemd-юнит) — все `confirm`, таймаут ≤ 120 с, лимит вывода
+64 КБ, секреты в выводе маскируются; опасные паттерны (reboot, rm -rf,
+systemctl stop, ufw/iptables, docker rm -f) подсвечиваются карточкой подтверждения
+как критичные. Журнал — `tool_runs`. Профили создаются в UI «Настройки → Серверы»,
+не в чате (секреты в чат не пишем).
+
 ## Health
 
 | Method | Path | Response |

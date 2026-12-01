@@ -22,6 +22,7 @@ from app.api.routes import (
     projects,
     provider_profiles,
     search,
+    server_connections,
     skills,
     speech,
     speech_device,
@@ -50,6 +51,7 @@ api_router.include_router(flow.router)
 api_router.include_router(oauth.router)
 api_router.include_router(projects.router)
 api_router.include_router(provider_profiles.router)
+api_router.include_router(server_connections.router)
 api_router.include_router(tags.router)
 api_router.include_router(search.router)
 api_router.include_router(speech.router)
