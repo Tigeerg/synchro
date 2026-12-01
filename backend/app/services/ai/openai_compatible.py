@@ -119,6 +119,7 @@ class OpenAICompatibleProvider(ChatProvider):
         exact_provider_cost: bool = True,
         output_limits: Mapping[str, int] | None = None,
         price_markup: float = 1.0,
+        proxy_url: str | None = None,
     ) -> None:
         self._api_key = (api_key or "").strip()
         self._base_url = base_url.rstrip("/")
@@ -135,6 +136,9 @@ class OpenAICompatibleProvider(ChatProvider):
         # Platform-key usage is charged at the provider's actual cost x markup;
         # a user's own (BYOK) key keeps markup 1.0 (BUG-025).
         self._price_markup = max(1.0, float(price_markup))
+        # Optional HTTP/HTTPS/SOCKS5 proxy for this provider's egress (7.19);
+        # e.g. route OpenRouter through the owner's VPN. None = direct.
+        self._proxy = (proxy_url or "").strip() or None
 
     def _max_tokens_for(self, model: str) -> int:
         if model in self._output_limits:
@@ -147,7 +151,9 @@ class OpenAICompatibleProvider(ChatProvider):
         return self._max_output_tokens
 
     def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=self._timeout, transport=self._transport)
+        return httpx.AsyncClient(
+            timeout=self._timeout, transport=self._transport, proxy=self._proxy
+        )
 
     def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}

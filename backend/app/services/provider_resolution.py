@@ -65,11 +65,29 @@ def _decrypted_api_key(settings: Settings, profile: ProviderProfile) -> str:
         ) from exc
 
 
+def _decrypted_proxy(settings: Settings, profile: ProviderProfile) -> str | None:
+    """Decrypt the per-provider proxy URL; failures are loud, never silent."""
+    if not profile.proxy_url_encrypted:
+        return None
+    try:
+        value = decrypt_secret(profile.proxy_url_encrypted, settings.secrets_key)
+    except SecretsNotConfigured as exc:
+        raise ProviderConfigurationError(
+            "SYNCHRO_SECRETS_KEY is not configured; cannot decrypt the provider proxy"
+        ) from exc
+    except SecretDecryptionError as exc:
+        raise ProviderConfigurationError(
+            "stored provider proxy cannot be decrypted; check SYNCHRO_SECRETS_KEY"
+        ) from exc
+    return value.strip() or None
+
+
 def provider_config_from_profile(settings: Settings, profile: ProviderProfile) -> ProviderConfig:
     return ProviderConfig(
         kind=profile.kind,
         base_url=profile.base_url,
         api_key=_decrypted_api_key(settings, profile),
+        proxy_url=_decrypted_proxy(settings, profile),
         models=list(profile.models),
         default_model=profile.default_model,
         prices=dict(profile.prices or {}),

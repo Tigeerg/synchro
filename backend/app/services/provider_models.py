@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Sequence
 from urllib.parse import urlsplit
 
 import httpx
@@ -108,6 +109,68 @@ def _extract_model_ids(payload: object) -> list[str]:
 def _is_aitunnel(base_url: str) -> bool:
     host = (urlsplit(base_url).hostname or "").lower()
     return host == "api.aitunnel.ru" or host.endswith(".aitunnel.ru")
+
+
+def _is_openrouter(base_url: str) -> bool:
+    host = (urlsplit(base_url).hostname or "").lower()
+    return host == "openrouter.ai" or host.endswith(".openrouter.ai")
+
+
+def _usd_token_price(value: object) -> float | None:
+    """Parse an OpenRouter ``pricing`` value (decimal string or number, USD/token)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        try:
+            number = float(value.strip())
+        except ValueError:
+            return None
+    elif isinstance(value, (int, float)):
+        number = float(value)
+    else:
+        return None
+    return number if number >= 0 else None
+
+
+def _apply_openrouter_prices(
+    data: object, items: Sequence[DiscoveredModel], rub_per_usd: float
+) -> None:
+    """Convert OpenRouter ``pricing`` (USD/token) into RUB per 1M tokens (7.18).
+
+    OpenRouter's /models payload entries carry ``pricing.prompt``/``pricing.completion``
+    as decimal strings in USD per token. Convert to the RUB-per-1M-token convention
+    Synchro uses everywhere, at the rate the owner buys at. Only applied to chat
+    (token-priced) models that did not already get an authoritative price.
+    """
+    if rub_per_usd <= 0:
+        return
+    if not isinstance(data, dict):
+        return
+    raw_items = data.get("data")
+    if not isinstance(raw_items, list):
+        return
+    by_id: dict[str, dict] = {}
+    for entry in raw_items:
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+            by_id[str(entry["id"])] = entry
+    for item in items:
+        if item.price_unit != "tokens" or item.input_price is not None:
+            continue
+        entry = by_id.get(item.id)
+        if not isinstance(entry, dict):
+            continue
+        pricing = entry.get("pricing")
+        if not isinstance(pricing, dict):
+            continue
+        prompt = _usd_token_price(pricing.get("prompt"))
+        completion = _usd_token_price(pricing.get("completion"))
+        if prompt is None and completion is None:
+            continue
+        item.price_unit = "tokens"
+        item.input_price = None if prompt is None else round(prompt * 1_000_000 * rub_per_usd, 4)
+        item.output_price = (
+            None if completion is None else round(completion * 1_000_000 * rub_per_usd, 4)
+        )
 
 
 def _catalog_index(payload: object) -> dict[str, tuple[str, dict]]:
@@ -325,9 +388,12 @@ async def _fetch_models(
     headers: dict[str, str],
     transport: httpx.AsyncBaseTransport | None = None,
     request_timeout: httpx.Timeout = DISCOVERY_TIMEOUT,
+    proxy: str | None = None,
 ) -> object:
     try:
-        async with httpx.AsyncClient(timeout=request_timeout, transport=transport) as client:
+        async with httpx.AsyncClient(
+            timeout=request_timeout, transport=transport, proxy=proxy
+        ) as client:
             async with client.stream("GET", url, headers=headers) as response:
                 if response.status_code >= 400:
                     await response.aread()
@@ -532,8 +598,20 @@ async def discover_models(
     if not api_key:
         raise ValidationError("api_key is required to discover models")
 
+    # Optional per-provider proxy (idea 7.19): the form may pass it for an
+    # unsaved profile, otherwise an owned profile's stored proxy is used so
+    # discovery reaches providers blocked from this host (e.g. OpenRouter).
+    proxy = (payload.proxy_url or "").strip()
+    if not proxy and profile is not None and profile.proxy_url_encrypted:
+        try:
+            proxy = decrypt_secret(profile.proxy_url_encrypted, settings.secrets_key)
+        except SecretsNotConfigured as exc:
+            raise SecretsUnavailableError(str(exc)) from exc
+        except SecretDecryptionError as exc:
+            raise SecretsUnavailableError("stored provider proxy cannot be decrypted") from exc
+
     headers = {"Accept": "application/json", "Authorization": f"Bearer {api_key}"}
-    data = await _fetch_models(f"{base_url}/models", headers, transport)
+    data = await _fetch_models(f"{base_url}/models", headers, transport, proxy=proxy or None)
     items = _extract_model_items(data)
     if not items:
         raise ValidationError("API не вернул список моделей.")
@@ -547,6 +625,10 @@ async def discover_models(
             _mark_plain_chat_models(items)
     else:
         _mark_plain_chat_models(items)
+        if _is_openrouter(base_url):
+            # OpenRouter /models carries USD-per-token pricing; convert to the
+            # RUB-per-1M convention at the owner's purchase rate (idea 7.18).
+            _apply_openrouter_prices(data, items, settings.openrouter_rub_per_usd)
 
     # Catalog modalities win; explicit config and id hints only fill gaps.
     _apply_vision_markup(items, settings.vision_models, authoritative)

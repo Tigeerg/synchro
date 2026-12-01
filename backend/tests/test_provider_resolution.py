@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 from pydantic import SecretStr
+from sqlalchemy import select
 
 from app.core.config import Settings
 from app.models.chat import Conversation
@@ -17,6 +18,7 @@ from app.services.ai.openai_compatible import OpenAICompatibleProvider
 from app.services.conversations import get_owned_conversation
 from app.services.provider_resolution import (
     ProviderConfigurationError,
+    provider_config_from_profile,
     resolve_conversation_provider,
 )
 from tests.conftest import register_second_user
@@ -397,6 +399,34 @@ async def test_conversation_provider_resolution_order(
         )
         assert global_fallback.profile is None
         assert global_fallback.provider is sentinel
+
+
+async def test_profile_proxy_url_is_decrypted_into_provider_config(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    app.state.settings.secrets_key = SecretStr(SECRETS_KEY)
+    proxy = "http://synchro:secret@203.0.113.50:8445"
+    created = await client.post(
+        "/api/v1/provider-profiles",
+        json={
+            "name": "Proxied",
+            "kind": "openai_compatible",
+            "base_url": "https://openrouter.ai/api/v1",
+            "api_key": "sk-very-secret-0000",
+            "proxy_url": proxy,
+            "models": ["model-a"],
+            "default_model": "model-a",
+        },
+        headers=owner["headers"],
+    )
+    assert created.status_code == 201, created.text
+
+    async with app.state.db.session_factory() as session:
+        profile = await session.scalar(select(ProviderProfile))
+        assert profile is not None
+        config = provider_config_from_profile(app.state.settings, profile)
+    assert config.proxy_url == proxy
+    assert config.base_url == "https://openrouter.ai/api/v1"
 
 
 async def test_decryption_failure_is_explicit(client: httpx.AsyncClient, owner: dict, app) -> None:

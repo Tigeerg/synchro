@@ -28,7 +28,7 @@ def _read_app_version() -> str:
             continue
         if value:
             return value
-    return "1.49.9"
+    return "1.50.0"
 
 
 def shannon_entropy(value: str) -> float:
@@ -201,6 +201,11 @@ class Settings(BaseSettings):
     # sizes in model_context_windows, so the conservative default only applies
     # to genuinely unknown model ids.
     default_context_window: int = 32768
+    # RUB exchange rate for OpenRouter catalog prices (idea 7.18): OpenRouter's
+    # /models advertises `pricing.prompt/completion` in USD per token; converted
+    # to RUB per 1M tokens at this rate (the rate the owner actually buys at).
+    # NoDecode lets the validator accept an empty env value.
+    openrouter_rub_per_usd: Annotated[float, NoDecode] = 90.0
     ai_request_timeout_seconds: float = 120.0
     # BUG-027: bound the wait for the FIRST stream event (reasoning or content)
     # so a stalled provider surfaces a clear error instead of an endless

@@ -34,6 +34,8 @@ def profile_to_read(profile: ProviderProfile) -> ProviderProfileRead:
         base_url=profile.base_url,
         has_key=bool(profile.api_key_encrypted),
         api_key_hint=profile.api_key_hint,
+        has_proxy=bool(profile.proxy_url_encrypted),
+        proxy_url_hint=profile.proxy_url_hint,
         models=list(profile.models),
         image_models=list(profile.image_models or []),
         video_models=list(profile.video_models or []),
@@ -178,6 +180,14 @@ def _encrypt_api_key(settings: Settings, value: str) -> str:
         raise SecretsUnavailableError(str(exc)) from exc
 
 
+def _encrypt_proxy(settings: Settings, value: str) -> str:
+    """Fernet-encrypt a per-provider proxy URL (same storage as the API key)."""
+    try:
+        return encrypt_secret(value, settings.secrets_key)
+    except SecretsNotConfigured as exc:
+        raise SecretsUnavailableError(str(exc)) from exc
+
+
 async def find_profile(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -273,6 +283,16 @@ async def create_profile(
         except SecretsUnavailableError:
             raise
 
+    proxy_url = (payload.proxy_url or "").strip() if payload.proxy_url is not None else ""
+    proxy_encrypted: str | None = None
+    proxy_hint: str | None = None
+    if proxy_url:
+        try:
+            proxy_encrypted = _encrypt_proxy(settings, proxy_url)
+            proxy_hint = secret_hint(proxy_url)
+        except SecretsUnavailableError:
+            raise
+
     profile = ProviderProfile(
         user_id=user.id,
         name=name,
@@ -280,6 +300,8 @@ async def create_profile(
         base_url=base_url,
         api_key_encrypted=encrypted,
         api_key_hint=hint,
+        proxy_url_encrypted=proxy_encrypted,
+        proxy_url_hint=proxy_hint,
         models=models,
         image_models=image_models,
         video_models=video_models,
@@ -418,11 +440,29 @@ async def update_profile(
     elif not encrypted:
         raise ValidationError("api_key is required for this provider kind")
 
+    proxy_encrypted = profile.proxy_url_encrypted
+    proxy_hint = profile.proxy_url_hint
+    if "proxy_url" in data:
+        proxy_raw = (data["proxy_url"] or "").strip()
+        if proxy_raw:
+            try:
+                proxy_encrypted = _encrypt_proxy(settings, proxy_raw)
+                proxy_hint = secret_hint(proxy_raw)
+            except SecretsUnavailableError:
+                raise
+        else:
+            # Empty string clears the proxy egress (unlike api_key, which is
+            # mandatory; a provider works fine without a proxy).
+            proxy_encrypted = None
+            proxy_hint = None
+
     profile.name = name
     profile.kind = kind
     profile.base_url = base_url
     profile.api_key_encrypted = encrypted
     profile.api_key_hint = hint
+    profile.proxy_url_encrypted = proxy_encrypted
+    profile.proxy_url_hint = proxy_hint
     profile.models = models
     profile.image_models = image_models
     profile.video_models = video_models

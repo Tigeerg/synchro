@@ -25,6 +25,12 @@ class ProviderProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     api_key_hint: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # Optional HTTP/HTTPS/SOCKS5 proxy for THIS provider's outbound traffic
+    # (egress egress, idea 7.19): e.g. `http://user:pass@host:8445` to route an
+    # otherwise-blocked provider (OpenRouter) through the owner's VPN. Stored
+    # Fernet-encrypted like the API key; never returned by the API.
+    proxy_url_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    proxy_url_hint: Mapped[str | None] = mapped_column(String(8), nullable=True)
     models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     # Per-category selected model ids (Step 2.6.12). ``models`` holds the text
     # models; ``image_models``/``video_models``/``speech_models`` hold the ids

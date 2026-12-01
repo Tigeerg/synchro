@@ -20,6 +20,8 @@ class ProviderProfileRead(BaseModel):
     base_url: str | None
     has_key: bool
     api_key_hint: str | None
+    has_proxy: bool = False
+    proxy_url_hint: str | None = None
     models: list[str]
     image_models: list[str] = []
     video_models: list[str] = []
@@ -41,6 +43,7 @@ class ProviderProfileCreate(BaseModel):
     kind: ProviderKind
     base_url: str | None = Field(default=None, max_length=500)
     api_key: str | None = Field(default=None, max_length=4096)
+    proxy_url: str | None = Field(default=None, max_length=500)
     models: list[str]
     image_models: list[str] = []
     video_models: list[str] = []
@@ -68,6 +71,7 @@ class ProviderProfileUpdate(BaseModel):
     kind: ProviderKind | None = None
     base_url: str | None = Field(default=None, max_length=500)
     api_key: str | None = Field(default=None, max_length=4096)
+    proxy_url: str | None = Field(default=None, max_length=500)
     models: list[str] | None = None
     image_models: list[str] | None = None
     video_models: list[str] | None = None
@@ -101,6 +105,7 @@ class ModelDiscoveryRequest(BaseModel):
 
     base_url: str | None = Field(default=None, max_length=500)
     api_key: str | None = Field(default=None, max_length=4096)
+    proxy_url: str | None = Field(default=None, max_length=500)
     profile_id: uuid.UUID | None = None
 
 

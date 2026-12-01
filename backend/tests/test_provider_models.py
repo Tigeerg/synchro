@@ -795,3 +795,60 @@ async def test_discovery_persists_capabilities_in_profile_snapshot(app, client, 
         assert snapshot["vision-model-a"]["outputs"] == ["text"]
         assert snapshot["image-only"]["inputs"] == ["text"]
         assert snapshot["image-only"]["outputs"] == ["text"]
+
+def test_openrouter_prices_convert_usd_to_rub_per_million(app: Any) -> None:
+    from app.schemas.provider_profiles import DiscoveredModel
+    from app.services.provider_models import _apply_openrouter_prices
+
+    data = {
+        "data": [
+            {
+                "id": "openai/gpt-5.6",
+                "pricing": {"prompt": "0.00000250", "completion": "0.00001000"},
+            },
+            {
+                "id": "deepseek/deepseek-v4",
+                "pricing": {"prompt": "0.00000025", "completion": "0.00000025"},
+            },
+        ]
+    }
+    items = [
+        DiscoveredModel(
+            id="openai/gpt-5.6", category="chat", selectable=True,
+            price_unit="tokens", input_price=None, output_price=None,
+        ),
+        DiscoveredModel(
+            id="deepseek/deepseek-v4", category="chat", selectable=True,
+            price_unit="tokens", input_price=5.0, output_price=None,
+        ),
+    ]
+    _apply_openrouter_prices(data, items, rub_per_usd=90.0)
+    gpt, deepseek = items
+    assert gpt.input_price == pytest.approx(225.0)  # 2.5e-6 * 1e6 * 90
+    assert gpt.output_price == pytest.approx(900.0)
+    # Already-priced items are never overridden.
+    assert deepseek.input_price == 5.0
+
+
+async def test_openrouter_discovery_applies_rub_prices(app: Any, owner: dict) -> None:
+    transport = json_transport(
+        {
+            "data": [
+                {
+                    "id": "openai/gpt-5.6",
+                    "pricing": {"prompt": "0.00000250", "completion": "0.00001000"},
+                }
+            ]
+        }
+    )
+    app.state.settings.openrouter_rub_per_usd = 90.0
+    result = await run_discovery(
+        app,
+        owner["user"]["id"],
+        ModelDiscoveryRequest(base_url="https://openrouter.ai/api/v1", api_key=API_KEY),
+        transport,
+    )
+    item = next(i for i in result.items if i.id == "openai/gpt-5.6")
+    assert item.price_unit == "tokens"
+    assert item.input_price == pytest.approx(225.0)
+    assert item.output_price == pytest.approx(900.0)

@@ -146,6 +146,8 @@ export interface ProviderProfile {
   base_url: string | null
   has_key: boolean
   api_key_hint: string | null
+  has_proxy?: boolean
+  proxy_url_hint?: string | null
   models: string[]
   /** Text/chat models are `models`; the category-specific sets are added per category (Step 2.6.12). */
   image_models: string[]
@@ -173,6 +175,7 @@ export interface ProviderProfileCreate {
   kind: ProviderKind
   base_url?: string | null
   api_key?: string
+  proxy_url?: string
   models: string[]
   image_models?: string[]
   video_models?: string[]
@@ -246,6 +249,7 @@ export type PlatformProviderUpdate = Partial<
 export interface ModelDiscoveryRequest {
   base_url?: string | null
   api_key?: string
+  proxy_url?: string
   profile_id?: string
 }
 

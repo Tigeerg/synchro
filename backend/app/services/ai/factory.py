@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.core.config import DEFAULT_AI_BASE_URLS, Settings
 from app.services.ai.anthropic_direct import AnthropicDirectProvider
@@ -18,9 +18,10 @@ class ProviderConfig:
     kind: str
     base_url: str | None
     api_key: str | None
-    models: Sequence[str]
-    default_model: str
-    prices: Mapping[str, Sequence[float]]
+    proxy_url: str | None = None
+    models: Sequence[str] = ()
+    default_model: str = ""
+    prices: Mapping[str, Sequence[float]] = field(default_factory=dict)
     # Platform-key usage is charged at provider cost x markup (BUG-025).
     charge_markup: float = 1.0
 
@@ -48,6 +49,7 @@ def _from_config(settings: Settings, config: ProviderConfig) -> ChatProvider:
             exact_provider_cost=settings.exact_provider_cost,
             output_limits=settings.model_output_tokens,
             price_markup=config.charge_markup,
+            proxy_url=config.proxy_url,
         )
     if config.kind == "gemini_direct":
         return GeminiDirectProvider(

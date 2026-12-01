@@ -79,6 +79,8 @@ type ProviderProfile = {
   base_url: string | null;
   has_key: boolean;
   api_key_hint: string | null;
+  has_proxy?: boolean;
+  proxy_url_hint?: string | null;
   models: string[];
   model_providers: Record<string, string>;
   default_model: string;
@@ -96,7 +98,7 @@ type ProviderProfile = {
 | GET | `/provider-profiles/{id}` | — | `ProviderProfile` |
 | PATCH | `/provider-profiles/{id}` | `Partial<ProviderProfileInput>` | `ProviderProfile` |
 | DELETE | `/provider-profiles/{id}` | — | `204` |
-| POST | `/provider-profiles/discover-models` | `{base_url?, api_key?, profile_id?}` | `{models: string[], items: DiscoveredModel[]}` |
+| POST | `/provider-profiles/discover-models` | `{base_url?, api_key?, proxy_url?, profile_id?}` | `{models: string[], items: DiscoveredModel[]}` |
 
 `POST /provider-profiles/discover-models` calls `{base_url}/models` of an
 OpenAI-compatible API and returns model ids for the form. `api_key` may be omitted when

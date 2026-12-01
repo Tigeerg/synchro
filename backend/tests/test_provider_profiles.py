@@ -134,6 +134,67 @@ async def test_create_list_update_and_delete_masks_key(
     assert empty.json()["items"] == []
 
 
+PROXY_URL = "http://synchro:secret@203.0.113.50:8445"
+PROXY_URL_2 = "http://u2:pass2@proxy2.test:9999"
+
+
+async def test_proxy_url_roundtrip_keep_and_clear(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    enable_secrets(app)
+
+    created = await create_profile(client, owner["headers"], proxy_url=PROXY_URL)
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["has_proxy"] is True
+    assert body["proxy_url_hint"] == "8445"  # last four chars, like api_key_hint
+    assert body.get("proxy_url") is None  # the URL itself is never returned
+    assert PROXY_URL not in created.text
+
+    async with app.state.db.session_factory() as session:
+        profile = await session.scalar(select(ProviderProfile))
+        assert profile is not None
+        assert profile.proxy_url_encrypted
+        assert profile.proxy_url_encrypted != PROXY_URL
+        assert PROXY_URL not in profile.proxy_url_encrypted
+
+    # Rotate the proxy URL.
+    rotated = await client.patch(
+        f"/api/v1/provider-profiles/{body['id']}",
+        json={"proxy_url": PROXY_URL_2},
+        headers=owner["headers"],
+    )
+    assert rotated.status_code == 200
+    assert rotated.json()["has_proxy"] is True
+    assert rotated.json()["proxy_url_hint"] == "9999"
+    assert PROXY_URL_2 not in rotated.text
+
+    # Omitting proxy_url keeps the stored one (unrelated patch).
+    renamed = await client.patch(
+        f"/api/v1/provider-profiles/{body['id']}",
+        json={"name": "Renamed"},
+        headers=owner["headers"],
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["has_proxy"] is True
+    assert renamed.json()["proxy_url_hint"] == "9999"
+
+    # Empty string clears the proxy (unlike api_key, which cannot be cleared).
+    cleared = await client.patch(
+        f"/api/v1/provider-profiles/{body['id']}",
+        json={"proxy_url": ""},
+        headers=owner["headers"],
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["has_proxy"] is False
+    assert cleared.json()["proxy_url_hint"] is None
+
+    async with app.state.db.session_factory() as session:
+        profile = await session.scalar(select(ProviderProfile))
+        assert profile is not None
+        assert profile.proxy_url_encrypted is None
+
+
 async def test_key_is_never_logged(client: httpx.AsyncClient, owner: dict, app, caplog) -> None:
     enable_secrets(app)
     caplog.set_level(logging.DEBUG)

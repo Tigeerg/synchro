@@ -4,7 +4,7 @@ import pytest
 
 from app.core.config import Settings
 from app.services.ai.anthropic_direct import AnthropicDirectProvider
-from app.services.ai.factory import create_provider
+from app.services.ai.factory import ProviderConfig, create_provider
 from app.services.ai.gemini_direct import GeminiDirectProvider
 from app.services.ai.mock import MockProvider
 from app.services.ai.openai_compatible import OpenAICompatibleProvider
@@ -141,6 +141,24 @@ def test_factory_keeps_openai_compatible_provider() -> None:
         Settings(ai_provider="openai_compatible", ai_base_url="https://proxy.test/v1")
     )
     assert isinstance(provider, OpenAICompatibleProvider)
+
+
+def test_factory_passes_proxy_url_to_openai_client() -> None:
+    settings = Settings(ai_provider="openai_compatible", ai_base_url="https://api.test/v1")
+    proxy = "http://synchro:secret@203.0.113.50:8445"
+    provider = create_provider(
+        settings,
+        ProviderConfig(
+            kind="openai_compatible",
+            base_url="https://openrouter.ai/api/v1",
+            api_key="sk-test",
+            proxy_url=proxy,
+            models=["model-a"],
+            default_model="model-a",
+        ),
+    )
+    assert isinstance(provider, OpenAICompatibleProvider)
+    assert provider._proxy == proxy  # noqa: SLF001 - white-box check of egress wiring
 
 
 def test_factory_falls_back_to_mock_provider() -> None:

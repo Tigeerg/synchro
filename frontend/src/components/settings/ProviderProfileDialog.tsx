@@ -54,6 +54,8 @@ export function ProviderProfileDialog({
   const [kind, setKind] = useState<ProviderKind>('openai_compatible')
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
+  const [proxyUrl, setProxyUrl] = useState('')
+  const [removeProxy, setRemoveProxy] = useState(false)
   const [models, setModels] = useState<string[]>([])
   const [imageModels, setImageModels] = useState<string[]>([])
   const [videoModels, setVideoModels] = useState<string[]>([])
@@ -77,6 +79,8 @@ export function ProviderProfileDialog({
     setKind(profile?.kind ?? 'openai_compatible')
     setBaseUrl(profile?.base_url ?? '')
     setApiKey('')
+    setProxyUrl('')
+    setRemoveProxy(false)
     setModels(profile?.models ?? [])
     setImageModels(profile?.image_models ?? [])
     setVideoModels(profile?.video_models ?? [])
@@ -171,6 +175,11 @@ export function ProviderProfileDialog({
       }
       if (apiKey.trim()) {
         payload.api_key = apiKey.trim()
+      }
+      if (proxyUrl.trim()) {
+        payload.proxy_url = proxyUrl.trim()
+      } else if (removeProxy) {
+        payload.proxy_url = ''
       }
       if (profile) {
         await providerProfilesApi.update(profile.id, payload)
@@ -287,10 +296,39 @@ export function ProviderProfileDialog({
           autoComplete="new-password"
         />
 
+        <Input
+          label={t('providers.form.proxyLabel')}
+          type="text"
+          value={proxyUrl}
+          onChange={(event) => setProxyUrl(event.target.value)}
+          placeholder={t('providers.form.proxyPlaceholder')}
+          hint={
+            isEdit && profile?.has_proxy
+              ? removeProxy
+                ? t('providers.form.proxyWillRemove')
+                : `${t('providers.form.proxySetHint')} (••••${profile.proxy_url_hint ?? ''})`
+              : t('providers.form.proxyHint')
+          }
+          inputMode="url"
+          maxLength={500}
+          autoComplete="off"
+        />
+        {isEdit && profile?.has_proxy ? (
+          <label className="flex items-center gap-2 text-sm text-content-muted">
+            <input
+              type="checkbox"
+              checked={removeProxy}
+              onChange={(event) => setRemoveProxy(event.target.checked)}
+            />
+            {t('providers.form.proxyRemove')}
+          </label>
+        ) : null}
+
         <ModelDiscovery
           kind={kind}
           baseUrl={baseUrl}
           apiKey={apiKey}
+          proxyUrl={proxyUrl}
           profile={profile}
           selectedModels={models}
           onChange={(next, meta) => {
