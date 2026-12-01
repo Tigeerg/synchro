@@ -2075,16 +2075,22 @@ def _list_arg(arguments: dict[str, Any], name: str) -> list[str] | None:
 
 
 def _role_identifier_args(arguments: dict[str, Any]) -> dict[str, Any]:
-    """Extract the role identifier (exactly one of role_key / user_role_key / position)."""
+    """Extract a single role identifier, tolerating redundant ones.
+
+    Models frequently pass several identifiers at once (e.g. ``role_key`` and
+    ``position``) even though one is enough. Prefer ``role_key`` → ``user_role_key``
+    → ``position`` deterministically instead of failing, so a valid, already
+    user-confirmed change is actually applied (otherwise nothing changes and the
+    user sees "confirmed but not applied").
+    """
     role_key = _string_arg(arguments, "role_key")
     user_role_key = _string_arg(arguments, "user_role_key")
-    present = [key for key in ("role_key", "user_role_key", "position") if key in arguments]
-    if len(present) != 1:
-        raise SkillError(
-            "укажите ровно один идентификатор роли: role_key, user_role_key или position"
-        )
+    has_position = arguments.get("position") is not None
+    if role_key is None and user_role_key is None and not has_position:
+        raise SkillError("укажите идентификатор роли: role_key, user_role_key или position")
     position = -1
-    if "position" in arguments:
+    # Only fall back to position when no key identifier is supplied.
+    if role_key is None and user_role_key is None and has_position:
         position = _int_arg(arguments, "position", default=0, minimum=0, maximum=1_000_000)
     return {"role_key": role_key, "user_role_key": user_role_key, "position": position}
 
@@ -2364,8 +2370,9 @@ async def set_role_skills(context: SkillContext, arguments: dict[str, Any]) -> S
     except NotFoundError as exc:
         raise SkillError("пресет не найден") from exc
 
-    ident = _role_identifier_args(data)
-    role = _find_preset_role(preset, ident)
+    ident = _role_identifier_args(data) if not bool(_bool_arg(data, "all_roles")) else None
+    apply_all = ident is None
+    target_role = None if apply_all else _find_preset_role(preset, ident)
     extra_skills = _list_arg(data, "extra_skills") or []
     if len(extra_skills) > MAX_SKILLS_PER_ROLE:
         raise SkillError(f"extra_skills: не больше {MAX_SKILLS_PER_ROLE} скилов")
@@ -2380,10 +2387,19 @@ async def set_role_skills(context: SkillContext, arguments: dict[str, Any]) -> S
         cleaned = skill.strip()
         if cleaned and cleaned not in seen:
             seen.append(cleaned)
-    role.extra_skills = seen
+    if apply_all:
+        # Apply the same skill set to every role in ONE confirmed call, so the
+        # owner does not have to approve a separate window per role.
+        for role in preset.roles:
+            role.extra_skills = list(seen)
+    else:
+        target_role.extra_skills = seen
     await context.session.commit()
     refreshed = await get_user_preset(context.session, context.user, preset_id)
-    summary = f"скилы роли заданы в пресете {refreshed.name}"
+    if apply_all:
+        summary = f"скилы заданы всем ролям пресета {refreshed.name}"
+    else:
+        summary = f"скилы роли заданы в пресете {refreshed.name}"
     await _record_skill_run(context, "set_role_skills", data, "ok", result=summary)
     return SkillResult(summary=summary, payload=_user_preset_payload(refreshed))
 
@@ -2425,13 +2441,18 @@ async def set_preset_overrides(context: SkillContext, arguments: dict[str, Any])
 
 
 def _find_preset_role(preset: Any, ident: dict[str, Any]) -> Any:
-    for role in preset.roles:
-        if ident["role_key"] is not None and role.role_key == ident["role_key"]:
-            return role
-        if ident["user_role_key"] is not None and role.user_role_key == ident["user_role_key"]:
-            return role
-        if ident["position"] >= 0 and role.position == ident["position"]:
-            return role
+    if ident["role_key"] is not None:
+        for role in preset.roles:
+            if role.role_key == ident["role_key"]:
+                return role
+    if ident["user_role_key"] is not None:
+        for role in preset.roles:
+            if role.user_role_key == ident["user_role_key"]:
+                return role
+    if ident["position"] >= 0:
+        for role in preset.roles:
+            if role.position == ident["position"]:
+                return role
     raise SkillError("роль не найдена в пресете")
 
 

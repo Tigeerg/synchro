@@ -304,6 +304,7 @@ export function AssistantChat({
             </p>
           </div>
         )}
+        {confirmDialog}
         <div className="border-t border-line px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
           <div className="mx-auto w-full max-w-3xl space-y-1.5">
             {error ? (
@@ -314,7 +315,6 @@ export function AssistantChat({
             {inputRow}
           </div>
         </div>
-        {confirmDialog}
       </div>
     )
   }
@@ -357,8 +357,8 @@ export function AssistantChat({
           </p>
         ) : null}
 
-        <div className="rounded-2xl bg-surface/95 backdrop-blur">{inputRow}</div>
         {confirmDialog}
+        <div className="rounded-2xl bg-surface/95 backdrop-blur">{inputRow}</div>
       </div>
     </div>
   )

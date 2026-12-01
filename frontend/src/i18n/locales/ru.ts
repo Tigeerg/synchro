@@ -10,7 +10,6 @@ export const ru = {
     owner: 'Владелец',
     untitled: 'Без названия',
     cancel: 'Отмена',
-    confirm: 'Подтвердить',
     save: 'Сохранить',
     edit: 'Изменить',
     done: 'Готово',
@@ -373,8 +372,6 @@ export const ru = {
   },
   chat: {
     toolConfirmTitle: 'Подтверждение инструмента',
-    toolConfirmIntro: 'Ассистент хочет выполнить инструмент. Проверьте действие и подтвердите.',
-    toolConfirmTool: 'Инструмент',
     toolConfirmArgs: 'Аргументы',
     toolConfirmApprove: 'Подтвердить',
     toolConfirmReject: 'Отклонить',

@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from './Button'
-import { Modal } from './Modal'
 
 interface ToolConfirmDialogProps {
   open: boolean
@@ -18,9 +17,10 @@ interface ToolConfirmDialogProps {
 }
 
 /**
- * Tool-approval dialog modelled on OpenCode/Cline: show the tool that is about to
- * run, its arguments as formatted JSON, and explicit Approve/Reject actions
- * (never a generic "delete" confirm). Used by both the main chat and the
+ * Inline tool-approval prompt modelled on OpenCode/Cline: it is embedded in the
+ * chat right above the composer (NOT a full-screen modal over the page). It shows
+ * the tool that is about to run, its arguments as formatted JSON (collapsible),
+ * and explicit Approve/Reject buttons. Used by both the main chat and the
  * embedded assistant chat so confirmation looks identical everywhere.
  */
 export function ToolConfirmDialog({
@@ -32,7 +32,7 @@ export function ToolConfirmDialog({
   loading = false,
   onApprove,
   onReject,
-}: ToolConfirmDialogProps): JSX.Element {
+}: ToolConfirmDialogProps): JSX.Element | null {
   const { t } = useTranslation()
 
   const argsText = useMemo(() => {
@@ -52,55 +52,45 @@ export function ToolConfirmDialog({
     }
   }, [toolArguments])
 
+  if (!open) {
+    return null
+  }
+
   return (
-    <Modal
-      open={open}
-      onClose={() => {
-        if (!loading) {
-          onReject()
-        }
-      }}
-      title={t('chat.toolConfirmTitle')}
-      size="md"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onReject} disabled={loading}>
-            {t('chat.toolConfirmReject')}
-          </Button>
-          <Button
-            variant={danger ? 'danger' : 'primary'}
-            onClick={onApprove}
-            loading={loading}
-          >
-            {t('chat.toolConfirmApprove')}
-          </Button>
-        </>
-      }
+    <div
+      role="alertdialog"
+      aria-label={t('chat.toolConfirmTitle')}
+      className="mx-auto w-full max-w-3xl px-3 pb-1 sm:px-6"
     >
-      <div className="space-y-3">
-        <p className="text-sm leading-6 text-content-muted">{t('chat.toolConfirmIntro')}</p>
-        <div className="rounded-lg border border-line bg-surface-muted/60">
-          <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-            <span className="text-[11px] uppercase tracking-wide text-content-muted">
-              {t('chat.toolConfirmTool')}
-            </span>
-            <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-xs text-content">
-              {skill}
-            </code>
-          </div>
-          {summary ? <p className="px-3 py-2 text-sm text-content">{summary}</p> : null}
+      <div className="overflow-hidden rounded-xl border border-accent/40 bg-surface shadow-panel">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+          <span className="text-xs font-medium text-content">{t('chat.toolConfirmTitle')}</span>
+          <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-content-muted">
+            {skill}
+          </code>
+        </div>
+        <div className="space-y-2 px-3 py-2">
+          {summary ? <p className="text-sm leading-6 text-content">{summary}</p> : null}
           {argsText ? (
-            <div className="border-t border-line px-3 py-2">
-              <div className="mb-1 text-[11px] uppercase tracking-wide text-content-muted">
+            <details className="group">
+              <summary className="cursor-pointer select-none text-[11px] uppercase tracking-wide text-content-muted">
                 {t('chat.toolConfirmArgs')}
-              </div>
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-surface px-3 py-2 font-mono text-xs leading-5 text-content">
+              </summary>
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-muted/60 px-3 py-2 font-mono text-xs leading-5 text-content">
                 {argsText}
               </pre>
-            </div>
+            </details>
           ) : null}
         </div>
+        <div className="flex justify-end gap-2 border-t border-line px-3 py-2">
+          <Button variant="ghost" size="sm" onClick={onReject} disabled={loading}>
+            {t('chat.toolConfirmReject')}
+          </Button>
+          <Button variant={danger ? 'danger' : 'primary'} size="sm" onClick={onApprove} loading={loading}>
+            {t('chat.toolConfirmApprove')}
+          </Button>
+        </div>
       </div>
-    </Modal>
+    </div>
   )
 }

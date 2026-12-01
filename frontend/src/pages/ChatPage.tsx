@@ -1144,6 +1144,17 @@ export function ChatPage(): JSX.Element {
         </p>
       ) : null}
 
+      <ToolConfirmDialog
+        open={stream.pendingConfirm !== null}
+        skill={stream.pendingConfirm?.skill ?? ''}
+        summary={stream.pendingConfirm?.summary}
+        arguments={stream.pendingConfirm?.arguments ?? null}
+        danger={stream.pendingConfirm?.skill === 'delete_file'}
+        loading={confirmBusy}
+        onApprove={() => void handleConfirmTool(true)}
+        onReject={() => void handleConfirmTool(false)}
+      />
+
       <Composer
         value={draft}
         onChange={updateDraft}
@@ -1303,16 +1314,6 @@ export function ChatPage(): JSX.Element {
           userId={user?.id ?? null}
         />
       ) : null}
-      <ToolConfirmDialog
-        open={stream.pendingConfirm !== null}
-        skill={stream.pendingConfirm?.skill ?? ''}
-        summary={stream.pendingConfirm?.summary}
-        arguments={stream.pendingConfirm?.arguments ?? null}
-        danger={stream.pendingConfirm?.skill === 'delete_file'}
-        loading={confirmBusy}
-        onApprove={() => void handleConfirmTool(true)}
-        onReject={() => void handleConfirmTool(false)}
-      />
       {splitPane.open ? (
         <SplitPane
           activeId={conversationId}

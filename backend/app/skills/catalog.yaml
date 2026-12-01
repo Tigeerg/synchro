@@ -780,7 +780,7 @@
 
 - key: set_role_skills
   name: "Задать скилы роли"
-  description: "Задать extra_skills (скилы из каталога) для роли своего пользовательского пресета. Роль указывается role_key/user_role_key или position. Требует подтверждения."
+  description: "Задать extra_skills (скилы из каталога) для роли своего пользовательского пресета. Роль указывается role_key/user_role_key или position; чтобы задать один и тот же набор ВСЕМ ролям пресета одной командой, передайте all_roles=true (без идентификатора роли). Требует подтверждения."
   danger: confirm
   tier: base
   input_schema:
@@ -801,6 +801,9 @@
       position:
         type: integer
         minimum: 0
+      all_roles:
+        type: boolean
+        description: "применить extra_skills ко всем ролям пресета (идентификатор роли не нужен)"
       extra_skills:
         type: array
         maxItems: 30

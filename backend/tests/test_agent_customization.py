@@ -239,6 +239,63 @@ async def test_set_role_skills_and_validation(app, ctx: SkillContext) -> None:
         )
 
 
+async def test_set_role_skills_tolerates_redundant_identifiers(app, ctx: SkillContext) -> None:
+    # Models often pass role_key AND position together; this must apply (not fail
+    # with "exactly one identifier"), otherwise a confirmed change is silently lost.
+    created = await create_user_preset(
+        ctx,
+        {
+            "confirm": True,
+            "name": "P2",
+            "roles": [{"role_key": "curator"}, {"role_key": "architect"}],
+        },
+    )
+    preset_id = uuid.UUID((created.payload or {})["id"])
+    result = await set_role_skills(
+        ctx,
+        {
+            "confirm": True,
+            "preset_id": str(preset_id),
+            "role_key": "architect",
+            "position": 0,  # conflicting/stray; role_key must win
+            "extra_skills": ["web_search"],
+        },
+    )
+    roles = (result.payload or {})["roles"]
+    architect = next(r for r in roles if r["role_key"] == "architect")
+    curator = next(r for r in roles if r["role_key"] == "curator")
+    assert architect["extra_skills"] == ["web_search"]
+    assert curator["extra_skills"] == []
+
+
+async def test_set_role_skills_all_roles_in_one_call(app, ctx: SkillContext) -> None:
+    created = await create_user_preset(
+        ctx,
+        {
+            "confirm": True,
+            "name": "P3",
+            "roles": [
+                {"role_key": "curator"},
+                {"role_key": "architect"},
+                {"role_key": "developer"},
+            ],
+        },
+    )
+    preset_id = uuid.UUID((created.payload or {})["id"])
+    result = await set_role_skills(
+        ctx,
+        {
+            "confirm": True,
+            "preset_id": str(preset_id),
+            "all_roles": True,
+            "extra_skills": ["web_search"],
+        },
+    )
+    roles = (result.payload or {})["roles"]
+    assert all(r["extra_skills"] == ["web_search"] for r in roles)
+    assert (result.summary or "").startswith("скилы заданы всем ролям")
+
+
 async def test_set_preset_overrides(app, ctx: SkillContext) -> None:
     created = await create_user_preset(
         ctx, {"confirm": True, "name": "P", "roles": [{"role_key": "curator"}]}

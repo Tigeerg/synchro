@@ -12,7 +12,6 @@ export const en: TranslationCatalog = {
     owner: 'Owner',
     untitled: 'Untitled',
     cancel: 'Cancel',
-    confirm: 'Confirm',
     save: 'Save',
     edit: 'Edit',
     done: 'Done',
@@ -375,8 +374,6 @@ export const en: TranslationCatalog = {
   },
   chat: {
     toolConfirmTitle: 'Confirm tool',
-    toolConfirmIntro: 'The assistant wants to run a tool. Review the action and approve it.',
-    toolConfirmTool: 'Tool',
     toolConfirmArgs: 'Arguments',
     toolConfirmApprove: 'Approve',
     toolConfirmReject: 'Reject',
