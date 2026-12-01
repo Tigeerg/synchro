@@ -7,7 +7,7 @@ import { toUserMessage } from '../../api/errors'
 import { fetchChatMessages } from '../../lib/chatExport'
 import { cn } from '../../lib/cn'
 import { Button } from '../ui/Button'
-import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { ToolConfirmDialog } from '../ui/ToolConfirmDialog'
 import { SendIcon, StopIcon } from '../ui/Icons'
 
 const STORAGE_KEY = 'synchro.assistantConversationId'
@@ -45,9 +45,12 @@ export function AssistantChat({
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [pendingConfirm, setPendingConfirm] = useState<{ id: string; summary: string } | null>(
-    null,
-  )
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    id: string
+    skill: string
+    summary: string
+    arguments: Record<string, unknown> | null
+  } | null>(null)
   const [confirmBusy, setConfirmBusy] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -178,7 +181,12 @@ export function AssistantChat({
           onError: (payload) => setError(payload.message),
           onTool: (event) => {
             if (event.pendingToolId) {
-              setPendingConfirm({ id: event.pendingToolId, summary: event.summary ?? '' })
+              setPendingConfirm({
+                id: event.pendingToolId,
+                skill: event.skill,
+                summary: event.summary ?? '',
+                arguments: event.arguments ?? null,
+              })
             }
           },
         },
@@ -216,15 +224,15 @@ export function AssistantChat({
   }
 
   const confirmDialog = (
-    <ConfirmDialog
+    <ToolConfirmDialog
       open={pendingConfirm !== null}
-      title={t('common.confirm')}
-      description={pendingConfirm?.summary ?? ''}
-      confirmLabel={t('common.confirm')}
-      cancelLabel={t('common.cancel')}
+      skill={pendingConfirm?.skill ?? ''}
+      summary={pendingConfirm?.summary}
+      arguments={pendingConfirm?.arguments ?? null}
+      danger={pendingConfirm?.skill === 'delete_file'}
       loading={confirmBusy}
-      onConfirm={() => void handleConfirmPending(true)}
-      onClose={() => void handleConfirmPending(false)}
+      onApprove={() => void handleConfirmPending(true)}
+      onReject={() => void handleConfirmPending(false)}
     />
   )
 

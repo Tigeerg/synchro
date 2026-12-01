@@ -22,6 +22,7 @@ export interface PendingConfirm {
   pendingToolId: string
   skill: string
   summary: string
+  arguments: Record<string, unknown> | null
 }
 
 /** Per-conversation rendering state. `get()` returns exactly this shape. */
@@ -279,6 +280,7 @@ export function useChatStreams(): ChatStreamsApi {
                         pendingToolId: event.pendingToolId,
                         skill: event.skill,
                         summary: event.summary ?? '',
+                        arguments: event.arguments ?? null,
                       }
                     : current.pendingConfirm,
                 }))

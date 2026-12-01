@@ -372,6 +372,12 @@ export const ru = {
     collapse: 'Свернуть ход выполнения',
   },
   chat: {
+    toolConfirmTitle: 'Подтверждение инструмента',
+    toolConfirmIntro: 'Ассистент хочет выполнить инструмент. Проверьте действие и подтвердите.',
+    toolConfirmTool: 'Инструмент',
+    toolConfirmArgs: 'Аргументы',
+    toolConfirmApprove: 'Подтвердить',
+    toolConfirmReject: 'Отклонить',
     notFound: 'Чат не найден. Возможно, он был удалён.',
     scrollToLatest: 'Прокрутить к последнему сообщению',
     planTitle: 'План шагов',

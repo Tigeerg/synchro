@@ -13,7 +13,7 @@ import { PlanPanel } from '../components/chat/PlanPanel'
 import { RoleChainDialog } from '../components/chat/RoleChainDialog'
 import { AttachmentViewer } from '../components/chat/AttachmentViewer'
 import { ChatFilesPanel } from '../components/chat/ChatFilesPanel'
-import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { ToolConfirmDialog } from '../components/ui/ToolConfirmDialog'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
 import { SplitPane } from '../components/chat/SplitPane'
 import { FlowHeader } from '../components/flow/FlowHeader'
@@ -1303,16 +1303,15 @@ export function ChatPage(): JSX.Element {
           userId={user?.id ?? null}
         />
       ) : null}
-      <ConfirmDialog
+      <ToolConfirmDialog
         open={stream.pendingConfirm !== null}
-        title={t('common.confirm')}
-        description={stream.pendingConfirm?.summary ?? ''}
-        confirmLabel={t('common.confirm')}
-        cancelLabel={t('common.cancel')}
+        skill={stream.pendingConfirm?.skill ?? ''}
+        summary={stream.pendingConfirm?.summary}
+        arguments={stream.pendingConfirm?.arguments ?? null}
         danger={stream.pendingConfirm?.skill === 'delete_file'}
         loading={confirmBusy}
-        onConfirm={() => void handleConfirmTool(true)}
-        onClose={() => void handleConfirmTool(false)}
+        onApprove={() => void handleConfirmTool(true)}
+        onReject={() => void handleConfirmTool(false)}
       />
       {splitPane.open ? (
         <SplitPane

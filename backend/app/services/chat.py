@@ -218,6 +218,9 @@ class ToolOutcome:
     # Set when a confirm-gated skill awaits the user's decision in the UI; the
     # stream surfaces it so the client can show a confirmation dialog.
     pending_tool_id: uuid.UUID | None = None
+    # The tool arguments awaiting confirmation, surfaced alongside the id so the
+    # dialog can show exactly what will run (OpenCode/Cline-style approval).
+    pending_arguments: dict | None = None
 
 
 async def build_attachments_context(
@@ -837,6 +840,11 @@ async def stream_reply(
                     **(
                         {"pending_tool_id": str(outcome.pending_tool_id)}
                         if outcome.pending_tool_id is not None
+                        else {}
+                    ),
+                    **(
+                        {"arguments": outcome.pending_arguments}
+                        if outcome.pending_arguments is not None
                         else {}
                     ),
                 },
@@ -1483,6 +1491,7 @@ async def _execute_tool_call(
             ),
             summary=pending.summary,
             pending_tool_id=pending.id,
+            pending_arguments=arguments,
         )
 
     # Built-in hook (v1): tests before commit. If tests fail, the commit is

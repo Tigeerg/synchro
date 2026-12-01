@@ -73,6 +73,7 @@ describe('streamChatMessage tool events', () => {
             status: 'pending',
             summary: 'Применить пресет',
             pending_tool_id: 'pt-1',
+            arguments: { preset: 'business_documents', chat_id: 'c1' },
           }) +
           frame('done', {
             message_id: 'm1',
@@ -95,6 +96,7 @@ describe('streamChatMessage tool events', () => {
         status: 'pending',
         summary: 'Применить пресет',
         pendingToolId: 'pt-1',
+        arguments: { preset: 'business_documents', chat_id: 'c1' },
       },
     ])
   })

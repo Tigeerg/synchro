@@ -374,6 +374,12 @@ export const en: TranslationCatalog = {
     collapse: 'Collapse progress',
   },
   chat: {
+    toolConfirmTitle: 'Confirm tool',
+    toolConfirmIntro: 'The assistant wants to run a tool. Review the action and approve it.',
+    toolConfirmTool: 'Tool',
+    toolConfirmArgs: 'Arguments',
+    toolConfirmApprove: 'Approve',
+    toolConfirmReject: 'Reject',
     notFound: 'Chat not found. It may have been deleted.',
     scrollToLatest: 'Scroll to the latest message',
     planTitle: 'Plan of steps',

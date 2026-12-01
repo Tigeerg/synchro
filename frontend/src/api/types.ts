@@ -843,6 +843,8 @@ export interface StreamToolEvent {
   detail?: string
   /** Set for a confirm-gated call awaiting the user's decision. */
   pendingToolId?: string
+  /** Tool arguments awaiting confirmation (shown in the approve dialog). */
+  arguments?: Record<string, unknown>
 }
 
 export type ExtractStatus = 'pending' | 'ready' | 'failed' | 'unsupported'
