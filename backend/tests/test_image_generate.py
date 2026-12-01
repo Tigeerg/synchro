@@ -903,6 +903,7 @@ async def test_image_models_profile_catalog_with_price(app, client, owner) -> No
             kind="openai_compatible",
             default_model="img-prof-1",
             models=["img-prof-1"],
+            image_models=["img-prof-1"],
             model_providers={},
             prices={},
             discovered_models=[
@@ -931,6 +932,36 @@ async def test_image_models_profile_catalog_with_price(app, client, owner) -> No
     assert [item["id"] for item in items] == ["img-prof-1"]
     assert items[0]["price_rub"] == 0.05
     assert items[0]["name"]
+
+
+async def test_image_models_excludes_unselected_discovered(app, client, owner) -> None:
+    # A provider's whole discovered image catalog must NOT leak into the picker:
+    # only the owner's selected image_models (or global defaults) are offered.
+    # Regression for "can pick OpenRouter image models I never configured".
+    app.state.settings.image_models = ["gpt-image-1"]
+    app.state.settings.ai_prices = {}
+    user_id = uuid.UUID(owner["user"]["id"])
+    profile_id = await _add_profile(
+        app,
+        user_id,
+        name="openrouter-like",
+        base_url="https://openrouter.ai/api/v1",
+        discovered_models=[
+            {"id": "recraft/v4", "category": "images", "price_from": 0.1, "price_to": 0.1},
+            {"id": "muse/image", "category": "images", "price_from": 0.2, "price_to": 0.2},
+        ],
+        # nothing selected
+    )
+    response = await client.get(
+        "/api/v1/image-models",
+        params={"provider_profile_id": profile_id},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    ids = [item["id"] for item in response.json()["items"]]
+    assert "recraft/v4" not in ids
+    assert "muse/image" not in ids
+    assert ids == ["gpt-image-1"]
 
 
 async def test_image_models_profile_falls_back_to_global(app, client, owner) -> None:
@@ -1084,6 +1115,7 @@ async def _add_profile(
     name: str,
     base_url: str | None,
     discovered_models: list[dict],
+    image_models: list[str] | None = None,
 ) -> str:
     async with app.state.db.session_factory() as session:
         profile = ProviderProfile(
@@ -1092,6 +1124,7 @@ async def _add_profile(
             kind="openai_compatible",
             default_model="img-1",
             models=["img-1"],
+            image_models=image_models or [],
             model_providers={},
             prices={},
             base_url=base_url,
@@ -1386,6 +1419,7 @@ async def test_patch_image_model_accepts_discovered_image_model(app, client, own
         discovered_models=[
             {"id": "disc-img", "category": "images", "price_from": 0.2, "price_to": 0.2}
         ],
+        image_models=["disc-img"],
     )
     conv = await _create_conversation_via_api(client, owner["headers"])
     conv_id = conv["id"]

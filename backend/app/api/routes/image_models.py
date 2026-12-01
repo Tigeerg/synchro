@@ -81,21 +81,15 @@ def _build_catalog(
     aitunnel_prices: dict[str, float] | None = None,
     selected_ids: list[str] | None = None,
 ) -> list[ImageModelRead] | None:
-    """Catalog of image models from the widest available source.
+    """Catalog of image models from the owner's explicit selection.
 
-    Enumerates image model ids from: the profile's discovered image entries,
-    the global ``settings.image_models`` config, and (for AITunnel providers)
-    every ``images``-group entry of the AITunnel public catalog (the keys of
-    ``aitunnel_prices``). De-duplicated by id. Returns None only when there are
-    no candidate models at all.
-
-    When ``selected_ids`` is a non-empty list it overrides the enumeration
-    entirely: the catalog contains exactly those ids (Step 2.6.12), the
-    profile's ``image_models`` selection.
-
-    Per-image RUB price priority for each id (see ``_resolve_image_price``):
-    discovered ``price_from``, then ``settings.ai_prices``, then the AITunnel
-    catalog price.
+    ``selected_ids`` (the profile's ``image_models`` selection, Step 2.6.12) is
+    authoritative when non-empty. Otherwise the catalog is the global
+    ``settings.image_models`` plus (for AITunnel providers) every ``images``-group
+    entry of the AITunnel public catalog. Discovered image models are used only to
+    price ids that are shown — they are NOT enumerated by themselves, so a
+    provider's whole (unselected) image catalog never leaks into the picker.
+    Returns None only when there are no candidate models at all.
     """
     discovered_prices: dict[str, float | None] = {}
     for entry in discovered or []:
@@ -121,7 +115,11 @@ def _build_catalog(
         for model_id in global_models:
             if isinstance(model_id, str) and model_id.strip():
                 ids[model_id] = None
-        ids.update(discovered_prices)
+        # Do NOT enumerate every *discovered* image model here: OpenRouter exposes
+        # dozens (recraft/muse/gpt-image/...) that the owner never selected, and
+        # they must not appear in the chat's image-model picker. Discovered models
+        # only enrich prices for ids shown below; selecting them (profile
+        # image_models, `selected_ids`) is what adds them to the catalog.
         if aitunnel_prices:
             ids.update(aitunnel_prices)  # keys enumerate every catalog image model
 

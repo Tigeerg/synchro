@@ -354,11 +354,12 @@ async def _available_image_model_ids(
     """
     ids: set[str] = {m for m in (settings.image_models or []) if isinstance(m, str) and m.strip()}
     if profile is not None:
-        for entry in profile.discovered_models or []:
-            if isinstance(entry, dict) and entry.get("category") == "images":
-                model_id = entry.get("id")
-                if isinstance(model_id, str) and model_id.strip():
-                    ids.add(model_id)
+        # Only the owner's explicit image-model selection is acceptable — not every
+        # discovered image model (e.g. OpenRouter exposes dozens that were never
+        # selected). Mirrors GET /image-models after the 1.51.2 fix.
+        ids.update(
+            m for m in (profile.image_models or []) if isinstance(m, str) and m.strip()
+        )
         is_aitunnel = _is_aitunnel((profile.base_url or "").strip())
     else:
         is_aitunnel = _is_aitunnel(settings.resolved_ai_base_url)
