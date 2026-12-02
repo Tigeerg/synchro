@@ -92,6 +92,18 @@ export function useToolConfirmations(
     }
   }, [])
 
+  const scheduleRetry = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      return
+    }
+    const delay = retryDelayRef.current
+    retryDelayRef.current = Math.min(delay * 2, RETRY_MAX_MS)
+    retryTimerRef.current = window.setTimeout(() => {
+      retryTimerRef.current = null
+      void loadRef.current()
+    }, delay)
+  }, [])
+
   const apply = useCallback((next: PendingToolAction) => {
     setActions((current) => upsert(current, next))
   }, [])
@@ -140,43 +152,47 @@ export function useToolConfirmations(
         ),
       ]
       const seen = new Set<string>()
+      let fetchFailed = false
       for (const item of checks) {
         if (seen.has(item.id)) {
           continue
         }
         seen.add(item.id)
+        let terminal = false
         try {
           const fresh = await getPendingTool(conversationId, item.id)
           if (conversationRef.current !== conversationId) {
             return
           }
           apply(fresh)
-          if (!ACTIONABLE.has(fresh.status)) {
-            await settledRef.current?.()
-          }
+          terminal = !ACTIONABLE.has(fresh.status)
         } catch {
-          // Keep the local state; the next poll or resolve will retry.
+          // Keep the local state; retry the reconciliation with backoff.
+          fetchFailed = true
+        }
+        if (terminal) {
+          try {
+            await settledRef.current?.()
+          } catch {
+            // A history refresh failure must not look like a list failure.
+          }
         }
       }
-      // A successful list is proof that the connection works again.
-      clearRetry()
-      retryDelayRef.current = RETRY_INITIAL_MS
+      if (fetchFailed) {
+        scheduleRetry()
+      } else {
+        // A successful list is proof that the connection works again.
+        clearRetry()
+        retryDelayRef.current = RETRY_INITIAL_MS
+      }
     } catch {
       // Offline or transient: keep whatever the stream already gave us and
       // retry with exponential backoff, capped at one attempt per 30 s.
-      if (conversationRef.current !== conversationId) {
-        return
-      }
-      if (retryTimerRef.current === null) {
-        const delay = retryDelayRef.current
-        retryDelayRef.current = Math.min(delay * 2, RETRY_MAX_MS)
-        retryTimerRef.current = window.setTimeout(() => {
-          retryTimerRef.current = null
-          void loadRef.current()
-        }, delay)
+      if (conversationRef.current === conversationId) {
+        scheduleRetry()
       }
     }
-  }, [apply, clearRetry, conversationId])
+  }, [apply, clearRetry, conversationId, scheduleRetry])
   loadRef.current = load
 
   useEffect(() => {

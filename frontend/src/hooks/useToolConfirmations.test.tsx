@@ -54,12 +54,14 @@ describe('useToolConfirmations', () => {
     api.get.mockReset()
     api.resolve.mockReset()
     api.list.mockResolvedValue([])
-    api.get.mockImplementation((_chat: string, id: string) =>
-      Promise.resolve(action(id, 'pending')),
-    )
+    // Unexpected reconciliation GETs should fail loudly in tests.
+    api.get.mockRejectedValue(new Error('unexpected getPendingTool'))
   })
 
   it('keeps several pending actions in order instead of overwriting', async () => {
+    api.get.mockImplementation((_chat: string, id: string) =>
+      Promise.resolve(action(id, 'pending')),
+    )
     const { result } = renderHook(() => useToolConfirmations('c1'))
 
     act(() => {
@@ -239,7 +241,7 @@ describe('useToolConfirmations', () => {
     await act(async () => {
       await result.current.refresh()
     })
-    expect(result.current.current?.id).toBe('executing-2')
+    expect(result.current.actions.map((item) => item.id)).toEqual(['executing-2'])
   })
 
   it('refreshes a local pending completed by another client', async () => {
@@ -256,5 +258,64 @@ describe('useToolConfirmations', () => {
 
     expect(result.current.current?.status).toBe('approved')
     expect(result.current.current?.result).toBe('done elsewhere')
+  })
+
+  it('caps retry frequency and resets the delay after a successful list', async () => {
+    vi.useFakeTimers()
+    try {
+      api.list.mockRejectedValue(new Error('offline'))
+      const { result } = renderHook(() => useToolConfirmations('c1'))
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120000)
+      })
+      const failedCalls = api.list.mock.calls.length
+      expect(failedCalls).toBeGreaterThan(2)
+      expect(failedCalls).toBeLessThanOrEqual(10)
+
+      api.list.mockResolvedValue([action('p1', 'pending')])
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30000)
+      })
+      expect(result.current.current?.id).toBe('p1')
+
+      // After success the next failure must retry quickly (1 s), not keep the
+      // old 30 s delay.
+      api.list.mockRejectedValueOnce(new Error('offline'))
+      await act(async () => {
+        await result.current.refresh()
+      })
+      api.list.mockResolvedValue([action('p2', 'pending', '2026-01-02T00:00:00Z')])
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000)
+      })
+      expect(result.current.actions.map((item) => item.id)).toContain('p2')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('retries reconciliation when GET for a local pending fails', async () => {
+    vi.useFakeTimers()
+    try {
+      api.list.mockResolvedValue([])
+      const { result } = renderHook(() => useToolConfirmations('c1'))
+      act(() => result.current.add(event('pending-1')))
+
+      api.get
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue(action('pending-1', 'approved', 'recovered'))
+      await act(async () => {
+        await result.current.refresh()
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000)
+      })
+
+      expect(result.current.current?.status).toBe('approved')
+      expect(result.current.current?.result).toBe('recovered')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
