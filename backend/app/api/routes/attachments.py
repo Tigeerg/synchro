@@ -643,35 +643,19 @@ async def create_chat_folder(
     settings: Settings = Depends(get_app_settings),
 ) -> dict:
     """Create an (implicit) folder for this chat/project via a hidden marker."""
-    from app.services.file_versions import _BytesStream
+    from app.services.workspace import create_folder
 
     conversation = await get_owned_conversation(session, user, conversation_id)
     project = await _chat_project(session, user, conversation, settings)
-    folder = _normalize_folder(body.folder)
-    if not folder:
-        raise ValidationError("folder is required")
-    marker_path = f"{_chat_prefix(conversation)}{folder}/{_FOLDER_MARKER}"
-    existing = await session.scalar(
-        select(WorkspaceFile.id).where(
-            WorkspaceFile.project_id == project.id, WorkspaceFile.path == marker_path
-        )
+    prefix = _chat_prefix(conversation)
+    file_row = await create_folder(
+        session, user, project, settings, _normalize_folder(body.folder), prefix=prefix
     )
-    if existing is None:
-        file_row = await create_file(
-            session,
-            user,
-            project,
-            settings,
-            _BytesStream(b" "),
-            _FOLDER_MARKER,
-            "text/plain",
-            f"{_chat_prefix(conversation)}{folder}",
-        )
-        if conversation.project_id is None:
-            # The chat panel lists attachments, so attach the marker; the UI
-            # hides the marker row but keeps its folder visible.
-            await attach_file(session, user, conversation, file_row.id, settings)
-    return {"folder": folder}
+    if conversation.project_id is None:
+        # The chat panel lists attachments, so attach the marker; the UI
+        # hides the marker row but keeps its folder visible.
+        await attach_file(session, user, conversation, file_row.id, settings)
+    return {"folder": _normalize_folder(body.folder)}
 
 
 class FolderRenameBody(BaseModel):
@@ -688,43 +672,18 @@ async def rename_chat_folder(
     settings: Settings = Depends(get_app_settings),
 ) -> None:
     """Rename a folder (moves every file, including the empty-folder marker)."""
-    from app.services.conversations import _unique_path
+    from app.services.workspace import rename_workspace_folder
 
     conversation = await get_owned_conversation(session, user, conversation_id)
     project = await _chat_project(session, user, conversation, settings)
-    old = _normalize_folder(body.old)
-    new = _normalize_folder(body.new)
-    if not old or not new:
-        raise ValidationError("folder is required")
-    if old == new:
-        return
-    prefix = _chat_prefix(conversation)
-    old_base = f"{prefix}{old}/"
-    new_base = f"{prefix}{new}/"
-    rows = (
-        await session.scalars(
-            select(WorkspaceFile).where(
-                WorkspaceFile.project_id == project.id,
-                WorkspaceFile.user_id == user.id,
-                WorkspaceFile.path.startswith(old_base),
-            )
-        )
-    ).all()
-    if not rows:
-        raise NotFoundError("folder not found")
-    taken = set(
-        (
-            await session.scalars(
-                select(WorkspaceFile.path).where(WorkspaceFile.project_id == project.id)
-            )
-        ).all()
+    await rename_workspace_folder(
+        session,
+        user,
+        project.id,
+        _normalize_folder(body.old),
+        _normalize_folder(body.new),
+        prefix=_chat_prefix(conversation),
     )
-    for row in rows:
-        rel = row.path[len(old_base) :]
-        candidate = _unique_path(f"{new_base}{rel}", taken)
-        taken.add(candidate)
-        row.path = candidate
-    await session.commit()
 
 
 @router.patch("/{conversation_id}/files/{file_id}")
@@ -754,34 +713,17 @@ async def move_chat_file(
             raise NotFoundError("file not found")
     # `folder` omitted (None) keeps the file in its current folder (rename);
     # an explicit empty string moves it to the root.
-    if body.folder is not None:
-        folder = _normalize_folder(body.folder)
-    else:
-        relative = row.path[len(prefix) :] if prefix and row.path.startswith(prefix) else row.path
-        folder = "/".join(relative.split("/")[:-1])
-    name = row.name
-    if body.name is not None:
-        from app.services.workspace import _clean_filename
+    from app.services.workspace import move_workspace_file
 
-        try:
-            name = _clean_filename(body.name)
-        except Exception as exc:  # noqa: BLE001 - surface a 422
-            raise ValidationError(str(exc)) from exc
-    rel_path, _name = normalize_path(folder or None, name)
-    new_path = f"{prefix}{rel_path}"
-    if new_path != row.path:
-        exists = await session.scalar(
-            select(WorkspaceFile.id).where(
-                WorkspaceFile.project_id == project.id,
-                WorkspaceFile.path == new_path,
-                WorkspaceFile.id != row.id,
-            )
-        )
-        if exists is not None:
-            raise ConflictError("a file with this path already exists")
-        row.path = new_path
-        row.name = name
-        await session.commit()
+    row = await move_workspace_file(
+        session,
+        user,
+        project.id,
+        row.id,
+        folder=body.folder,
+        name=body.name,
+        prefix=prefix,
+    )
     display = row.path[len(prefix) :] if prefix and row.path.startswith(prefix) else row.path
     return {"path": display}
 
@@ -865,20 +807,15 @@ async def delete_chat_folder(
     settings: Settings = Depends(get_app_settings),
 ) -> None:
     """Delete a folder and every file inside it (destructive; UI confirms)."""
+    from app.services.workspace import delete_workspace_folder
+
     conversation = await get_owned_conversation(session, user, conversation_id)
     project = await _chat_project(session, user, conversation, settings)
-    cleaned = _normalize_folder(folder)
-    if not cleaned:
-        raise ValidationError("folder is required")
-    base = f"{_chat_prefix(conversation)}{cleaned}/"
-    rows = (
-        await session.scalars(
-            select(WorkspaceFile).where(
-                WorkspaceFile.project_id == project.id,
-                WorkspaceFile.user_id == user.id,
-                WorkspaceFile.path.startswith(base),
-            )
-        )
-    ).all()
-    for row in rows:
-        await delete_workspace_file(session, user, settings, project.id, row.id)
+    await delete_workspace_folder(
+        session,
+        user,
+        settings,
+        project.id,
+        _normalize_folder(folder),
+        prefix=_chat_prefix(conversation),
+    )

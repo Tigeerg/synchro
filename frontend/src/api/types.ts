@@ -923,6 +923,8 @@ export interface WorkspaceFileList {
   total: number
   used_bytes: number
   limits: WorkspaceFileLimits
+  /** Every folder path (all ancestors), including empty marker-only folders. */
+  folders?: string[]
 }
 
 export type AttachmentExtractStatus = 'none' | 'pending' | 'ready' | 'failed'

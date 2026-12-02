@@ -50,7 +50,7 @@ function savedProject(color: string | null): ProjectDetail {
   }
 }
 
-function renderForm(project: ProjectDetail | null = null): ReturnType<typeof render> {
+function renderForm(project: ProjectDetail | null = null, onDelete?: () => Promise<void>): ReturnType<typeof render> {
   const props = {
     open: true,
     presets: [preset],
@@ -58,6 +58,7 @@ function renderForm(project: ProjectDetail | null = null): ReturnType<typeof ren
     providerProfiles: [],
     models: [],
     project,
+    onDelete,
     onClose: vi.fn(),
     onSaved: vi.fn(),
   }
@@ -179,5 +180,34 @@ describe('ProjectFormDialog color selection', () => {
 
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
     expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ preset_key: null }))
+  })
+
+  it('deletes only after an explicit second confirmation', async () => {
+    const onDelete = vi.fn().mockResolvedValue(undefined)
+    const view = renderForm(savedProject('#fbbf24'), onDelete)
+
+    // Nothing happens on the first click: the user still sees the warning.
+    fireEvent.click(view.getByRole('button', { name: 'Delete project' }))
+    expect(onDelete).not.toHaveBeenCalled()
+
+    // The inline confirmation replaces the first button, so there is exactly one.
+    fireEvent.click(view.getByRole('button', { name: 'Delete project' }))
+
+    await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(1))
+  })
+
+  it('keeps the project when the deletion confirmation is cancelled', async () => {
+    const onDelete = vi.fn().mockResolvedValue(undefined)
+    const view = renderForm(savedProject('#fbbf24'), onDelete)
+
+    fireEvent.click(view.getByRole('button', { name: 'Delete project' }))
+    fireEvent.click(view.getByRole('button', { name: 'Keep project' }))
+
+    expect(onDelete).not.toHaveBeenCalled()
+  })
+
+  it('does not offer deletion when creating a project', () => {
+    const view = renderForm(null, vi.fn())
+    expect(view.queryByRole('button', { name: 'Delete project' })).toBeNull()
   })
 })

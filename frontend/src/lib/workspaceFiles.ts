@@ -97,3 +97,75 @@ export function groupWorkspaceFiles(files: WorkspaceFile[]): FileTree {
   const { root, folders } = groupByFolder(files)
   return { root, folders: folders.map((folder) => ({ name: folder.name, files: folder.items })) }
 }
+
+/** Parent folder of a file path ("" for the root). */
+export function parentFolder(path: string): string {
+  const slash = path.lastIndexOf('/')
+  return slash === -1 ? '' : path.slice(0, slash)
+}
+
+/** Base name of a folder path ("a/b" → "b"). */
+export function folderBaseName(path: string): string {
+  const slash = path.lastIndexOf('/')
+  return slash === -1 ? path : path.slice(slash + 1)
+}
+
+/** True when `child` is `parent` itself or lies inside it. */
+export function isWithinFolder(child: string, parent: string): boolean {
+  return child === parent || child.startsWith(`${parent}/`)
+}
+
+/**
+ * Every folder path present in the project: the ones the server reported
+ * (empty folders included) plus all ancestors of file paths. Sorted so parents
+ * come before their children.
+ */
+export function collectFolderPaths(files: WorkspaceFile[], reported: string[] = []): string[] {
+  const set = new Set<string>()
+  for (const folder of reported) {
+    if (folder) {
+      set.add(folder)
+    }
+  }
+  for (const file of files) {
+    const parts = parentFolder(file.path).split('/').filter(Boolean)
+    for (let index = 1; index <= parts.length; index += 1) {
+      set.add(parts.slice(0, index).join('/'))
+    }
+  }
+  return [...set].sort((a, b) => a.localeCompare(b))
+}
+
+/** Files whose parent folder is exactly `folder` ("" = root). */
+export function filesInFolder(files: WorkspaceFile[], folder: string): WorkspaceFile[] {
+  return files.filter((file) => parentFolder(file.path) === folder)
+}
+
+/** Direct child folders of `folder` ("" = root). */
+export function childFolders(folders: string[], folder: string): string[] {
+  const prefix = folder ? `${folder}/` : ''
+  return folders.filter((path) => {
+    if (!path.startsWith(prefix) || path === folder) {
+      return false
+    }
+    const rest = path.slice(prefix.length)
+    return rest !== '' && !rest.includes('/')
+  })
+}
+
+/** Case-insensitive search by file name (falls back to the full path). */
+export function filterWorkspaceFiles(files: WorkspaceFile[], query: string): WorkspaceFile[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) {
+    return files
+  }
+  return files.filter(
+    (file) =>
+      file.name.toLowerCase().includes(needle) || file.path.toLowerCase().includes(needle),
+  )
+}
+
+/** Files at or below a folder, used to warn before deleting it. */
+export function filesUnderFolder(files: WorkspaceFile[], folder: string): WorkspaceFile[] {
+  return files.filter((file) => parentFolder(file.path) === folder || file.path.startsWith(`${folder}/`))
+}

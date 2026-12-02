@@ -262,6 +262,17 @@ docs:
     depends_on: [ideas]
     updated: 2026-11-15
 
+  - id: synchro-adoption
+    path: docs/05-roadmap/synchro-adoption-plan.md
+    title: Перенос повседневной работы в Synchro
+    audience: [owner, agent, developer]
+    canonical_for: [owner-use-cases, owner-adoption-rollout, owner-adoption-acceptance]
+    status: draft
+    owner: lead
+    sources: [backend/app, frontend/src, scripts/skills_parity.py, docs/assets/synchro-adoption.pipeline.svg]
+    depends_on: [roadmap, docs-map]
+    updated: 2026-12-02
+
   - id: ideas
     path: docs/05-roadmap/ideas.md
     title: Бэклог идей
@@ -407,7 +418,7 @@ docs:
 
   - id: quality-manual-qa
     path: docs/08-quality/manual-qa-checklist.md
-    title: Ручной QA-чеклист (1.10-1.49)
+    title: Ручной QA-чеклист (1.10-1.51)
     audience: [owner]
     canonical_for: [manual-qa-checklist]
     status: active

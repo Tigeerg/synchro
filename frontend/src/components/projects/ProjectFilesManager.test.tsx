@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import i18n from '../../i18n'
+import type { WorkspaceFile } from '../../api/types'
+import type { WorkspaceFilesState } from '../../hooks/useWorkspaceFiles'
+
+const stateRef = vi.hoisted(() => ({ current: null as unknown as WorkspaceFilesState }))
+
+vi.mock('../../hooks/useWorkspaceFiles', () => ({
+  useWorkspaceFiles: () => stateRef.current,
+}))
+vi.mock('./WorkspaceFilePreviewer', () => ({
+  WorkspaceFilePreviewer: () => null,
+}))
+
+import { ProjectFilesManager } from './ProjectFilesManager'
+
+function file(over: Partial<WorkspaceFile> = {}): WorkspaceFile {
+  return {
+    id: 'f1',
+    path: 'docs/report.pdf',
+    name: 'report.pdf',
+    mime: 'application/pdf',
+    size_bytes: 2048,
+    extract_status: 'ready',
+    extract_error: null,
+    extracted_at: null,
+    created_at: '',
+    updated_at: '',
+    ...over,
+  }
+}
+
+function makeState(over: Partial<WorkspaceFilesState> = {}): WorkspaceFilesState {
+  return {
+    files: [
+      file({ id: 'f1', path: 'docs/report.pdf', name: 'report.pdf' }),
+      file({ id: 'f2', path: 'docs/notes.txt', name: 'notes.txt', extract_status: 'unsupported' }),
+      file({ id: 'f3', path: 'root.txt', name: 'root.txt', extract_status: 'unsupported' }),
+    ],
+    folders: ['docs', 'docs/2026', 'empty'],
+    total: 3,
+    usedBytes: 4096,
+    limits: { max_file_bytes: 10_000, max_project_bytes: 1_000_000, max_files: 100 },
+    loading: false,
+    error: null,
+    busy: null,
+    actionError: null,
+    reload: vi.fn().mockResolvedValue(undefined),
+    upload: vi.fn().mockResolvedValue(true),
+    download: vi.fn().mockResolvedValue(new Blob()),
+    remove: vi.fn().mockResolvedValue(true),
+    extract: vi.fn().mockResolvedValue(true),
+    fetchText: vi.fn(),
+    createFolder: vi.fn().mockResolvedValue(true),
+    renameFile: vi.fn().mockResolvedValue(true),
+    moveFile: vi.fn().mockResolvedValue(true),
+    renameFolder: vi.fn().mockResolvedValue(true),
+    removeFolder: vi.fn().mockResolvedValue(true),
+    clearActionError: vi.fn(),
+    ...over,
+  }
+}
+
+describe('ProjectFilesManager', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+    stateRef.current = makeState()
+  })
+
+  it('renders the folder tree and every root file', () => {
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+    expect(screen.getByText('QA')).toBeTruthy()
+    expect(screen.getAllByText('docs').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: /Folder “empty”/ })).toBeTruthy()
+    expect(screen.getAllByText('report.pdf').length).toBeGreaterThan(0)
+    expect(screen.getByText('root.txt')).toBeTruthy()
+  })
+
+  it('filters files by name and hides unmatched empty folders', () => {
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+    fireEvent.change(screen.getByPlaceholderText('Search by name'), {
+      target: { value: 'notes' },
+    })
+    expect(screen.getByText('notes.txt')).toBeTruthy()
+    expect(screen.queryByText('root.txt')).toBeNull()
+    // The empty folder does not belong to any match.
+    expect(screen.queryByRole('button', { name: /Folder “empty”/ })).toBeNull()
+  })
+
+  it('warns about folder contents before deleting', async () => {
+    const state = makeState()
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete folder “docs”' }))
+    // Two files live under "docs" (2 KB each).
+    expect(await screen.findByText(/and 2 files inside/)).toBeTruthy()
+    expect(screen.getAllByText(/4 KB/).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(state.removeFolder).not.toHaveBeenCalled()
+  })
+
+  it('deletes the folder only after the confirmation', async () => {
+    const state = makeState()
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete folder “docs”' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete folder' }))
+
+    await waitFor(() => expect(state.removeFolder).toHaveBeenCalledWith('docs'))
+  })
+
+  it('never offers the folder itself as a move destination', async () => {
+    const state = makeState()
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move folder “docs”' }))
+    const select = await screen.findByLabelText('Destination folder')
+    const values = Array.from(select.querySelectorAll('option')).map(
+      (option) => (option as HTMLOptionElement).value,
+    )
+    // "docs" and everything below it cannot be a destination.
+    expect(values).not.toContain('docs')
+    expect(values).not.toContain('docs/2026')
+    expect(values).toContain('empty')
+    expect(values).toContain('')
+  })
+
+  it('creates a new folder with the typed path', async () => {
+    const state = makeState()
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
+    fireEvent.change(screen.getByLabelText('Folder path'), { target: { value: 'archive/2026' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => expect(state.createFolder).toHaveBeenCalledWith('archive/2026'))
+  })
+
+  it('renames a file with the typed name', async () => {
+    const state = makeState()
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename “root.txt”' }))
+    fireEvent.change(screen.getByLabelText('New file name'), { target: { value: 'readme.txt' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+
+    await waitFor(() =>
+      expect(state.renameFile).toHaveBeenCalledWith(expect.objectContaining({ id: 'f3' }), 'readme.txt'),
+    )
+  })
+})

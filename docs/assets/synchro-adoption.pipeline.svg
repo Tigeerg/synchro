@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 1000" width="100%" role="img" aria-labelledby="title description">
+  <title id="title">Порядок переноса работы в Synchro</title>
+  <desc id="description">Четыре кейса: документация, серверы, календарь и почта. Внутри каждого показаны шаги плана. После шага 1.4 можно вести документацию через Synchro и GitHub. Внешнее хранилище 1.6 можно отложить. Стрелки обозначают предложенный порядок, а не все технические зависимости.</desc>
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#a0b0c0" flood-opacity="0.15"/>
+    </filter>
+    <marker id="arrow" markerWidth="11" markerHeight="8" refX="2" refY="4" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L8,4 L0,8 L2,4 z" fill="#94a3b8"/>
+    </marker>
+    <style>
+      text { font-family: 'Inter','Segoe UI','Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif; fill: #0f172a; }
+      .heading { font-size: 20px; font-weight: 600; }
+      .section { font-size: 17px; font-weight: 600; }
+      .label { font-size: 14px; font-weight: 600; text-anchor: middle; }
+      .detail { font-size: 13px; text-anchor: middle; }
+      .note { font-size: 13px; fill: #475569; }
+      .step { font-size: 12px; font-weight: 600; text-anchor: middle; fill: #475569; }
+      .flow { fill: none; stroke: #94a3b8; stroke-width: 1.6; }
+      .docs { fill: #d1e9ff; stroke: #9fc6e8; }
+      .server { fill: #cbf1d8; stroke: #9ed4b2; }
+      .calendar { fill: #fbeea3; stroke: #e3d27a; }
+      .mail { fill: #f1f5f9; stroke: #d5dce4; }
+      .optional { fill: #f9fafb; stroke: #cbd5e1; stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1240" height="1000" rx="16" fill="#ffffff"/>
+  <text x="620" y="34" text-anchor="middle" class="heading">Что делаем и в каком порядке</text>
+  <text x="620" y="58" text-anchor="middle" class="note">Сначала рабочий сценарий с документацией, затем остальные кейсы</text>
+
+  <g class="flow">
+    <path d="M310 112 L323 112" marker-end="url(#arrow)"/>
+    <path d="M610 112 L623 112" marker-end="url(#arrow)"/>
+    <path d="M910 112 L923 112" marker-end="url(#arrow)"/>
+    <path d="M210 285 L223 285" marker-end="url(#arrow)"/>
+    <path d="M410 285 L423 285" marker-end="url(#arrow)"/>
+    <path d="M610 285 L623 285" marker-end="url(#arrow)"/>
+    <path d="M810 285 L823 285" marker-end="url(#arrow)"/>
+    <path d="M1010 285 L1023 285" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+    <path d="M310 465 L323 465" marker-end="url(#arrow)"/>
+    <path d="M610 465 L623 465" marker-end="url(#arrow)"/>
+    <path d="M910 465 L923 465" marker-end="url(#arrow)"/>
+    <path d="M310 645 L323 645" marker-end="url(#arrow)"/>
+    <path d="M610 645 L623 645" marker-end="url(#arrow)"/>
+    <path d="M910 645 L923 645" marker-end="url(#arrow)"/>
+    <path d="M210 825 L223 825" marker-end="url(#arrow)"/>
+    <path d="M410 825 L423 825" marker-end="url(#arrow)"/>
+    <path d="M610 825 L623 825" marker-end="url(#arrow)"/>
+    <path d="M810 825 L823 825" marker-end="url(#arrow)"/>
+    <path d="M1010 825 L1023 825" marker-end="url(#arrow)"/>
+  </g>
+
+  <g filter="url(#shadow)" stroke-width="1.2">
+    <rect x="35" y="80" width="270" height="64" rx="12" class="docs"/>
+    <rect x="335" y="80" width="270" height="64" rx="12" class="server"/>
+    <rect x="635" y="80" width="270" height="64" rx="12" class="calendar"/>
+    <rect x="935" y="80" width="270" height="64" rx="12" class="mail"/>
+
+    <rect x="35" y="240" width="170" height="90" rx="12" class="docs"/>
+    <rect x="235" y="240" width="170" height="90" rx="12" class="docs"/>
+    <rect x="435" y="240" width="170" height="90" rx="12" class="docs"/>
+    <rect x="635" y="240" width="170" height="90" rx="12" fill="#cbf1d8" stroke="#72b78d" stroke-width="2"/>
+    <rect x="835" y="240" width="170" height="90" rx="12" class="docs"/>
+    <rect x="1035" y="240" width="170" height="90" rx="12" class="optional"/>
+
+    <rect x="35" y="420" width="270" height="90" rx="12" class="server"/>
+    <rect x="335" y="420" width="270" height="90" rx="12" class="server"/>
+    <rect x="635" y="420" width="270" height="90" rx="12" class="server"/>
+    <rect x="935" y="420" width="270" height="90" rx="12" class="server"/>
+
+    <rect x="35" y="600" width="270" height="90" rx="12" class="calendar"/>
+    <rect x="335" y="600" width="270" height="90" rx="12" class="calendar"/>
+    <rect x="635" y="600" width="270" height="90" rx="12" class="calendar"/>
+    <rect x="935" y="600" width="270" height="90" rx="12" class="calendar"/>
+
+    <rect x="35" y="780" width="170" height="90" rx="12" class="mail"/>
+    <rect x="235" y="780" width="170" height="90" rx="12" class="mail"/>
+    <rect x="435" y="780" width="170" height="90" rx="12" class="mail"/>
+    <rect x="635" y="780" width="170" height="90" rx="12" class="mail"/>
+    <rect x="835" y="780" width="170" height="90" rx="12" class="mail"/>
+    <rect x="1035" y="780" width="170" height="90" rx="12" class="mail"/>
+  </g>
+
+  <text x="170" y="117" class="label">1. Документация Synchro</text>
+  <text x="470" y="117" class="label">2. Свои серверы</text>
+  <text x="770" y="117" class="label">3. Календарь и планы</text>
+  <text x="1070" y="117" class="label">4. Почта</text>
+  <text x="620" y="175" text-anchor="middle" class="note">После каждого шага: проверяем результат → вы пробуете → исправляем замечания → идём дальше</text>
+
+  <text x="35" y="212" class="section">1. Документация и план самого Synchro</text>
+  <text x="120" y="263" class="step">1.1</text>
+  <text x="120" y="286" class="label">Получить проект</text>
+  <text x="120" y="309" class="detail">из GitHub</text>
+  <text x="320" y="263" class="step">1.2</text>
+  <text x="320" y="286" class="label">Анализировать</text>
+  <text x="320" y="309" class="detail">настоящий код</text>
+  <text x="520" y="263" class="step">1.3</text>
+  <text x="520" y="286" class="label">Править</text>
+  <text x="520" y="309" class="detail">документацию</text>
+  <text x="720" y="263" class="step">1.4 · первый результат</text>
+  <text x="720" y="286" class="label">Отправлять правки</text>
+  <text x="720" y="309" class="detail">в GitHub</text>
+  <text x="920" y="263" class="step">1.5</text>
+  <text x="920" y="286" class="label">План из блоков</text>
+  <text x="920" y="309" class="detail">этапы, задачи, идеи</text>
+  <text x="1120" y="263" class="step">1.6 · можно позже</text>
+  <text x="1120" y="286" class="label">Внешняя папка</text>
+  <text x="1120" y="309" class="detail">например, Яндекс Диск</text>
+  <text x="35" y="354" class="note">После 1.4 уже можно вести документы через Synchro. Шаг 1.6 не задерживает переход к серверам.</text>
+
+  <text x="35" y="392" class="section">2. Диагностика и настройка VDS</text>
+  <text x="170" y="443" class="step">2.1</text>
+  <text x="170" y="466" class="label">Доступы по проектам</text>
+  <text x="170" y="489" class="detail">ключница и ваше согласие</text>
+  <text x="470" y="443" class="step">2.2</text>
+  <text x="470" y="466" class="label">Диагностика</text>
+  <text x="470" y="489" class="detail">без изменения настроек</text>
+  <text x="770" y="443" class="step">2.3</text>
+  <text x="770" y="466" class="label">Настройка сервера</text>
+  <text x="770" y="489" class="detail">скрипты, пакеты, службы</text>
+  <text x="1070" y="443" class="step">2.4</text>
+  <text x="1070" y="466" class="label">Проверки по расписанию</text>
+  <text x="1070" y="489" class="detail">история, лимиты и пауза</text>
+  <text x="35" y="534" class="note">Сначала учебный сервер. Рабочий VPN — только после проверки восстановления и резервного доступа.</text>
+
+  <text x="35" y="572" class="section">3. Календари, документы и напоминания</text>
+  <text x="170" y="623" class="step">3.1</text>
+  <text x="170" y="646" class="label">Календарь и уведомления</text>
+  <text x="170" y="669" class="detail">проверить на вашем телефоне</text>
+  <text x="470" y="623" class="step">3.2</text>
+  <text x="470" y="646" class="label">Собрать календари</text>
+  <text x="470" y="669" class="detail">сначала только чтение</text>
+  <text x="770" y="623" class="step">3.3</text>
+  <text x="770" y="646" class="label">Документ → расписание</text>
+  <text x="770" y="669" class="detail">проверить таблицу до создания</text>
+  <text x="1070" y="623" class="step">3.4</text>
+  <text x="1070" y="646" class="label">Менять внешние события</text>
+  <text x="1070" y="669" class="detail">по отдельному разрешению</text>
+  <text x="35" y="714" class="note">Для уведомлений нужен постоянный исполнитель из 2.4 либо его общая часть, сделанная раньше.</text>
+
+  <text x="35" y="752" class="section">4. Безопасная обработка тестовой почты</text>
+  <text x="120" y="803" class="step">4.1</text>
+  <text x="120" y="826" class="label">Разобрать письма</text>
+  <text x="120" y="849" class="detail">без изменений</text>
+  <text x="320" y="803" class="step">4.2</text>
+  <text x="320" y="826" class="label">Перенести выборку</text>
+  <text x="320" y="849" class="detail">после согласия</text>
+  <text x="520" y="803" class="step">4.3</text>
+  <text x="520" y="826" class="label">Включить правила</text>
+  <text x="520" y="849" class="detail">для новых писем</text>
+  <text x="720" y="803" class="step">4.4</text>
+  <text x="720" y="826" class="label">Переадресация</text>
+  <text x="720" y="849" class="detail">проверенный адресат</text>
+  <text x="920" y="803" class="step">4.5</text>
+  <text x="920" y="826" class="label">Отписки</text>
+  <text x="920" y="849" class="detail">безопасный способ</text>
+  <text x="1120" y="803" class="step">4.6</text>
+  <text x="1120" y="826" class="label">Карантин / корзина</text>
+  <text x="1120" y="849" class="detail">без удаления навсегда</text>
+  <text x="35" y="894" class="note">Правила внутри Synchro используют исполнитель из 2.4. Внешние правила отключаются у провайдера.</text>
+
+  <path d="M35 920 L1205 920" stroke="#e2e8f0"/>
+  <text x="35" y="945" class="note">Легенда: цвет соответствует кейсу; зелёная рамка 1.4 — первый полезный результат; пунктир — можно отложить.</text>
+  <text x="35" y="974" class="note">Стрелки — предложенный порядок работ, не полный список технических зависимостей. Это план, а не статус готовности.</text>
+</svg>

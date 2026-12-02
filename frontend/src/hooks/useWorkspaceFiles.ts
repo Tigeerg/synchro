@@ -7,6 +7,7 @@ import {
   nextPollPlan,
   shouldPollExtract,
 } from '../lib/extract'
+import { collectFolderPaths } from '../lib/workspaceFiles'
 import { isDocumentHidden } from '../lib/visibility'
 
 export type FileBusy =
@@ -14,10 +15,16 @@ export type FileBusy =
   | { kind: 'download'; id: string }
   | { kind: 'delete'; id: string }
   | { kind: 'extract'; id: string }
+  | { kind: 'rename'; id: string }
+  | { kind: 'move'; id: string }
+  /** Folder operation keyed by the folder path (create, rename, delete). */
+  | { kind: 'folder'; id: string }
   | null
 
 export interface WorkspaceFilesState {
   files: WorkspaceFile[]
+  /** Every folder path, including empty ones (marker-only). */
+  folders: string[]
   total: number
   usedBytes: number
   limits: WorkspaceFileList['limits'] | null
@@ -31,10 +38,22 @@ export interface WorkspaceFilesState {
   remove: (file: WorkspaceFile) => Promise<boolean>
   extract: (file: WorkspaceFile) => Promise<boolean>
   fetchText: (file: WorkspaceFile) => Promise<ExtractedText>
+  /** Create an empty folder. */
+  createFolder: (folder: string) => Promise<boolean>
+  /** Rename a file in place (keeps its folder). */
+  renameFile: (file: WorkspaceFile, name: string) => Promise<boolean>
+  /** Move a file to another folder ('' = root). */
+  moveFile: (file: WorkspaceFile, folder: string) => Promise<boolean>
+  /** Rename or move a folder with its contents. */
+  renameFolder: (oldPath: string, newPath: string) => Promise<boolean>
+  /** Delete a folder and every file inside it. */
+  removeFolder: (folder: string) => Promise<boolean>
+  clearActionError: () => void
 }
 
 export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
   const [files, setFiles] = useState<WorkspaceFile[]>([])
+  const [reportedFolders, setReportedFolders] = useState<string[]>([])
   const [total, setTotal] = useState(0)
   const [usedBytes, setUsedBytes] = useState(0)
   const [limits, setLimits] = useState<WorkspaceFileList['limits'] | null>(null)
@@ -48,35 +67,43 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
   projectIdRef.current = projectId
   filesRef.current = files
 
-  const load = useCallback(async (signal?: AbortSignal): Promise<boolean> => {
-    const requestId = requestIdRef.current + 1
-    requestIdRef.current = requestId
-    // A fresh list load re-arms the polling window (manual refresh, upload, retry).
-    pollDeadlineRef.current = null
-    setLoading(true)
-    setError(null)
-    try {
-      const data = await workspaceApi.list(projectIdRef.current, signal)
-      if (requestIdRef.current !== requestId) {
-        return false
-      }
-      setFiles(data.items)
-      setTotal(data.total)
-      setUsedBytes(data.used_bytes)
-      setLimits(data.limits)
-      setLoading(false)
-      return true
-    } catch (caught) {
-      if (isAbortError(caught)) {
-        return false
-      }
-      if (requestIdRef.current === requestId) {
-        setError(toUserMessage(caught))
-        setLoading(false)
-      }
-      return false
-    }
+  const applyList = useCallback((data: WorkspaceFileList): void => {
+    setFiles(data.items)
+    setReportedFolders(data.folders ?? [])
+    setTotal(data.total)
+    setUsedBytes(data.used_bytes)
+    setLimits(data.limits)
   }, [])
+
+  const load = useCallback(
+    async (signal?: AbortSignal): Promise<boolean> => {
+      const requestId = requestIdRef.current + 1
+      requestIdRef.current = requestId
+      // A fresh list load re-arms the polling window (manual refresh, upload, retry).
+      pollDeadlineRef.current = null
+      setLoading(true)
+      setError(null)
+      try {
+        const data = await workspaceApi.list(projectIdRef.current, signal)
+        if (requestIdRef.current !== requestId) {
+          return false
+        }
+        applyList(data)
+        setLoading(false)
+        return true
+      } catch (caught) {
+        if (isAbortError(caught)) {
+          return false
+        }
+        if (requestIdRef.current === requestId) {
+          setError(toUserMessage(caught))
+          setLoading(false)
+        }
+        return false
+      }
+    },
+    [applyList],
+  )
 
   useEffect(() => {
     const controller = new AbortController()
@@ -113,10 +140,7 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
       try {
         const data = await workspaceApi.list(projectIdRef.current)
         // Merge fresh statuses without flipping the list loading spinner.
-        setFiles(data.items)
-        setTotal(data.total)
-        setUsedBytes(data.used_bytes)
-        setLimits(data.limits)
+        applyList(data)
       } catch (caught) {
         // Transient network problem: leave pending and retry on the next tick.
         if (!isAbortError(caught)) {
@@ -154,18 +178,18 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
       window.clearInterval(intervalId)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [files, projectId])
+  }, [applyList, files, projectId])
 
   const reload = useCallback(async (): Promise<void> => {
     await load()
   }, [load])
 
-  const upload = useCallback(
-    async (file: File, folder: string): Promise<boolean> => {
+  const runWrite = useCallback(
+    async (nextBusy: FileBusy, work: () => Promise<void>): Promise<boolean> => {
       setActionError(null)
-      setBusy({ kind: 'upload' })
+      setBusy(nextBusy)
       try {
-        await workspaceApi.upload(projectIdRef.current, file, folder || undefined)
+        await work()
         return await load()
       } catch (caught) {
         setActionError(toUserMessage(caught))
@@ -175,6 +199,14 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
       }
     },
     [load],
+  )
+
+  const upload = useCallback(
+    (file: File, folder: string): Promise<boolean> =>
+      runWrite({ kind: 'upload' }, async () => {
+        await workspaceApi.upload(projectIdRef.current, file, folder || undefined)
+      }),
+    [runWrite],
   )
 
   const download = useCallback(async (file: WorkspaceFile): Promise<Blob> => {
@@ -191,37 +223,19 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
   }, [])
 
   const remove = useCallback(
-    async (file: WorkspaceFile): Promise<boolean> => {
-      setActionError(null)
-      setBusy({ kind: 'delete', id: file.id })
-      try {
+    (file: WorkspaceFile): Promise<boolean> =>
+      runWrite({ kind: 'delete', id: file.id }, async () => {
         await workspaceApi.remove(projectIdRef.current, file.id)
-        return await load()
-      } catch (caught) {
-        setActionError(toUserMessage(caught))
-        return false
-      } finally {
-        setBusy(null)
-      }
-    },
-    [load],
+      }),
+    [runWrite],
   )
 
   const extract = useCallback(
-    async (file: WorkspaceFile): Promise<boolean> => {
-      setActionError(null)
-      setBusy({ kind: 'extract', id: file.id })
-      try {
+    (file: WorkspaceFile): Promise<boolean> =>
+      runWrite({ kind: 'extract', id: file.id }, async () => {
         await workspaceApi.extract(projectIdRef.current, file.id)
-        return await load()
-      } catch (caught) {
-        setActionError(toUserMessage(caught))
-        return false
-      } finally {
-        setBusy(null)
-      }
-    },
-    [load],
+      }),
+    [runWrite],
   )
 
   const fetchText = useCallback(async (file: WorkspaceFile): Promise<ExtractedText> => {
@@ -229,8 +243,51 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
     return workspaceApi.extractedText(projectIdRef.current, file.id)
   }, [])
 
+  const createFolder = useCallback(
+    (folder: string): Promise<boolean> =>
+      runWrite({ kind: 'folder', id: folder }, async () => {
+        await workspaceApi.createFolder(projectIdRef.current, folder)
+      }),
+    [runWrite],
+  )
+
+  const renameFile = useCallback(
+    (file: WorkspaceFile, name: string): Promise<boolean> =>
+      runWrite({ kind: 'rename', id: file.id }, async () => {
+        await workspaceApi.updateFile(projectIdRef.current, file.id, { name })
+      }),
+    [runWrite],
+  )
+
+  const moveFile = useCallback(
+    (file: WorkspaceFile, folder: string): Promise<boolean> =>
+      runWrite({ kind: 'move', id: file.id }, async () => {
+        await workspaceApi.updateFile(projectIdRef.current, file.id, { folder })
+      }),
+    [runWrite],
+  )
+
+  const renameFolder = useCallback(
+    (oldPath: string, newPath: string): Promise<boolean> =>
+      runWrite({ kind: 'folder', id: oldPath }, async () => {
+        await workspaceApi.updateFolder(projectIdRef.current, oldPath, newPath)
+      }),
+    [runWrite],
+  )
+
+  const removeFolder = useCallback(
+    (folder: string): Promise<boolean> =>
+      runWrite({ kind: 'folder', id: folder }, async () => {
+        await workspaceApi.removeFolder(projectIdRef.current, folder)
+      }),
+    [runWrite],
+  )
+
+  const clearActionError = useCallback(() => setActionError(null), [])
+
   return {
     files,
+    folders: collectFolderPaths(files, reportedFolders),
     total,
     usedBytes,
     limits,
@@ -244,5 +301,11 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
     remove,
     extract,
     fetchText,
+    createFolder,
+    renameFile,
+    moveFile,
+    renameFolder,
+    removeFolder,
+    clearActionError,
   }
 }

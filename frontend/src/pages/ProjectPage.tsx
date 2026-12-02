@@ -5,25 +5,22 @@ import { conversationsApi, projectsApi } from '../api/endpoints'
 import { toUserMessage } from '../api/errors'
 import { useShell } from '../components/layout/ShellContext'
 import { ProjectConversationsSection } from '../components/projects/ProjectConversationsSection'
-import { ProjectFilesSection } from '../components/projects/ProjectFilesSection'
+import { ProjectFilesManager } from '../components/projects/ProjectFilesManager'
 import { AddChatsToProjectDialog } from '../components/projects/AddChatsToProjectDialog'
 import { ProjectFormDialog } from '../components/projects/ProjectFormDialog'
 import { ProjectOverview } from '../components/projects/ProjectOverview'
 import { ProjectMapSection } from '../components/projects/ProjectMapSection'
 import { Button } from '../components/ui/Button'
-import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { EmptyState } from '../components/ui/EmptyState'
-import {
-  AlertIcon,
-  ChevronLeftIcon,
-  MenuIcon,
-  RefreshIcon,
-  TrashIcon,
-} from '../components/ui/Icons'
+import { AlertIcon, ChevronLeftIcon, MenuIcon, RefreshIcon, SettingsIcon } from '../components/ui/Icons'
 import { Spinner } from '../components/ui/Spinner'
+import { Tabs, tabButtonId, tabPanelId } from '../components/ui/Tabs'
 import { EMPTY_FILTERS, useConversations } from '../hooks/useConversations'
 import { useProject } from '../hooks/useProject'
 import { useWorkspace } from '../workspace/WorkspaceContext'
+
+type ProjectTab = 'overview' | 'files'
+const TABS: ProjectTab[] = ['overview', 'files']
 
 export function ProjectPage(): JSX.Element {
   const { t } = useTranslation()
@@ -39,13 +36,11 @@ export function ProjectPage(): JSX.Element {
   } = useWorkspace()
   const { project, loading, error, reload, apply } = useProject(projectId)
   const conversations = useConversations({ ...EMPTY_FILTERS, projectId: projectId ?? '' })
+  const [tab, setTab] = useState<ProjectTab>('overview')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
   const [addChatsOpen, setAddChatsOpen] = useState(false)
-  const [deleteOpen, setDeleteOpen] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   async function handleCreateConversation(): Promise<void> {
     if (!project || creating) {
@@ -68,23 +63,13 @@ export function ProjectPage(): JSX.Element {
     }
   }
 
-  async function handleDelete(): Promise<void> {
-    if (!project || deleting) {
+  async function handleDeleteProject(): Promise<void> {
+    if (!project) {
       return
     }
-    setDeleting(true)
-    setDeleteError(null)
-    try {
-      await projectsApi.remove(project.id)
-      await refreshConversations()
-      setDeleteOpen(false)
-      setDeleting(false)
-      navigate('/projects', { replace: true })
-    } catch (caught) {
-      setDeleteError(toUserMessage(caught))
-      setDeleteOpen(false)
-      setDeleting(false)
-    }
+    await projectsApi.remove(project.id)
+    await refreshConversations()
+    navigate('/projects', { replace: true })
   }
 
   if (loading && !project) {
@@ -123,44 +108,55 @@ export function ProjectPage(): JSX.Element {
   }
 
   return (
-    <ProjectFrame>
+    <ProjectFrame
+      actions={
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={<SettingsIcon className="h-4 w-4" />}
+          onClick={() => setEditOpen(true)}
+        >
+          {t('project.settings')}
+        </Button>
+      }
+    >
+      <Tabs
+        idBase="project"
+        label={project.name}
+        tabs={TABS.map((id) => ({ id, label: t(`project.tabs.${id}`) }))}
+        active={tab}
+        onChange={(id) => setTab(id as ProjectTab)}
+        className="shrink-0 px-3 sm:px-6"
+      />
+
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-4xl space-y-5 px-3 py-5 sm:px-6 sm:py-8">
-          {deleteError ? (
-            <p
-              role="alert"
-              className="rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
-            >
-              {deleteError}
-            </p>
-          ) : null}
-
-          <ProjectOverview project={project} onEdit={() => setEditOpen(true)} />
-
-          <ProjectMapSection project={project} />
-
-          <ProjectConversationsSection
-            conversations={conversations}
-            creating={creating}
-            createError={createError}
-            onCreate={() => void handleCreateConversation()}
-            onAddExisting={() => setAddChatsOpen(true)}
-          />
-
-          <ProjectFilesSection projectId={project.id} projectName={project.name} />
-
-          <section className="mt-8 flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <p className="max-w-xl text-xs leading-5 text-content-muted">{t('project.deleteHint')}</p>
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={() => setDeleteOpen(true)}
-              icon={<TrashIcon className="h-4 w-4" />}
-            >
-              {t('project.delete')}
-            </Button>
-          </section>
-        </div>
+        {tab === 'overview' ? (
+          <div
+            id={tabPanelId('project', 'overview')}
+            role="tabpanel"
+            aria-labelledby={tabButtonId('project', 'overview')}
+            className="mx-auto w-full max-w-4xl space-y-5 px-3 py-5 sm:px-6 sm:py-8"
+          >
+            <ProjectOverview project={project} onEdit={() => setEditOpen(true)} />
+            <ProjectMapSection project={project} />
+            <ProjectConversationsSection
+              conversations={conversations}
+              creating={creating}
+              createError={createError}
+              onCreate={() => void handleCreateConversation()}
+              onAddExisting={() => setAddChatsOpen(true)}
+            />
+          </div>
+        ) : (
+          <div
+            id={tabPanelId('project', 'files')}
+            role="tabpanel"
+            aria-labelledby={tabButtonId('project', 'files')}
+            className="flex h-full w-full flex-col px-3 py-4 sm:px-6"
+          >
+            <ProjectFilesManager projectId={project.id} projectName={project.name} />
+          </div>
+        )}
       </div>
 
       <ProjectFormDialog
@@ -170,6 +166,7 @@ export function ProjectPage(): JSX.Element {
         providerProfiles={providerProfiles}
         models={models}
         project={project}
+        onDelete={handleDeleteProject}
         onClose={() => setEditOpen(false)}
         onSaved={(saved) => {
           apply(saved)
@@ -190,21 +187,17 @@ export function ProjectPage(): JSX.Element {
           ])
         }}
       />
-
-      <ConfirmDialog
-        open={deleteOpen}
-        title={t('project.deleteTitle')}
-        description={t('project.deleteDescription', { name: project.name })}
-        confirmLabel={t('project.deleteConfirm')}
-        loading={deleting}
-        onConfirm={() => void handleDelete()}
-        onClose={() => setDeleteOpen(false)}
-      />
     </ProjectFrame>
   )
 }
 
-function ProjectFrame({ children }: { children: ReactNode }): JSX.Element {
+function ProjectFrame({
+  children,
+  actions,
+}: {
+  children: ReactNode
+  actions?: ReactNode
+}): JSX.Element {
   const { t } = useTranslation()
   const { openSidebar } = useShell()
 
@@ -227,6 +220,7 @@ function ProjectFrame({ children }: { children: ReactNode }): JSX.Element {
           <ChevronLeftIcon className="h-4 w-4" />
           {t('project.back')}
         </Link>
+        <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>
       </header>
       {children}
     </div>

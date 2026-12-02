@@ -1,16 +1,26 @@
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceFile } from '../../api/types'
 import { formatFileSize } from '../../lib/workspaceFiles'
-import { ArrowDownIcon, EyeIcon, RefreshIcon, TrashIcon } from '../ui/Icons'
+import {
+  ArrowDownIcon,
+  EyeIcon,
+  MoveIcon,
+  PencilIcon,
+  RefreshIcon,
+  TrashIcon,
+} from '../ui/Icons'
 import { FileTypeIcon } from '../ui/FileTypeIcon'
 
 interface WorkspaceFileRowProps {
   file: WorkspaceFile
-  busyFor: 'download' | 'delete' | 'extract' | null
+  busyFor: 'download' | 'delete' | 'extract' | 'rename' | 'move' | 'folder' | null
   anyBusy: boolean
   onDownload: () => void
   /** Pass undefined to hide the delete action (e.g. read-only file panels). */
   onDelete?: () => void
+  /** Pass undefined to hide rename/move (e.g. read-only panels). */
+  onRename?: () => void
+  onMove?: () => void
   onView: () => void
   onRetry: () => void
   onRefresh: () => void
@@ -31,6 +41,8 @@ export function WorkspaceFileRow({
   anyBusy,
   onDownload,
   onDelete,
+  onRename,
+  onMove,
   onView,
   onRetry,
   onRefresh,
@@ -69,7 +81,7 @@ export function WorkspaceFileRow({
         {formatFileSize(file.size_bytes)}
       </span>
 
-      <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface px-0.5 opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+      <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface px-0.5 opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-sm:static max-sm:translate-y-0 max-sm:opacity-100 max-sm:shadow-none">
         {canView ? (
           <button
             type="button"
@@ -116,6 +128,30 @@ export function WorkspaceFileRow({
         >
           <ArrowDownIcon className="h-3.5 w-3.5" />
         </button>
+        {onRename ? (
+          <button
+            type="button"
+            onClick={onRename}
+            disabled={busy}
+            aria-label={t('project.files.renameAria', { name: file.name })}
+            title={t('project.files.rename')}
+            className={ROW_ACTION}
+          >
+            <PencilIcon className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
+        {onMove ? (
+          <button
+            type="button"
+            onClick={onMove}
+            disabled={busy}
+            aria-label={t('project.files.moveAria', { name: file.name })}
+            title={t('project.files.move')}
+            className={ROW_ACTION}
+          >
+            <MoveIcon className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
         {onDelete ? (
           <button
             type="button"

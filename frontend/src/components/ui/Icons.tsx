@@ -206,6 +206,16 @@ export function HomeIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** Move a file/folder into another folder. */
+export function MoveIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+      <path d="M8 12.5h5.5M11 10l2.5 2.5L11 15" />
+    </IconBase>
+  )
+}
+
 export function FolderPlusIcon(props: IconProps): JSX.Element {
   return (
     <IconBase {...props}>

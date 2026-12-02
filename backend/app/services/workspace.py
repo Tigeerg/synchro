@@ -22,6 +22,11 @@ from app.services.projects import get_owned_project
 
 logger = logging.getLogger(__name__)
 
+# Folders are implicit (a path segment), so an empty folder has no row of its
+# own. A tiny hidden marker row ``.keep`` represents it and is filtered from
+# every listing. The same marker is used by the chat files panel.
+FOLDER_MARKER = ".keep"
+
 
 def workspace_to_read(file_row: WorkspaceFile) -> WorkspaceFileRead:
     return WorkspaceFileRead(
@@ -130,27 +135,23 @@ async def list_files(
     session: AsyncSession, user: User, settings: Settings, project_id: uuid.UUID
 ) -> WorkspaceFileList:
     await get_owned_project(session, user, project_id)
-    rows = list(
+    all_rows = list(
         await session.scalars(
             select(WorkspaceFile)
             .where(
                 WorkspaceFile.project_id == project_id,
                 WorkspaceFile.user_id == user.id,
-                # Hide the empty-folder marker created by the folders UI.
-                WorkspaceFile.name != ".keep",
             )
             .order_by(WorkspaceFile.sort_order, WorkspaceFile.path)
         )
     )
-    used = (
-        await session.scalar(
-            select(func.coalesce(func.sum(WorkspaceFile.size_bytes), 0)).where(
-                WorkspaceFile.project_id == project_id,
-                WorkspaceFile.user_id == user.id,
-            )
-        )
-        or 0
-    )
+    rows = [row for row in all_rows if row.name != FOLDER_MARKER]
+    folders: set[str] = set()
+    for row in all_rows:
+        parts = row.path.split("/")[:-1]
+        for index in range(1, len(parts) + 1):
+            folders.add("/".join(parts[:index]))
+    used = sum(row.size_bytes for row in rows)
     return WorkspaceFileList(
         items=[workspace_to_read(row) for row in rows],
         total=len(rows),
@@ -160,6 +161,7 @@ async def list_files(
             max_project_bytes=settings.workspace_max_project_bytes,
             max_files=settings.workspace_max_files_per_project,
         ),
+        folders=sorted(folders),
     )
 
 
@@ -290,6 +292,232 @@ async def delete_file(
     await session.delete(row)
     await session.commit()
     await to_thread.run_sync(_remove_file, disk_path)
+
+
+# --- folders and move/rename (shared by the project page and the chat panel) --
+
+
+def normalize_folder_value(value: str | None, *, required: bool = False) -> str:
+    """Validate a folder path relative to the storage prefix.
+
+    Rejects absolute paths, empty / ``.`` / ``..`` segments and over-long paths.
+    Returns ``""`` for the root unless ``required`` is set.
+    """
+    raw = (value or "").strip().replace("\\", "/")
+    if not raw:
+        if required:
+            raise ValidationError("folder is required")
+        return ""
+    parts = raw.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValidationError("invalid folder")
+    cleaned = "/".join(parts)
+    if len(cleaned) > 500:
+        raise ValidationError("folder path is too long")
+    return cleaned
+
+
+async def _folder_has_any_row(
+    session: AsyncSession, project_id: uuid.UUID, prefix: str, folder: str
+) -> bool:
+    row = await session.scalar(
+        select(WorkspaceFile.id).where(
+            WorkspaceFile.project_id == project_id,
+            WorkspaceFile.path.startswith(f"{prefix}{folder}/"),
+        )
+    )
+    return row is not None
+
+
+async def create_folder(
+    session: AsyncSession,
+    user: User,
+    project: Project,
+    settings: Settings,
+    folder: str | None,
+    prefix: str = "",
+) -> WorkspaceFile:
+    """Create an empty folder via a hidden ``.keep`` marker row."""
+    from app.services.file_versions import _BytesStream
+
+    cleaned = normalize_folder_value(folder, required=True)
+    if await _folder_has_any_row(session, project.id, prefix, cleaned):
+        raise ConflictError("this folder already exists")
+    # A file with exactly this path would make the folder ambiguous.
+    occupied = await session.scalar(
+        select(WorkspaceFile.id).where(
+            WorkspaceFile.project_id == project.id,
+            WorkspaceFile.path == f"{prefix}{cleaned}",
+        )
+    )
+    if occupied is not None:
+        raise ConflictError("a file with this name already exists")
+    return await create_file(
+        session,
+        user,
+        project,
+        settings,
+        _BytesStream(b" "),
+        FOLDER_MARKER,
+        "text/plain",
+        f"{prefix}{cleaned}",
+    )
+
+
+async def move_workspace_file(
+    session: AsyncSession,
+    user: User,
+    project_id: uuid.UUID,
+    file_id: uuid.UUID,
+    *,
+    folder: str | None = None,
+    name: str | None = None,
+    prefix: str = "",
+) -> WorkspaceFile:
+    """Move and/or rename one file by changing its path only.
+
+    The row keeps its id, so chat/project attachments that point at it stay
+    valid. ``folder=None`` keeps the current folder; ``folder=""`` moves to the
+    root. A path collision is reported instead of overwriting silently.
+    """
+    row = await session.scalar(
+        select(WorkspaceFile).where(
+            WorkspaceFile.id == file_id,
+            WorkspaceFile.project_id == project_id,
+            WorkspaceFile.user_id == user.id,
+        )
+    )
+    if row is None or row.name == FOLDER_MARKER:
+        raise NotFoundError("file not found")
+
+    if folder is None:
+        relative = row.path[len(prefix) :] if prefix and row.path.startswith(prefix) else row.path
+        target_folder = "/".join(relative.split("/")[:-1])
+    else:
+        target_folder = normalize_folder_value(folder)
+
+    target_name = row.name
+    if name is not None:
+        target_name = _clean_filename(name)
+        if target_name == FOLDER_MARKER:
+            raise ValidationError("this file name is reserved")
+
+    rel_path, cleaned_name = normalize_path(target_folder or None, target_name)
+    new_path = f"{prefix}{rel_path}"
+    if new_path != row.path:
+        exists = await session.scalar(
+            select(WorkspaceFile.id).where(
+                WorkspaceFile.project_id == project_id,
+                WorkspaceFile.path == new_path,
+                WorkspaceFile.id != row.id,
+            )
+        )
+        if exists is not None:
+            raise ConflictError("a file with this path already exists")
+        if target_folder:
+            # The destination folder must not be an existing file path.
+            folder_row = await session.scalar(
+                select(WorkspaceFile.id).where(
+                    WorkspaceFile.project_id == project_id,
+                    WorkspaceFile.path == f"{prefix}{target_folder}",
+                )
+            )
+            if folder_row is not None:
+                raise ConflictError("a file with this name already exists")
+        row.path = new_path
+    row.name = cleaned_name
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
+async def rename_workspace_folder(
+    session: AsyncSession,
+    user: User,
+    project_id: uuid.UUID,
+    old: str | None,
+    new: str | None,
+    prefix: str = "",
+) -> int:
+    """Rename/move a folder and every file inside it (paths change, ids stay).
+
+    Rejects moving a folder into itself or one of its subfolders and reports a
+    destination collision instead of silently merging two folders.
+    """
+    old_clean = normalize_folder_value(old, required=True)
+    new_clean = normalize_folder_value(new, required=True)
+    if old_clean == new_clean:
+        return 0
+    if new_clean == old_clean or new_clean.startswith(f"{old_clean}/"):
+        raise ValidationError("cannot move a folder into itself")
+
+    old_base = f"{prefix}{old_clean}/"
+    new_base = f"{prefix}{new_clean}/"
+    rows = list(
+        await session.scalars(
+            select(WorkspaceFile).where(
+                WorkspaceFile.project_id == project_id,
+                WorkspaceFile.user_id == user.id,
+                WorkspaceFile.path.startswith(old_base),
+            )
+        )
+    )
+    if not rows:
+        raise NotFoundError("folder not found")
+
+    clash = await session.scalar(
+        select(WorkspaceFile.id).where(
+            WorkspaceFile.project_id == project_id,
+            WorkspaceFile.path.startswith(new_base),
+        )
+    )
+    if clash is not None:
+        raise ConflictError("a folder with this name already exists")
+    clash_file = await session.scalar(
+        select(WorkspaceFile.id).where(
+            WorkspaceFile.project_id == project_id,
+            WorkspaceFile.path == f"{prefix}{new_clean}",
+        )
+    )
+    if clash_file is not None:
+        raise ConflictError("a file with this name already exists")
+
+    for row in rows:
+        row.path = f"{new_base}{row.path[len(old_base) :]}"
+    await session.commit()
+    return len(rows)
+
+
+async def delete_workspace_folder(
+    session: AsyncSession,
+    user: User,
+    settings: Settings,
+    project_id: uuid.UUID,
+    folder: str | None,
+    prefix: str = "",
+) -> int:
+    """Delete a folder and every row under it (explicit; the UI warns first)."""
+    cleaned = normalize_folder_value(folder, required=True)
+    base = f"{prefix}{cleaned}/"
+    rows = list(
+        await session.scalars(
+            select(WorkspaceFile).where(
+                WorkspaceFile.project_id == project_id,
+                WorkspaceFile.user_id == user.id,
+                WorkspaceFile.path.startswith(base),
+            )
+        )
+    )
+    if not rows:
+        raise NotFoundError("folder not found")
+    file_ids = [row.id for row in rows]
+    user_files = sum(1 for row in rows if row.name != FOLDER_MARKER)
+    for row in rows:
+        await session.delete(row)
+    await session.commit()
+    for file_id in file_ids:
+        await to_thread.run_sync(_remove_file, _file_path(settings, user.id, project_id, file_id))
+    return user_files
 
 
 async def purge_project_dir(settings: Settings, user_id: uuid.UUID, project_id: uuid.UUID) -> None:

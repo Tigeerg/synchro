@@ -18,6 +18,7 @@ import {
 } from '../../lib/constants'
 import { selectableProviderProfiles } from '../../lib/providers'
 import { Button } from '../ui/Button'
+import { TrashIcon } from '../ui/Icons'
 import { controlClassName, Input, Textarea } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 
@@ -29,6 +30,8 @@ interface ProjectFormDialogProps {
   /** Global server models, used only when a matching API profile would need a role-model fallback. */
   models: Model[]
   project?: ProjectDetail | null
+  /** Delete the project (shown only in edit mode, behind an explicit confirm). */
+  onDelete?: () => Promise<void>
   onClose: () => void
   onSaved: (project: ProjectDetail) => void
 }
@@ -40,6 +43,7 @@ export function ProjectFormDialog({
   providerProfiles,
   models: _models,
   project = null,
+  onDelete,
   onClose,
   onSaved,
 }: ProjectFormDialogProps): JSX.Element {
@@ -56,6 +60,8 @@ export function ProjectFormDialog({
   const [formError, setFormError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [deleteConfirm, setDeleteConfirm] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     if (!open) {
@@ -80,6 +86,8 @@ export function ProjectFormDialog({
     setFormError(null)
     setSubmitError(null)
     setSubmitting(false)
+    setDeleteConfirm(false)
+    setDeleting(false)
   }, [open, project])
 
   function handleProviderChange(id: string): void {
@@ -118,6 +126,21 @@ export function ProjectFormDialog({
       setSubmitError(toUserMessage(caught))
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  async function handleDelete(): Promise<void> {
+    if (!onDelete) {
+      return
+    }
+    setDeleting(true)
+    setSubmitError(null)
+    try {
+      await onDelete()
+    } catch (caught) {
+      setSubmitError(toUserMessage(caught))
+      setDeleting(false)
+      setDeleteConfirm(false)
     }
   }
 
@@ -304,6 +327,47 @@ export function ProjectFormDialog({
           </p>
         ) : null}
       </form>
+
+      {isEdit && onDelete ? (
+        <section className="mt-5 space-y-2 rounded-xl border border-rose-500/25 bg-rose-500/[0.06] p-3">
+          <h3 className="text-sm font-semibold text-content">{t('project.deleteTitle')}</h3>
+          <p className="text-xs leading-5 text-content-muted">{t('project.deleteHint')}</p>
+          {deleteConfirm ? (
+            <div className="space-y-2">
+              <p className="text-sm text-content">
+                {t('project.deleteDescription', { name: project?.name ?? '' })}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setDeleteConfirm(false)}
+                  disabled={deleting}
+                >
+                  {t('project.deleteCancel')}
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  loading={deleting}
+                  onClick={() => void handleDelete()}
+                >
+                  {t('project.deleteConfirm')}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button
+              variant="danger"
+              size="sm"
+              icon={<TrashIcon className="h-4 w-4" />}
+              onClick={() => setDeleteConfirm(true)}
+            >
+              {t('project.delete')}
+            </Button>
+          )}
+        </section>
+      ) : null}
     </Modal>
   )
 }

@@ -1037,6 +1037,56 @@ export const workspaceApi = {
     )
   },
 
+  /** Move a file to another folder ('' = root) and/or rename it. */
+  updateFile(
+    projectId: string,
+    fileId: string,
+    changes: { folder?: string | null; name?: string },
+    signal?: AbortSignal,
+  ): Promise<WorkspaceFile> {
+    const body: { folder?: string; name?: string } = {}
+    if (changes.folder !== undefined && changes.folder !== null) {
+      body.folder = changes.folder
+    }
+    if (changes.name !== undefined) {
+      body.name = changes.name
+    }
+    return request<WorkspaceFile>(
+      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`,
+      { method: 'PATCH', body: JSON.stringify(body), signal },
+    )
+  },
+
+  /** Create an empty folder (stored as a hidden marker). */
+  createFolder(projectId: string, folder: string, signal?: AbortSignal): Promise<{ folder: string }> {
+    return request<{ folder: string }>(
+      `/projects/${encodeURIComponent(projectId)}/folders`,
+      { method: 'POST', body: JSON.stringify({ folder }), signal },
+    )
+  },
+
+  /** Rename or move a folder together with everything inside it. */
+  updateFolder(
+    projectId: string,
+    oldPath: string,
+    newPath: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    return request<void>(`/projects/${encodeURIComponent(projectId)}/folders`, {
+      method: 'PATCH',
+      body: JSON.stringify({ old: oldPath, new: newPath }),
+      signal,
+    })
+  },
+
+  /** Delete a folder and every file inside it (the UI warns first). */
+  removeFolder(projectId: string, folder: string, signal?: AbortSignal): Promise<void> {
+    return request<void>(
+      `/projects/${encodeURIComponent(projectId)}/folders?folder=${encodeURIComponent(folder)}`,
+      { method: 'DELETE', signal },
+    )
+  },
+
   async extract(projectId: string, fileId: string): Promise<{ status: string }> {
     const response = await authFetch(
       `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/extract`,
@@ -1596,7 +1646,7 @@ export const exportApi = {
   },
 }
 
-/** Programmatically trigger a browser download of a Blob (mirrors `triggerBlobDownload` in ProjectFilesSection). */
+/** Programmatically trigger a browser download of a Blob (files panel, project manager). */
 export function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')

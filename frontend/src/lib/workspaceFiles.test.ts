@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkspaceFile } from '../api/types'
 import {
+  childFolders,
+  collectFolderPaths,
+  filesInFolder,
+  filesUnderFolder,
+  filterWorkspaceFiles,
+  folderBaseName,
   formatFileSize,
   groupWorkspaceFiles,
+  isWithinFolder,
   normalizeFolder,
+  parentFolder,
   validateUploadInput,
 } from './workspaceFiles'
 
@@ -85,5 +93,46 @@ describe('groupWorkspaceFiles', () => {
     const tree = groupWorkspaceFiles([file('a', 'a.txt'), file('b', 'b.txt')])
     expect(tree.root).toHaveLength(2)
     expect(tree.folders).toEqual([])
+  })
+})
+
+describe('folder path helpers', () => {
+  it('derives the parent folder and the base name', () => {
+    expect(parentFolder('a/b/c.txt')).toBe('a/b')
+    expect(parentFolder('c.txt')).toBe('')
+    expect(folderBaseName('a/b')).toBe('b')
+    expect(folderBaseName('b')).toBe('b')
+  })
+
+  it('detects a folder being inside another one', () => {
+    expect(isWithinFolder('a/b', 'a')).toBe(true)
+    expect(isWithinFolder('a', 'a')).toBe(true)
+    expect(isWithinFolder('ab', 'a')).toBe(false)
+  })
+
+  it('collects every ancestor folder and keeps reported empty folders', () => {
+    const files = [file('1', 'a/b/c.txt'), file('2', 'root.txt')]
+    expect(collectFolderPaths(files, ['empty'])).toEqual(['a', 'a/b', 'empty'])
+  })
+
+  it('lists files of one folder and direct child folders only', () => {
+    const files = [file('1', 'a/x.txt'), file('2', 'a/b/y.txt'), file('3', 'root.txt')]
+    const folders = collectFolderPaths(files)
+    expect(filesInFolder(files, 'a').map((entry) => entry.name)).toEqual(['x.txt'])
+    expect(filesInFolder(files, '').map((entry) => entry.name)).toEqual(['root.txt'])
+    expect(childFolders(folders, '')).toEqual(['a'])
+    expect(childFolders(folders, 'a')).toEqual(['a/b'])
+  })
+
+  it('searches by name and by path, case-insensitively', () => {
+    const files = [file('1', 'docs/Report.PDF'), file('2', 'notes.txt')]
+    expect(filterWorkspaceFiles(files, 'report')).toHaveLength(1)
+    expect(filterWorkspaceFiles(files, 'docs')).toHaveLength(1)
+    expect(filterWorkspaceFiles(files, '  ')).toHaveLength(2)
+  })
+
+  it('counts everything under a folder for the delete warning', () => {
+    const files = [file('1', 'a/x.txt'), file('2', 'a/b/y.txt'), file('3', 'keep.txt')]
+    expect(filesUnderFolder(files, 'a').map((entry) => entry.id)).toEqual(['1', '2'])
   })
 })

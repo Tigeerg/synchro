@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { triggerBlobDownload, attachmentsApi } from '../../api/endpoints'
+import { toUserMessage } from '../../api/errors'
 import type { AttachmentRead, WorkspaceFile } from '../../api/types'
 import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
 import { cn } from '../../lib/cn'
 import { filterAttachments, filterWorkspaceFiles } from '../../lib/chatFilesPanel'
-import { formatFileSize, groupByFolder, groupWorkspaceFiles } from '../../lib/workspaceFiles'
+import {
+  collectFolderPaths,
+  formatFileSize,
+  groupByFolder,
+} from '../../lib/workspaceFiles'
 import {
   clampFilesPanelWidth,
   persistFilesPanelWidth,
@@ -398,6 +403,7 @@ function AttachmentsBody({
   )
   const [busy, setBusy] = useState(false)
   const [rootOver, setRootOver] = useState(false)
+  const [opError, setOpError] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<
     { kind: 'folder'; name: string } | { kind: 'file'; id: string; name: string } | null
   >(null)
@@ -444,8 +450,8 @@ function AttachmentsBody({
     try {
       await promptTarget?.onSubmit(name)
       await onReload()
-    } catch {
-      // ignore; the reload surfaces the state
+    } catch (caught) {
+      setOpError(toUserMessage(caught))
     } finally {
       setBusy(false)
       setPromptTarget(null)
@@ -475,6 +481,7 @@ function AttachmentsBody({
       return
     }
     setBusy(true)
+    setOpError(null)
     try {
       if (deleteTarget.kind === 'folder') {
         await attachmentsApi.deleteFolder(conversationId, deleteTarget.name)
@@ -483,8 +490,8 @@ function AttachmentsBody({
       }
       setDeleteTarget(null)
       await onReload()
-    } catch {
-      // ignore
+    } catch (caught) {
+      setOpError(toUserMessage(caught))
     } finally {
       setBusy(false)
     }
@@ -495,13 +502,14 @@ function AttachmentsBody({
       return
     }
     setBusy(true)
+    setOpError(null)
     try {
       await Promise.all(
         fileIds.map((id) => attachmentsApi.moveFile(conversationId, id, folder || null)),
       )
       await onReload()
-    } catch {
-      // ignore
+    } catch (caught) {
+      setOpError(toUserMessage(caught))
     } finally {
       setBusy(false)
     }
@@ -636,6 +644,17 @@ function AttachmentsBody({
   }
   return (
     <div className="space-y-2">
+      {opError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12px] leading-4 text-red-200"
+        >
+          <span>{opError}</span>
+          <Button variant="secondary" size="sm" onClick={() => setOpError(null)}>
+            {t('common.close')}
+          </Button>
+        </div>
+      ) : null}
       {stuck ? (
         <div
           role="alert"
@@ -886,11 +905,15 @@ function WorkspaceFilesBody({
   const state = useWorkspaceFiles(projectId)
   const [viewTarget, setViewTarget] = useState<WorkspaceFile | null>(null)
 
-  const tree = useMemo(
-    () => groupWorkspaceFiles(filterWorkspaceFiles(state.files, filter)),
+  const visibleFiles = useMemo(
+    () => filterWorkspaceFiles(state.files, filter),
     [state.files, filter],
   )
-  const filteredCount = tree.root.length + tree.folders.reduce((sum, f) => sum + f.files.length, 0)
+  const visibleFolders = useMemo(
+    () => (filter.trim() ? collectFolderPaths(visibleFiles) : state.folders),
+    [filter, state.folders, visibleFiles],
+  )
+  const filteredCount = visibleFiles.length
 
   async function handleDownload(file: WorkspaceFile): Promise<void> {
     try {
@@ -953,8 +976,8 @@ function WorkspaceFilesBody({
   return (
     <>
       <WorkspaceFileTree
-        root={tree.root}
-        folders={tree.folders}
+        files={visibleFiles}
+        folders={visibleFolders}
         busy={state.busy}
         onDownload={(file) => void handleDownload(file)}
         onView={handleView}

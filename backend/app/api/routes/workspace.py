@@ -30,6 +30,9 @@ from app.models.user import User
 from app.schemas.workspace import (
     ExtractedText,
     ExtractTrigger,
+    ProjectFileUpdateBody,
+    ProjectFolderBody,
+    ProjectFolderRenameBody,
     WorkspaceFileList,
     WorkspaceFileRead,
 )
@@ -38,9 +41,13 @@ from app.services.errors import NotFoundError
 from app.services.projects import get_owned_project
 from app.services.workspace import (
     create_file,
+    create_folder,
     delete_file,
+    delete_workspace_folder,
     get_owned_file,
     list_files,
+    move_workspace_file,
+    rename_workspace_folder,
     resolve_file_path,
     workspace_to_read,
 )
@@ -131,6 +138,69 @@ async def remove_project_file(
     settings: Settings = Depends(get_app_settings),
 ) -> None:
     await delete_file(session, user, settings, project_id, file_id)
+
+
+# --- folders and move/rename on the project page -----------------------------
+
+
+@router.post("/projects/{project_id}/folders", status_code=201)
+async def create_project_folder(
+    project_id: uuid.UUID,
+    body: ProjectFolderBody,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Create an empty folder in the project (hidden ``.keep`` marker)."""
+    project = await get_owned_project(session, user, project_id)
+    row = await create_folder(session, user, project, settings, body.folder)
+    return {"folder": row.path.rsplit("/", 1)[0]}
+
+
+@router.patch("/projects/{project_id}/folders", status_code=204)
+async def update_project_folder(
+    project_id: uuid.UUID,
+    body: ProjectFolderRenameBody,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    """Rename or move a folder together with everything inside it."""
+    await get_owned_project(session, user, project_id)
+    await rename_workspace_folder(session, user, project_id, body.old, body.new)
+
+
+@router.delete("/projects/{project_id}/folders", status_code=204)
+async def remove_project_folder(
+    project_id: uuid.UUID,
+    folder: str = Query(..., min_length=1, max_length=500),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> None:
+    """Delete a folder and every file inside it (the UI warns first)."""
+    await get_owned_project(session, user, project_id)
+    await delete_workspace_folder(session, user, settings, project_id, folder)
+
+
+@router.patch("/projects/{project_id}/files/{file_id}", response_model=WorkspaceFileRead)
+async def update_project_file(
+    project_id: uuid.UUID,
+    file_id: uuid.UUID,
+    body: ProjectFileUpdateBody,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> WorkspaceFileRead:
+    """Move a file to another folder and/or rename it (same object, same id)."""
+    await get_owned_project(session, user, project_id)
+    row = await move_workspace_file(
+        session,
+        user,
+        project_id,
+        file_id,
+        folder=body.folder,
+        name=body.name,
+    )
+    return workspace_to_read(row)
 
 
 @router.post(

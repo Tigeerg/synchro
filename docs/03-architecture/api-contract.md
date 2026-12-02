@@ -239,6 +239,8 @@ type WorkspaceFileList = {
     max_project_bytes: number;
     max_files: number;
   };
+  /** Every folder path (all ancestors), including empty marker-only folders. */
+  folders?: string[];
 };
 ```
 
@@ -247,7 +249,11 @@ type WorkspaceFileList = {
 | GET | `/projects/{id}/files` | — | `WorkspaceFileList` |
 | POST | `/projects/{id}/files` | multipart `file`, optional `path` | `201 WorkspaceFile` |
 | GET | `/projects/{id}/files/{file_id}` | — | binary attachment |
+| PATCH | `/projects/{id}/files/{file_id}` | `{ folder?: string \| null; name?: string }` | `WorkspaceFile` |
 | DELETE | `/projects/{id}/files/{file_id}` | — | `204` |
+| POST | `/projects/{id}/folders` | `{ folder: string }` | `201 { folder }` |
+| PATCH | `/projects/{id}/folders` | `{ old: string; new: string }` | `204` |
+| DELETE | `/projects/{id}/folders?folder=` | — | `204` |
 
 All routes are owner-scoped; a foreign project or file is `404`. `path` is a normalised
 relative path with `/` separators, no leading slash, no `..`, no empty segments, at most 500
@@ -255,6 +261,33 @@ characters. A duplicate path in one project is `409`. Uploading beyond the per-f
 per-project limit is `413`; an invalid path is `422`. Downloads are always returned as
 `Content-Disposition: attachment` with `X-Content-Type-Options: nosniff`, so HTML and SVG
 are never rendered inline. See `docs/06-contracts/step-2.7-design.md` for storage and quota details.
+
+Folders are implicit path segments; an empty folder is stored as a hidden `.keep` marker and
+never listed as a file. `PATCH .../files/{id}` and `PATCH .../folders` change the stored path
+only (the row id stays), so chat attachments that reference the file keep working. Moving a
+folder into itself or a descendant is `422`; renaming onto an existing folder/file is `409`.
+`DELETE .../folders` removes the folder and everything under it (the UI shows the count and
+size first); the same service backs the chat files panel, so both views share one storage.
+
+## Conversation files: folders, move, rename
+
+The chat files panel works on the same rows. For a chat inside a project the paths are the
+project paths; for a chat without a project they live under a `chat-<id>/` prefix in the
+hidden "Вложения" project. Ownership is checked per conversation, and for a projectless chat
+a file must also be attached to that conversation.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/conversations/{id}/folders` | `{ folder }` | `201 { folder }` |
+| PATCH | `/conversations/{id}/folders` | `{ old, new }` | `204` |
+| DELETE | `/conversations/{id}/folders?folder=` | — | `204` |
+| PATCH | `/conversations/{id}/files/{file_id}` | `{ folder?: string \| null, name?: string }` | `{ path }` |
+| DELETE | `/conversations/{id}/files/{file_id}` | — | `204` |
+| POST | `/conversations/{id}/files/reorder` | `{ ordered_ids: string[] }` | `204` |
+
+`folder` omitted keeps the current folder (rename); `folder: ""` moves to the root. Creating
+a folder that already exists, or renaming onto an existing folder/file, is `409`; moving a
+folder into itself is `422`.
 
 ## Conversations
 
