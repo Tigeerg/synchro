@@ -222,13 +222,16 @@ desktop/
   production. Локально — `docker compose up -d db` и отдельная тестовая БД; реальные данные
   и `.env` владельца не используются.
   Для миграций добавляется test-only `SYNCHRO_MIGRATION_DATABASE_URL`, который
-  `alembic/env.py` принимает **только** при `SYNCHRO_ENVIRONMENT=test`; в остальных
-  окружениях он игнорируется, поэтому локальная проверка не может уйти в production.
+  `alembic/env.py` принимает **только** при `SYNCHRO_ENVIRONMENT=test` и имени БД
+  `*_test`; в остальных окружениях задание переменной приводит к отказу, а не к fallback,
+  поэтому локальная проверка не может уйти в production.
   Команды локального прогона (PowerShell):
   ```powershell
   # docker-compose.test.yml (добавляется на этапе 1.1):
   # services.db.ports: ["127.0.0.1:5432:5432"]
   docker compose -f docker-compose.yml -f docker-compose.test.yml up -d db
+  # база создаётся один раз; повторный createdb упадёт, если она уже есть
+  docker compose exec db psql -U synchro -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='synchro_test'"
   docker compose exec db createdb -U synchro synchro_test
   $env:SYNCHRO_ENVIRONMENT="test"
   $env:SYNCHRO_MIGRATION_DATABASE_URL="postgresql+asyncpg://synchro:<пароль>@localhost:5432/synchro_test"
