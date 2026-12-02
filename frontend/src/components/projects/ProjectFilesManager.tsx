@@ -474,6 +474,7 @@ export function ProjectFilesManager({
 
       <WorkspaceFilePreviewer
         projectId={projectId}
+        files={files}
         file={viewTarget}
         onClose={() => setViewTarget(null)}
         onDownload={(file) => void handleDownload(file)}

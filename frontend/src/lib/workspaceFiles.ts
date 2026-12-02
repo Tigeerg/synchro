@@ -169,3 +169,58 @@ export function filterWorkspaceFiles(files: WorkspaceFile[], query: string): Wor
 export function filesUnderFolder(files: WorkspaceFile[], folder: string): WorkspaceFile[] {
   return files.filter((file) => parentFolder(file.path) === folder || file.path.startsWith(`${folder}/`))
 }
+
+/** Join `base` with a relative path, resolving "." and ".." (null if it escapes the root). */
+function joinRelative(base: string, raw: string): string | null {
+  const parts = base.split('/').filter(Boolean)
+  for (const segment of raw.split('/')) {
+    if (!segment || segment === '.') {
+      continue
+    }
+    if (segment === '..') {
+      if (parts.length === 0) {
+        return null
+      }
+      parts.pop()
+      continue
+    }
+    parts.push(segment)
+  }
+  return parts.join('/')
+}
+
+/**
+ * Resolve an image path from a Markdown file to a project file (BUG-041).
+ * Handles `./`, `../`, root-relative `/path`, URL-encoded names and a
+ * case-insensitive match; falls back to a unique file name match.
+ */
+export function resolveRelativeFile(
+  fromPath: string,
+  rawSrc: string,
+  files: WorkspaceFile[],
+): WorkspaceFile | null {
+  const raw = rawSrc.split('#')[0].split('?')[0]
+  if (!raw) {
+    return null
+  }
+  let decoded = raw
+  try {
+    decoded = decodeURIComponent(raw)
+  } catch {
+    // Malformed escapes: keep the raw string.
+  }
+  const target = decoded.startsWith('/')
+    ? joinRelative('', decoded)
+    : joinRelative(parentFolder(fromPath), decoded)
+  if (target === null) {
+    return null
+  }
+  const exact =
+    files.find((file) => file.path === target) ??
+    files.find((file) => file.path.toLowerCase() === target.toLowerCase())
+  if (exact) {
+    return exact
+  }
+  const name = target.split('/').pop()
+  return name ? (files.find((file) => file.name === name) ?? null) : null
+}

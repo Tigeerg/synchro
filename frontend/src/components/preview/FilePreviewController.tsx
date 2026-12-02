@@ -27,6 +27,8 @@ export interface PreviewFile extends ViewerFileInfo {
   id: string
   /** Extraction status; `ready` means the server already has the text. */
   extractStatus?: string | null
+  /** Logical project path, used to resolve relative links inside Markdown. */
+  path?: string
 }
 
 /** Statuses that mean "no extracted text" and enable the raw-text fallback. */
@@ -83,6 +85,8 @@ interface FilePreviewControllerProps {
   loadText: (offset: number, limit: number) => Promise<ExtractedText>
   onClose: () => void
   onDownload: () => void
+  /** Resolve a relative image path from a Markdown document to a usable URL. */
+  resolveImage?: (raw: string) => Promise<string | null>
   /** When set, shows the Edit/Export toolbar for diagram attachments (D5). */
   diagram?: DiagramEditSource
 }
@@ -100,6 +104,7 @@ export function FilePreviewController({
   loadText,
   onClose,
   onDownload,
+  resolveImage,
   diagram,
 }: FilePreviewControllerProps): JSX.Element {
   const { t } = useTranslation()
@@ -489,6 +494,7 @@ export function FilePreviewController({
       previewLoading={previewLoading}
       error={error}
       rawTextStatus={rawTextStatus}
+      resolveImage={resolveImage}
       diagram={diagramProps}
       diagramActions={
         hasDrawioSource

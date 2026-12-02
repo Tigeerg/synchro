@@ -12,6 +12,7 @@ import {
   isWithinFolder,
   normalizeFolder,
   parentFolder,
+  resolveRelativeFile,
   validateUploadInput,
 } from './workspaceFiles'
 
@@ -134,5 +135,37 @@ describe('folder path helpers', () => {
   it('counts everything under a folder for the delete warning', () => {
     const files = [file('1', 'a/x.txt'), file('2', 'a/b/y.txt'), file('3', 'keep.txt')]
     expect(filesUnderFolder(files, 'a').map((entry) => entry.id)).toEqual(['1', '2'])
+  })
+})
+
+describe('resolveRelativeFile (BUG-041)', () => {
+  const files = [
+    file('1', 'assets/diagram.svg'),
+    file('2', 'docs/img/photo.png'),
+    file('3', 'shared/logo.svg'),
+  ]
+
+  it('resolves ../ and ./ against the markdown location', () => {
+    expect(resolveRelativeFile('docs/README.md', '../assets/diagram.svg', files)?.id).toBe('1')
+    expect(resolveRelativeFile('docs/README.md', './img/photo.png', files)?.id).toBe('2')
+    expect(resolveRelativeFile('docs/guide/deep.md', '../../shared/logo.svg', files)?.id).toBe('3')
+  })
+
+  it('treats a leading slash as the project root', () => {
+    expect(resolveRelativeFile('docs/README.md', '/assets/diagram.svg', files)?.id).toBe('1')
+  })
+
+  it('decodes URL-encoded names', () => {
+    const encoded = [file('4', 'docs/кар тинка.png')]
+    expect(resolveRelativeFile('docs/README.md', './%D0%BA%D0%B0%D1%80%20%D1%82%D0%B8%D0%BD%D0%BA%D0%B0.png', encoded)?.id).toBe('4')
+  })
+
+  it('falls back to a unique file name when the folder does not match', () => {
+    expect(resolveRelativeFile('docs/README.md', 'diagram.svg', files)?.id).toBe('1')
+  })
+
+  it('returns null when the path escapes the project or is missing', () => {
+    expect(resolveRelativeFile('docs/README.md', '../../../etc/passwd', files)).toBeNull()
+    expect(resolveRelativeFile('docs/README.md', './missing.png', files)).toBeNull()
   })
 })

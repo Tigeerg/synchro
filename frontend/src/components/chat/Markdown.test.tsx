@@ -24,6 +24,52 @@ describe('Markdown images', () => {
     expect(link.getAttribute('rel')).toContain('noopener')
     expect(link.getAttribute('rel')).toContain('noreferrer')
   })
+
+  it('resolves a relative image through the provided resolver (BUG-041)', async () => {
+    const resolveImage = vi.fn().mockResolvedValue('blob:resolved')
+    render(
+      <Markdown
+        content="![diagram](../assets/diagram.svg)"
+        resolveImage={resolveImage}
+      />,
+    )
+    const img = await screen.findByRole('img', { name: 'diagram' })
+    expect(resolveImage).toHaveBeenCalledWith('../assets/diagram.svg')
+    expect(img.getAttribute('src')).toBe('blob:resolved')
+  })
+})
+
+describe('Markdown links', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('keeps the visible link text (regression: empty <a> children)', () => {
+    render(<Markdown content="См. [документацию](https://example.com/docs)." />)
+    const link = screen.getByRole('link', { name: 'документацию' })
+    expect(link.getAttribute('href')).toBe('https://example.com/docs')
+    expect(link.textContent).toBe('документацию')
+  })
+})
+
+describe('Markdown code highlighting', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('highlights a fenced block that has no language when detectCode is on', () => {
+    const { container } = render(
+      <Markdown content={'```\nconst answer = 42\n```\n'} detectCode />,
+    )
+    const code = container.querySelector('pre code')
+    expect(code?.className ?? '').toContain('hljs')
+  })
+
+  it('leaves unreported languages unhighlighted without detectCode', () => {
+    const { container } = render(<Markdown content={'```\nplain words\n```\n'} />)
+    const code = container.querySelector('pre code')
+    expect(code?.className ?? '').not.toContain('hljs')
+  })
 })
 
 describe('Markdown file mentions', () => {

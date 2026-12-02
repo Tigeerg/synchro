@@ -103,7 +103,9 @@ export function decodeTextPreview(
   if (sample > 0 && suspicious / sample > 0.02) {
     return null
   }
-  return text.length > limit ? text.slice(0, limit) : text
+  const trimmed = text.length > limit ? text.slice(0, limit) : text
+  // A capped read can cut a multi-byte character: drop the replacement char.
+  return trimmed.endsWith('\ufffd') ? trimmed.slice(0, -1) : trimmed
 }
 
 const IMAGE_MIME: Record<string, string> = {
@@ -114,6 +116,11 @@ const IMAGE_MIME: Record<string, string> = {
   webp: 'image/webp',
   svg: 'image/svg+xml',
   bmp: 'image/bmp',
+}
+
+/** Correct MIME for an image file name (blob URLs need it to render). */
+export function imageMimeFor(name: string): string | null {
+  return IMAGE_MIME[extension(name)] ?? null
 }
 
 function extension(name: string): string {

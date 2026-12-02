@@ -63,6 +63,58 @@ _ZIP_TEXT_EXTS = {
     ".cfg",
 }
 
+# Source-code and config formats shipped in a repository (BUG-044): the agent
+# must be able to read them like any other text file.
+_CODE_EXTENSIONS = {
+    ".py",
+    ".pyw",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".rs",
+    ".go",
+    ".java",
+    ".kt",
+    ".c",
+    ".h",
+    ".cpp",
+    ".hpp",
+    ".cs",
+    ".rb",
+    ".php",
+    ".sh",
+    ".bash",
+    ".ps1",
+    ".bat",
+    ".cmd",
+    ".sql",
+    ".toml",
+    ".css",
+    ".scss",
+    ".vue",
+    ".svelte",
+    ".r",
+}
+_SUPPORTED |= _CODE_EXTENSIONS
+_ZIP_TEXT_EXTS |= _CODE_EXTENSIONS
+
+# Extension-less dotfiles that are plain text.
+_TEXT_BASENAMES = {
+    ".gitignore",
+    ".gitattributes",
+    ".dockerignore",
+    ".editorconfig",
+    ".prettierrc",
+    ".eslintrc",
+    ".npmrc",
+    ".nvmrc",
+    "dockerfile",
+    "makefile",
+}
+
 _PDF_TEXT = ".pdf"
 _DOCX_TEXT = ".docx"
 _XLSX_TEXT = ".xlsx"
@@ -78,7 +130,7 @@ _TEXT_EXTENSIONS = {
     ".conf",
     ".cfg",
     ".log",
-}
+} | _CODE_EXTENSIONS
 _PPTX_TEXT = ".pptx"
 _DOC_TEXT = ".doc"
 _XLS_TEXT = ".xls"
@@ -92,9 +144,20 @@ _ZIP = ".zip"
 _RESULT_UNSUPPORTED = "unsupported"
 
 
+def is_text_name(filename: str) -> bool:
+    """True for files we read as plain text (code, configs, dotfiles)."""
+    base = Path(filename).name.lower()
+    if base in _TEXT_BASENAMES:
+        return True
+    # ``.env``, ``.env.local``, ``.env.example`` — configuration text.
+    if base == ".env" or base.startswith(".env."):
+        return True
+    return Path(base).suffix in _TEXT_EXTENSIONS
+
+
 def is_extractable(filename: str) -> bool:
     """True when the file name has an extension we can parse in this step."""
-    return Path(filename).suffix.lower() in _SUPPORTED
+    return Path(filename).suffix.lower() in _SUPPORTED or is_text_name(filename)
 
 
 @dataclass(frozen=True)
@@ -167,8 +230,16 @@ def _decode_bytes(data: bytes) -> str:
         return data.decode("latin-1", errors="replace")
 
 
-def _extract_text_file(path: Path) -> str:
-    return _decode_bytes(path.read_bytes())
+def _extract_text_file(path: Path, max_chars: int) -> tuple[str, bool]:
+    """Read a text file, capped so a huge source file cannot exhaust memory.
+
+    UTF-8 uses at most 4 bytes per character, so reading ``(max_chars + 1) * 4``
+    bytes always yields enough characters for the limit (or the whole file).
+    """
+    limit_bytes = (max_chars + 1) * 4
+    with open(path, "rb") as handle:
+        data = handle.read(limit_bytes)
+    return _decode_bytes(data), len(data) >= limit_bytes
 
 
 def _safe_zip_name(name: str) -> bool:
@@ -339,7 +410,7 @@ def extract_file(path: Path, limits: ExtractLimits, filename: str | None = None)
     """
     name = filename or path.name
     ext = Path(name).suffix.lower()
-    if ext not in _SUPPORTED:
+    if ext not in _SUPPORTED and not is_text_name(name):
         return _result(_RESULT_UNSUPPORTED, f"{ext or 'unknown'} format is not supported", None, {})
     try:
         if ext == _ZIP:
@@ -368,8 +439,10 @@ def extract_file(path: Path, limits: ExtractLimits, filename: str | None = None)
             text = _extract_legacy_xls(path)
         elif ext == _PPT_TEXT:
             text = _extract_legacy_ppt(path)
-        elif ext in _TEXT_EXTENSIONS:
-            text = _extract_text_file(path)
+        elif is_text_name(name):
+            text, capped = _extract_text_file(path, limits.max_chars)
+            if capped:
+                meta["truncated"] = True
         else:
             return _result(_RESULT_UNSUPPORTED, f"{ext} format is not supported", None, {})
     except FileNotFoundError:

@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -16,6 +16,10 @@ interface MarkdownProps {
   content: string
   /** File names mentioned in the text that should become clickable (open viewer). */
   fileMentions?: FileMention[]
+  /** Resolve a relative image path to a displayable URL (project files). */
+  resolveImage?: (raw: string) => Promise<string | null>
+  /** Highlight code blocks that carry no language (auto-detect). */
+  detectCode?: boolean
 }
 
 // Minimal mdast node types (avoid pulling @types/mdast into the bundle deps).
@@ -119,13 +123,57 @@ function remarkFileMentions(names: string[]) {
 /**
  * Renders a markdown image with a graceful fallback: if the image fails to
  * load (broken URL, blocked by CSP, offline), show a compact "open image" link
- * instead of a broken thumbnail.
+ * instead of a broken thumbnail. A relative `src` (e.g. `../assets/x.svg` inside
+ * a README) is resolved by the host through `resolve`, which returns a usable
+ * URL (blob: from the project's file storage) or null.
  */
-function MarkdownImage({ src, alt }: { src?: string; alt?: string }): JSX.Element {
+function MarkdownImage({
+  src,
+  alt,
+  resolve,
+}: {
+  src?: string
+  alt?: string
+  resolve?: (raw: string) => Promise<string | null>
+}): JSX.Element {
   const { t } = useTranslation()
+  const [resolved, setResolved] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
 
-  if (failed || !src) {
+  useEffect(() => {
+    setResolved(null)
+    setFailed(false)
+    if (!resolve || !src) {
+      return undefined
+    }
+    let alive = true
+    resolve(src)
+      .then((url) => {
+        if (!alive) {
+          return
+        }
+        if (url) {
+          setResolved(url)
+        } else {
+          setFailed(true)
+        }
+      })
+      .catch(() => {
+        if (alive) {
+          setFailed(true)
+        }
+      })
+    return () => {
+      alive = false
+    }
+  }, [resolve, src])
+
+  // With a resolver the raw path is not a browser URL (e.g. `../assets/x.svg`),
+  // so it must not be rendered first: the failing request would flash the
+  // fallback link before the real blob URL arrives.
+  const shown = resolve ? resolved : src
+
+  if (failed || (!shown && !resolve)) {
     return (
       <a
         href={src}
@@ -138,18 +186,36 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }): JSX.Elemen
     )
   }
 
-  return <img src={src} alt={alt ?? ''} onError={() => setFailed(true)} />
+  if (!shown) {
+    return <span aria-hidden="true" />
+  }
+
+  return <img src={shown} alt={alt ?? ''} onError={() => setFailed(true)} />
 }
 
 export const Markdown = memo(function Markdown({
   content,
   fileMentions = [],
+  resolveImage,
+  detectCode = false,
 }: MarkdownProps): JSX.Element {
   const names = useMemo(() => fileMentions.map((m) => m.name), [fileMentions])
   const remarkPlugins = useMemo(
     () => [remarkGfm, remarkFileMentions(names)],
     [names],
   )
+  // `detect: true` highlights fenced blocks that carry no language, which is
+  // why some code looked plain next to highlighted neighbours (BUG-042).
+  const rehypePlugins = useMemo(() => {
+    if (!detectCode) {
+      return REHYPE_PLUGINS
+    }
+    // Type taken from the renderer itself so no transitive package is imported.
+    const withDetect: Parameters<typeof ReactMarkdown>[0]['rehypePlugins'] = [
+      [rehypeHighlight, { detect: true, ignoreMissing: true }],
+    ]
+    return withDetect
+  }, [detectCode])
 
   // Only our internal scheme passes the default URL sanitizer unchanged.
   const urlTransform = useCallback(
@@ -176,21 +242,25 @@ export const Markdown = memo(function Markdown({
             )
           }
         }
-        return <a {...props} href={href} target="_blank" rel="noreferrer noopener" />
+        return (
+          <a {...props} href={href} target="_blank" rel="noreferrer noopener">
+            {children}
+          </a>
+        )
       },
       img({ node, ...props }) {
         void node
-        return <MarkdownImage src={props.src} alt={props.alt} />
+        return <MarkdownImage src={props.src} alt={props.alt} resolve={resolveImage} />
       },
     }),
-    [fileMentions],
+    [fileMentions, resolveImage],
   )
 
   return (
     <div className="markdown">
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
-        rehypePlugins={REHYPE_PLUGINS}
+        rehypePlugins={rehypePlugins}
         urlTransform={urlTransform}
         components={components}
       >

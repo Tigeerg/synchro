@@ -990,6 +990,7 @@ function WorkspaceFilesBody({
       />
       <WorkspaceFilePreviewer
         projectId={projectId}
+        files={state.files}
         file={viewTarget}
         onClose={handleViewClose}
         onDownload={(file) => void handleDownload(file)}

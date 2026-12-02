@@ -70,6 +70,8 @@ interface AttachmentViewerDialogProps {
    * produce text (`failed` / `pending` / `unsupported`). Renders a status note.
    */
   rawTextStatus?: 'failed' | 'pending' | 'unsupported' | null
+  /** Resolve relative images inside a Markdown preview. */
+  resolveImage?: (raw: string) => Promise<string | null>
   /** Diagram Edit/Export toolbar state (D5); omit to hide it. */
   diagram?: ViewerDiagramInfo
   diagramActions?: ViewerDiagramActions
@@ -281,6 +283,7 @@ export function AttachmentViewerDialog({
   onRequestText,
   onLoadMore,
   rawTextStatus = null,
+  resolveImage,
   diagram,
   diagramActions,
 }: AttachmentViewerDialogProps): JSX.Element | null {
@@ -468,7 +471,7 @@ export function AttachmentViewerDialog({
             <div className="m-auto w-full max-w-[820px]">
               <div className={`${DOC_INNER} doc-markdown`}>
                 {/* react-markdown renders no raw HTML; URLs use the default sanitizer. */}
-                <Markdown content={preview.text} />
+                <Markdown content={preview.text} resolveImage={resolveImage} detectCode />
               </div>
             </div>
           ) : preview.kind === 'docx' ? (
