@@ -50,7 +50,7 @@ export interface ToolConfirmationsApi {
   busy: boolean
   error: string | null
   /** Feed a `tool` SSE event that carries `pending_tool_id`. */
-  add: (event: StreamToolEvent) => void
+  add: (event: StreamToolEvent, chatId?: string) => void
   resolve: (approve: boolean) => Promise<void>
   dismiss: () => void
   refresh: () => Promise<void>
@@ -109,19 +109,33 @@ export function useToolConfirmations(
         return next
       })
 
-      // The list only returns actionable rows. For executing ones, read the
-      // single action to capture a terminal result that arrived in between.
-      const executing = items.filter((item) => item.status === 'executing')
-      for (const item of executing) {
-        const fresh = await getPendingTool(conversationId, item.id)
-        if (conversationRef.current !== conversationId) {
-          return
+      // The list only returns actionable rows. When an action finishes between
+      // two polls it disappears from the list; read locally known executing
+      // actions individually so their terminal result is not lost (P1).
+      const listed = new Set(items.map((item) => item.id))
+      const checks = [
+        ...items.filter((item) => item.status === 'executing'),
+        ...actionsRef.current.filter(
+          (action) => action.status === 'executing' && !listed.has(action.id),
+        ),
+      ]
+      const seen = new Set<string>()
+      for (const item of checks) {
+        if (seen.has(item.id)) {
+          continue
         }
-        if (!ACTIONABLE.has(fresh.status)) {
+        seen.add(item.id)
+        try {
+          const fresh = await getPendingTool(conversationId, item.id)
+          if (conversationRef.current !== conversationId) {
+            return
+          }
           apply(fresh)
-          await settledRef.current?.()
-        } else {
-          apply(fresh)
+          if (!ACTIONABLE.has(fresh.status)) {
+            await settledRef.current?.()
+          }
+        } catch {
+          // Keep the local state; the next poll or resolve will retry.
         }
       }
     } catch {
@@ -147,7 +161,12 @@ export function useToolConfirmations(
     return () => window.clearInterval(timer)
   }, [conversationId, load])
 
-  const add = useCallback((event: StreamToolEvent) => {
+  const add = useCallback((event: StreamToolEvent, chatId?: string) => {
+    if (chatId && chatId !== conversationRef.current) {
+      // A stream from a previous chat can still deliver events after a switch;
+      // never put them into the current chat's queue.
+      return
+    }
     const action = fromEvent(event)
     if (!action) {
       return
@@ -155,7 +174,7 @@ export function useToolConfirmations(
     setActions((current) => {
       const existing = current.find((item) => item.id === action.id)
       // A late duplicate event must not reset a terminal local result.
-      return existing ? current : [...current, action]
+      return existing ? current : upsert(current, action)
     })
   }, [])
 

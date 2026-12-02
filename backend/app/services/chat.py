@@ -1736,7 +1736,9 @@ async def _handle_device_skill_result(
             status="ok",
             result=content,
         )
-        return ToolOutcome(status="ok", content=content, summary="Выполнено на устройстве")
+        return ToolOutcome(
+            status="ok", content=content, summary="Выполнено на устройстве", detail=content
+        )
     error = result.get("error") or "устройство не завершило выполнение инструмента"
     return await _record_error(session, user, conversation, call, arguments, str(error))
 

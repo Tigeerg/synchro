@@ -720,7 +720,7 @@ export function ChatPage(): JSX.Element {
             setPendingAttachments([])
           }
         },
-        onPendingTool: confirmations.add,
+        onPendingTool: (event) => confirmations.add(event, sendConversationId),
       })
     },
     [composerAttachments, confirmations.add, refreshAfterStream, stream.streaming, streams],

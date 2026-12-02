@@ -149,7 +149,7 @@ async def test_approval_bound_to_other_arguments_is_rejected(app, owner) -> None
     assert await _file_exists(app, file_id)
 
 
-async def test_approved_action_runs_once_and_replay_is_rejected(app, owner, client) -> None:
+async def test_approved_action_replay_returns_stored_result(app, owner, client) -> None:
     conversation_id, file_id = await _setup(app, owner, "once.txt")
     pending = await _delete_call(app, owner, conversation_id, {"name": "once.txt"})
     assert pending.status == "pending"
@@ -312,6 +312,7 @@ async def test_approved_device_skill_runs_after_resolve(app, owner, client) -> N
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "approved"
     assert response.json()["result"] == "Выполнено на устройстве"
+    assert response.json()["detail"] == "42\n"
     async with app.state.db.session_factory() as check:
         rows = await check.scalars(select(AgentTask).where(AgentTask.kind == "skill_run"))
         assert len(list(rows)) == 1
@@ -403,6 +404,70 @@ async def test_concurrent_approvals_execute_the_action_once(
     assert first.status_code in {200, 202}
     assert second.status_code in {200, 202}
     assert len(calls) == 1, "concurrent approvals must not execute twice"
+
+
+async def test_resolve_of_fresh_executing_returns_202(app, owner, client, monkeypatch) -> None:
+    conversation_id, _ = await _setup(app, owner, "running.txt")
+    pending = await _delete_call(app, owner, conversation_id, {"name": "running.txt"})
+    async with app.state.db.session_factory() as session:
+        row = await session.get(PendingTool, pending.pending_tool_id)
+        assert row is not None
+        row.status = "executing"
+        row.started_at = datetime.now(UTC)
+        await session.commit()
+
+    calls: list[dict] = []
+
+    async def handler(context, arguments):
+        calls.append(arguments)
+        return SkillResult(summary="should not run", payload={})
+
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    url = f"/api/v1/conversations/{conversation_id}/pending-tools/{pending.pending_tool_id}/resolve"
+
+    response = await client.post(url, json={"approve": True}, headers=owner["headers"])
+
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "executing"
+    assert calls == []
+
+
+async def test_opposite_decision_after_completion_reports_conflict(app, owner, client) -> None:
+    conversation_id, file_id = await _setup(app, owner, "conflict.txt")
+    pending = await _delete_call(app, owner, conversation_id, {"name": "conflict.txt"})
+    url = f"/api/v1/conversations/{conversation_id}/pending-tools/{pending.pending_tool_id}/resolve"
+
+    rejected = await client.post(url, json={"approve": False}, headers=owner["headers"])
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "rejected"
+
+    late_approve = await client.post(url, json={"approve": True}, headers=owner["headers"])
+    assert late_approve.status_code == 200
+    body = late_approve.json()
+    assert body["status"] == "rejected"
+    assert body["already_resolved"] is True
+    assert body["conflict"] is True
+    assert await _file_exists(app, file_id)
+
+
+async def test_lifespan_startup_marks_orphaned_executing(app, owner) -> None:
+    conversation_id, _ = await _setup(app, owner, "lifespan.txt")
+    pending = await _delete_call(app, owner, conversation_id, {"name": "lifespan.txt"})
+    async with app.state.db.session_factory() as session:
+        row = await session.get(PendingTool, pending.pending_tool_id)
+        assert row is not None
+        row.status = "executing"
+        row.started_at = datetime.now(UTC)
+        await session.commit()
+
+    async with app.router.lifespan_context(app):
+        pass
+
+    async with app.state.db.session_factory() as session:
+        refreshed = await session.get(PendingTool, pending.pending_tool_id)
+        assert refreshed is not None
+        assert refreshed.status == "unknown"
+        assert "не повторяется" in (refreshed.result or "")
 
 
 async def test_startup_marks_orphaned_executing_as_unknown(app, owner) -> None:

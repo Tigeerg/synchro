@@ -6,7 +6,7 @@
 > разрешения, поведение при потере ответа и падении сервера. НЕ покрывает: общую
 > модель прав инструментов и продуктовые сценарии пресетов.
 > Источники: `backend/app/models/pending_tool.py`,
-> `backend/app/api/routes/conversations.py`, `frontend/src/hooks/useChatStream.ts`.
+> `backend/app/api/routes/conversations.py`, `frontend/src/hooks/useToolConfirmations.ts`.
 > Владелец: lead. Обновлено: 2026-12-02.
 
 ## 1. Смысл
@@ -107,7 +107,8 @@ type PendingToolAction = {
   затирает остальные.
 - Потеря HTTP-ответа: повторить `resolve` (получить `already_resolved`) или `GET`
   действия; не отправлять действие повторно «на всякий случай».
-- `202 executing` → опрос `GET` до `approved/failed/unknown` с ограниченным интервалом.
+- `202 executing` → опрос `GET` до `approved/failed/unknown` с ограниченным интервалом
+  (быстрый опрос до 30 с после ответа, затем общий интервал списка).
 - Ошибка `resolve` остаётся видимой в диалоге; после завершения показываются `result` и
   `detail`.
 - `unknown` не имеет кнопки «Выполнить ещё раз»; только «Понятно»/закрыть.

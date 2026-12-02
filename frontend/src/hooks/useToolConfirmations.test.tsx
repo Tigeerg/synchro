@@ -121,6 +121,35 @@ describe('useToolConfirmations', () => {
     expect(result.current.actions).toEqual([])
   })
 
+  it('ignores a stream event from a chat that is no longer current', () => {
+    const { result } = renderHook(() => useToolConfirmations('c1'))
+
+    act(() => {
+      result.current.add(event('foreign'), 'c2')
+      result.current.add(event('mine'), 'c1')
+    })
+
+    expect(result.current.actions.map((item) => item.id)).toEqual(['mine'])
+  })
+
+  it('captures a terminal result when an executing action leaves the list', async () => {
+    api.list.mockResolvedValueOnce([action('e1', 'executing')])
+    api.get.mockResolvedValueOnce(action('e1', 'executing'))
+
+    const { result } = renderHook(() => useToolConfirmations('c1'))
+    await waitFor(() => expect(result.current.current?.id).toBe('e1'))
+
+    // The action finished between polls: the actionable list no longer has it.
+    api.list.mockResolvedValue([])
+    api.get.mockResolvedValue(action('e1', 'approved', 'finished between polls'))
+    await act(async () => {
+      await result.current.refresh()
+    })
+
+    expect(result.current.current?.status).toBe('approved')
+    expect(result.current.current?.result).toBe('finished between polls')
+  })
+
   it('recovers the stored result after a lost HTTP response without re-executing', async () => {
     const { result } = renderHook(() => useToolConfirmations('c1'))
     act(() => result.current.add(event('a1')))

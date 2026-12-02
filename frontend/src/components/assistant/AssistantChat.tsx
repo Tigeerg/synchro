@@ -191,7 +191,7 @@ export function AssistantChat({
           },
           onError: (payload) => setError(payload.message),
           onTool: (event) => {
-            confirmations.add(event)
+            confirmations.add(event, conv.id)
           },
         },
         controller.signal,
