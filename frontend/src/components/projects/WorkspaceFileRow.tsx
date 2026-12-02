@@ -15,6 +15,8 @@ interface WorkspaceFileRowProps {
   file: WorkspaceFile
   busyFor: 'download' | 'delete' | 'extract' | 'rename' | 'move' | 'folder' | null
   anyBusy: boolean
+  /** Nesting level (0 = project root); exposed for tests and tooltips. */
+  depth?: number
   onDownload: () => void
   /** Pass undefined to hide the delete action (e.g. read-only file panels). */
   onDelete?: () => void
@@ -39,6 +41,7 @@ export function WorkspaceFileRow({
   file,
   busyFor,
   anyBusy,
+  depth = 0,
   onDownload,
   onDelete,
   onRename,
@@ -54,6 +57,7 @@ export function WorkspaceFileRow({
 
   return (
     <li
+      data-depth={depth}
       className="group relative flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-elevated/[0.06]"
       aria-label={t('project.files.fileAria', {
         name: file.name,
@@ -63,7 +67,7 @@ export function WorkspaceFileRow({
       {nested ? (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute -left-1.5 top-1/2 h-px w-1.5 bg-line"
+          className="pointer-events-none absolute -left-2 top-1/2 h-px w-2 bg-line"
         />
       ) : null}
       <FileTypeIcon name={file.name} />

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { WorkspaceFile } from '../../api/types'
 import type { FileBusy } from '../../hooks/useWorkspaceFiles'
 import { formatNumber } from '../../lib/format'
-import { childFolders, filesInFolder, folderBaseName } from '../../lib/workspaceFiles'
+import { childFolders, filesInFolder, folderBaseName, parentFolder } from '../../lib/workspaceFiles'
 import { ChevronDownIcon, FolderIcon, MoveIcon, PencilIcon, PlusIcon, TrashIcon } from '../ui/Icons'
 import { WorkspaceFileRow } from './WorkspaceFileRow'
 
@@ -73,25 +73,29 @@ export function WorkspaceFileTree({
     setCollapsed((current) => ({ ...current, [path]: !current[path] }))
   }
 
-  function renderFiles(list: WorkspaceFile[], nested: boolean): JSX.Element {
+  function renderFiles(list: WorkspaceFile[]): JSX.Element {
     return (
-      <ul className={nested ? 'ml-3 space-y-0.5 border-l border-line pl-1.5' : 'space-y-0.5'}>
-        {list.map((file) => (
-          <WorkspaceFileRow
-            key={file.id}
-            file={file}
-            busyFor={rowBusyKind(busy, file.id)}
-            anyBusy={anyBusy}
-            onDownload={() => onDownload(file)}
-            onDelete={onDelete ? () => onDelete(file) : undefined}
-            onRename={onRename ? () => onRename(file) : undefined}
-            onMove={onMove ? () => onMove(file) : undefined}
-            onView={() => onView(file)}
-            onRetry={() => onRetry(file)}
-            onRefresh={() => onRefresh(file)}
-            nested={nested}
-          />
-        ))}
+      <ul className="space-y-0.5">
+        {list.map((file) => {
+          const depth = parentFolder(file.path).split('/').filter(Boolean).length
+          return (
+            <WorkspaceFileRow
+              key={file.id}
+              file={file}
+              depth={depth}
+              busyFor={rowBusyKind(busy, file.id)}
+              anyBusy={anyBusy}
+              onDownload={() => onDownload(file)}
+              onDelete={onDelete ? () => onDelete(file) : undefined}
+              onRename={onRename ? () => onRename(file) : undefined}
+              onMove={onMove ? () => onMove(file) : undefined}
+              onView={() => onView(file)}
+              onRetry={() => onRetry(file)}
+              onRefresh={() => onRefresh(file)}
+              nested={depth > 0}
+            />
+          )
+        })}
       </ul>
     )
   }
@@ -107,15 +111,15 @@ export function WorkspaceFileTree({
     return (
       <div key={path}>
         <div
+          data-depth={depth}
           className="group/folder flex items-center gap-1 rounded-lg pr-1 transition-colors hover:bg-elevated/[0.06]"
-          style={{ paddingLeft: `${depth * 12}px` }}
         >
           <button
             type="button"
             onClick={() => toggle(path)}
             aria-expanded={!isCollapsed}
             aria-label={t('project.files.folderAria', { name: path, count: total })}
-            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 py-1.5 text-left text-xs font-medium text-content-muted transition-colors hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 py-1 text-left text-[13px] font-medium text-content-muted transition-colors hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <ChevronDownIcon
               className={`h-3.5 w-3.5 shrink-0 transition-transform ${isCollapsed ? '-rotate-90' : ''}`}
@@ -178,8 +182,10 @@ export function WorkspaceFileTree({
           ) : null}
         </div>
         {!isCollapsed ? (
-          <div className="space-y-0.5">
-            {ownFiles.length > 0 ? renderFiles(ownFiles, true) : null}
+          // Each level adds its own indentation and a guide line, so nesting is
+          // visible at any depth (files never sit flush with their parent).
+          <div className="ml-2 space-y-0.5 border-l border-line/70 pl-2 sm:ml-3">
+            {ownFiles.length > 0 ? renderFiles(ownFiles) : null}
             {children.map((child) => renderFolder(child, depth + 1))}
           </div>
         ) : null}
@@ -203,7 +209,7 @@ export function WorkspaceFileTree({
           </span>
         </div>
       ) : null}
-      {rootFiles.length > 0 ? renderFiles(rootFiles, false) : null}
+      {rootFiles.length > 0 ? renderFiles(rootFiles) : null}
       {topFolders.map((folder) => renderFolder(folder, 0))}
     </div>
   )

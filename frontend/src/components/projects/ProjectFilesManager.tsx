@@ -345,8 +345,9 @@ export function ProjectFilesManager({
         </p>
       ) : null}
 
-      <div className="mt-3 flex min-h-0 flex-1 flex-col rounded-2xl border border-line bg-surface/30 p-2">
-        {loading && files.length === 0 && folders.length === 0 ? (
+      <div className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface/30">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+          {loading && files.length === 0 && folders.length === 0 ? (
           <div className="flex justify-center py-10">
             <Spinner size="sm" label={t('project.files.loading')} />
           </div>
@@ -396,6 +397,7 @@ export function ProjectFilesManager({
             }}
           />
         )}
+        </div>
       </div>
 
       <PromptDialog

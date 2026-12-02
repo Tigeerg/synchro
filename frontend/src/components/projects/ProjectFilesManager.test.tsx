@@ -79,6 +79,38 @@ describe('ProjectFilesManager', () => {
     expect(screen.getByText('root.txt')).toBeTruthy()
   })
 
+  it('keeps nested folders and files at their own depth', () => {
+    stateRef.current = makeState({
+      files: [
+        file({ id: 'd1', path: 'docs/deep/report.pdf', name: 'report.pdf' }),
+        file({ id: 'r1', path: 'root.txt', name: 'root.txt', extract_status: 'unsupported' }),
+      ],
+      folders: ['docs', 'docs/deep'],
+    })
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    const folderRow = (name: string): HTMLElement =>
+      screen
+        .getByRole('button', { name: new RegExp(`Folder “${name}”`) })
+        .closest('[data-depth]') as HTMLElement
+    expect(folderRow('docs').getAttribute('data-depth')).toBe('0')
+    expect(folderRow('docs/deep').getAttribute('data-depth')).toBe('1')
+
+    const fileRow = screen.getByText('report.pdf').closest('li') as HTMLElement
+    expect(fileRow.getAttribute('data-depth')).toBe('2')
+    // Root file stays at the top level.
+    expect((screen.getByText('root.txt').closest('li') as HTMLElement).getAttribute('data-depth')).toBe('0')
+  })
+
+  it('scrolls the file list inside its rounded container', () => {
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+    const folderRow = screen.getByRole('button', { name: /Folder “docs”/ })
+    const scrollable = document.querySelector('.overflow-y-auto')
+    expect(scrollable).toBeTruthy()
+    // The tree lives inside a scroll area, so rows cannot paint outside the pill.
+    expect(scrollable?.contains(folderRow)).toBe(true)
+  })
+
   it('filters files by name and hides unmatched empty folders', () => {
     render(<ProjectFilesManager projectId="p1" projectName="QA" />)
     fireEvent.change(screen.getByPlaceholderText('Search by name'), {
