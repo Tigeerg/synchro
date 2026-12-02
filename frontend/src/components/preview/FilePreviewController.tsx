@@ -4,7 +4,9 @@ import type { ExtractedText } from '../../api/types'
 import {
   buildDocumentPreview,
   compressDrawioCloud,
+  decodeTextPreview,
   downloadBlob,
+  isTextLikeFile,
   revokePreview,
   serializeSvgToPng,
   svgToPdfBlob,
@@ -23,6 +25,22 @@ export const TEXT_PAGE_SIZE = 20000
 
 export interface PreviewFile extends ViewerFileInfo {
   id: string
+  /** Extraction status; `ready` means the server already has the text. */
+  extractStatus?: string | null
+}
+
+/** Statuses that mean "no extracted text" and enable the raw-text fallback. */
+function rawStatusOf(
+  status: string | null | undefined,
+): 'failed' | 'pending' | 'unsupported' | null {
+  if (status === 'failed' || status === 'pending') {
+    return status
+  }
+  if (status === 'unsupported' || status === 'none') {
+    return 'unsupported'
+  }
+  // `ready` or unknown: the server text is the source of truth.
+  return null
 }
 
 /**
@@ -103,7 +121,13 @@ export function FilePreviewController({
   const [textLoading, setTextLoading] = useState(false)
   const [textLoadingMore, setTextLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Shown when the dialog falls back to the file's own text (BUG-036).
+  const [rawTextStatus, setRawTextStatus] = useState<'failed' | 'pending' | 'unsupported' | null>(
+    null,
+  )
   const textRequestedRef = useRef(getCachedText(cacheKey) != null)
+  const rawStatus = rawStatusOf(file.extractStatus)
+  const canFallback = rawStatus !== null && isTextLikeFile(file.name, file.mime)
   // Raw bytes of the attached source, so a model-less user `.drawio` can still
   // be opened/downloaded without re-fetching the file.
   const rawBytesRef = useRef<ArrayBuffer | null>(null)
@@ -120,6 +144,7 @@ export function FilePreviewController({
     setDiagramNote(null)
     setDiagramError(null)
     setDiagramBusy(false)
+    setRawTextStatus(null)
   }, [cacheKey, file.name])
 
   // Preview: legacy .doc is text-only; a model diagram regenerates fresh from
@@ -196,17 +221,71 @@ export function FilePreviewController({
       setText(cached)
       return
     }
+
+    // Fallback: decode the file's own bytes when extraction produced no text
+    // (failed / pending / unsupported). Keeps the viewer usable (BUG-036).
+    const loadRaw = async (): Promise<boolean> => {
+      if (!canFallback || !rawStatus) {
+        return false
+      }
+      try {
+        let bytes = getCachedBytes(cacheKey)
+        if (!bytes) {
+          bytes = await loadBytesRef.current()
+          setCachedBytes(cacheKey, bytes)
+        }
+        const raw = decodeTextPreview(bytes)
+        if (raw === null) {
+          return false
+        }
+        const page: ExtractedText = {
+          status: rawStatus,
+          text: raw,
+          redactions: 0,
+          policy: 'secrets',
+          meta: { raw: true, has_more: false },
+          error: null,
+        }
+        setCachedText(cacheKey, page)
+        setText(page)
+        setRawTextStatus(rawStatus)
+        return true
+      } catch {
+        return false
+      }
+    }
+
     setTextLoading(true)
     setError(null)
+    if (rawStatus) {
+      void loadRaw()
+        .then((ok) => {
+          if (!ok) {
+            setError(t('attach.viewerError'))
+          }
+        })
+        .finally(() => setTextLoading(false))
+      return
+    }
     loadTextRef
       .current(0, TEXT_PAGE_SIZE)
-      .then((page) => {
+      .then(async (page) => {
+        // Defensive: the status may differ from the list snapshot (a failed
+        // extraction can finish as `failed` after the row was rendered).
+        if ((!page.text || page.status !== 'ready') && canFallback && rawStatusOf(page.status)) {
+          setRawTextStatus(rawStatusOf(page.status))
+          const ok = await loadRaw()
+          if (ok) {
+            return
+          }
+          setRawTextStatus(null)
+        }
         setCachedText(cacheKey, page)
         setText(page)
       })
       .catch(() => setError(t('attach.viewerError')))
       .finally(() => setTextLoading(false))
-  }, [cacheKey, t])
+  }, [cacheKey, canFallback, rawStatus, t])
 
   // When the doc tab itself shows plain text (legacy .doc / unsupported), the
   // text is the main content — load it automatically. For renderable documents
@@ -409,6 +488,7 @@ export function FilePreviewController({
       preview={preview}
       previewLoading={previewLoading}
       error={error}
+      rawTextStatus={rawTextStatus}
       diagram={diagramProps}
       diagramActions={
         hasDrawioSource

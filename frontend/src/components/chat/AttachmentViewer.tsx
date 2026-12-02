@@ -30,6 +30,7 @@ export function AttachmentViewer({
         name: attachment.name,
         mime: attachment.mime,
         size_bytes: attachment.size_bytes,
+        extractStatus: attachment.extract_status,
       }}
       cacheKey={`att:${conversationId}:${attachment.id}`}
       loadBytes={() => attachmentsApi.download(conversationId, attachment.id).then((b) => b.arrayBuffer())}

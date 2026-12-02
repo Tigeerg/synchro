@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import { AttachmentViewerDialog, type ViewerDiagramActions } from './AttachmentViewerDialog'
@@ -113,5 +113,32 @@ describe('AttachmentViewerDialog diagram toolbar', () => {
   it('shows the diagram error label', () => {
     renderDialog({ note: null, error: 'Export failed' })
     expect(document.body.textContent).toContain('Export failed')
+  })
+})
+
+describe('AttachmentViewerDialog markdown (BUG-036)', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('renders a markdown preview as formatted content', () => {
+    render(
+      <AttachmentViewerDialog
+        open
+        file={{ name: 'README.md', mime: 'text/markdown', size_bytes: 32 }}
+        text={null}
+        loading={false}
+        preview={{ kind: 'markdown', text: '# Заголовок\n\n- пункт списка\n' }}
+        previewLoading={false}
+        error={null}
+        onClose={() => {}}
+        onDownload={() => {}}
+      />,
+    )
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Заголовок' })).toBeTruthy()
+    expect(screen.getByText('пункт списка')).toBeTruthy()
+    // The raw markdown source is not shown verbatim.
+    expect(document.body.textContent).not.toContain('# Заголовок')
   })
 })

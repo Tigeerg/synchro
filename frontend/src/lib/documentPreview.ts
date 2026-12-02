@@ -8,11 +8,103 @@ export type DocumentPreview =
   | { kind: 'image'; url: string }
   | { kind: 'html'; html: string }
   | { kind: 'docx'; data: ArrayBuffer }
+  | { kind: 'markdown'; text: string }
   | { kind: 'none' }
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'])
 const SHEET_EXT = new Set(['xlsx', 'xls', 'ods', 'csv'])
 const DRAWIO_EXT = new Set(['drawio', 'dio'])
+const MARKDOWN_EXT = new Set(['md', 'markdown'])
+const TEXT_EXT = new Set([
+  'txt',
+  'log',
+  'json',
+  'yaml',
+  'yml',
+  'xml',
+  'html',
+  'htm',
+  'css',
+  'js',
+  'jsx',
+  'ts',
+  'tsx',
+  'py',
+  'rs',
+  'go',
+  'java',
+  'c',
+  'h',
+  'cpp',
+  'hpp',
+  'sh',
+  'bash',
+  'sql',
+  'ini',
+  'cfg',
+  'conf',
+  'toml',
+  'env',
+])
+
+/** Upper bound for the raw-text fallback (characters rendered in the viewer). */
+export const TEXT_PREVIEW_LIMIT = 400_000
+
+/** True for formats we can show as plain text without document extraction. */
+export function isTextLikeFile(name: string, mime?: string | null): boolean {
+  const ext = extension(name)
+  if (TEXT_EXT.has(ext) || MARKDOWN_EXT.has(ext)) {
+    return true
+  }
+  const type = (mime ?? '').toLowerCase()
+  return type.startsWith('text/') || type === 'application/json'
+}
+
+/**
+ * Read a Blob as an ArrayBuffer in every environment.
+ * jsdom's Blob has no `arrayBuffer()`; FileReader covers it.
+ */
+async function blobToArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === 'function') {
+    return await blob.arrayBuffer()
+  }
+  return await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as ArrayBuffer)
+    reader.onerror = () => reject(reader.error ?? new Error('blob-read-failed'))
+    reader.readAsArrayBuffer(blob)
+  })
+}
+
+/**
+ * Decode raw bytes as UTF-8 for the viewer fallback (BUG-036: a file with a
+ * failed extraction can still be read). Returns null for binary data so the
+ * dialog keeps its "preview unavailable" state instead of showing garbage.
+ */
+export function decodeTextPreview(
+  bytes: ArrayBuffer,
+  limit: number = TEXT_PREVIEW_LIMIT,
+): string | null {
+  if (bytes.byteLength === 0) {
+    return ''
+  }
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes)
+  let suspicious = 0
+  const sample = Math.min(text.length, 4096)
+  for (let index = 0; index < sample; index += 1) {
+    const code = text.charCodeAt(index)
+    if (code === 9 || code === 10 || code === 13) {
+      continue
+    }
+    if (code < 32 || code === 0xfffd) {
+      suspicious += 1
+    }
+  }
+  if (sample > 0 && suspicious / sample > 0.02) {
+    return null
+  }
+  return text.length > limit ? text.slice(0, limit) : text
+}
 
 const IMAGE_MIME: Record<string, string> = {
   png: 'image/png',
@@ -384,6 +476,7 @@ function spreadsheetToHtml(workbook: XLSX.WorkBook): string {
 /**
  * Build a rendered preview for a file:
  * - PDF and images use the browser's native rendering (object URL);
+ * - Markdown renders as formatted text (no extraction needed);
  * - DOCX is rendered faithfully with docx-preview (its own styles);
  * - XLSX/XLS/ODS become sanitized HTML tables (one per sheet);
  * - draw.io / mxGraph XML becomes an inline SVG;
@@ -402,6 +495,10 @@ export async function buildDocumentPreview(blob: Blob, name: string): Promise<Do
     const mime = IMAGE_MIME[ext] ?? 'application/octet-stream'
     const typed = blob.type === mime ? blob : new Blob([blob], { type: mime })
     return { kind: 'image', url: URL.createObjectURL(typed) }
+  }
+  if (MARKDOWN_EXT.has(ext)) {
+    const text = decodeTextPreview(await blobToArrayBuffer(blob))
+    return text === null ? { kind: 'none' } : { kind: 'markdown', text }
   }
   if (ext === 'docx') {
     try {

@@ -9,6 +9,7 @@ import {
   compressDrawioCloud,
   drawioFileToSvg,
   drawioToSvg,
+  isTextLikeFile,
   normalizeSvgSize,
   revokePreview,
 } from './documentPreview'
@@ -285,5 +286,39 @@ describe('drawio shapes and export normalization', () => {
     // idempotent: an SVG that already has sizes is unchanged
     const sized = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20" viewBox="0 0 10 20"></svg>'
     expect(normalizeSvgSize(sized)).toBe(sized)
+  })
+})
+
+describe('documentPreview markdown (BUG-036)', () => {
+  it('renders .md as markdown text, not as raw bytes', async () => {
+    const preview = await buildDocumentPreview(
+      new Blob(['# Заголовок\n\n- пункт\n'], { type: 'text/markdown' }),
+      'README.md',
+    )
+    expect(preview.kind).toBe('markdown')
+    if (preview.kind === 'markdown') {
+      expect(preview.text).toContain('# Заголовок')
+    }
+  })
+
+  it('treats .markdown as markdown too', async () => {
+    const preview = await buildDocumentPreview(new Blob(['text']), 'notes.markdown')
+    expect(preview.kind).toBe('markdown')
+  })
+})
+
+describe('isTextLikeFile (BUG-036)', () => {
+  it('accepts plain text formats and text/* mime types', () => {
+    expect(isTextLikeFile('notes.txt')).toBe(true)
+    expect(isTextLikeFile('data.json', 'application/json')).toBe(true)
+    expect(isTextLikeFile('config.yaml')).toBe(true)
+    expect(isTextLikeFile('script.py')).toBe(true)
+    expect(isTextLikeFile('unknown', 'text/plain')).toBe(true)
+  })
+
+  it('rejects images and binary containers', () => {
+    expect(isTextLikeFile('photo.png', 'image/png')).toBe(false)
+    expect(isTextLikeFile('archive.zip', 'application/zip')).toBe(false)
+    expect(isTextLikeFile('report.pdf', 'application/pdf')).toBe(false)
   })
 })

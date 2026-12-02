@@ -53,7 +53,6 @@ export function WorkspaceFileRow({
 }: WorkspaceFileRowProps): JSX.Element {
   const { t } = useTranslation()
   const busy = busyFor !== null || anyBusy
-  const canView = file.extract_status === 'ready'
 
   return (
     <li
@@ -73,10 +72,9 @@ export function WorkspaceFileRow({
       <FileTypeIcon name={file.name} />
       <button
         type="button"
-        onClick={canView ? onView : undefined}
-        disabled={!canView}
+        onClick={onView}
         title={file.path}
-        className="min-w-0 flex-1 truncate text-left text-[13px] text-content transition-colors hover:text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:hover:text-content"
+        className="min-w-0 flex-1 truncate text-left text-[13px] text-content transition-colors hover:text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         {file.name}
       </button>
@@ -86,18 +84,16 @@ export function WorkspaceFileRow({
       </span>
 
       <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface px-0.5 opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-sm:static max-sm:translate-y-0 max-sm:opacity-100 max-sm:shadow-none">
-        {canView ? (
-          <button
-            type="button"
-            onClick={onView}
-            disabled={busy}
-            aria-label={t('extract.viewAria', { name: file.name })}
-            title={t('extract.view')}
-            className={ROW_ACTION}
-          >
-            <EyeIcon className="h-3.5 w-3.5" />
-          </button>
-        ) : null}
+        <button
+          type="button"
+          onClick={onView}
+          disabled={busy}
+          aria-label={t('extract.viewAria', { name: file.name })}
+          title={t('extract.view')}
+          className={ROW_ACTION}
+        >
+          <EyeIcon className="h-3.5 w-3.5" />
+        </button>
         {file.extract_status === 'failed' ? (
           <button
             type="button"

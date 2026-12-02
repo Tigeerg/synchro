@@ -439,6 +439,115 @@
   color: rgb(var(--content-muted));
 }
 
+/* Markdown on the viewer's white "paper" sheet (BUG-036). The chat markdown
+ * uses theme tokens; on a light sheet in the dark theme those would be
+ * unreadable, so the sheet gets explicit slate colors. */
+.doc-markdown {
+  /* Document-like page: real margins instead of the compact chat rhythm. */
+  padding: 2rem 2.25rem;
+}
+
+.doc-markdown .markdown {
+  color: #1e293b;
+  font-size: 0.95rem;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+
+.doc-markdown .markdown > :first-child {
+  margin-top: 0;
+}
+
+.doc-markdown .markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.doc-markdown .markdown h1,
+.doc-markdown .markdown h2,
+.doc-markdown .markdown h3,
+.doc-markdown .markdown h4,
+.doc-markdown .markdown strong {
+  color: #0f172a;
+}
+
+.doc-markdown .markdown em,
+.doc-markdown .markdown del {
+  color: #334155;
+}
+
+.doc-markdown .markdown a {
+  color: #0e7490;
+  text-decoration-color: rgba(14, 116, 144, 0.45);
+}
+
+.doc-markdown .markdown blockquote {
+  border-left-color: #94a3b8;
+  color: #475569;
+}
+
+.doc-markdown .markdown hr {
+  border-color: #e2e8f0;
+}
+
+.doc-markdown .markdown code {
+  border-color: #e2e8f0;
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.doc-markdown .markdown pre {
+  border-color: #e2e8f0;
+  background-color: #f8fafc;
+}
+
+.doc-markdown .markdown pre code,
+.doc-markdown .markdown .hljs-comment,
+.doc-markdown .markdown .hljs-quote,
+.doc-markdown .markdown .hljs-keyword,
+.doc-markdown .markdown .hljs-string,
+.doc-markdown .markdown .hljs-number,
+.doc-markdown .markdown .hljs-title {
+  color: #0f172a;
+}
+
+.doc-markdown .markdown .hljs-comment,
+.doc-markdown .markdown .hljs-quote {
+  color: #64748b;
+}
+
+.doc-markdown .markdown .hljs-string,
+.doc-markdown .markdown .hljs-addition {
+  color: #15803d;
+}
+
+.doc-markdown .markdown .hljs-keyword,
+.doc-markdown .markdown .hljs-selector-tag,
+.doc-markdown .markdown .hljs-built_in {
+  color: #0e7490;
+}
+
+.doc-markdown .markdown .hljs-number,
+.doc-markdown .markdown .hljs-literal {
+  color: #b45309;
+}
+
+.doc-markdown .markdown th,
+.doc-markdown .markdown td {
+  border-color: #e2e8f0;
+}
+
+.doc-markdown .markdown th {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+/* Narrow screens: keep the paper margins from eating the line length. */
+@media (max-width: 640px) {
+  .doc-markdown {
+    padding: 1.25rem 1rem;
+  }
+}
+
 /* docx-preview paints a gray padded box (`.docx-wrapper`) around the page.
  * For the in-app preview we want a clean white sheet on the blurred backdrop:
  * drop the gray box/padding, keep only the page with a soft shadow. */

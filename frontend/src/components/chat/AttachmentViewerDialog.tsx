@@ -17,6 +17,7 @@ import {
   RefreshIcon,
 } from '../ui/Icons'
 import { FileTypeIcon } from '../ui/FileTypeIcon'
+import { Markdown } from './Markdown'
 
 /** Minimal file identity the preview dialog needs (attachment or workspace file). */
 export interface ViewerFileInfo {
@@ -64,6 +65,11 @@ interface AttachmentViewerDialogProps {
   onRequestText?: () => void
   /** Load the next text page. */
   onLoadMore?: () => void
+  /**
+   * Set when the shown text is the raw file source because extraction did not
+   * produce text (`failed` / `pending` / `unsupported`). Renders a status note.
+   */
+  rawTextStatus?: 'failed' | 'pending' | 'unsupported' | null
   /** Diagram Edit/Export toolbar state (D5); omit to hide it. */
   diagram?: ViewerDiagramInfo
   diagramActions?: ViewerDiagramActions
@@ -274,6 +280,7 @@ export function AttachmentViewerDialog({
   loadingMore = false,
   onRequestText,
   onLoadMore,
+  rawTextStatus = null,
   diagram,
   diagramActions,
 }: AttachmentViewerDialogProps): JSX.Element | null {
@@ -293,6 +300,9 @@ export function AttachmentViewerDialog({
   // Unified zoom for both formats: the `.drawio` preview (html) and a model
   // `.svg` (image) scale the same way.
   const showZoom = isHtmlPreview || isSvgImage
+  const rawTextNotice = rawTextStatus
+    ? t('attach.viewerRawTextNotice', { status: t(`attach.status.${rawTextStatus}`) })
+    : null
 
   // Reset zoom whenever a different file is opened.
   useEffect(() => {
@@ -389,9 +399,11 @@ export function AttachmentViewerDialog({
         </button>
       </div>
 
-      {/* Frameless content on the blurred backdrop. */}
+      {/* Frameless content on the blurred backdrop. `items-start` keeps tall
+       * documents reachable from the top (centering clips them above the
+       * scroll origin). */}
       <div
-        className="flex min-h-0 w-full flex-1 items-center justify-center overflow-auto"
+        className="flex min-h-0 w-full flex-1 items-start justify-center overflow-auto"
         onMouseDown={(event) => {
           if (event.target === event.currentTarget) {
             onClose()
@@ -416,7 +428,7 @@ export function AttachmentViewerDialog({
               <img
                 src={preview.url}
                 alt={file.name}
-                className="max-h-full max-w-full rounded-lg shadow-2xl"
+                className="m-auto max-h-full max-w-full rounded-lg shadow-2xl"
               />
             )
           ) : (
@@ -430,7 +442,9 @@ export function AttachmentViewerDialog({
               <p className="text-sm text-white/70">{t('attach.viewerLoading')}</p>
             ) : hasText && text ? (
               <div className="mx-auto flex w-full max-w-[820px] flex-col items-center gap-2">
-                {text.redactions > 0 ? (
+                {rawTextNotice ? (
+                  <p className="text-[11px] text-amber-200/90">{rawTextNotice}</p>
+                ) : text.redactions > 0 ? (
                   <p className="text-[11px] text-amber-200/90">
                     {t('attach.viewerRedactions', { count: text.redactions })}
                   </p>
@@ -445,6 +459,13 @@ export function AttachmentViewerDialog({
             ) : (
               <p className="text-sm text-white/70">{t('attach.viewerPreviewUnavailable')}</p>
             )
+          ) : preview.kind === 'markdown' ? (
+            <div className="m-auto w-full max-w-[820px]">
+              <div className={`${DOC_INNER} doc-markdown`}>
+                {/* react-markdown renders no raw HTML; URLs use the default sanitizer. */}
+                <Markdown content={preview.text} />
+              </div>
+            </div>
           ) : preview.kind === 'docx' ? (
             <DocxPreview data={preview.data} />
           ) : preview.kind === 'pdf' ? (
@@ -472,8 +493,10 @@ export function AttachmentViewerDialog({
           </p>
         ) : hasText && text ? (
           <div className="mx-auto flex w-full max-w-[820px] flex-col items-center gap-2">
-            <p className="text-[11px] text-white/60">{t('attach.viewerAnonymizedNote')}</p>
-            {text.redactions > 0 ? (
+            <p className="text-[11px] text-white/60">
+              {rawTextNotice ?? t('attach.viewerAnonymizedNote')}
+            </p>
+            {!rawTextNotice && text.redactions > 0 ? (
               <p className="text-[11px] text-amber-200/90">
                 {t('attach.viewerRedactions', { count: text.redactions })}
               </p>

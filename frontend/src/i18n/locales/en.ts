@@ -372,8 +372,8 @@ export const en: TranslationCatalog = {
     empty: 'This project has no preset or roles yet. Create a chat in the project to start building it.',
   },
   extract: {
-    view: 'View',
-    viewAria: 'View anonymized text of “{{name}}”',
+    view: 'Open',
+    viewAria: 'Open “{{name}}”',
     retryAria: 'Retry text extraction for “{{name}}”',
     retryTitle: 'Failed to extract the text. Click to try again.',
     refresh: 'Refresh',
@@ -682,6 +682,8 @@ export const en: TranslationCatalog = {
       'This is the anonymised text the AI receives. Phones, emails, cards, keys and secrets are masked.',
     viewerRedactions: 'Masked fragments: {{count}}',
     viewerUnavailable: 'No extracted text available for this file.',
+    viewerRawTextNotice:
+      'Showing the raw file text — extraction did not produce text ({{status}}).',
     viewerError: 'Could not load the file text.',
     viewerOpen: 'Open {{name}}',
     imageOpenFallback: 'Open image',

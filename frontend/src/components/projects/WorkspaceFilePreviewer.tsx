@@ -24,7 +24,13 @@ export function WorkspaceFilePreviewer({
   }
   return (
     <FilePreviewController
-      file={{ id: file.id, name: file.name, mime: file.mime, size_bytes: file.size_bytes }}
+      file={{
+        id: file.id,
+        name: file.name,
+        mime: file.mime,
+        size_bytes: file.size_bytes,
+        extractStatus: file.extract_status,
+      }}
       cacheKey={`ws:${projectId}:${file.id}`}
       loadBytes={() => workspaceApi.download(projectId, file.id).then((b) => b.arrayBuffer())}
       loadText={(offset, limit) => workspaceApi.extractedText(projectId, file.id, { offset, limit })}

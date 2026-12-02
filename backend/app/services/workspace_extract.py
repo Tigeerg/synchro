@@ -80,6 +80,18 @@ def _posix_preexec(settings: Settings):
     return _apply
 
 
+def _extractor_backend_dir() -> Path | None:
+    """Repository ``backend/`` directory that holds the ``app`` package.
+
+    The extractor runs as ``python -m app.services.document_extract``, so the
+    child must import ``app`` even when the server was started from another
+    working directory (BUG-036: local runs failed with "extraction process
+    exited unexpectedly").
+    """
+    candidate = Path(__file__).resolve().parents[2]
+    return candidate if (candidate / "app").is_dir() else None
+
+
 def _run_subprocess(disk_path: Path, settings: Settings, filename: str) -> ExtractResult:
     """Run the extractor module in a child interpreter and parse its output."""
     output_path = f"{disk_path}.extract.json"
@@ -95,10 +107,22 @@ def _run_subprocess(disk_path: Path, settings: Settings, filename: str) -> Extra
         str(settings.archive_max_ratio),
         filename,
     ]
+    backend_dir = _extractor_backend_dir()
+    env = os.environ.copy()
+    if backend_dir is not None:
+        existing = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = (
+            str(backend_dir) if not existing else f"{backend_dir}{os.pathsep}{existing}"
+        )
     preexec = _posix_preexec(settings) if os.name != "nt" else None
     try:
         completed = subprocess.run(
-            command, capture_output=True, timeout=settings.extract_timeout, preexec_fn=preexec
+            command,
+            capture_output=True,
+            timeout=settings.extract_timeout,
+            preexec_fn=preexec,
+            cwd=str(backend_dir) if backend_dir is not None else None,
+            env=env,
         )
         if completed.returncode != 0:
             return ExtractResult("failed", "extraction process exited unexpectedly")
