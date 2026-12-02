@@ -183,14 +183,15 @@ export async function authFetch(
   }
 
   const isAuthPath = AUTH_PATHS.some((prefix) => path.startsWith(prefix))
-  if (response.status === 401 && !isAuthPath) {
-    if (outcome === 'invalid') {
-      // performRefresh already cleared the tokens and emitted the event.
-    } else if (outcome === 'network') {
-      // Temporary outage: keep the stored session so the next request can retry.
-    } else {
-      expireSession()
-    }
+  if (response.status === 401 && outcome === 'network') {
+    // The refresh endpoint was unreachable: the session state is unknown, not
+    // invalid. Keep the tokens and report a network error so the bootstrap can
+    // retry on the next load instead of logging the user out.
+    throw new ApiError(i18n.t('errors.network'), 0, 'network')
+  }
+  if (response.status === 401 && !isAuthPath && outcome !== 'invalid') {
+    // `invalid` already cleared the tokens and emitted the event once.
+    expireSession()
   }
 
   return response

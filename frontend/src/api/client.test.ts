@@ -2,8 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const tokens = vi.hoisted(() => ({
-  readAccessToken: vi.fn(() => 'access-1'),
-  readRefreshToken: vi.fn(() => 'refresh-1'),
+  readAccessToken: vi.fn((): string | null => 'access-1'),
+  readRefreshToken: vi.fn((): string | null => 'refresh-1'),
   writeTokens: vi.fn(),
   clearTokens: vi.fn(),
 }))
@@ -105,7 +105,10 @@ describe('authFetch session refresh', () => {
       .mockRejectedValueOnce(new TypeError('offline'))
     vi.stubGlobal('fetch', fetchMock)
 
-    await authFetch('/conversations')
+    await expect(authFetch('/conversations')).rejects.toMatchObject({
+      status: 0,
+      code: 'network',
+    })
 
     expect(tokens.clearTokens).not.toHaveBeenCalled()
     expect(expired).not.toHaveBeenCalled()
@@ -119,5 +122,33 @@ describe('authFetch session refresh', () => {
     await authFetch('/auth/login')
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('expires the session on a 401 when there is no refresh token', async () => {
+    tokens.readRefreshToken.mockReturnValue(null)
+    const expired = vi.fn()
+    window.addEventListener(AUTH_EXPIRED_EVENT, expired)
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ detail: 'expired' }, 401))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await authFetch('/conversations')
+
+    expect(tokens.clearTokens).toHaveBeenCalled()
+    expect(expired).toHaveBeenCalledTimes(1)
+    window.removeEventListener(AUTH_EXPIRED_EVENT, expired)
+  })
+
+  it('does not refresh when the caller opts out (allowRefresh=false)', async () => {
+    const expired = vi.fn()
+    window.addEventListener(AUTH_EXPIRED_EVENT, expired)
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ detail: 'expired' }, 401))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await authFetch('/conversations', {}, false)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(tokens.clearTokens).toHaveBeenCalled()
+    expect(expired).toHaveBeenCalledTimes(1)
+    window.removeEventListener(AUTH_EXPIRED_EVENT, expired)
   })
 })

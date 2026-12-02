@@ -71,7 +71,7 @@
 | Проверка | Сейчас | Пробел |
 |---|---|---|
 | Backend lint/format | `ruff check`, `ruff format --check` | нет |
-| Backend tests | `pytest` на SQLite (`aiosqlite`) | PostgreSQL не поднимается |
+| Backend tests | `pytest` на SQLite (`aiosqlite`) | PostgreSQL не поднимается; план — 1.1 |
 | Типы Python | нет | mypy/pyright не настроены |
 | Frontend | `tsc --noEmit`, `vitest`, `vite build` | нет ESLint (осознанно) |
 | Rust | нет job | `cargo fmt/clippy/test` не запускаются |
@@ -172,10 +172,16 @@ desktop/
 - **Критерии приёмки.** Модельный `confirm: true` не исполняет действие; повторный
   resolve → 404; изменённые аргументы → 409; авторазрешение владельца работает; все
   прежние тесты зелёные; ограничения среды записаны.
-- **Результат проверок (1.51.10).** Backend: `1489 passed, 6 skipped` на SQLite;
-  frontend: `128 файлов / 974 теста passed`, `typecheck` и `build` — 0; документы —
-  ссылки 0, манифест 0, changelog in sync. PostgreSQL, Rust и процент покрытия в этом
-  заходе не запускались (см. ограничения в §2.4).
+- **Результат проверок (1.51.11).** Backend: `1489 passed, 6 skipped` на SQLite (код
+  backend после 1.51.10 не менялся); frontend: `129 файлов / 980 тестов passed`,
+  `typecheck` и `build` — 0; документы — ссылки 0, манифест 0, changelog in sync.
+  PostgreSQL, Rust и процент покрытия в этом заходе не запускались (см. ограничения
+  в §2.4).
+
+**Дополнение 1.51.11.** Воспроизводящий тест из независимого ревью перенесён в основной
+набор: `frontend/src/auth/AuthContext.test.tsx`. Он зафиксировал BUG-048 — начальная
+загрузка удаляла refresh-токен при офлайн-обновлении; исправление в `authFetch`
+(сетевая ошибка вместо `401`), поведение bootstrap проверено четырьмя сценариями.
 - **Риски и откат.** Ломается обратная совместимость для клиентов, которые присылали
   `confirm` в аргументах (теперь это не согласие — это и есть цель). Откат — revert
   коммита исправления; тесты страховки остаются.
@@ -189,8 +195,8 @@ desktop/
   `frontend/package.json` (только скрипты).
 - **Порядок задач.**
   1. `scripts/check.py`: `backend`, `frontend`, `docs`, `--fast` (без полного pytest).
-  2. CI: job `postgres` с сервисом PostgreSQL и прогоном тех же тестов через
-     `SYNCHRO_DATABASE_URL` (сначала подмножество, затем весь набор).
+  2. CI: PostgreSQL — по отдельному плану 1.1 ниже (сначала подмножество, затем весь
+     набор; SQLite остаётся быстрым полным прогоном).
   3. CI: job `desktop` — `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
      `cargo test` (кэш cargo).
   4. Типы Python: один инструмент (mypy или pyright) на белый список модулей
@@ -205,6 +211,86 @@ desktop/
 - **Риски и откат.** Рост времени CI. Мера: PostgreSQL и Rust — отдельные job с кэшем;
   при проблеме job можно временно сделать `continue-on-error`, но не удалять.
   Откат — revert workflow-коммита.
+
+#### Этап 1.1. PostgreSQL: конкретный план
+
+- **Цель.** Проверять на настоящем PostgreSQL то, что SQLite маскирует: миграции,
+  `JSON/JSONB`, `DISTINCT`/`LIKE`, блокировки строк, `RETURNING`, транзакции и
+  конкурентные обновления (`pending_tools`, последовательности сообщений).
+- **Среда.** CI-сервис `pgvector/pgvector:pg16` (как в `docker-compose.yml`), healthcheck
+  `pg_isready`, отдельная БД `synchro_test` (создаётся сервисом через `POSTGRES_DB`), не
+  production. Локально — `docker compose up -d db` и отдельная тестовая БД; реальные данные
+  и `.env` владельца не используются.
+  Для миграций добавляется test-only `SYNCHRO_MIGRATION_DATABASE_URL`, который
+  `alembic/env.py` принимает **только** при `SYNCHRO_ENVIRONMENT=test`; в остальных
+  окружениях он игнорируется, поэтому локальная проверка не может уйти в production.
+  Команды локального прогона (PowerShell):
+  ```powershell
+  # docker-compose.test.yml (добавляется на этапе 1.1):
+  # services.db.ports: ["127.0.0.1:5432:5432"]
+  docker compose -f docker-compose.yml -f docker-compose.test.yml up -d db
+  docker compose exec db createdb -U synchro synchro_test
+  $env:SYNCHRO_ENVIRONMENT="test"
+  $env:SYNCHRO_MIGRATION_DATABASE_URL="postgresql+asyncpg://synchro:<пароль>@localhost:5432/synchro_test"
+  $env:SYNCHRO_TEST_DATABASE_URL=$env:SYNCHRO_MIGRATION_DATABASE_URL
+  cd backend
+  python -m alembic upgrade head
+  python -m pytest -m postgres -q
+  ```
+  У сервиса `db` в `docker-compose.yml` нет `ports` (он доступен только внутри сети
+  compose), поэтому для локального запуска нужен dev-override с портом `127.0.0.1`,
+  а не публикация наружу.
+- **Защита от production (fail-fast, не «надеемся на внимательность»).**
+  - `tests/conftest.py`: если задан `SYNCHRO_TEST_DATABASE_URL`, требовать
+    `SYNCHRO_ENVIRONMENT=test` и имя БД с суффиксом `_test`; иначе — `RuntimeError`
+    до создания движка. Продуктовый `SYNCHRO_DATABASE_URL` как fallback запрещён.
+  - `alembic/env.py`: `SYNCHRO_MIGRATION_DATABASE_URL` принимается только при
+    `SYNCHRO_ENVIRONMENT=test`, только для БД `*_test`, иначе — отказ. Если переменная
+    задана вне теста, миграция не должна молча уходить в продуктовую БД.
+  - `TRUNCATE` и `downgrade base` выполняются только после этой проверки; отдельная
+    функция `assert_test_database(url)` используется и фикстурой, и миграционным шагом.
+  - В CI задаётся `SYNCHRO_REQUIRE_POSTGRES=1`: при отсутствии тестового URL PG-тесты
+    не пропускаются молча, а падают.
+- **Изоляция тестов.** `backend/tests/conftest.py` получает тестовый URL из
+  `SYNCHRO_TEST_DATABASE_URL` (новый test-only env; product-настройки не меняются).
+  PG-фикстура **не делает `create_all`**: она требует, чтобы схема уже была на `head`
+  (`alembic upgrade head` выполнен, `alembic_version` совпадает с head), и иначе падает
+  с понятной инструкцией. Иначе PG-прогон проверял бы ORM-схему без объектов миграций
+  (например, `messages.content_tsv` и GIN-индекса). Перед каждым тестом выполняется
+  `TRUNCATE ... RESTART IDENTITY CASCADE` по таблицам метаданных, **кроме**
+  `alembic_version`. Без URL тесты с маркером `postgres` штатно пропускаются, если не
+  задан `SYNCHRO_REQUIRE_POSTGRES=1`; SQLite-прогон не меняется.
+- **Маркер и набор.** Добавить `pytest.mark.postgres`. Первый набор (девять файлов):
+  `test_migrations_postgres.py` (новый; существующий `test_migrations.py` привязан к
+  SQLite и в PG-набор не входит), `test_workspace.py`, `test_workspace_bugs.py`,
+  `test_project_files_scenario.py`, `test_pending_tools.py`, `test_tool_approval.py`,
+  `test_branches.py`, `test_analytics.py`, `test_quotas.py`. Остальные тесты остаются на
+  SQLite; расширение набора — по мере появления SQL-специфичных багов, не «всё сразу».
+- **Шаги.**
+  1. Вынести в `tests` фикстуру `postgres_app`/`postgres_url` и `assert_test_database(url)`;
+     проверить `TRUNCATE` на внешних ключах, `RESTART IDENTITY` и отказ на БД без `_test`.
+  2. Job `postgres` в CI: сервис с `POSTGRES_DB=synchro_test`, в env job —
+     `SYNCHRO_TEST_DATABASE_URL`, `SYNCHRO_MIGRATION_DATABASE_URL`,
+     `SYNCHRO_ENVIRONMENT=test`, `SYNCHRO_REQUIRE_POSTGRES=1` → `alembic upgrade head` →
+     `pytest -m postgres -q --timeout=120`; кэш pip. Job изолирован от production-секретов.
+     Перед pytest — проверка, что `-m postgres --collect-only` находит тесты (защита от
+     ложнозелёного прогона, где всё пропущено).
+  3. Отдельный шаг миграций: `alembic upgrade head` и `alembic downgrade base` на пустой
+     БД `synchro_test`, чтобы поймать несовместимости. Перед шагом — `assert_test_database`
+     и `SYNCHRO_ENVIRONMENT=test`; при несоответствии — падение, не продолжение.
+  4. Сначала job `continue-on-error: true` (advisory); после трёх зелёных прогонов —
+     обязательный гейт. SQLite-job остаётся обязательным всё время.
+- **Что считаем доказанным.** PG-прогон выбранного набора зелёный на чистой БД и **не
+  пропущен** (collected/run > 0 при `SYNCHRO_REQUIRE_POSTGRES=1`); миграции поднимаются и
+  откатываются; `assert_test_database` падает на не-тестовой БД и не делает fallback;
+  конкурентный approve/reject и уникальность `sequence` проверены на PG (не только на
+  SQLite); SQLite-набор не замедлился.
+- **Риски и откат.** Дорогой CI и нестабильность сервиса: кэш, healthcheck, таймаут,
+  advisory-режим на старте. Главный риск — ложнозелёный прогон (все PG-тесты пропущены);
+  он закрывается обязательным `SYNCHRO_REQUIRE_POSTGRES=1` и проверкой collected. Второй —
+  случайная миграция/truncate продуктовой БД; закрывается `assert_test_database` без
+  fallback. Разные диалекты: тест должен падать, а не «подстраиваться» под SQLite.
+  Откат — убрать job/маркер, не удаляя фикстуру и тесты; данные не трогаются.
 
 ### Этап 2. Обработчики инструментов по областям
 
