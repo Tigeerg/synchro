@@ -489,55 +489,103 @@
   border-color: #e2e8f0;
 }
 
-.doc-markdown .markdown code {
-  border-color: #e2e8f0;
+/* `:root` outranks the theme-specific `.markdown code` colour override. */
+:root .doc-markdown .markdown code {
+  border: 1px solid #e2e8f0;
+  border-radius: 0.375rem;
   background-color: #f1f5f9;
+  padding: 0.14em 0.4em;
   color: #0f172a;
+  font-size: 0.86em;
 }
 
 .doc-markdown .markdown pre {
-  border-color: #e2e8f0;
-  background-color: #f8fafc;
+  margin: 1em 0;
+  border: 1px solid #d8dee6;
+  border-radius: 0.6rem;
+  background-color: #f6f8fa;
+  padding: 0.85rem 1rem;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  tab-size: 4;
+  overflow-x: auto;
 }
 
-.doc-markdown .markdown pre code,
-.doc-markdown .markdown .hljs-comment,
-.doc-markdown .markdown .hljs-quote,
-.doc-markdown .markdown .hljs-keyword,
-.doc-markdown .markdown .hljs-string,
-.doc-markdown .markdown .hljs-number,
-.doc-markdown .markdown .hljs-title {
-  color: #0f172a;
+:root .doc-markdown .markdown pre code {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #24292f;
+  font-size: inherit;
+  line-height: inherit;
 }
 
+/* GitHub-like light syntax palette: distinct, high-contrast tokens on paper. */
 .doc-markdown .markdown .hljs-comment,
 .doc-markdown .markdown .hljs-quote {
-  color: #64748b;
-}
-
-.doc-markdown .markdown .hljs-string,
-.doc-markdown .markdown .hljs-addition {
-  color: #15803d;
+  color: #6e7781;
+  font-style: italic;
 }
 
 .doc-markdown .markdown .hljs-keyword,
 .doc-markdown .markdown .hljs-selector-tag,
-.doc-markdown .markdown .hljs-built_in {
-  color: #0e7490;
+.doc-markdown .markdown .hljs-doctag,
+.doc-markdown .markdown .hljs-template-tag {
+  color: #cf222e;
+}
+
+.doc-markdown .markdown .hljs-string,
+.doc-markdown .markdown .hljs-template-variable,
+.doc-markdown .markdown .hljs-regexp,
+.doc-markdown .markdown .hljs-addition {
+  color: #0a3069;
 }
 
 .doc-markdown .markdown .hljs-number,
-.doc-markdown .markdown .hljs-literal {
-  color: #b45309;
+.doc-markdown .markdown .hljs-literal,
+.doc-markdown .markdown .hljs-symbol,
+.doc-markdown .markdown .hljs-bullet {
+  color: #0550ae;
+}
+
+.doc-markdown .markdown .hljs-title,
+.doc-markdown .markdown .hljs-title.function_,
+.doc-markdown .markdown .hljs-section,
+.doc-markdown .markdown .hljs-name {
+  color: #8250df;
+}
+
+.doc-markdown .markdown .hljs-attr,
+.doc-markdown .markdown .hljs-attribute,
+.doc-markdown .markdown .hljs-variable,
+.doc-markdown .markdown .hljs-property,
+.doc-markdown .markdown .hljs-selector-id,
+.doc-markdown .markdown .hljs-selector-class {
+  color: #0550ae;
+}
+
+.doc-markdown .markdown .hljs-built_in,
+.doc-markdown .markdown .hljs-type,
+.doc-markdown .markdown .hljs-class .hljs-title {
+  color: #953800;
+}
+
+.doc-markdown .markdown .hljs-deletion {
+  color: #82071e;
+  background-color: #ffebe9;
+}
+
+.doc-markdown .markdown .hljs-addition {
+  background-color: #dafbe1;
 }
 
 .doc-markdown .markdown th,
 .doc-markdown .markdown td {
-  border-color: #e2e8f0;
+  border-color: #d8dee6;
 }
 
 .doc-markdown .markdown th {
-  background-color: #f1f5f9;
+  background-color: #f6f8fa;
   color: #0f172a;
 }
 

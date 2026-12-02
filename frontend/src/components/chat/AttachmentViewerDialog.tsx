@@ -416,11 +416,16 @@ export function AttachmentViewerDialog({
           ) : preview && preview.kind === 'image' ? (
             isSvgImage ? (
               <div className="flex h-full w-full items-start justify-center overflow-auto">
-                <div className="mx-auto" style={{ width: `${zoom * 100}%` }}>
+                {/* A transparent SVG needs a sheet: on the dark backdrop its
+                 * white strokes and light fills disappear (BUG-038). */}
+                <div
+                  className="mx-auto rounded-lg bg-white p-3 shadow-2xl"
+                  style={{ width: `${zoom * 100}%` }}
+                >
                   <img
                     src={preview.url}
                     alt={file.name}
-                    className="h-auto w-full rounded-lg shadow-2xl"
+                    className="h-auto w-full rounded-sm"
                   />
                 </div>
               </div>

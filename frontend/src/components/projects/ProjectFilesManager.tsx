@@ -380,6 +380,7 @@ export function ProjectFilesManager({
             files={filtered}
             folders={visibleFolders}
             rootLabel={projectName}
+            persistKey={`project:${projectId}`}
             busy={busy}
             onDownload={(file) => void handleDownload(file)}
             onDelete={(file) => setDeleteTarget({ kind: 'file', file })}

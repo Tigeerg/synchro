@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceFile } from '../../api/types'
 import type { FileBusy } from '../../hooks/useWorkspaceFiles'
@@ -26,8 +26,44 @@ interface WorkspaceFileTreeProps {
   onMoveFolder?: (folder: string) => void
   onDeleteFolder?: (folder: string) => void
   onUploadToFolder?: (folder: string) => void
+  /** localStorage key for collapsed folders; state survives a page reload. */
+  persistKey?: string
   /** Root folder label (e.g. the project name) shown as the top tree node. */
   rootLabel?: string
+}
+
+const COLLAPSE_PREFIX = 'synchro.files.collapsed:'
+
+function readCollapsed(key: string | undefined): Record<string, boolean> {
+  if (!key || typeof window === 'undefined') {
+    return {}
+  }
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(COLLAPSE_PREFIX + key) ?? 'null')
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {}
+    }
+    const out: Record<string, boolean> = {}
+    for (const [folder, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (value === true) {
+        out[folder] = true
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function writeCollapsed(key: string | undefined, value: Record<string, boolean>): void {
+  if (!key || typeof window === 'undefined') {
+    return
+  }
+  try {
+    window.localStorage.setItem(COLLAPSE_PREFIX + key, JSON.stringify(value))
+  } catch {
+    // Storage may be full or disabled (private mode); the tree still works.
+  }
 }
 
 const FOLDER_ACTION =
@@ -63,14 +99,29 @@ export function WorkspaceFileTree({
   onMoveFolder,
   onDeleteFolder,
   onUploadToFolder,
+  persistKey,
   rootLabel,
 }: WorkspaceFileTreeProps): JSX.Element {
   const { t } = useTranslation()
   const anyBusy = busy !== null && busy.kind !== 'upload'
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
+    readCollapsed(persistKey),
+  )
+
+  // Switching project/panel (or reopening the page) restores that key's state.
+  useEffect(() => {
+    setCollapsed(readCollapsed(persistKey))
+  }, [persistKey])
 
   function toggle(path: string): void {
-    setCollapsed((current) => ({ ...current, [path]: !current[path] }))
+    setCollapsed((current) => {
+      const next = { ...current, [path]: !current[path] }
+      if (!next[path]) {
+        delete next[path]
+      }
+      writeCollapsed(persistKey, next)
+      return next
+    })
   }
 
   function renderFiles(list: WorkspaceFile[]): JSX.Element {

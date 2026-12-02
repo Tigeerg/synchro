@@ -116,6 +116,48 @@ describe('AttachmentViewerDialog diagram toolbar', () => {
   })
 })
 
+describe('AttachmentViewerDialog image sheet', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('puts a white sheet behind a transparent SVG', () => {
+    render(
+      <AttachmentViewerDialog
+        open
+        file={{ name: 'scheme.svg', mime: 'image/svg+xml', size_bytes: 120 }}
+        text={null}
+        loading={false}
+        preview={{ kind: 'image', url: 'blob:test-svg' }}
+        previewLoading={false}
+        error={null}
+        onClose={() => {}}
+        onDownload={() => {}}
+      />,
+    )
+    const image = screen.getByAltText('scheme.svg')
+    expect(image.parentElement?.className ?? '').toContain('bg-white')
+  })
+
+  it('keeps a plain <img> for raster images (no extra sheet)', () => {
+    render(
+      <AttachmentViewerDialog
+        open
+        file={{ name: 'photo.png', mime: 'image/png', size_bytes: 120 }}
+        text={null}
+        loading={false}
+        preview={{ kind: 'image', url: 'blob:test-png' }}
+        previewLoading={false}
+        error={null}
+        onClose={() => {}}
+        onDownload={() => {}}
+      />,
+    )
+    const image = screen.getByAltText('photo.png')
+    expect(image.parentElement?.className ?? '').not.toContain('bg-white')
+  })
+})
+
 describe('AttachmentViewerDialog markdown (BUG-036)', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en')

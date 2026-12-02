@@ -981,6 +981,7 @@ function WorkspaceFilesBody({
       <WorkspaceFileTree
         files={visibleFiles}
         folders={visibleFolders}
+        persistKey={`chat-project:${projectId}`}
         busy={state.busy}
         onDownload={(file) => void handleDownload(file)}
         onView={handleView}
