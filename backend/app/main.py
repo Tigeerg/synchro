@@ -24,6 +24,7 @@ from app.services.ai.factory import create_provider
 from app.services.errors import QuotaExceededError, RateLimitError, ServiceError
 from app.services.flow import run_flow_cleanup_loop
 from app.services.health_status import health_payload, resolve_provider_source
+from app.services.pending_tools import mark_orphaned_executing
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -42,6 +43,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         presets = load_presets()
         agents = load_agents()
         logger.info("catalog_loaded", extra={"presets": len(presets), "agents": len(agents)})
+
+        # A single backend process owns executions: any `executing` row found at
+        # startup belongs to a previous (crashed) process. Its outcome is unknown
+        # and must not be retried automatically.
+        async with database.session_factory() as session:
+            orphaned = await mark_orphaned_executing(session)
+            await session.commit()
+        if orphaned:
+            logger.warning("pending_tool_orphans_marked_unknown", extra={"count": orphaned})
 
         # Periodic safe cleanup of Flow chat memory (BUG-005, variant A). Started
         # only when enabled; cancelled on shutdown so the loop never outlives the

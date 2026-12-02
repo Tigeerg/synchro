@@ -67,6 +67,7 @@ import type {
   ProjectDetail,
   ProjectList,
   ProjectUpdate,
+  PendingToolAction,
   ProjectUsage,
   PromoteRequest,
   ProviderBillingList,
@@ -563,9 +564,28 @@ export async function classifyIncomingMessage(
   )
 }
 
-export interface PendingToolResolveResult {
-  status: 'approved' | 'rejected' | 'failed'
-  summary?: string
+export async function listPendingTools(
+  conversationId: string,
+  status?: string,
+  signal?: AbortSignal,
+): Promise<PendingToolAction[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : ''
+  const data = await request<{ items: PendingToolAction[] }>(
+    `/conversations/${encodeURIComponent(conversationId)}/pending-tools${query}`,
+    { signal },
+  )
+  return data.items
+}
+
+export async function getPendingTool(
+  conversationId: string,
+  pendingToolId: string,
+  signal?: AbortSignal,
+): Promise<PendingToolAction> {
+  return request<PendingToolAction>(
+    `/conversations/${encodeURIComponent(conversationId)}/pending-tools/${encodeURIComponent(pendingToolId)}`,
+    { signal },
+  )
 }
 
 export async function resolvePendingTool(
@@ -574,8 +594,8 @@ export async function resolvePendingTool(
   approve: boolean,
   argumentsOverride?: Record<string, unknown>,
   signal?: AbortSignal,
-): Promise<PendingToolResolveResult> {
-  return request<PendingToolResolveResult>(
+): Promise<PendingToolAction> {
+  return request<PendingToolAction>(
     `/conversations/${encodeURIComponent(conversationId)}/pending-tools/${encodeURIComponent(pendingToolId)}/resolve`,
     {
       method: 'POST',

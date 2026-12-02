@@ -9,20 +9,14 @@ export interface SendMessageInput {
   model: string
   sequence: number
   onSettled: () => Promise<void>
+  /** A confirm-gated tool event; the page owns the durable confirmation list. */
+  onPendingTool?: (event: StreamToolEvent) => void
 }
 
 export interface QueuedMessage {
   id: string
   content: string
   sequence: number
-}
-
-/** A confirm-gated tool call waiting for the user's decision in the UI. */
-export interface PendingConfirm {
-  pendingToolId: string
-  skill: string
-  summary: string
-  arguments: Record<string, unknown> | null
 }
 
 /** Per-conversation rendering state. `get()` returns exactly this shape. */
@@ -39,7 +33,6 @@ export interface ChatStreamData {
   errorCode: string | null
   stopped: boolean
   queue: QueuedMessage[]
-  pendingConfirm: PendingConfirm | null
 }
 
 export interface ChatStreamState extends ChatStreamData {
@@ -59,7 +52,6 @@ export interface ChatStreamsApi {
   stop: (conversationId: string | null | undefined) => void
   reset: (conversationId: string | null | undefined) => void
   cancelQueueItem: (conversationId: string | null | undefined, id: string) => void
-  clearPendingConfirm: (conversationId: string | null | undefined) => void
 }
 
 interface InternalState {
@@ -74,7 +66,6 @@ interface InternalState {
   errorCode: string | null
   stopped: boolean
   queue: QueuedMessage[]
-  pendingConfirm: PendingConfirm | null
 }
 
 interface ChatRuntime {
@@ -99,7 +90,6 @@ const INITIAL_STATE: InternalState = {
   errorCode: null,
   stopped: false,
   queue: [],
-  pendingConfirm: null,
 }
 
 function wait(milliseconds: number): Promise<void> {
@@ -200,7 +190,6 @@ export function useChatStreams(): ChatStreamsApi {
         errorCode: null,
         stopped: false,
         queue: runtime.queue,
-        pendingConfirm: null,
       }))
 
       let accumulated = ''
@@ -275,15 +264,10 @@ export function useChatStreams(): ChatStreamsApi {
                   ...current,
                   tools: [...current.tools, event],
                   tool: event,
-                  pendingConfirm: event.pendingToolId
-                    ? {
-                        pendingToolId: event.pendingToolId,
-                        skill: event.skill,
-                        summary: event.summary ?? '',
-                        arguments: event.arguments ?? null,
-                      }
-                    : current.pendingConfirm,
                 }))
+                if (event.pendingToolId) {
+                  input.onPendingTool?.(event)
+                }
               }
             },
             onDone: () => {
@@ -464,16 +448,6 @@ export function useChatStreams(): ChatStreamsApi {
     [states],
   )
 
-  const clearPendingConfirm = useCallback(
-    (conversationId: string | null | undefined): void => {
-      if (!conversationId) {
-        return
-      }
-      patchState(conversationId, (current) => ({ ...current, pendingConfirm: null }))
-    },
-    [patchState],
-  )
-
   // When the chat page unmounts (navigating to other sections), do NOT abort an
   // in-flight stream: closing the SSE connection makes the server stop and skip
   // persisting the assistant reply (BR-2026-0009 — the answer was lost after
@@ -491,8 +465,8 @@ export function useChatStreams(): ChatStreamsApi {
   }, [cancelFlush, runtimes])
 
   return useMemo(
-    () => ({ get, send, stop, reset, cancelQueueItem, clearPendingConfirm }),
-    [cancelQueueItem, clearPendingConfirm, get, reset, send, stop],
+    () => ({ get, send, stop, reset, cancelQueueItem }),
+    [cancelQueueItem, get, reset, send, stop],
   )
 }
 

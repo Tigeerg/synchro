@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PendingToolAction, StreamToolEvent } from '../api/types'
+import { useToolConfirmations } from './useToolConfirmations'
+
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  get: vi.fn(),
+  resolve: vi.fn(),
+}))
+
+vi.mock('../api/endpoints', () => ({
+  listPendingTools: api.list,
+  getPendingTool: api.get,
+  resolvePendingTool: api.resolve,
+}))
+
+function action(
+  id: string,
+  status: PendingToolAction['status'] = 'pending',
+  result: string | null = null,
+): PendingToolAction {
+  return {
+    id,
+    skill_key: 'delete_file',
+    summary: `action ${id}`,
+    arguments: { name: `${id}.txt` },
+    status,
+    result,
+    detail: null,
+    created_at: '2026-01-01T00:00:00Z',
+    started_at: null,
+    resolved_at: null,
+    already_resolved: false,
+    conflict: false,
+  }
+}
+
+function event(id: string): StreamToolEvent {
+  return {
+    phase: 'done',
+    skill: 'delete_file',
+    status: 'pending',
+    summary: `action ${id}`,
+    pendingToolId: id,
+    arguments: { name: `${id}.txt` },
+  }
+}
+
+describe('useToolConfirmations', () => {
+  beforeEach(() => {
+    api.list.mockReset()
+    api.get.mockReset()
+    api.resolve.mockReset()
+    api.list.mockResolvedValue([])
+  })
+
+  it('keeps several pending actions in order instead of overwriting', async () => {
+    const { result } = renderHook(() => useToolConfirmations('c1'))
+
+    act(() => {
+      result.current.add(event('a1'))
+      result.current.add(event('a2'))
+    })
+
+    expect(result.current.actions.map((item) => item.id)).toEqual(['a1', 'a2'])
+    api.resolve.mockResolvedValue(action('a1', 'approved', 'done'))
+    await act(async () => {
+      await result.current.resolve(true)
+    })
+    expect(api.resolve).toHaveBeenCalledWith('c1', 'a1', true)
+    expect(result.current.current?.status).toBe('approved')
+    expect(result.current.current?.result).toBe('done')
+
+    act(() => result.current.dismiss())
+    expect(result.current.current?.id).toBe('a2')
+  })
+
+  it('restores pending, executing and unknown actions after opening a chat', async () => {
+    api.list.mockResolvedValue([
+      action('p1', 'pending'),
+      action('e1', 'executing'),
+      action('u1', 'unknown', 'outcome unknown'),
+    ])
+    api.get.mockImplementation((_chat: string, id: string) =>
+      Promise.resolve(
+        id === 'e1' ? action('e1', 'executing') : action(id, 'unknown', 'outcome unknown'),
+      ),
+    )
+
+    const { result } = renderHook(() => useToolConfirmations('c1'))
+
+    await waitFor(() =>
+      expect(result.current.actions.map((item) => item.id).sort()).toEqual([
+        'e1',
+        'p1',
+        'u1',
+      ]),
+    )
+    expect(result.current.current?.status).toBe('pending')
+  })
+
+  it('ignores a late list response for a chat that is no longer open', async () => {
+    let resolveOld: (items: PendingToolAction[]) => void = () => {}
+    const old = new Promise<PendingToolAction[]>((resolve) => {
+      resolveOld = resolve
+    })
+    api.list.mockImplementation((chat: string) => (chat === 'c1' ? old : Promise.resolve([])))
+
+    const { result, rerender } = renderHook(
+      ({ chat }: { chat: string }) => useToolConfirmations(chat),
+      { initialProps: { chat: 'c1' } },
+    )
+    rerender({ chat: 'c2' })
+    await act(async () => {
+      resolveOld([action('old-action', 'pending')])
+      await old
+    })
+
+    expect(result.current.actions).toEqual([])
+  })
+
+  it('recovers the stored result after a lost HTTP response without re-executing', async () => {
+    const { result } = renderHook(() => useToolConfirmations('c1'))
+    act(() => result.current.add(event('a1')))
+
+    api.resolve.mockRejectedValue(new Error('network lost'))
+    api.get.mockResolvedValue(action('a1', 'approved', 'executed once'))
+
+    await act(async () => {
+      await result.current.resolve(true)
+    })
+
+    expect(api.resolve).toHaveBeenCalledTimes(1)
+    expect(result.current.current?.status).toBe('approved')
+    expect(result.current.current?.result).toBe('executed once')
+    expect(result.current.error).toBeNull()
+  })
+
+  it('keeps the action pending and shows an error when the server did not process it', async () => {
+    const { result } = renderHook(() => useToolConfirmations('c1'))
+    act(() => result.current.add(event('a1')))
+
+    api.resolve.mockRejectedValue(new Error('conflict'))
+    api.get.mockResolvedValue(action('a1', 'pending'))
+
+    await act(async () => {
+      await result.current.resolve(true)
+    })
+
+    expect(result.current.current?.status).toBe('pending')
+    expect(result.current.error).not.toBeNull()
+    expect(api.resolve).toHaveBeenCalledTimes(1)
+  })
+
+  it('polls an executing action until its result is stored', async () => {
+    const { result } = renderHook(() => useToolConfirmations('c1'))
+    act(() => result.current.add(event('a1')))
+
+    api.resolve.mockResolvedValue(action('a1', 'executing'))
+    api.get.mockResolvedValue(action('a1', 'approved', 'late result'))
+
+    await act(async () => {
+      await result.current.resolve(true)
+    })
+
+    expect(result.current.current?.status).toBe('approved')
+    expect(result.current.current?.result).toBe('late result')
+    expect(api.resolve).toHaveBeenCalledTimes(1)
+  })
+})

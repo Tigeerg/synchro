@@ -532,22 +532,42 @@ type ToolRun = {
   created_at: string;
   completed_at: string | null;
 };
+type PendingToolAction = {
+  id: string;
+  skill_key: string;
+  summary: string;
+  arguments: Record<string, unknown>;
+  status: "pending" | "executing" | "approved" | "rejected" | "failed" | "unknown";
+  result: string | null;
+  detail: string | null;
+  created_at: string;
+  started_at: string | null;
+  resolved_at: string | null;
+  already_resolved: boolean;
+  conflict: boolean;
+};
 ```
 
 | Method | Path | Query | Response |
 |---|---|---|---|
 | GET | `/skills` | — | `{items: Skill[]}` |
 | GET | `/conversations/{id}/tool-runs` | `limit?, offset?` | `{items: ToolRun[], total: number}` |
-| POST | `/conversations/{id}/pending-tools/{pid}/resolve` | body `{approve: boolean, arguments?}` | `{status, summary?}` |
+| GET | `/conversations/{id}/pending-tools` | `status?, limit?` | `{items: PendingToolAction[]}` |
+| GET | `/conversations/{id}/pending-tools/{pid}` | — | `PendingToolAction` |
+| POST | `/conversations/{id}/pending-tools/{pid}/resolve` | body `{approve: boolean, arguments?}` | `PendingToolAction` (or `202` while executing) |
 
 Skills are enabled per agent role. `safe` skills run immediately. A `confirm` skill does
 not execute from the model's arguments: the server records a `PendingTool`, streams
-`pending_tool_id`, and waits for the user. The resolve endpoint checks ownership, claims the
-row atomically (one execution), rejects changed arguments with `409`, and executes the
-stored action with a server-issued `ToolApproval` bound to the user, conversation, skill and
-argument digest. A `confirm: true` value inside the model's tool arguments is ignored and is
-not consent. `critical` skills are not executed in the normal tool loop. Tool runs are
-scoped to the current user, newest first; a foreign conversation is `404`.
+`pending_tool_id`, and waits for the user. The list/get endpoints restore pending dialogs
+after a reload and expose stored results; they are owner/conversation scoped. Resolve is
+idempotent: the first request claims the row atomically and executes it, a repeated request
+returns the stored status/result with `already_resolved=true` and never executes twice, a
+conflicting decision returns `conflict=true`, and a fresh `executing` action returns `202`
+for polling. Changed arguments are rejected with `409`. A `confirm: true` value inside the
+model's tool arguments is ignored and is not consent. `critical` skills are not executed in
+the normal tool loop. An `executing` action older than `pending_tool_stale_seconds` becomes
+`unknown`; it is not retried automatically. Tool runs are scoped to the current user, newest
+first; a foreign conversation is `404`.
 
 ## Flow mode
 

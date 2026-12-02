@@ -883,6 +883,30 @@ export interface StreamToolEvent {
   arguments?: Record<string, unknown>
 }
 
+export type PendingToolStatus =
+  | 'pending'
+  | 'executing'
+  | 'approved'
+  | 'rejected'
+  | 'failed'
+  | 'unknown'
+
+/** One durable confirmation action (list/get/resolve share this shape). */
+export interface PendingToolAction {
+  id: string
+  skill_key: string
+  summary: string
+  arguments: Record<string, unknown>
+  status: PendingToolStatus
+  result: string | null
+  detail: string | null
+  created_at: string
+  started_at: string | null
+  resolved_at: string | null
+  already_resolved: boolean
+  conflict: boolean
+}
+
 export type ExtractStatus = 'pending' | 'ready' | 'failed' | 'unsupported'
 export type ExtractPolicy = 'secrets' | 'pii' | 'strict'
 

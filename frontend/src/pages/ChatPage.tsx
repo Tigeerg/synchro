@@ -25,7 +25,8 @@ import { Modal } from '../components/ui/Modal'
 import { useAutoScroll } from '../hooks/useAutoScroll'
 import { useBranches } from '../hooks/useBranches'
 import { useChatStreams } from '../hooks/useChatStream'
-import { attachmentsApi, branchesApi, classifyIncomingMessage, resolvePendingTool } from '../api/endpoints'
+import { useToolConfirmations } from '../hooks/useToolConfirmations'
+import { attachmentsApi, branchesApi, classifyIncomingMessage } from '../api/endpoints'
 import { streamBranchMessage } from '../api/stream'
 import { useChatTabs } from '../hooks/useChatTabs'
 import { useChatFilesPanel } from '../hooks/useChatFilesPanel'
@@ -118,7 +119,6 @@ export function ChatPage(): JSX.Element {
   // running in another chat. Render the active chat's stream state only.
   const streams = useChatStreams()
   const stream = streams.get(conversationId)
-  const [confirmBusy, setConfirmBusy] = useState(false)
   // Draft attachments are shown in the composer only if they were added in the
   // current view session; older free attachments stay in "Файлы чата" (BUG-028).
   const sessionStartedAtRef = useRef(Date.now())
@@ -693,25 +693,11 @@ export function ChatPage(): JSX.Element {
     [attachments.reload, messages.reload, refreshConversations, reload],
   )
 
-  const handleConfirmTool = useCallback(
-    async (approve: boolean): Promise<void> => {
-      const pending = stream.pendingConfirm
-      if (!conversationId || !pending) {
-        return
-      }
-      setConfirmBusy(true)
-      try {
-        await resolvePendingTool(conversationId, pending.pendingToolId, approve)
-        streams.clearPendingConfirm(conversationId)
-        await refreshAfterStream(conversationId)
-      } catch {
-        // Keep the dialog open so the user can retry.
-      } finally {
-        setConfirmBusy(false)
-      }
-    },
-    [conversationId, refreshAfterStream, stream.pendingConfirm, streams],
-  )
+  const confirmations = useToolConfirmations(conversationId, async () => {
+    if (conversationId) {
+      await refreshAfterStream(conversationId)
+    }
+  })
 
   const performSend = useCallback(
     (content: string, sendConversationId: string, lastSequence: number): void => {
@@ -734,9 +720,10 @@ export function ChatPage(): JSX.Element {
             setPendingAttachments([])
           }
         },
+        onPendingTool: confirmations.add,
       })
     },
-    [composerAttachments, refreshAfterStream, stream.streaming, streams],
+    [composerAttachments, confirmations.add, refreshAfterStream, stream.streaming, streams],
   )
 
   /**
@@ -1145,14 +1132,19 @@ export function ChatPage(): JSX.Element {
       ) : null}
 
       <ToolConfirmDialog
-        open={stream.pendingConfirm !== null}
-        skill={stream.pendingConfirm?.skill ?? ''}
-        summary={stream.pendingConfirm?.summary}
-        arguments={stream.pendingConfirm?.arguments ?? null}
-        danger={stream.pendingConfirm?.skill === 'delete_file'}
-        loading={confirmBusy}
-        onApprove={() => void handleConfirmTool(true)}
-        onReject={() => void handleConfirmTool(false)}
+        open={confirmations.current !== null}
+        skill={confirmations.current?.skill_key ?? ''}
+        summary={confirmations.current?.summary}
+        arguments={confirmations.current?.arguments ?? null}
+        status={confirmations.current?.status}
+        result={confirmations.current?.result}
+        detail={confirmations.current?.detail}
+        error={confirmations.error}
+        danger={confirmations.current?.skill_key === 'delete_file'}
+        loading={confirmations.busy}
+        onApprove={() => void confirmations.resolve(true)}
+        onReject={() => void confirmations.resolve(false)}
+        onDismiss={confirmations.dismiss}
       />
 
       <Composer

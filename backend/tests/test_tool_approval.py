@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -26,6 +27,8 @@ from app.services.attachments import attach_file, get_or_create_attachments_proj
 from app.services.chat import _execute_tool_call, _resolve_skills
 from app.services.file_versions import _BytesStream
 from app.services.workspace import create_file
+from app.skills.handlers import SkillResult
+from tests.conftest import register_second_user
 
 
 async def _setup(app, owner: dict, name: str = "a.txt"):
@@ -48,6 +51,31 @@ async def _setup(app, owner: dict, name: str = "a.txt"):
         await attach_file(session, user, conversation, row.id, app.state.settings)
         await session.commit()
         return conversation.id, row.id
+
+
+async def _setup_many(app, owner: dict, names: list[str]):
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        project = await get_or_create_attachments_project(session, app.state.settings, user)
+        conversation = Conversation(user_id=user.id, model="test-model", project_id=None)
+        session.add(conversation)
+        await session.flush()
+        ids = []
+        for name in names:
+            row = await create_file(
+                session,
+                user,
+                project,
+                app.state.settings,
+                _BytesStream(b"data"),
+                name,
+                "text/plain",
+                f"chat-{conversation.id}",
+            )
+            await attach_file(session, user, conversation, row.id, app.state.settings)
+            ids.append(row.id)
+        await session.commit()
+        return conversation.id, ids
 
 
 async def _delete_call(app, owner: dict, conversation_id, arguments: dict) -> tuple:
@@ -133,7 +161,11 @@ async def test_approved_action_runs_once_and_replay_is_rejected(app, owner, clie
     assert not await _file_exists(app, file_id)
 
     second = await client.post(url, json={"approve": True}, headers=owner["headers"])
-    assert second.status_code == 404, "an executed action must not run a second time"
+    assert second.status_code == 200
+    repeated = second.json()
+    assert repeated["status"] == "approved"
+    assert repeated["already_resolved"] is True
+    assert repeated["result"]
 
 
 async def test_resolve_with_changed_arguments_does_not_reuse_approval(app, owner, client) -> None:
@@ -186,7 +218,9 @@ async def test_failed_approval_is_recorded_as_failed(app, owner, client, monkeyp
     )
 
     assert response.status_code == 200, response.text
-    assert response.json()["status"] == "failed"
+    body = response.json()
+    assert body["status"] == "failed"
+    assert "storage is unavailable" in body["result"]
     assert await _file_exists(app, file_id)
     assert await _pending_status(app, pending.pending_tool_id) == "failed"
 
@@ -194,20 +228,26 @@ async def test_failed_approval_is_recorded_as_failed(app, owner, client, monkeyp
 async def test_concurrent_approve_and_reject_resolve_once(app, owner, client) -> None:
     conversation_id, file_id = await _setup(app, owner, "race.txt")
     pending = await _delete_call(app, owner, conversation_id, {"name": "race.txt"})
-    url = f"/api/v1/conversations/{conversation_id}/pending-tools/{pending.pending_tool_id}/resolve"
+    action_url = f"/api/v1/conversations/{conversation_id}/pending-tools/{pending.pending_tool_id}"
+    url = f"{action_url}/resolve"
 
     approve, reject = await asyncio.gather(
         client.post(url, json={"approve": True}, headers=owner["headers"]),
         client.post(url, json={"approve": False}, headers=owner["headers"]),
     )
 
-    assert sorted([approve.status_code, reject.status_code]) == [200, 404]
-    winner = approve if approve.status_code == 200 else reject
-    if winner is approve:
-        assert winner.json()["status"] == "approved"
+    assert approve.status_code in {200, 202}, approve.text
+    assert reject.status_code in {200, 202}, reject.text
+    statuses = [approve.json().get("status"), reject.json().get("status")]
+    assert any(status in {"approved", "rejected"} for status in statuses)
+
+    # The final row is a single consistent decision; file state matches it.
+    final = await client.get(action_url, headers=owner["headers"])
+    assert final.status_code == 200
+    if final.json()["status"] == "approved":
         assert not await _file_exists(app, file_id)
     else:
-        assert winner.json()["status"] == "rejected"
+        assert final.json()["status"] == "rejected"
         assert await _file_exists(app, file_id)
 
 
@@ -271,10 +311,163 @@ async def test_approved_device_skill_runs_after_resolve(app, owner, client) -> N
 
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "approved"
-    assert response.json()["summary"] == "Выполнено на устройстве"
+    assert response.json()["result"] == "Выполнено на устройстве"
     async with app.state.db.session_factory() as check:
         rows = await check.scalars(select(AgentTask).where(AgentTask.kind == "skill_run"))
         assert len(list(rows)) == 1
+
+
+async def test_list_restores_multiple_pending_and_keeps_results(app, owner, client) -> None:
+    conversation_id, _ = await _setup_many(app, owner, ["a.txt", "b.txt"])
+    first = await _delete_call(app, owner, conversation_id, {"name": "a.txt"})
+    second = await _delete_call(app, owner, conversation_id, {"name": "b.txt"})
+    list_url = f"/api/v1/conversations/{conversation_id}/pending-tools"
+
+    listing = await client.get(list_url, headers=owner["headers"])
+    assert listing.status_code == 200, listing.text
+    items = {item["id"]: item for item in listing.json()["items"]}
+    assert set(items) == {str(first.pending_tool_id), str(second.pending_tool_id)}
+    assert all(item["status"] == "pending" for item in items.values())
+
+    one = await client.get(f"{list_url}/{second.pending_tool_id}", headers=owner["headers"])
+    assert one.status_code == 200
+    assert one.json()["skill_key"] == "delete_file"
+
+    rejected = await client.post(
+        f"{list_url}/{first.pending_tool_id}/resolve",
+        json={"approve": False},
+        headers=owner["headers"],
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "rejected"
+
+    after = await client.get(list_url, headers=owner["headers"])
+    by_id = {item["id"]: item for item in after.json()["items"]}
+    assert by_id[str(first.pending_tool_id)]["status"] == "rejected"
+    assert by_id[str(first.pending_tool_id)]["result"] == "Отклонено пользователем."
+    assert by_id[str(second.pending_tool_id)]["status"] == "pending"
+
+    other = await register_second_user(client)
+    assert (await client.get(list_url, headers=other["headers"])).status_code == 404
+    foreign_one = await client.get(f"{list_url}/{second.pending_tool_id}", headers=other["headers"])
+    assert foreign_one.status_code == 404
+
+
+async def test_repeated_resolve_returns_result_without_second_execution(
+    app, owner, client, monkeypatch
+) -> None:
+    conversation_id, _ = await _setup(app, owner, "once.txt")
+    pending = await _delete_call(app, owner, conversation_id, {"name": "once.txt"})
+    calls: list[dict] = []
+
+    async def handler(context, arguments):
+        calls.append(arguments)
+        return SkillResult(summary="executed once", payload={})
+
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    url = f"/api/v1/conversations/{conversation_id}/pending-tools/{pending.pending_tool_id}/resolve"
+
+    first = await client.post(url, json={"approve": True}, headers=owner["headers"])
+    second = await client.post(url, json={"approve": True}, headers=owner["headers"])
+
+    assert first.status_code == 200
+    assert first.json()["status"] == "approved"
+    assert first.json()["result"] == "executed once"
+    assert second.status_code == 200
+    assert second.json()["already_resolved"] is True
+    assert second.json()["status"] == "approved"
+    assert second.json()["result"] == "executed once"
+    assert len(calls) == 1, "a repeated resolve must not execute the action again"
+
+
+async def test_concurrent_approvals_execute_the_action_once(
+    app, owner, client, monkeypatch
+) -> None:
+    conversation_id, _ = await _setup(app, owner, "concurrent-once.txt")
+    pending = await _delete_call(app, owner, conversation_id, {"name": "concurrent-once.txt"})
+    calls: list[dict] = []
+
+    async def handler(context, arguments):
+        calls.append(arguments)
+        await asyncio.sleep(0.1)
+        return SkillResult(summary="concurrent once", payload={})
+
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    url = f"/api/v1/conversations/{conversation_id}/pending-tools/{pending.pending_tool_id}/resolve"
+
+    first, second = await asyncio.gather(
+        client.post(url, json={"approve": True}, headers=owner["headers"]),
+        client.post(url, json={"approve": True}, headers=owner["headers"]),
+    )
+
+    assert first.status_code in {200, 202}
+    assert second.status_code in {200, 202}
+    assert len(calls) == 1, "concurrent approvals must not execute twice"
+
+
+async def test_startup_marks_orphaned_executing_as_unknown(app, owner) -> None:
+    from app.services.pending_tools import mark_orphaned_executing
+
+    conversation_id, _ = await _setup(app, owner, "orphan.txt")
+    pending = await _delete_call(app, owner, conversation_id, {"name": "orphan.txt"})
+    async with app.state.db.session_factory() as session:
+        row = await session.get(PendingTool, pending.pending_tool_id)
+        assert row is not None
+        row.status = "executing"
+        row.started_at = datetime.now(UTC)
+        await session.commit()
+
+        marked = await mark_orphaned_executing(session)
+        await session.commit()
+        assert marked == 1
+        session.expire_all()
+        refreshed = await session.get(PendingTool, pending.pending_tool_id)
+        assert refreshed is not None
+        assert refreshed.status == "unknown"
+        assert "не повторяется" in (refreshed.result or "")
+
+
+async def test_stale_executing_becomes_unknown_and_is_not_retried(
+    app, owner, client, monkeypatch
+) -> None:
+    conversation_id, _ = await _setup(app, owner, "stale.txt")
+    pending = await _delete_call(app, owner, conversation_id, {"name": "stale.txt"})
+
+    async with app.state.db.session_factory() as session:
+        row = await session.get(PendingTool, pending.pending_tool_id)
+        assert row is not None
+        row.status = "executing"
+        row.started_at = datetime.now(UTC) - timedelta(hours=2)
+        await session.commit()
+
+    calls: list[dict] = []
+
+    async def handler(context, arguments):
+        calls.append(arguments)
+        return SkillResult(summary="should not run", payload={})
+
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    settings = app.state.settings
+    previous = settings.pending_tool_stale_seconds
+    settings.pending_tool_stale_seconds = 60
+    list_url = f"/api/v1/conversations/{conversation_id}/pending-tools"
+    resolve_url = f"{list_url}/{pending.pending_tool_id}/resolve"
+    try:
+        listing = await client.get(list_url, headers=owner["headers"])
+        assert listing.status_code == 200
+        item = next(
+            it for it in listing.json()["items"] if it["id"] == str(pending.pending_tool_id)
+        )
+        assert item["status"] == "unknown"
+        assert "не повторяется" in item["result"]
+
+        response = await client.post(resolve_url, json={"approve": True}, headers=owner["headers"])
+        assert response.status_code == 200
+        assert response.json()["status"] == "unknown"
+        assert response.json()["already_resolved"] is True
+        assert calls == [], "an unknown action must never be retried automatically"
+    finally:
+        settings.pending_tool_stale_seconds = previous
 
 
 async def test_model_confirm_cannot_reach_the_device_route(app, owner, monkeypatch) -> None:

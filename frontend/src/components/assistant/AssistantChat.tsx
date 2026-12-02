@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Conversation } from '../../api/types'
-import { conversationsApi, resolvePendingTool } from '../../api/endpoints'
+import { conversationsApi } from '../../api/endpoints'
 import { streamChatMessage } from '../../api/stream'
 import { toUserMessage } from '../../api/errors'
 import { fetchChatMessages } from '../../lib/chatExport'
 import { cn } from '../../lib/cn'
+import { useToolConfirmations } from '../../hooks/useToolConfirmations'
 import { Button } from '../ui/Button'
 import { ToolConfirmDialog } from '../ui/ToolConfirmDialog'
 import { SendIcon, StopIcon } from '../ui/Icons'
@@ -45,15 +46,25 @@ export function AssistantChat({
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [pendingConfirm, setPendingConfirm] = useState<{
-    id: string
-    skill: string
-    summary: string
-    arguments: Record<string, unknown> | null
-  } | null>(null)
-  const [confirmBusy, setConfirmBusy] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
+
+  const reloadHistory = useCallback(async (conversationId: string): Promise<void> => {
+    const history = await fetchChatMessages(conversationId)
+    setMessages(
+      history.map((message) => ({
+        id: message.id,
+        role: message.role,
+        text: message.role === 'user' ? stripScopePrefix(message.content) : message.content,
+      })),
+    )
+  }, [])
+
+  const confirmations = useToolConfirmations(conversation?.id ?? null, async () => {
+    if (conversation) {
+      await reloadHistory(conversation.id)
+    }
+  })
 
   const ensureConversation = useCallback(async (): Promise<Conversation> => {
     const stored = localStorage.getItem(STORAGE_KEY)
@@ -180,14 +191,7 @@ export function AssistantChat({
           },
           onError: (payload) => setError(payload.message),
           onTool: (event) => {
-            if (event.pendingToolId) {
-              setPendingConfirm({
-                id: event.pendingToolId,
-                skill: event.skill,
-                summary: event.summary ?? '',
-                arguments: event.arguments ?? null,
-              })
-            }
+            confirmations.add(event)
           },
         },
         controller.signal,
@@ -200,39 +204,21 @@ export function AssistantChat({
     }
   }
 
-  async function handleConfirmPending(approve: boolean): Promise<void> {
-    if (!conversation || !pendingConfirm) {
-      return
-    }
-    setConfirmBusy(true)
-    try {
-      await resolvePendingTool(conversation.id, pendingConfirm.id, approve)
-      setPendingConfirm(null)
-      const history = await fetchChatMessages(conversation.id)
-      setMessages(
-        history.map((message) => ({
-          id: message.id,
-          role: message.role,
-          text: message.role === 'user' ? stripScopePrefix(message.content) : message.content,
-        })),
-      )
-    } catch (caught) {
-      setError(toUserMessage(caught))
-    } finally {
-      setConfirmBusy(false)
-    }
-  }
-
   const confirmDialog = (
     <ToolConfirmDialog
-      open={pendingConfirm !== null}
-      skill={pendingConfirm?.skill ?? ''}
-      summary={pendingConfirm?.summary}
-      arguments={pendingConfirm?.arguments ?? null}
-      danger={pendingConfirm?.skill === 'delete_file'}
-      loading={confirmBusy}
-      onApprove={() => void handleConfirmPending(true)}
-      onReject={() => void handleConfirmPending(false)}
+      open={confirmations.current !== null}
+      skill={confirmations.current?.skill_key ?? ''}
+      summary={confirmations.current?.summary}
+      arguments={confirmations.current?.arguments ?? null}
+      status={confirmations.current?.status}
+      result={confirmations.current?.result}
+      detail={confirmations.current?.detail}
+      error={confirmations.error}
+      danger={confirmations.current?.skill_key === 'delete_file'}
+      loading={confirmations.busy}
+      onApprove={() => void confirmations.resolve(true)}
+      onReject={() => void confirmations.resolve(false)}
+      onDismiss={confirmations.dismiss}
     />
   )
 

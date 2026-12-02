@@ -265,6 +265,13 @@ class Settings(BaseSettings):
     # `confirm` skill waits for the UI approval. The server mints the handler's
     # `confirm` flag; the model cannot supply consent.
     auto_approve_skills: Annotated[list[str], NoDecode] = Field(default_factory=lambda: [])
+    # A pending tool claimed as `executing` longer than this is treated as
+    # `unknown` (the server may have crashed mid-action). It is never retried
+    # automatically: the external command might already have run. Must exceed
+    # the longest tool timeout.
+    pending_tool_stale_seconds: int = 1800
+    # Maximum rows returned by the pending-tools list endpoint.
+    pending_tool_list_limit: int = 100
     # Optional model routing: when a chat's model is the literal "auto" (and
     # routing is enabled), pick the strong model for research/long requests and
     # the cheap one otherwise. Off by default; explicit chat models never change.

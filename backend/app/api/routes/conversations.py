@@ -7,7 +7,8 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +54,14 @@ from app.services.errors import ConflictError, NotFoundError, ValidationError
 from app.services.flow import run_post_chat_tasks
 from app.services.memory import force_summarize
 from app.services.messages import list_messages
+from app.services.pending_tools import (
+    ALL_STATUSES,
+    REJECTED_RESULT,
+    action_payload,
+    get_action,
+    list_actions,
+    reconcile_stale,
+)
 from app.services.provider_resolution import resolve_conversation_provider
 from app.services.tool_approval import ToolApproval, action_arguments, arguments_digest
 from app.services.usage import conversation_usage
@@ -387,6 +396,93 @@ async def _append_assistant_message(session: AsyncSession, conversation, text: s
     conversation.updated_at = datetime.now(UTC)
 
 
+@router.get("/{conversation_id}/pending-tools")
+async def list_pending_tools(
+    conversation_id: uuid.UUID,
+    status: Annotated[str | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """List confirmation actions for a chat, including stored results.
+
+    Pending/executing/unknown rows let the client restore the dialog after a
+    reload; resolved rows let it learn the outcome after a lost HTTP response.
+    """
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    await reconcile_stale(
+        session,
+        user_id=user.id,
+        conversation_id=conversation.id,
+        settings=settings,
+    )
+    await session.commit()
+
+    statuses: tuple[str, ...] | None = None
+    if status:
+        parsed = tuple(part.strip() for part in status.split(",") if part.strip())
+        unknown = [item for item in parsed if item not in ALL_STATUSES]
+        if unknown:
+            raise ValidationError(f"unknown pending-tool status: {', '.join(unknown)}")
+        statuses = parsed or None
+
+    rows = await list_actions(
+        session,
+        user_id=user.id,
+        conversation_id=conversation.id,
+        statuses=statuses,
+        limit=min(limit, settings.pending_tool_list_limit),
+    )
+    return {"items": [action_payload(row) for row in rows]}
+
+
+@router.get("/{conversation_id}/pending-tools/{pending_id}")
+async def get_pending_tool(
+    conversation_id: uuid.UUID,
+    pending_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Return one action (ownership scoped) so a lost response can be recovered."""
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    await reconcile_stale(
+        session,
+        user_id=user.id,
+        conversation_id=conversation.id,
+        settings=settings,
+    )
+    await session.commit()
+    row = await get_action(
+        session,
+        user_id=user.id,
+        conversation_id=conversation.id,
+        action_id=pending_id,
+    )
+    if row is None:
+        raise NotFoundError("pending tool not found")
+    return action_payload(row)
+
+
+async def _pending_state_response(
+    session: AsyncSession,
+    pending_id: uuid.UUID,
+    *,
+    requested_approve: bool,
+):
+    """Return the stored state after a lost CAS (no second execution)."""
+    row = await session.get(PendingTool, pending_id)
+    if row is None:
+        raise NotFoundError("pending tool not found")
+    if row.status == "executing":
+        return JSONResponse(status_code=202, content=jsonable_encoder(action_payload(row)))
+    conflict = (requested_approve and row.status == "rejected") or (
+        not requested_approve and row.status in {"approved", "failed"}
+    )
+    return action_payload(row, already_resolved=row.status != "pending", conflict=conflict)
+
+
 @router.post("/{conversation_id}/pending-tools/{pending_id}/resolve")
 async def resolve_pending_tool(
     conversation_id: uuid.UUID,
@@ -396,36 +492,34 @@ async def resolve_pending_tool(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),
-) -> dict:
-    """Approve or reject a confirm-gated tool the assistant asked to run.
+):
+    """Approve or reject a confirmation action, idempotently.
 
-    Approve executes exactly the stored skill + arguments and appends a short
-    assistant message with the outcome; reject discards it. Consent is the
-    server-issued :class:`ToolApproval`, never a model-supplied ``confirm``.
-    Ownership is enforced (404 for other chats/users or a resolved request),
-    the row is claimed atomically (one execution), and changed arguments are
-    rejected instead of inheriting the old approval.
+    The first request claims the row atomically and executes it. A lost HTTP
+    response may repeat the request safely: the stored state/result is returned
+    instead of executing again. ``executing`` returns ``202`` so the client can
+    poll. A conflicting decision after completion returns the real state and
+    ``conflict=true`` — never a second execution.
     """
     conversation = await get_owned_conversation(session, user, conversation_id)
-    pending = await session.get(PendingTool, pending_id)
-    if (
-        pending is None
-        or pending.conversation_id != conversation.id
-        or pending.user_id != user.id
-        or pending.status != "pending"
-    ):
+    await reconcile_stale(
+        session,
+        user_id=user.id,
+        conversation_id=conversation.id,
+        settings=settings,
+    )
+    await session.commit()
+    pending = await get_action(
+        session,
+        user_id=user.id,
+        conversation_id=conversation.id,
+        action_id=pending_id,
+    )
+    if pending is None:
         raise NotFoundError("pending tool not found")
-    if not body.approve:
-        rejected = await session.execute(
-            update(PendingTool)
-            .where(PendingTool.id == pending.id, PendingTool.status == "pending")
-            .values(status="rejected", resolved_at=datetime.now(UTC))
-        )
-        if rejected.rowcount != 1:
-            await session.rollback()
-            raise NotFoundError("pending tool not found")
-        await session.commit()
-        return {"status": "rejected"}
+
+    if pending.status != "pending":
+        return await _pending_state_response(session, pending.id, requested_approve=body.approve)
 
     # The approval belongs to the stored action only. A UI may echo the same
     # arguments; changing them would attach consent to something the user never
@@ -436,17 +530,37 @@ async def resolve_pending_tool(
         if arguments_digest(proposed) != arguments_digest(stored):
             raise ConflictError("arguments changed; confirm the action again")
 
-    # Claim the row atomically: a double click or a retry must execute the
-    # action at most once. `resolved_at` is set with the final status below.
+    if not body.approve:
+        rejected = await session.execute(
+            update(PendingTool)
+            .where(PendingTool.id == pending.id, PendingTool.status == "pending")
+            .values(status="rejected", result=REJECTED_RESULT, resolved_at=datetime.now(UTC))
+        )
+        if rejected.rowcount != 1:
+            await session.rollback()
+            return await _pending_state_response(session, pending.id, requested_approve=False)
+        await session.commit()
+        row = await session.get(PendingTool, pending.id)
+        if row is None:
+            raise NotFoundError("pending tool not found")
+        return action_payload(row)
+
+    # Claim the row atomically: a double click, retry or concurrent request
+    # must execute the action at most once. `resolved_at` is set with the final
+    # status; `started_at` is the stale-execution marker.
+    now = datetime.now(UTC)
     claimed = await session.execute(
         update(PendingTool)
         .where(PendingTool.id == pending.id, PendingTool.status == "pending")
-        .values(status="executing")
+        .values(status="executing", started_at=now)
     )
     if claimed.rowcount != 1:
         await session.rollback()
-        raise NotFoundError("pending tool not found")
+        return await _pending_state_response(session, pending.id, requested_approve=True)
     await session.commit()
+    pending = await session.get(PendingTool, pending.id)
+    if pending is None:
+        raise NotFoundError("pending tool not found")
 
     try:
         allowed = {skill.key: skill for skill in _resolve_skills(conversation, settings)}
@@ -472,20 +586,25 @@ async def resolve_pending_tool(
             approval=approval,
         )
     except Exception:
+        logger.exception("pending tool %s crashed for conversation %s", pending.id, conversation.id)
         pending.status = "failed"
-        pending.result = "internal error"
+        pending.result = "Внутренняя ошибка при выполнении действия; результат проверьте вручную."
         pending.resolved_at = datetime.now(UTC)
         await session.commit()
-        raise
+        await _append_assistant_message(session, conversation, pending.result)
+        await session.commit()
+        return action_payload(pending)
+
     pending.status = "approved" if outcome.status == "ok" else "failed"
-    pending.result = outcome.summary[:2000]
+    pending.result = (outcome.summary or "")[:2000]
+    pending.detail = (outcome.detail or "")[:4000] or None
     pending.resolved_at = datetime.now(UTC)
     # Persist the decision before the chat note: a note failure must not leave
     # the row stuck in `executing` after the action already ran.
     await session.commit()
     await _append_assistant_message(session, conversation, outcome.summary)
     await session.commit()
-    return {"status": pending.status, "summary": outcome.summary}
+    return action_payload(pending)
 
 
 @router.post("/{conversation_id}/subagents/stream")

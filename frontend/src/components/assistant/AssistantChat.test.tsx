@@ -2,12 +2,15 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import i18n from '../../i18n'
-import { conversationsApi } from '../../api/endpoints'
+import { conversationsApi, listPendingTools, resolvePendingTool } from '../../api/endpoints'
 import { streamChatMessage } from '../../api/stream'
 import { AssistantChat } from './AssistantChat'
 
 vi.mock('../../api/endpoints', () => ({
   conversationsApi: { get: vi.fn(), create: vi.fn(), update: vi.fn(), messages: vi.fn() },
+  listPendingTools: vi.fn(),
+  getPendingTool: vi.fn(),
+  resolvePendingTool: vi.fn(),
 }))
 vi.mock('../../api/stream', () => ({ streamChatMessage: vi.fn() }))
 
@@ -22,6 +25,48 @@ describe('AssistantChat', () => {
     })
     ;(conversationsApi.messages as unknown as Mock).mockResolvedValue({ items: [], has_more: false })
     ;(streamChatMessage as unknown as Mock).mockResolvedValue(undefined)
+    ;(listPendingTools as unknown as Mock).mockResolvedValue([])
+  })
+
+  it('restores a pending confirmation after opening and shows its result', async () => {
+    ;(listPendingTools as unknown as Mock).mockResolvedValue([
+      {
+        id: 'pt-1',
+        skill_key: 'delete_file',
+        summary: 'Delete old notes',
+        arguments: { name: 'notes.txt' },
+        status: 'pending',
+        result: null,
+        detail: null,
+        created_at: '2026-12-02T00:00:00Z',
+        started_at: null,
+        resolved_at: null,
+        already_resolved: false,
+        conflict: false,
+      },
+    ])
+    ;(resolvePendingTool as unknown as Mock).mockResolvedValue({
+      id: 'pt-1',
+      skill_key: 'delete_file',
+      summary: 'Delete old notes',
+      arguments: { name: 'notes.txt' },
+      status: 'approved',
+      result: 'File deleted',
+      detail: null,
+      created_at: '2026-12-02T00:00:00Z',
+      started_at: '2026-12-02T00:00:01Z',
+      resolved_at: '2026-12-02T00:00:02Z',
+      already_resolved: false,
+      conflict: false,
+    })
+
+    render(<AssistantChat section="chat" expanded />)
+
+    expect(await screen.findByText('Delete old notes')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+
+    expect(await screen.findByText('File deleted')).toBeTruthy()
+    expect(resolvePendingTool).toHaveBeenCalledWith('c1', 'pt-1', true)
   })
 
   it('restores persisted history on mount and strips the section prefix', async () => {

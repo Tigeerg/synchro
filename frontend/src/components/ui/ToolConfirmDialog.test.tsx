@@ -36,4 +36,87 @@ describe('ToolConfirmDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }))
     expect(onReject).toHaveBeenCalledTimes(1)
   })
+
+  it('shows the actual failed result and closes a terminal card', () => {
+    const onDismiss = vi.fn()
+    const onApprove = vi.fn()
+    const onReject = vi.fn()
+    render(
+      <ToolConfirmDialog
+        open
+        skill="delete_file"
+        summary="Удалить файл"
+        status="failed"
+        result="storage is unavailable"
+        detail="traceback..."
+        error={null}
+        onApprove={onApprove}
+        onReject={onReject}
+        onDismiss={onDismiss}
+      />,
+    )
+
+    expect(screen.getByText('Ошибка выполнения')).toBeTruthy()
+    expect(screen.getByText('storage is unavailable')).toBeTruthy()
+    expect(screen.getByText('traceback...')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Подтвердить' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }))
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a confirmation error without hiding the pending decision', () => {
+    render(
+      <ToolConfirmDialog
+        open
+        skill="delete_file"
+        summary="Удалить файл"
+        error="network lost"
+        onApprove={() => {}}
+        onReject={() => {}}
+      />,
+    )
+
+    expect(screen.getByText(/network lost/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Подтвердить' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Отклонить' })).toBeTruthy()
+  })
+
+  it('treats an unknown result as terminal and never offers approve', () => {
+    const onDismiss = vi.fn()
+    render(
+      <ToolConfirmDialog
+        open
+        skill="ssh_run"
+        summary="Перезапустить сервис"
+        status="unknown"
+        result="результат неизвестен"
+        onApprove={() => {}}
+        onReject={() => {}}
+        onDismiss={onDismiss}
+      />,
+    )
+
+    expect(screen.getByText('Результат неизвестен')).toBeTruthy()
+    expect(screen.getByText(/не запускается/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Подтвердить' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }))
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows an executing card without decision buttons', () => {
+    render(
+      <ToolConfirmDialog
+        open
+        skill="ssh_run"
+        summary="Перезапустить сервис"
+        status="executing"
+        onApprove={() => {}}
+        onReject={() => {}}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: 'Подтвердить' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Отклонить' })).toBeNull()
+    expect(screen.getAllByText('Выполняется…').length).toBeGreaterThan(0)
+  })
 })
