@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import type { WorkspaceFile } from '../../api/types'
@@ -58,6 +58,7 @@ function makeState(over: Partial<WorkspaceFilesState> = {}): WorkspaceFilesState
     moveFile: vi.fn().mockResolvedValue(true),
     renameFolder: vi.fn().mockResolvedValue(true),
     removeFolder: vi.fn().mockResolvedValue(true),
+    lastWriteError: vi.fn().mockReturnValue(null),
     clearActionError: vi.fn(),
     ...over,
   }
@@ -155,5 +156,47 @@ describe('ProjectFilesManager', () => {
     await waitFor(() =>
       expect(state.renameFile).toHaveBeenCalledWith(expect.objectContaining({ id: 'f3' }), 'readme.txt'),
     )
+  })
+
+  it('shows a failed rename error inside the open dialog (BUG-035)', async () => {
+    const state = makeState({
+      renameFile: vi.fn().mockResolvedValue(false),
+      lastWriteError: vi.fn().mockReturnValue('a file with this path already exists'),
+    })
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename “root.txt”' }))
+    fireEvent.change(screen.getByLabelText('New file name'), { target: { value: 'report.pdf' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+
+    await waitFor(() => expect(state.renameFile).toHaveBeenCalled())
+    const dialog = await screen.findByRole('dialog')
+    // The dialog stays open and the message is inside it, not behind the overlay.
+    const alert = within(dialog).getByRole('alert')
+    expect(alert.textContent).toContain('a file with this path already exists')
+    expect(within(dialog).getByLabelText('New file name')).toBeTruthy()
+  })
+
+  it('clears the upload destination when the folder no longer exists (BUG-035)', async () => {
+    const first = makeState()
+    stateRef.current = first
+    const view = render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    fireEvent.change(screen.getByLabelText('Upload to'), { target: { value: 'docs' } })
+    expect((screen.getByLabelText('Upload to') as HTMLSelectElement).value).toBe('docs')
+
+    // The folder was deleted or renamed elsewhere: the list no longer has it.
+    const second = makeState({ folders: ['empty'] })
+    stateRef.current = second
+    view.rerender(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    const file = new File(['x'], 'x.txt', { type: 'text/plain' })
+    fireEvent.change(screen.getByLabelText('Choose a file to upload'), {
+      target: { files: [file] },
+    })
+
+    // Without the reset an upload would silently recreate the stale folder.
+    await waitFor(() => expect(second.upload).toHaveBeenCalledWith(file, ''))
   })
 })

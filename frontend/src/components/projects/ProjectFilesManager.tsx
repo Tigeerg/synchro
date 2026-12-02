@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceFile } from '../../api/types'
 import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
@@ -58,8 +58,16 @@ export function ProjectFilesManager({
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [promptTarget, setPromptTarget] = useState<PromptTarget>(null)
   const [moveTarget, setMoveTarget] = useState<MoveTarget>(null)
+  const [dialogError, setDialogError] = useState<string | null>(null)
   const [viewTarget, setViewTarget] = useState<WorkspaceFile | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // A deleted/renamed folder must not stay selected as the upload destination.
+  useEffect(() => {
+    if (uploadFolder && !folders.includes(uploadFolder)) {
+      setUploadFolder('')
+    }
+  }, [folders, uploadFolder])
 
   const filtered = useMemo(() => filterWorkspaceFiles(files, search), [files, search])
   const visibleFolders = useMemo(
@@ -126,6 +134,9 @@ export function ProjectFilesManager({
     }
     if (ok) {
       setPromptTarget(null)
+    } else {
+      // Keep the dialog open and show the reason inside it (BUG-035).
+      setDialogError(state.lastWriteError() ?? t('project.files.actionFailed'))
     }
   }
 
@@ -144,7 +155,19 @@ export function ProjectFilesManager({
           )
     if (ok) {
       setMoveTarget(null)
+    } else {
+      setDialogError(state.lastWriteError() ?? t('project.files.actionFailed'))
     }
+  }
+
+  function openPrompt(target: PromptTarget): void {
+    setDialogError(null)
+    setPromptTarget(target)
+  }
+
+  function openMove(target: MoveTarget): void {
+    setDialogError(null)
+    setMoveTarget(target)
   }
 
   function askDeleteFolder(folder: string): void {
@@ -297,7 +320,7 @@ export function ProjectFilesManager({
             size="sm"
             icon={<FolderPlusIcon className="h-4 w-4" />}
             disabled={busy !== null}
-            onClick={() => setPromptTarget({ kind: 'create-folder' })}
+            onClick={() => openPrompt({ kind: 'create-folder' })}
           >
             {t('project.files.newFolder')}
           </Button>
@@ -359,13 +382,13 @@ export function ProjectFilesManager({
             busy={busy}
             onDownload={(file) => void handleDownload(file)}
             onDelete={(file) => setDeleteTarget({ kind: 'file', file })}
-            onRename={(file) => setPromptTarget({ kind: 'rename-file', file })}
-            onMove={(file) => setMoveTarget({ kind: 'file', file })}
+            onRename={(file) => openPrompt({ kind: 'rename-file', file })}
+            onMove={(file) => openMove({ kind: 'file', file })}
             onView={setViewTarget}
             onRetry={(file) => void state.extract(file)}
             onRefresh={() => void state.reload()}
-            onRenameFolder={(folder) => setPromptTarget({ kind: 'rename-folder', folder })}
-            onMoveFolder={(folder) => setMoveTarget({ kind: 'folder', folder })}
+            onRenameFolder={(folder) => openPrompt({ kind: 'rename-folder', folder })}
+            onMoveFolder={(folder) => openMove({ kind: 'folder', folder })}
             onDeleteFolder={askDeleteFolder}
             onUploadToFolder={(folder) => {
               setUploadFolder(folder)
@@ -382,9 +405,11 @@ export function ProjectFilesManager({
         initialValue={promptConfig?.initialValue ?? ''}
         confirmLabel={promptConfig?.confirmLabel}
         loading={busy !== null}
+        error={dialogError}
         onConfirm={(value) => void handlePrompt(value)}
         onClose={() => {
           if (busy === null) {
+            setDialogError(null)
             setPromptTarget(null)
           }
         }}
@@ -398,9 +423,11 @@ export function ProjectFilesManager({
         initialFolder={moveConfig?.initialFolder ?? ''}
         excludePrefix={moveConfig?.excludePrefix ?? null}
         busy={busy !== null}
+        error={dialogError}
         onConfirm={(folder) => void handleMove(folder)}
         onClose={() => {
           if (busy === null) {
+            setDialogError(null)
             setMoveTarget(null)
           }
         }}

@@ -323,6 +323,7 @@ export const en: TranslationCatalog = {
       deleteEmptyFolderDescription: 'The empty folder “{{name}}” will be removed.',
       deleteFolderConfirm: 'Delete folder',
       deleteFolderAria: 'Delete folder “{{name}}”',
+      actionFailed: 'The action failed.',
       searchPlaceholder: 'Search by name',
       searchAria: 'Search files by name',
       searchClear: 'Clear search',

@@ -277,6 +277,31 @@ describe('ChatFilesPanel workspace (chat in a project)', () => {
       expect(screen.getByText(i18n.t('project.files.emptyTitle'))).toBeTruthy(),
     )
   })
+
+  it('shows empty folders like the project page (BUG-035)', async () => {
+    listWorkspaceMock.mockResolvedValue({
+      ...workspaceList([]),
+      folders: ['empty', 'empty/nested'],
+    })
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: 'p1',
+      attachments: [],
+      attachmentsError: null,
+      attachmentsStuck: false,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Folder “empty”/ })).toBeTruthy(),
+    )
+    expect(screen.getByRole('button', { name: /Folder “empty\/nested”/ })).toBeTruthy()
+    // It is not "no files": the tree is shown.
+    expect(screen.queryByText(i18n.t('project.files.emptyTitle'))).toBeNull()
+  })
 })
 
 describe('ChatFilesPanel chrome', () => {

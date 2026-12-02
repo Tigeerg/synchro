@@ -12,6 +12,8 @@ interface PromptDialogProps {
   confirmLabel?: string
   cancelLabel?: string
   loading?: boolean
+  /** Failure of the last submit, shown inside this dialog (BUG-035). */
+  error?: string | null
   onConfirm: (value: string) => void
   onClose: () => void
 }
@@ -25,6 +27,7 @@ export function PromptDialog({
   confirmLabel,
   cancelLabel,
   loading = false,
+  error = null,
   onConfirm,
   onClose,
 }: PromptDialogProps): JSX.Element {
@@ -76,6 +79,14 @@ export function PromptDialog({
         </>
       }
     >
+      {error ? (
+        <p
+          role="alert"
+          className="mb-3 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+        >
+          {error}
+        </p>
+      ) : null}
       <label className="block">
         <span className="sr-only">{label}</span>
         <input

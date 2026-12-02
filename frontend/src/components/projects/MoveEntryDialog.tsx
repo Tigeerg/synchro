@@ -17,6 +17,8 @@ interface MoveEntryDialogProps {
   /** Hide this folder and everything below it (moving a folder into itself). */
   excludePrefix?: string | null
   busy?: boolean
+  /** Failure of the last submit, shown inside this dialog (BUG-035). */
+  error?: string | null
   onConfirm: (folder: string) => void
   onClose: () => void
 }
@@ -33,6 +35,7 @@ export function MoveEntryDialog({
   initialFolder,
   excludePrefix = null,
   busy = false,
+  error = null,
   onConfirm,
   onClose,
 }: MoveEntryDialogProps): JSX.Element {
@@ -78,6 +81,14 @@ export function MoveEntryDialog({
         </>
       }
     >
+      {error ? (
+        <p
+          role="alert"
+          className="mb-3 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+        >
+          {error}
+        </p>
+      ) : null}
       <label className="block space-y-1.5">
         <span className="block text-xs font-medium text-content-muted">
           {t('project.files.moveDestination')}

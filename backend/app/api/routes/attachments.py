@@ -58,6 +58,7 @@ from app.services.workspace import (
     create_file,
     list_files,
     normalize_path,
+    path_starts_with,
     resolve_file_path,
     workspace_to_read,
 )
@@ -129,7 +130,7 @@ async def get_attachment_files(
                     WorkspaceFile.user_id == user.id,
                     WorkspaceFile.name != ".keep",
                     or_(
-                        WorkspaceFile.path.startswith(prefix),
+                        path_starts_with(prefix),
                         WorkspaceFile.id.in_(attached_ids),
                     ),
                 )
@@ -757,7 +758,7 @@ async def reorder_chat_files(
         )
         conditions.append(
             or_(
-                WorkspaceFile.path.startswith(prefix),
+                path_starts_with(prefix),
                 WorkspaceFile.id.in_(attached_ids),
             )
         )

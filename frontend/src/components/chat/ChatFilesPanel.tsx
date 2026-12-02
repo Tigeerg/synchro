@@ -932,14 +932,16 @@ function WorkspaceFilesBody({
     setViewTarget(null)
   }
 
-  if (state.loading && state.files.length === 0) {
+  const hasContent = state.files.length > 0 || state.folders.length > 0
+
+  if (state.loading && !hasContent) {
     return (
       <div className="flex justify-center py-8">
         <Spinner size="sm" label={t('project.files.loading')} />
       </div>
     )
   }
-  if (state.error && state.files.length === 0) {
+  if (state.error && !hasContent) {
     return (
       <EmptyState
         compact
@@ -954,7 +956,7 @@ function WorkspaceFilesBody({
       />
     )
   }
-  if (state.files.length === 0) {
+  if (!hasContent) {
     return (
       <EmptyState
         compact
@@ -963,7 +965,8 @@ function WorkspaceFilesBody({
       />
     )
   }
-  if (filteredCount === 0) {
+  // Folders alone are content: the tree shows them even with no files yet.
+  if (filteredCount === 0 && filter.trim()) {
     return (
       <EmptyState
         compact

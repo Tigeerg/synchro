@@ -48,6 +48,8 @@ export interface WorkspaceFilesState {
   renameFolder: (oldPath: string, newPath: string) => Promise<boolean>
   /** Delete a folder and every file inside it. */
   removeFolder: (folder: string) => Promise<boolean>
+  /** Last write failure message (read synchronously after a false result). */
+  lastWriteError: () => string | null
   clearActionError: () => void
 }
 
@@ -64,6 +66,8 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
   const requestIdRef = useRef(0)
   const projectIdRef = useRef(projectId)
   const filesRef = useRef<WorkspaceFile[]>(files)
+  // Written by runWrite so a dialog can show the failure inside itself.
+  const lastWriteErrorRef = useRef<string | null>(null)
   projectIdRef.current = projectId
   filesRef.current = files
 
@@ -187,12 +191,15 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
   const runWrite = useCallback(
     async (nextBusy: FileBusy, work: () => Promise<void>): Promise<boolean> => {
       setActionError(null)
+      lastWriteErrorRef.current = null
       setBusy(nextBusy)
       try {
         await work()
         return await load()
       } catch (caught) {
-        setActionError(toUserMessage(caught))
+        const message = toUserMessage(caught)
+        lastWriteErrorRef.current = message
+        setActionError(message)
         return false
       } finally {
         setBusy(null)
@@ -283,7 +290,12 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
     [runWrite],
   )
 
-  const clearActionError = useCallback(() => setActionError(null), [])
+  const clearActionError = useCallback(() => {
+    lastWriteErrorRef.current = null
+    setActionError(null)
+  }, [])
+
+  const lastWriteError = useCallback(() => lastWriteErrorRef.current, [])
 
   return {
     files,
@@ -306,6 +318,7 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
     moveFile,
     renameFolder,
     removeFolder,
+    lastWriteError,
     clearActionError,
   }
 }

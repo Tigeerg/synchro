@@ -319,6 +319,7 @@ export const ru = {
       deleteEmptyFolderDescription: 'Пустая папка «{{name}}» будет удалена.',
       deleteFolderConfirm: 'Удалить папку',
       deleteFolderAria: 'Удалить папку «{{name}}»',
+      actionFailed: 'Не удалось выполнить действие.',
       searchPlaceholder: 'Поиск по названию',
       searchAria: 'Поиск файлов по названию',
       searchClear: 'Сбросить поиск',

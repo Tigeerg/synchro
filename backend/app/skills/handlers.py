@@ -1265,6 +1265,8 @@ async def _chat_files(context: SkillContext):
         from sqlalchemy import or_
 
         prefix = f"chat-{context.conversation.id}/"
+        from app.services.workspace import path_starts_with
+
         attached_ids = select(ConversationAttachment.file_id).where(
             ConversationAttachment.conversation_id == context.conversation.id,
             ConversationAttachment.user_id == context.user.id,
@@ -1276,7 +1278,7 @@ async def _chat_files(context: SkillContext):
                     WorkspaceFile.user_id == context.user.id,
                     WorkspaceFile.name != ".keep",
                     or_(
-                        WorkspaceFile.path.startswith(prefix),
+                        path_starts_with(prefix),
                         WorkspaceFile.id.in_(attached_ids),
                     ),
                 )

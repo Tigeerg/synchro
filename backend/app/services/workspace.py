@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 from anyio import to_thread
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,91 @@ logger = logging.getLogger(__name__)
 # own. A tiny hidden marker row ``.keep`` represents it and is filtered from
 # every listing. The same marker is used by the chat files panel.
 FOLDER_MARKER = ".keep"
+
+# The stored `path` column is String(500); the whole final path (including a
+# chat prefix) must fit, so every write checks it before changing rows.
+MAX_PATH_LENGTH = 500
+
+
+def path_starts_with(value: str):
+    """Literal "path begins with value" condition (BUG-033).
+
+    ``Column.startswith()`` compiles to ``LIKE value || '%'`` where ``_`` and
+    ``%`` inside ``value`` are wildcards, so deleting ``report_2026`` used to hit
+    ``reportX2026`` too. A ``substr`` comparison has no pattern semantics and
+    works on both SQLite and PostgreSQL.
+    """
+    if not value:
+        return true()
+    return func.substr(WorkspaceFile.path, 1, len(value)) == value
+
+
+def _ancestor_paths(path: str) -> list[str]:
+    parts = path.split("/")[:-1]
+    return ["/".join(parts[:index]) for index in range(1, len(parts) + 1)]
+
+
+async def _file_path_taken(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    path: str,
+    ignore_id: uuid.UUID | None = None,
+) -> bool:
+    stmt = select(WorkspaceFile.id).where(
+        WorkspaceFile.project_id == project_id,
+        WorkspaceFile.path == path,
+    )
+    if ignore_id is not None:
+        stmt = stmt.where(WorkspaceFile.id != ignore_id)
+    return await session.scalar(stmt) is not None
+
+
+async def _folder_path_taken(session: AsyncSession, project_id: uuid.UUID, path: str) -> bool:
+    """True when ``path`` is an existing folder (some row lives under it)."""
+    row = await session.scalar(
+        select(WorkspaceFile.id).where(
+            WorkspaceFile.project_id == project_id,
+            path_starts_with(f"{path}/"),
+        )
+    )
+    return row is not None
+
+
+async def _assert_ancestors_not_files(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    path: str,
+    ignore_id: uuid.UUID | None = None,
+) -> None:
+    """Every ancestor segment must be a folder, not a file with that name."""
+    ancestors = _ancestor_paths(path)
+    if not ancestors:
+        return
+    stmt = select(WorkspaceFile.path).where(
+        WorkspaceFile.project_id == project_id,
+        WorkspaceFile.path.in_(ancestors),
+    )
+    if ignore_id is not None:
+        stmt = stmt.where(WorkspaceFile.id != ignore_id)
+    clash = await session.scalar(stmt)
+    if clash is not None:
+        raise ConflictError("a file already uses this name")
+
+
+async def _assert_new_file_path(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    path: str,
+    ignore_id: uuid.UUID | None = None,
+) -> None:
+    """A path may be a file or a folder, never both, and must fit the limit."""
+    if len(path) > MAX_PATH_LENGTH:
+        raise ValidationError("path is too long")
+    if await _file_path_taken(session, project_id, path, ignore_id):
+        raise ConflictError("a file with this path already exists")
+    if await _folder_path_taken(session, project_id, path):
+        raise ConflictError("a folder with this name already exists")
+    await _assert_ancestors_not_files(session, project_id, path, ignore_id)
 
 
 def workspace_to_read(file_row: WorkspaceFile) -> WorkspaceFileRead:
@@ -176,13 +261,9 @@ async def create_file(
     folder: str | None,
 ) -> WorkspaceFile:
     path, name = normalize_path(folder, filename)
-    existing = await session.scalar(
-        select(WorkspaceFile.id).where(
-            WorkspaceFile.project_id == project.id, WorkspaceFile.path == path
-        )
-    )
-    if existing is not None:
-        raise ConflictError("a file with this path already exists in the project")
+    # BUG-034: a file must not take a folder's path, sit inside a file, or
+    # exceed the stored limit — checked before any bytes hit the disk.
+    await _assert_new_file_path(session, project.id, path)
 
     file_count = (
         await session.scalar(
@@ -320,13 +401,8 @@ def normalize_folder_value(value: str | None, *, required: bool = False) -> str:
 async def _folder_has_any_row(
     session: AsyncSession, project_id: uuid.UUID, prefix: str, folder: str
 ) -> bool:
-    row = await session.scalar(
-        select(WorkspaceFile.id).where(
-            WorkspaceFile.project_id == project_id,
-            WorkspaceFile.path.startswith(f"{prefix}{folder}/"),
-        )
-    )
-    return row is not None
+    """Backward-compatible wrapper; the check itself lives in one place."""
+    return await _folder_path_taken(session, project_id, f"{prefix}{folder}")
 
 
 async def create_folder(
@@ -341,17 +417,16 @@ async def create_folder(
     from app.services.file_versions import _BytesStream
 
     cleaned = normalize_folder_value(folder, required=True)
+    full_path = f"{prefix}{cleaned}"
+    if len(full_path) > MAX_PATH_LENGTH:
+        raise ValidationError("path is too long")
     if await _folder_has_any_row(session, project.id, prefix, cleaned):
         raise ConflictError("this folder already exists")
-    # A file with exactly this path would make the folder ambiguous.
-    occupied = await session.scalar(
-        select(WorkspaceFile.id).where(
-            WorkspaceFile.project_id == project.id,
-            WorkspaceFile.path == f"{prefix}{cleaned}",
-        )
-    )
-    if occupied is not None:
+    # A file with exactly this path, or an ancestor that is a file, would make
+    # the tree ambiguous (BUG-034).
+    if await _file_path_taken(session, project.id, full_path):
         raise ConflictError("a file with this name already exists")
+    await _assert_ancestors_not_files(session, project.id, full_path)
     return await create_file(
         session,
         user,
@@ -405,28 +480,16 @@ async def move_workspace_file(
     rel_path, cleaned_name = normalize_path(target_folder or None, target_name)
     new_path = f"{prefix}{rel_path}"
     if new_path != row.path:
-        exists = await session.scalar(
-            select(WorkspaceFile.id).where(
-                WorkspaceFile.project_id == project_id,
-                WorkspaceFile.path == new_path,
-                WorkspaceFile.id != row.id,
-            )
-        )
-        if exists is not None:
-            raise ConflictError("a file with this path already exists")
-        if target_folder:
-            # The destination folder must not be an existing file path.
-            folder_row = await session.scalar(
-                select(WorkspaceFile.id).where(
-                    WorkspaceFile.project_id == project_id,
-                    WorkspaceFile.path == f"{prefix}{target_folder}",
-                )
-            )
-            if folder_row is not None:
-                raise ConflictError("a file with this name already exists")
+        await _assert_new_file_path(session, project_id, new_path, ignore_id=row.id)
         row.path = new_path
     row.name = cleaned_name
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        # A concurrent request took the destination between our check and the
+        # commit: report a conflict instead of a 500 (BUG-034).
+        await session.rollback()
+        raise ConflictError("a file with this path already exists") from exc
     await session.refresh(row)
     return row
 
@@ -458,33 +521,35 @@ async def rename_workspace_folder(
             select(WorkspaceFile).where(
                 WorkspaceFile.project_id == project_id,
                 WorkspaceFile.user_id == user.id,
-                WorkspaceFile.path.startswith(old_base),
+                path_starts_with(old_base),
             )
         )
     )
     if not rows:
         raise NotFoundError("folder not found")
 
-    clash = await session.scalar(
-        select(WorkspaceFile.id).where(
-            WorkspaceFile.project_id == project_id,
-            WorkspaceFile.path.startswith(new_base),
-        )
-    )
-    if clash is not None:
+    # The whole renamed subtree must still fit the stored limit.
+    too_long = [
+        row for row in rows if len(f"{new_base}{row.path[len(old_base) :]}") > MAX_PATH_LENGTH
+    ]
+    if too_long:
+        raise ValidationError("path is too long")
+
+    if await _folder_path_taken(session, project_id, f"{prefix}{new_clean}"):
         raise ConflictError("a folder with this name already exists")
-    clash_file = await session.scalar(
-        select(WorkspaceFile.id).where(
-            WorkspaceFile.project_id == project_id,
-            WorkspaceFile.path == f"{prefix}{new_clean}",
-        )
-    )
-    if clash_file is not None:
+    if await _file_path_taken(session, project_id, f"{prefix}{new_clean}"):
         raise ConflictError("a file with this name already exists")
+    await _assert_ancestors_not_files(session, project_id, f"{prefix}{new_clean}")
 
     for row in rows:
         row.path = f"{new_base}{row.path[len(old_base) :]}"
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        # Two renames onto the same name: the unique (project_id, path) index is
+        # the last line of defence; answer with a conflict, not a 500 (BUG-034).
+        await session.rollback()
+        raise ConflictError("a folder with this name already exists") from exc
     return len(rows)
 
 
@@ -504,7 +569,7 @@ async def delete_workspace_folder(
             select(WorkspaceFile).where(
                 WorkspaceFile.project_id == project_id,
                 WorkspaceFile.user_id == user.id,
-                WorkspaceFile.path.startswith(base),
+                path_starts_with(base),
             )
         )
     )
