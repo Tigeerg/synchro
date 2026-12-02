@@ -179,7 +179,9 @@ export function useToolConfirmations(
         }
       }
       if (fetchFailed) {
-        scheduleRetry()
+        if (conversationRef.current === conversationId) {
+          scheduleRetry()
+        }
       } else {
         // A successful list is proof that the connection works again.
         clearRetry()

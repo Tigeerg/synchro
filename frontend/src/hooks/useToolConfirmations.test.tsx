@@ -300,6 +300,11 @@ describe('useToolConfirmations', () => {
     try {
       api.list.mockResolvedValue([])
       const { result } = renderHook(() => useToolConfirmations('c1'))
+      // Let the mount list request settle so it cannot consume the single
+      // rejected GET meant for the reconciliation refresh.
+      await act(async () => {
+        await Promise.resolve()
+      })
       act(() => result.current.add(event('pending-1')))
 
       api.get
@@ -308,12 +313,45 @@ describe('useToolConfirmations', () => {
       await act(async () => {
         await result.current.refresh()
       })
+      expect(result.current.current?.status).toBe('pending')
+      expect(api.get).toHaveBeenCalledTimes(1)
+
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000)
       })
 
+      expect(api.get).toHaveBeenCalledTimes(2)
       expect(result.current.current?.status).toBe('approved')
       expect(result.current.current?.result).toBe('recovered')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not treat a history refresh failure as a list failure', async () => {
+    vi.useFakeTimers()
+    try {
+      api.list.mockResolvedValue([])
+      api.get.mockResolvedValue(action('p1', 'approved', 'done'))
+      const onSettled = vi.fn().mockRejectedValue(new Error('history failed'))
+      const { result } = renderHook(() => useToolConfirmations('c1', onSettled))
+      await act(async () => {
+        await Promise.resolve()
+      })
+      act(() => result.current.add(event('p1')))
+
+      await act(async () => {
+        await result.current.refresh()
+      })
+      expect(result.current.current?.status).toBe('approved')
+      expect(onSettled).toHaveBeenCalledTimes(1)
+
+      const listCalls = api.list.mock.calls.length
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000)
+      })
+      // A failed chat reload must not schedule a network retry.
+      expect(api.list).toHaveBeenCalledTimes(listCalls)
     } finally {
       vi.useRealTimers()
     }
