@@ -121,8 +121,12 @@ describe('useToolConfirmations', () => {
     expect(result.current.actions).toEqual([])
   })
 
-  it('ignores a stream event from a chat that is no longer current', () => {
+  it('ignores a stream event from a chat that is no longer current', async () => {
     const { result } = renderHook(() => useToolConfirmations('c1'))
+    // Let the initial list request settle inside act before adding events.
+    await act(async () => {
+      await Promise.resolve()
+    })
 
     act(() => {
       result.current.add(event('foreign'), 'c2')

@@ -43,4 +43,7 @@ class PendingTool(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Actual tool output (stdout/detail) when the tool returned one.
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    __table_args__ = (Index("ix_pending_tools_conversation_status", "conversation_id", "status"),)
+    __table_args__ = (
+        Index("ix_pending_tools_conversation_status", "conversation_id", "status"),
+        Index("ix_pending_tools_status_started_at", "status", "started_at"),
+    )
