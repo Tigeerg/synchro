@@ -7,6 +7,8 @@
 - [docs/00-overview/charter.md](docs/00-overview/charter.md) — устав: цели, не-цели, принципы, риски.
 - [docs/03-architecture/architecture.md](docs/03-architecture/architecture.md) — архитектура простыми словами, стек и ADR.
 - [docs/05-roadmap/roadmap.md](docs/05-roadmap/roadmap.md) — план фаз и вех (включая стек по фазам).
+- [docs/05-roadmap/refactoring-plan.md](docs/05-roadmap/refactoring-plan.md) — план технической
+  переработки: измеренное состояние, границы модулей, этапы с тестами и откатом.
 - [docs/03-architecture/api-contract.md](docs/03-architecture/api-contract.md) — замороженный контракт API для параллельной
   работы бэкенда и фронтенда.
 - [docs/07-operations/operations.md](docs/07-operations/operations.md) — запуск, доступ, обновление и резервные копии

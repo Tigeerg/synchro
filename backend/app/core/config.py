@@ -262,7 +262,8 @@ class Settings(BaseSettings):
     vision_models: Annotated[list[str], NoDecode] = Field(default_factory=lambda: [])
     # Confirm-gated skills the owner explicitly trusts to run without asking
     # (e.g. git_commit in a sandboxed workspace). Empty by default: every
-    # `confirm` skill still requires an explicit confirmation.
+    # `confirm` skill waits for the UI approval. The server mints the handler's
+    # `confirm` flag; the model cannot supply consent.
     auto_approve_skills: Annotated[list[str], NoDecode] = Field(default_factory=lambda: [])
     # Optional model routing: when a chat's model is the literal "auto" (and
     # routing is enabled), pick the strong model for research/long requests and

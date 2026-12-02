@@ -2912,7 +2912,7 @@ async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any])
 #
 # The secretary agent's tools: a personal journal (tasks, goals, events, notes)
 # scoped to the current user. Read/create are `safe`; update/delete/complete are
-# `confirm` (the tool loop refuses them until `confirm: true` is passed).
+# `confirm` (the tool loop records them and waits for the user's approval).
 
 
 def _parse_dt(value: str | None) -> datetime | None:

@@ -4,6 +4,21 @@
 
 - [x] Закрыть [BUG-033](docs/10-changelog/bugs.md#bug-033-удаление-папки-может-удалить-файлы-соседней-папки): удаление папки затрагивает соседние файлы. Исправлено в 1.51.9 (буквальное сравнение путей); см. также BUG-034/035.
 
+## Ревью первого захода переработки (2026-12-02)
+
+Исправлено в 1.51.10: модельный `confirm` больше не согласие (BUG-046), device-подключения
+передаются в `resolve`, reject атомарен. Остатки ревью:
+
+- [ ] Восстановление `pending_tools` в статусе `executing` после падения процесса/рестарта
+      (возрастной порог → `failed` или ручной разбор).
+- [ ] `arguments` в `resolve`: не принимать эхо или нормализовать числа перед отпечатком,
+      чтобы `1.0`/`1` не давали ложный `409`.
+- [ ] Реальный уровень опасности в диалоге подтверждения (сейчас красный только
+      `delete_file`, хотя `ssh_run`/`ssh_daemon` опаснее).
+- [ ] Восстановление осиротевших подтверждений: GET-список `pending-tools` и несколько
+      слотов вместо одного `pendingConfirm`.
+- [ ] Ошибка `resolve` в `ChatPage` не показывает сообщение и оставляет диалог открытым.
+
 ## Security-ревью 1.48.0 (2026-11-19)
 
 Полное ревью и план укрепления — `docs/08-quality/security-review-1.48.0.md`.
@@ -37,7 +52,8 @@
 - [ ] drawio-SVG через `DOMPurify` (`frontend/src/lib/documentPreview.ts:425-428`,
       `frontend/src/components/chat/AttachmentViewerDialog.tsx:462`).
 
-Низкие (планово): владение `project_id` в `update_task`/`update_goal`; гейт `confirm` от модели;
+Низкие (планово): владение `project_id` в `update_task`/`update_goal`; гейт `confirm` от модели
+исправлен в 1.51.10 (BUG-046);
 credentials/порты/пустой content-type в `news`; единая валидация пути (`:`, root-absolute);
 `defusedxml` в `diagram_roundtrip`/`web_search`; сузить allowlist git; allowlist-санитайзер SVG;
 sniffing картинок; 422 эхо `api_key`; `SYNCHRO_SECRETS_KEY` на старте; `--forwarded-allow-ips`;

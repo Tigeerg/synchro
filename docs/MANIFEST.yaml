@@ -273,6 +273,17 @@ docs:
     depends_on: [roadmap, docs-map]
     updated: 2026-12-02
 
+  - id: refactoring-plan
+    path: docs/05-roadmap/refactoring-plan.md
+    title: План технической переработки (сопровождаемость)
+    audience: [owner, agent, developer]
+    canonical_for: [maintainability-plan, refactoring-stages]
+    status: draft
+    owner: lead
+    sources: [backend/app/skills/handlers.py, backend/app/services/chat.py, frontend/src/pages/ChatPage.tsx, desktop/agent/src/main.rs, .github/workflows/ci.yml]
+    depends_on: [roadmap, workflow, standards]
+    updated: 2026-12-02
+
   - id: ideas
     path: docs/05-roadmap/ideas.md
     title: Бэклог идей

@@ -12,11 +12,12 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 class PendingTool(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """A confirm-gated tool call awaiting an explicit user decision.
 
-    When the assistant calls a ``danger: confirm`` skill without ``confirm:
-    true``, the call is recorded here instead of being executed or hard-failing.
-    The client shows a confirmation dialog and resolves it through
+    When the assistant calls a ``danger: confirm`` skill, the call is recorded
+    here instead of being executed. The client shows a confirmation dialog and
+    resolves it through
     ``POST /conversations/{id}/pending-tools/{pid}/resolve``, which either
-    executes the skill (approve) or discards it (reject).
+    executes the skill (approve) or discards it (reject). A model-supplied
+    ``confirm`` argument is not consent and is discarded by the tool loop.
     """
 
     __tablename__ = "pending_tools"
@@ -31,7 +32,7 @@ class PendingTool(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     arguments: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Human-readable action description shown in the confirmation dialog.
     summary: Mapped[str] = mapped_column(String(500), nullable=False, default="")
-    # pending | approved | rejected | failed
+    # pending | executing | approved | rejected | failed
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     result: Mapped[str | None] = mapped_column(Text, nullable=True)

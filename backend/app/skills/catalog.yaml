@@ -652,10 +652,7 @@
         maximum: 30
         default: 5
         description: "Таймаут выполнения в секундах"
-      confirm:
-        type: boolean
-        description: "Подтверждение пользователя на выполнение (обязательно)"
-    required: [code, confirm]
+    required: [code]
     additionalProperties: false
 
 - key: write_file
@@ -679,10 +676,7 @@
         type: string
         maxLength: 200000
         description: "Содержимое файла (текст)"
-      confirm:
-        type: boolean
-        description: "Подтверждение пользователя (обязательно)"
-    required: [path, content, confirm]
+    required: [path, content]
     additionalProperties: false
 
 - key: read_file
@@ -1222,10 +1216,7 @@
       event_id:
         type: string
         description: "Новый id события или null"
-      confirm:
-        type: boolean
-        description: "Подтверждение пользователя (обязательно)"
-    required: [task_id, confirm]
+    required: [task_id]
     additionalProperties: false
 
 - key: complete_task
@@ -1240,10 +1231,7 @@
         type: string
         minLength: 1
         description: "id дела"
-      confirm:
-        type: boolean
-        description: "Подтверждение пользователя (обязательно)"
-    required: [task_id, confirm]
+    required: [task_id]
     additionalProperties: false
 
 - key: delete_task
@@ -1258,10 +1246,7 @@
         type: string
         minLength: 1
         description: "id дела"
-      confirm:
-        type: boolean
-        description: "Подтверждение пользователя (обязательно)"
-    required: [task_id, confirm]
+    required: [task_id]
     additionalProperties: false
 
 - key: create_goal
@@ -1395,10 +1380,7 @@
         minimum: 0
         maximum: 10080
         description: "Новое напоминание"
-      confirm:
-        type: boolean
-        description: "Подтверждение пользователя (обязательно)"
-    required: [event_id, confirm]
+    required: [event_id]
     additionalProperties: false
 
 - key: delete_event
@@ -1413,10 +1395,7 @@
         type: string
         minLength: 1
         description: "id события"
-      confirm:
-        type: boolean
-        description: "Подтверждение пользователя (обязательно)"
-    required: [event_id, confirm]
+    required: [event_id]
     additionalProperties: false
 
 - key: create_note
@@ -1484,10 +1463,7 @@
         items:
           type: string
         description: "Новые теги"
-      confirm:
-        type: boolean
-        description: "Подтверждение пользователя (обязательно)"
-    required: [note_id, confirm]
+    required: [note_id]
     additionalProperties: false
 
 - key: delete_note
@@ -1502,10 +1478,7 @@
         type: string
         minLength: 1
         description: "id заметки"
-      confirm:
-        type: boolean
-        description: "Подтверждение пользователя (обязательно)"
-    required: [note_id, confirm]
+    required: [note_id]
     additionalProperties: false
 
 - key: daily_digest
@@ -1549,7 +1522,7 @@
 
 - key: extract_promises
   name: "Обещания в тексте"
-  description: "Найти обещания в тексте пользователя или переписки («созвонимся в среду», «пришлю отчёт завтра», «оплачу до пятницы») и вернуть фрагменты с типом (task/event) и датой. Используй, чтобы предложить создать дело или событие; само создание — create_task/create_event (confirm)."
+  description: "Найти обещания в тексте пользователя или переписки («созвонимся в среду», «пришлю отчёт завтра», «оплачу до пятницы») и вернуть фрагменты с типом (task/event) и датой. Используй, чтобы предложить создать дело или событие; само создание — create_task/create_event."
   danger: safe
   tier: base
   input_schema:
@@ -1740,7 +1713,7 @@
 
 - key: apply_diff
   name: "Правка файла (diff)"
-  description: "Заменить точный фрагмент в файле песочницы и вернуть unified diff. Требует, чтобы фрагмент old встречался ровно один раз. Используй после read_file; показывай пользователю, что меняется, и вызывай с confirm после согласия."
+  description: "Заменить точный фрагмент в файле песочницы и вернуть unified diff. Требует, чтобы фрагмент old встречался ровно один раз. Используй после read_file; показывай пользователю, что меняется, и вызывай после его согласия."
   danger: confirm
   tier: base
   input_schema:
@@ -1912,7 +1885,7 @@
 
 - key: delete_file
   name: "Удалить файл"
-  description: "Удалить файл чата или проекта (стирает хранилище; вложения удаляются по внешнему ключу). Необратимо — только после явного согласия пользователя, передавайте confirm: true."
+  description: "Удалить файл чата или проекта (стирает хранилище; вложения удаляются по внешнему ключу). Необратимо — только после явного согласия пользователя в диалоге подтверждения."
   danger: confirm
   tier: base
   input_schema:
@@ -1921,9 +1894,6 @@
       name:
         type: string
         description: "Имя файла или его текущий путь"
-      confirm:
-        type: boolean
-        description: "true — пользователь подтвердил удаление (без этого не выполняется)"
     required: [name]
     additionalProperties: false
 

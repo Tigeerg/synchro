@@ -137,6 +137,33 @@ async def test_refresh_and_logout_revoke_access(client: httpx.AsyncClient, owner
 async def test_missing_token_is_rejected(client: httpx.AsyncClient) -> None:
     response = await client.get("/api/v1/conversations")
     assert response.status_code == 401
+
+
+async def test_expired_access_token_is_rejected_by_the_api(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    """The API, not just `decode_token`, must reject an expired access token."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.core.security import _encode_token, decode_token
+
+    settings = app.state.settings
+    claims = decode_token(owner["tokens"]["access_token"], settings, "access")
+    expired = _encode_token(
+        user_id=claims.user_id,
+        token_type="access",
+        refresh_version=claims.refresh_version,
+        lifetime=timedelta(minutes=1),
+        settings=settings,
+        jti="expired-for-test",
+        now=datetime.now(UTC) - timedelta(hours=1),
+    )
+
+    response = await client.get(
+        "/api/v1/conversations", headers={"Authorization": f"Bearer {expired}"}
+    )
+
+    assert response.status_code == 401
     assert response.json()["code"] == "authentication_error"
 
 

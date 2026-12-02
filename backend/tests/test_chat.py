@@ -169,6 +169,7 @@ async def test_tests_before_commit_hook_blocks_commit(
     from app.services.chat import _execute_tool_call
     from app.skills.handlers import HANDLERS, SkillError
     from app.skills.registry import get_skill
+    from tests.approval_helpers import approval_for
 
     async def failing_tests(context, arguments):  # noqa: ANN001
         raise SkillError("тесты не прошли")
@@ -190,8 +191,9 @@ async def test_tests_before_commit_hook_blocks_commit(
                 user,
                 conversation,
                 allowed,
-                ToolCall(id="c1", name="git_commit", arguments='{"message":"x","confirm":true}'),
+                ToolCall(id="c1", name="git_commit", arguments='{"message":"x"}'),
                 settings=settings,
+                approval=approval_for(user, conversation, "git_commit", {"message": "x"}),
             )
             assert outcome.status == "error"
             assert "хук" in outcome.content

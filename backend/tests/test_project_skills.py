@@ -11,6 +11,7 @@ from app.models.user import User
 from app.services.ai.base import ToolCall
 from app.services.chat import _execute_tool_call
 from app.skills.registry import load_skills
+from tests.approval_helpers import approval_for
 
 
 def _call(name: str, arguments: dict) -> ToolCall:
@@ -60,9 +61,10 @@ async def test_create_project_and_move_chat(app, owner) -> None:
             user,
             conv,
             {"create_project": create},
-            _call("create_project", {"name": "VPN сервис", "confirm": True}),
+            _call("create_project", {"name": "VPN сервис"}),
             app.state.settings,
             {},
+            approval=approval_for(user, conv, "create_project", {"name": "VPN сервис"}),
         )
         assert created.status == "ok", created.content
         assert "VPN" in created.summary
@@ -72,9 +74,12 @@ async def test_create_project_and_move_chat(app, owner) -> None:
             user,
             conv,
             {"move_chat_to_project": move},
-            _call("move_chat_to_project", {"project_name": "VPN сервис", "confirm": True}),
+            _call("move_chat_to_project", {"project_name": "VPN сервис"}),
             app.state.settings,
             {},
+            approval=approval_for(
+                user, conv, "move_chat_to_project", {"project_name": "VPN сервис"}
+            ),
         )
         assert moved.status == "ok", moved.content
 
@@ -98,8 +103,9 @@ async def test_move_chat_unknown_project_is_error(app, owner) -> None:
             user,
             conv,
             {"move_chat_to_project": move},
-            _call("move_chat_to_project", {"project_name": "missing", "confirm": True}),
+            _call("move_chat_to_project", {"project_name": "missing"}),
             app.state.settings,
             {},
+            approval=approval_for(user, conv, "move_chat_to_project", {"project_name": "missing"}),
         )
     assert outcome.status == "error"

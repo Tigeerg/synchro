@@ -4,7 +4,7 @@ It scans a piece of text (a chat message, an email excerpt, a note) for
 first-person commitments like «позвоню в среду», «пришлю отчёт завтра»,
 «оплачу до пятницы» and turns them into suggested tasks/events with a date when
 one can be inferred. The assistant uses this to *offer* creating a task/event
-(the actual creation still needs ``confirm``).
+(the actual creation still needs the user's confirmation in the UI).
 """
 
 from __future__ import annotations

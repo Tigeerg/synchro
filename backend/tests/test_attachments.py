@@ -192,6 +192,25 @@ async def test_foreign_user_file_is_404(client: httpx.AsyncClient, owner: dict, 
     assert response.status_code == 404
 
 
+async def test_foreign_attachment_text_is_404(
+    client: httpx.AsyncClient, owner: dict, ws: str
+) -> None:
+    project = await create_project(client, owner["headers"])
+    conversation = await create_project_conversation(client, owner["headers"], project["id"])
+    file_row = await upload(client, owner["headers"], project["id"])
+    attached = await attach(client, owner["headers"], conversation["id"], file_row["id"])
+    assert attached.status_code == 201, attached.text
+    attachment_id = attached.json()["id"]
+
+    url = f"/api/v1/conversations/{conversation['id']}/attachments/{attachment_id}/text"
+    own = await client.get(url, headers=owner["headers"])
+    assert own.status_code == 200, own.text
+
+    other = await register_second_user(client)
+    foreign = await client.get(url, headers=other["headers"])
+    assert foreign.status_code == 404
+
+
 async def test_chat_without_project_rejects_foreign_file(
     client: httpx.AsyncClient, owner: dict, ws: str
 ) -> None:

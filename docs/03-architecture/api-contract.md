@@ -538,11 +538,16 @@ type ToolRun = {
 |---|---|---|---|
 | GET | `/skills` | — | `{items: Skill[]}` |
 | GET | `/conversations/{id}/tool-runs` | `limit?, offset?` | `{items: ToolRun[], total: number}` |
+| POST | `/conversations/{id}/pending-tools/{pid}/resolve` | body `{approve: boolean, arguments?}` | `{status, summary?}` |
 
-Skills are enabled per agent role. In Step 2.2 only `safe` skills are executed:
-`search_history`, `list_project_chats`, `get_current_time`. `confirm`/`critical` calls are
-refused with a clear error and recorded as `error`; the confirmation flow is Step 2.2.1.
-Tool runs are scoped to the current user, newest first; a foreign conversation is `404`.
+Skills are enabled per agent role. `safe` skills run immediately. A `confirm` skill does
+not execute from the model's arguments: the server records a `PendingTool`, streams
+`pending_tool_id`, and waits for the user. The resolve endpoint checks ownership, claims the
+row atomically (one execution), rejects changed arguments with `409`, and executes the
+stored action with a server-issued `ToolApproval` bound to the user, conversation, skill and
+argument digest. A `confirm: true` value inside the model's tool arguments is ignored and is
+not consent. `critical` skills are not executed in the normal tool loop. Tool runs are
+scoped to the current user, newest first; a foreign conversation is `404`.
 
 ## Flow mode
 

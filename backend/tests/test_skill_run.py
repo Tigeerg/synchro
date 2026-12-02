@@ -30,6 +30,7 @@ from app.services.ai.base import ToolCall
 from app.services.chat import _execute_tool_call
 from app.skills.handlers import SkillResult
 from app.skills.registry import Skill, load_skills
+from tests.approval_helpers import approval_for
 
 
 def _json_arguments(arguments: dict) -> str:
@@ -197,6 +198,7 @@ async def test_device_code_skill_dispatches_skill_run(app, owner, monkeypatch) -
             call,
             app.state.settings,
             app.state.agent_connections,
+            approval=approval_for(user, conv, skill.key, {"code": "print(1)"}),
         )
 
     async def device_answers():
@@ -237,11 +239,17 @@ async def test_device_code_skill_blocked_without_online_device(app, owner, monke
 
     session, user, conv = await _new_chat(app, owner, agent_key="curator")
     outcome = await _execute_tool_call(
-        session, user, conv, {skill.key: skill}, call, app.state.settings, {}
+        session,
+        user,
+        conv,
+        {skill.key: skill},
+        call,
+        app.state.settings,
+        {},
+        approval=approval_for(user, conv, skill.key, {"code": "print(1)"}),
     )
     assert outcome.status == "error"
     assert "требуется устройство" in outcome.content
-
     async with app.state.db.session_factory() as session2:
         rows = await session2.scalars(select(AgentTask).where(AgentTask.kind == "skill_run"))
         assert list(rows) == []
@@ -287,6 +295,7 @@ async def test_device_dispatch_timeout_is_error_not_stream_abort(app, owner, mon
         call,
         app.state.settings,
         app.state.agent_connections,
+        approval=approval_for(user, conv, skill.key, {"code": "print(1)"}),
     )
     assert outcome.status == "error"
     assert "устройство не ответило" in outcome.content
@@ -311,7 +320,14 @@ async def test_platform_run_python_stays_server_side(app, owner, monkeypatch) ->
     call = _code_call("call-rp", confirm=True)
     session, user, conv = await _new_chat(app, owner)
     outcome = await _execute_tool_call(
-        session, user, conv, {platform.key: platform}, call, app.state.settings, {}
+        session,
+        user,
+        conv,
+        {platform.key: platform},
+        call,
+        app.state.settings,
+        {},
+        approval=approval_for(user, conv, platform.key, {"code": "print(1)"}),
     )
     assert outcome.status == "ok"
     assert "server-run" in outcome.content
@@ -352,6 +368,7 @@ async def test_default_user_skill_no_marker_does_not_route(app, owner, monkeypat
         call,
         app.state.settings,
         app.state.agent_connections,
+        approval=approval_for(user, conv, skill.key, {"code": "print(1)"}),
     )
     assert outcome.status == "ok"
     assert "server-result" in outcome.content

@@ -37,6 +37,7 @@ from app.services.memory import build_context
 from app.services.provider_models import _VISION_ID_HINTS
 from app.services.quotas import check_quota
 from app.services.skills_executors import available_executors_for_skill
+from app.services.tool_approval import ToolApproval, action_arguments
 from app.services.tool_runs import record_tool_run
 from app.services.usage_accrual import accrue_user_totals
 from app.services.workspace_extract import build_extracted_text
@@ -121,8 +122,9 @@ PRESET_CUSTOMIZATION_HINT = (
     "По просьбе пользователя ты можешь настраивать его пользовательские пресеты и скилы "
     "(создать копию пресета, добавить роль, задать роли скилы из каталога, вписать "
     "оверрайд-инструкции, применить пресет к чату). Сначала опиши изменение и спроси "
-    "пользователя; вызывай инструмент только после явного согласия и передавай в нём "
-    "`confirm: true`. Без этого изменения не применяются."
+    "пользователя; вызывай инструмент только после явного согласия. Подтверждение "
+    "пользователь даёт в диалоге интерфейса — не пытайся подтвердить действие "
+    "аргументом `confirm`."
 )
 
 
@@ -1444,8 +1446,10 @@ async def _execute_tool_call(
     call: ToolCall,
     settings: Settings | None = None,
     connections: dict[str, set] | None = None,
+    *,
+    approval: ToolApproval | None = None,
 ) -> ToolOutcome:
-    arguments = _safe_arguments(call.arguments)
+    arguments = action_arguments(_safe_arguments(call.arguments))
     skill = allowed.get(call.name)
 
     if skill is None:
@@ -1467,21 +1471,31 @@ async def _execute_tool_call(
             error = f"инструмент {call.name} не входит в разрешённый список этого скила"
             return await _record_error(session, user, conversation, call, arguments, error)
 
-    # `critical` skills always require a separate confirmed path; `confirm`
-    # skills run only when the assistant explicitly passed `confirm: true`
-    # (after the user agreed in chat). Read-only skills run normally.
+    # Consent is a server-issued approval (see services/tool_approval.py); a
+    # `confirm: true` that arrived inside the model's arguments was stripped
+    # above and is NOT consent. `critical` skills still need a separate path.
+    owner_id = user.id if user is not None else conversation.user_id
+    if approval is not None and not approval.matches(
+        user_id=owner_id,
+        conversation_id=conversation.id,
+        skill_key=skill.key,
+        arguments=arguments,
+    ):
+        error = "подтверждение не соответствует этому действию"
+        return await _record_error(session, user, conversation, call, arguments, error)
+
     if skill.danger == "critical":
         error = f"инструмент {skill.key} требует подтверждения и не выполнен"
         return await _record_error(session, user, conversation, call, arguments, error)
     auto_approved = bool(settings is not None and skill.key in (settings.auto_approve_skills or []))
-    if skill.danger == "confirm" and not _is_confirmed(arguments) and not auto_approved:
+    if skill.danger == "confirm" and approval is None and not auto_approved:
         # Record the call and let the UI ask the user. The dialog resolves it via
         # POST /conversations/{id}/pending-tools/{pid}/resolve (approve/reject).
         from app.models.pending_tool import PendingTool
 
         pending = PendingTool(
             conversation_id=conversation.id,
-            user_id=user.id if user is not None else conversation.user_id,
+            user_id=owner_id,
             skill_key=skill.key,
             arguments=arguments,
             summary=f"{skill.name}: {_pending_action(arguments)}"[:500],
@@ -1498,6 +1512,16 @@ async def _execute_tool_call(
             pending_tool_id=pending.id,
             pending_arguments=arguments,
         )
+
+    # Handlers still check `confirm` as a local sanity gate (Step 2.3.1), but the
+    # value is minted here only after a server approval or the owner's explicit
+    # auto-approve policy. The model can never set it.
+    approved_by_server = approval is not None or auto_approved
+    execution_arguments = (
+        {**arguments, "confirm": True}
+        if skill.danger == "confirm" and approved_by_server
+        else arguments
+    )
 
     # Built-in hook (v1): tests before commit. If tests fail, the commit is
     # blocked instead of silently committing broken code.
@@ -1565,7 +1589,7 @@ async def _execute_tool_call(
                 connections or {},
                 device,
                 tool=skill.key,
-                arguments=arguments,
+                arguments=execution_arguments,
                 kind="skill_run",
                 timeout_seconds=_DEVICE_SKILL_ROUTE_TIMEOUT_SECONDS,
             )
@@ -1639,9 +1663,9 @@ async def _execute_tool_call(
                 user=user,
                 conversation=conversation,
                 settings=settings,
-                arguments=arguments,
+                arguments=execution_arguments,
             ),
-            arguments,
+            execution_arguments,
         )
     except SkillError as exc:
         return await _record_error(session, user, conversation, call, arguments, str(exc))
@@ -1780,18 +1804,27 @@ def _safe_arguments(raw: str) -> dict[str, Any]:
     return value
 
 
-def _is_confirmed(arguments: dict[str, Any]) -> bool:
-    """True only when the assistant passed an explicit ``confirm: true``."""
-    return arguments.get("confirm") is True
-
-
 def _pending_action(arguments: dict[str, Any]) -> str:
     """Short human-readable description of a pending skill's arguments."""
     parts: list[str] = []
-    for key in ("name", "path", "folder", "new_name", "title", "preset_key", "model", "role_key"):
+    keys = (
+        "name",
+        "path",
+        "folder",
+        "new_name",
+        "title",
+        "preset_key",
+        "model",
+        "role_key",
+        "command",
+        "code",
+        "content",
+    )
+    for key in keys:
         value = arguments.get(key)
         if isinstance(value, str) and value.strip():
-            parts.append(value.strip())
+            text = " ".join(value.split())
+            parts.append(text[:160])
     return ", ".join(parts)[:300] or "подтвердите действие"
 
 

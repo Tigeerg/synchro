@@ -29,7 +29,16 @@ export const API_BASE_URL =
 const NO_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh']
 const AUTH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh']
 
-let refreshPromise: Promise<boolean> | null = null
+/**
+ * Result of a refresh attempt:
+ * - `ok` — new tokens stored;
+ * - `invalid` — the server rejected the refresh token (session already expired);
+ * - `network` — the server is unreachable, keep the stored session;
+ * - `missing` — there is no refresh token to use.
+ */
+type RefreshOutcome = 'ok' | 'invalid' | 'network' | 'missing'
+
+let refreshPromise: Promise<RefreshOutcome> | null = null
 
 function apiUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) {
@@ -74,10 +83,10 @@ export function expireSession(): void {
   window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
 }
 
-async function performRefresh(): Promise<boolean> {
+async function performRefresh(): Promise<RefreshOutcome> {
   const refreshToken = readRefreshToken()
   if (!refreshToken) {
-    return false
+    return 'missing'
   }
 
   let response: Response
@@ -95,39 +104,47 @@ async function performRefresh(): Promise<boolean> {
       throw error
     }
     // Keep the stored session: a temporary network failure is not an invalid token.
-    return false
+    return 'network'
   }
 
   if (!response.ok) {
     if (response.status === 401 || response.status === 403) {
       expireSession()
+      return 'invalid'
     }
-    return false
+    // Server error / maintenance: not a reason to log the user out.
+    return 'network'
   }
 
   let payload: unknown
   try {
     payload = await response.json()
   } catch {
-    return false
+    expireSession()
+    return 'invalid'
   }
 
   const tokens = parseTokens(payload) ?? parseTokens(extractTokensPayload(payload))
   if (!tokens) {
     expireSession()
-    return false
+    return 'invalid'
   }
   writeTokens(tokens)
-  return true
+  return 'ok'
 }
 
-export function refreshSession(): Promise<boolean> {
+function runRefresh(): Promise<RefreshOutcome> {
   if (!refreshPromise) {
     refreshPromise = performRefresh().finally(() => {
       refreshPromise = null
     })
   }
   return refreshPromise
+}
+
+/** Boolean wrapper used by the auth bootstrap (true only on stored tokens). */
+export function refreshSession(): Promise<boolean> {
+  return runRefresh().then((outcome) => outcome === 'ok')
 }
 
 async function fetchWithAuth(path: string, init: RequestInit): Promise<Response> {
@@ -156,9 +173,10 @@ export async function authFetch(
   let response = await fetchWithAuth(path, init)
   rememberRequestId(response)
 
+  let outcome: RefreshOutcome | null = null
   if (response.status === 401 && canRefresh) {
-    const refreshed = await refreshSession()
-    if (refreshed) {
+    outcome = await runRefresh()
+    if (outcome === 'ok') {
       response = await fetchWithAuth(path, init)
       rememberRequestId(response)
     }
@@ -166,7 +184,13 @@ export async function authFetch(
 
   const isAuthPath = AUTH_PATHS.some((prefix) => path.startsWith(prefix))
   if (response.status === 401 && !isAuthPath) {
-    expireSession()
+    if (outcome === 'invalid') {
+      // performRefresh already cleared the tokens and emitted the event.
+    } else if (outcome === 'network') {
+      // Temporary outage: keep the stored session so the next request can retry.
+    } else {
+      expireSession()
+    }
   }
 
   return response

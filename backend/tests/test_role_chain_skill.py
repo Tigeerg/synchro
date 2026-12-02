@@ -1,6 +1,7 @@
 """run_role_chain skill: the model can launch a role chain itself, from context.
 
-Covers: the confirm gate (refused without ``confirm: true``), the happy path
+Covers: the confirmation gate (the call waits as ``pending`` until the owner
+approves it in the UI; a model-supplied ``confirm`` is ignored), the happy path
 (task + final result persisted as chat messages, usage accrued, summary lists the
 roles that ran), argument validation (more than 5 roles rejected; unknown role ->
 error), and refusal in Flow chats.
@@ -18,6 +19,7 @@ from app.models.user import User
 from app.services.ai.base import ToolCall
 from app.services.chat import _execute_tool_call
 from app.skills.registry import load_skills
+from tests.approval_helpers import approval_for
 
 
 def _chain_call(call_id: str, arguments: dict) -> ToolCall:
@@ -73,17 +75,21 @@ async def test_run_role_chain_requires_confirm(app, owner) -> None:
 
 async def test_run_role_chain_runs_and_persists(app, owner) -> None:
     skill = _run_role_chain_skill()
-    call = _chain_call(
-        "chain-ok",
-        {
-            "task": "Спроектируй и проверь план",
-            "roles": ["curator", "documentalist"],
-            "confirm": True,
-        },
-    )
+    arguments = {
+        "task": "Спроектируй и проверь план",
+        "roles": ["curator", "documentalist"],
+    }
+    call = _chain_call("chain-ok", arguments)
     session, user, conv = await _new_chat(app, owner, agent_key="curator")
     outcome = await _execute_tool_call(
-        session, user, conv, {skill.key: skill}, call, app.state.settings, {}
+        session,
+        user,
+        conv,
+        {skill.key: skill},
+        call,
+        app.state.settings,
+        {},
+        approval=approval_for(user, conv, skill.key, arguments),
     )
     assert outcome.status == "ok", outcome.content
     assert "curator" in outcome.summary
@@ -101,13 +107,18 @@ async def test_run_role_chain_runs_and_persists(app, owner) -> None:
 
 async def test_run_role_chain_rejects_more_than_five_roles(app, owner) -> None:
     skill = _run_role_chain_skill()
-    call = _chain_call(
-        "chain-5",
-        {"task": "t", "roles": ["a", "b", "c", "d", "e", "f"], "confirm": True},
-    )
+    arguments = {"task": "t", "roles": ["a", "b", "c", "d", "e", "f"]}
+    call = _chain_call("chain-5", arguments)
     session, user, conv = await _new_chat(app, owner)
     outcome = await _execute_tool_call(
-        session, user, conv, {skill.key: skill}, call, app.state.settings, {}
+        session,
+        user,
+        conv,
+        {skill.key: skill},
+        call,
+        app.state.settings,
+        {},
+        approval=approval_for(user, conv, skill.key, arguments),
     )
     assert outcome.status == "error"
     assert "5" in outcome.content
@@ -115,22 +126,36 @@ async def test_run_role_chain_rejects_more_than_five_roles(app, owner) -> None:
 
 async def test_run_role_chain_unknown_role_is_error(app, owner) -> None:
     skill = _run_role_chain_skill()
-    call = _chain_call(
-        "chain-unknown", {"task": "t", "roles": ["nonexistent_role"], "confirm": True}
-    )
+    arguments = {"task": "t", "roles": ["nonexistent_role"]}
+    call = _chain_call("chain-unknown", arguments)
     session, user, conv = await _new_chat(app, owner)
     outcome = await _execute_tool_call(
-        session, user, conv, {skill.key: skill}, call, app.state.settings, {}
+        session,
+        user,
+        conv,
+        {skill.key: skill},
+        call,
+        app.state.settings,
+        {},
+        approval=approval_for(user, conv, skill.key, arguments),
     )
     assert outcome.status == "error"
 
 
 async def test_run_role_chain_refused_in_flow(app, owner) -> None:
     skill = _run_role_chain_skill()
-    call = _chain_call("chain-flow", {"task": "t", "confirm": True})
+    arguments = {"task": "t"}
+    call = _chain_call("chain-flow", arguments)
     session, user, conv = await _new_chat(app, owner, mode=CONVERSATION_MODE_FLOW)
     outcome = await _execute_tool_call(
-        session, user, conv, {skill.key: skill}, call, app.state.settings, {}
+        session,
+        user,
+        conv,
+        {skill.key: skill},
+        call,
+        app.state.settings,
+        {},
+        approval=approval_for(user, conv, skill.key, arguments),
     )
     assert outcome.status == "error"
     assert "Флоу" in outcome.content

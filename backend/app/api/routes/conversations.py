@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
@@ -49,11 +49,12 @@ from app.services.conversations import (
     set_summary,
     update_conversation,
 )
-from app.services.errors import NotFoundError, ValidationError
+from app.services.errors import ConflictError, NotFoundError, ValidationError
 from app.services.flow import run_post_chat_tasks
 from app.services.memory import force_summarize
 from app.services.messages import list_messages
 from app.services.provider_resolution import resolve_conversation_provider
+from app.services.tool_approval import ToolApproval, action_arguments, arguments_digest
 from app.services.usage import conversation_usage
 
 logger = logging.getLogger(__name__)
@@ -391,15 +392,19 @@ async def resolve_pending_tool(
     conversation_id: uuid.UUID,
     pending_id: uuid.UUID,
     body: PendingToolResolve,
+    request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),
 ) -> dict:
     """Approve or reject a confirm-gated tool the assistant asked to run.
 
-    Approve executes the stored skill (with ``confirm: true``) and appends a short
-    assistant message with the outcome; reject discards it. Ownership is enforced
-    (404 for other chats/users, or an already-resolved request).
+    Approve executes exactly the stored skill + arguments and appends a short
+    assistant message with the outcome; reject discards it. Consent is the
+    server-issued :class:`ToolApproval`, never a model-supplied ``confirm``.
+    Ownership is enforced (404 for other chats/users or a resolved request),
+    the row is claimed atomically (one execution), and changed arguments are
+    rejected instead of inheriting the old approval.
     """
     conversation = await get_owned_conversation(session, user, conversation_id)
     pending = await session.get(PendingTool, pending_id)
@@ -410,26 +415,74 @@ async def resolve_pending_tool(
         or pending.status != "pending"
     ):
         raise NotFoundError("pending tool not found")
-    pending.resolved_at = datetime.now(UTC)
     if not body.approve:
-        pending.status = "rejected"
+        rejected = await session.execute(
+            update(PendingTool)
+            .where(PendingTool.id == pending.id, PendingTool.status == "pending")
+            .values(status="rejected", resolved_at=datetime.now(UTC))
+        )
+        if rejected.rowcount != 1:
+            await session.rollback()
+            raise NotFoundError("pending tool not found")
         await session.commit()
         return {"status": "rejected"}
-    allowed = {skill.key: skill for skill in _resolve_skills(conversation, settings)}
-    arguments = dict(pending.arguments or {})
+
+    # The approval belongs to the stored action only. A UI may echo the same
+    # arguments; changing them would attach consent to something the user never
+    # saw, so reject it and ask for a fresh confirmation.
+    stored = action_arguments(dict(pending.arguments or {}))
     if body.arguments:
-        arguments.update(body.arguments)
-    arguments["confirm"] = True
-    call = ToolCall(
-        id=f"pending-{pending.id}",
-        name=pending.skill_key,
-        arguments=json.dumps(arguments, ensure_ascii=False),
+        proposed = action_arguments({**stored, **body.arguments})
+        if arguments_digest(proposed) != arguments_digest(stored):
+            raise ConflictError("arguments changed; confirm the action again")
+
+    # Claim the row atomically: a double click or a retry must execute the
+    # action at most once. `resolved_at` is set with the final status below.
+    claimed = await session.execute(
+        update(PendingTool)
+        .where(PendingTool.id == pending.id, PendingTool.status == "pending")
+        .values(status="executing")
     )
-    outcome = await _execute_tool_call(
-        session, user, conversation, allowed, call, settings=settings
-    )
+    if claimed.rowcount != 1:
+        await session.rollback()
+        raise NotFoundError("pending tool not found")
+    await session.commit()
+
+    try:
+        allowed = {skill.key: skill for skill in _resolve_skills(conversation, settings)}
+        approval = ToolApproval.issue(
+            user_id=user.id,
+            conversation_id=conversation.id,
+            skill_key=pending.skill_key,
+            arguments=stored,
+        )
+        call = ToolCall(
+            id=f"pending-{pending.id}",
+            name=pending.skill_key,
+            arguments=json.dumps(stored, ensure_ascii=False),
+        )
+        outcome = await _execute_tool_call(
+            session,
+            user,
+            conversation,
+            allowed,
+            call,
+            settings=settings,
+            connections=request.app.state.agent_connections,
+            approval=approval,
+        )
+    except Exception:
+        pending.status = "failed"
+        pending.result = "internal error"
+        pending.resolved_at = datetime.now(UTC)
+        await session.commit()
+        raise
     pending.status = "approved" if outcome.status == "ok" else "failed"
     pending.result = outcome.summary[:2000]
+    pending.resolved_at = datetime.now(UTC)
+    # Persist the decision before the chat note: a note failure must not leave
+    # the row stuck in `executing` after the action already ran.
+    await session.commit()
     await _append_assistant_message(session, conversation, outcome.summary)
     await session.commit()
     return {"status": pending.status, "summary": outcome.summary}

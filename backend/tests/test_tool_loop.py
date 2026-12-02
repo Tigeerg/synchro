@@ -393,7 +393,7 @@ async def test_unknown_skill_is_reported_without_breaking_chat(
     assert "неизвестный" in runs["items"][0]["error"]
 
 
-async def test_confirm_skill_requires_confirm_true(
+async def test_model_confirm_does_not_execute_a_confirm_skill(
     client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     executed: list[dict] = []
@@ -412,7 +412,7 @@ async def test_confirm_skill_requires_confirm_true(
     monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (danger_skill,))
     monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
 
-    # Without `confirm: true` the call becomes a pending confirmation (1.45.0)
+    # No `confirm` argument: the call becomes a pending confirmation (1.45.0)
     # and is never executed.
     app.state.provider = ScriptedProvider(
         ToolCall(id="call-danger", name="danger_zone", arguments="{}")
@@ -427,19 +427,42 @@ async def test_confirm_skill_requires_confirm_true(
     runs = await tool_runs(client, owner["headers"], conversation["id"])
     assert runs["total"] == 0
 
-    # With `confirm: true` (the user agreed in chat) the skill executes.
+    # BUG-046: `confirm: true` inside the model's arguments is NOT user consent.
+    # The call still waits for the dialog and is not executed.
     app.state.provider = ScriptedProvider(
         ToolCall(id="call-danger-2", name="danger_zone", arguments='{"confirm": true}')
     )
     conversation2 = await create_plain_conversation(client, owner["headers"])
     events2 = await stream_message(client, owner["headers"], conversation2["id"], "yes, do it")
     tool_events2 = [data for name, data in events2 if name == "tool"]
-    assert tool_events2[-1]["status"] == "ok"
+    assert tool_events2[-1]["status"] == "pending"
+    assert executed == []
+
+    # The owner's explicit auto-approve policy is the only non-dialog path; the
+    # server then mints `confirm` for the handler.
+    app.state.settings.auto_approve_skills = ["danger_zone"]
+    try:
+        app.state.provider = ScriptedProvider(
+            ToolCall(id="call-danger-3", name="danger_zone", arguments="{}")
+        )
+        conversation3 = await create_plain_conversation(client, owner["headers"])
+        events3 = await stream_message(
+            client, owner["headers"], conversation3["id"], "policy allows it"
+        )
+        tool_events3 = [data for name, data in events3 if name == "tool"]
+        assert tool_events3[-1]["status"] == "ok"
+    finally:
+        app.state.settings.auto_approve_skills = []
     assert len(executed) == 1
     assert executed[0].get("confirm") is True
 
+    runs3 = await tool_runs(client, owner["headers"], conversation3["id"])
+    assert runs3["total"] == 1
+    assert runs3["items"][0]["status"] == "ok"
+
+    # The model-confirmed call stays awaiting the dialog and leaves no tool run.
     runs2 = await tool_runs(client, owner["headers"], conversation2["id"])
-    assert runs2["items"][0]["status"] == "ok"
+    assert runs2["total"] == 0
 
 
 async def test_tool_exception_is_reported_without_aborting_stream(
