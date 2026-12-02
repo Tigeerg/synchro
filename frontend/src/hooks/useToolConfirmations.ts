@@ -7,6 +7,8 @@ import type { PendingToolAction, StreamToolEvent } from '../api/types'
 const ACTIONABLE = new Set(['pending', 'executing', 'unknown'])
 const POLL_INTERVAL_MS = 2000
 const TERMINAL_WAIT_MS = 30000
+const RETRY_INITIAL_MS = 1000
+const RETRY_MAX_MS = 30000
 
 function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds))
@@ -75,9 +77,20 @@ export function useToolConfirmations(
   const actionsRef = useRef<PendingToolAction[]>(actions)
   const settledRef = useRef(onSettled)
   const conversationRef = useRef(conversationId)
+  const dismissedRef = useRef<Set<string>>(new Set())
+  const retryTimerRef = useRef<number | null>(null)
+  const retryDelayRef = useRef(RETRY_INITIAL_MS)
+  const loadRef = useRef<() => Promise<void>>(async () => {})
   actionsRef.current = actions
   settledRef.current = onSettled
   conversationRef.current = conversationId
+
+  const clearRetry = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current)
+      retryTimerRef.current = null
+    }
+  }, [])
 
   const apply = useCallback((next: PendingToolAction) => {
     setActions((current) => upsert(current, next))
@@ -98,6 +111,9 @@ export function useToolConfirmations(
       setActions((current) => {
         let next = current
         for (const item of items) {
+          if (dismissedRef.current.has(item.id)) {
+            continue
+          }
           const existing = next.find((action) => action.id === item.id)
           // Do not downgrade a locally known terminal result to a stale
           // executing/pending snapshot from an older list response.
@@ -110,13 +126,17 @@ export function useToolConfirmations(
       })
 
       // The list only returns actionable rows. When an action finishes between
-      // two polls it disappears from the list; read locally known executing
-      // actions individually so their terminal result is not lost (P1).
+      // two polls it disappears from the list; read locally known executing and
+      // pending actions individually so their terminal result is not lost
+      // (P1) and an external resolution is not mistaken for success.
       const listed = new Set(items.map((item) => item.id))
       const checks = [
         ...items.filter((item) => item.status === 'executing'),
         ...actionsRef.current.filter(
-          (action) => action.status === 'executing' && !listed.has(action.id),
+          (action) =>
+            !listed.has(action.id) &&
+            !dismissedRef.current.has(action.id) &&
+            (action.status === 'executing' || action.status === 'pending'),
         ),
       ]
       const seen = new Set<string>()
@@ -138,16 +158,36 @@ export function useToolConfirmations(
           // Keep the local state; the next poll or resolve will retry.
         }
       }
+      // A successful list is proof that the connection works again.
+      clearRetry()
+      retryDelayRef.current = RETRY_INITIAL_MS
     } catch {
-      // Offline or transient: keep whatever the stream already gave us.
+      // Offline or transient: keep whatever the stream already gave us and
+      // retry with exponential backoff, capped at one attempt per 30 s.
+      if (conversationRef.current !== conversationId) {
+        return
+      }
+      if (retryTimerRef.current === null) {
+        const delay = retryDelayRef.current
+        retryDelayRef.current = Math.min(delay * 2, RETRY_MAX_MS)
+        retryTimerRef.current = window.setTimeout(() => {
+          retryTimerRef.current = null
+          void loadRef.current()
+        }, delay)
+      }
     }
-  }, [apply, conversationId])
+  }, [apply, clearRetry, conversationId])
+  loadRef.current = load
 
   useEffect(() => {
+    clearRetry()
+    dismissedRef.current.clear()
+    retryDelayRef.current = RETRY_INITIAL_MS
     setActions([])
     setError(null)
     void load()
-  }, [conversationId, load])
+    return () => clearRetry()
+  }, [conversationId, load, clearRetry])
 
   useEffect(() => {
     if (!conversationId) {
@@ -168,7 +208,7 @@ export function useToolConfirmations(
       return
     }
     const action = fromEvent(event)
-    if (!action) {
+    if (!action || dismissedRef.current.has(action.id)) {
       return
     }
     setActions((current) => {
@@ -259,7 +299,13 @@ export function useToolConfirmations(
   )
 
   const dismiss = useCallback(() => {
-    setActions((current) => current.slice(1))
+    const current = actionsRef.current[0]
+    if (current?.status === 'unknown') {
+      // Remember the acknowledgement for this chat view so the next poll does
+      // not resurrect the same warning card immediately.
+      dismissedRef.current.add(current.id)
+    }
+    setActions((currentActions) => currentActions.slice(1))
     setError(null)
   }, [])
 

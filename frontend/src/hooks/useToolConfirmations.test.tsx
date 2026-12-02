@@ -54,6 +54,9 @@ describe('useToolConfirmations', () => {
     api.get.mockReset()
     api.resolve.mockReset()
     api.list.mockResolvedValue([])
+    api.get.mockImplementation((_chat: string, id: string) =>
+      Promise.resolve(action(id, 'pending')),
+    )
   })
 
   it('keeps several pending actions in order instead of overwriting', async () => {
@@ -201,5 +204,57 @@ describe('useToolConfirmations', () => {
     expect(result.current.current?.status).toBe('approved')
     expect(result.current.current?.result).toBe('late result')
     expect(api.resolve).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries initial restoration after a transient network error', async () => {
+    vi.useFakeTimers()
+    try {
+      api.list
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue([action('pending-1', 'pending')])
+
+      const { result } = renderHook(() => useToolConfirmations('c1'))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000)
+      })
+
+      expect(result.current.current?.id).toBe('pending-1')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not resurrect a dismissed unknown card during polling', async () => {
+    const unknown = action('unknown-1', 'unknown', 'outcome unknown')
+    const executing = action('executing-2', 'executing', '2026-01-02T00:00:00Z')
+    api.list.mockResolvedValue([unknown, executing])
+    api.get.mockResolvedValue(executing)
+
+    const { result } = renderHook(() => useToolConfirmations('c1'))
+    await waitFor(() => expect(result.current.actions).toHaveLength(2))
+
+    act(() => result.current.dismiss())
+    expect(result.current.current?.id).toBe('executing-2')
+
+    await act(async () => {
+      await result.current.refresh()
+    })
+    expect(result.current.current?.id).toBe('executing-2')
+  })
+
+  it('refreshes a local pending completed by another client', async () => {
+    api.list.mockResolvedValueOnce([action('pending-1', 'pending')])
+    const { result } = renderHook(() => useToolConfirmations('c1'))
+    await waitFor(() => expect(result.current.current?.id).toBe('pending-1'))
+
+    // Another client resolved it; the actionable list no longer contains it.
+    api.list.mockResolvedValue([])
+    api.get.mockResolvedValue(action('pending-1', 'approved', 'done elsewhere'))
+    await act(async () => {
+      await result.current.refresh()
+    })
+
+    expect(result.current.current?.status).toBe('approved')
+    expect(result.current.current?.result).toBe('done elsewhere')
   })
 })
