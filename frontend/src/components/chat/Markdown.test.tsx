@@ -50,6 +50,27 @@ describe('Markdown links', () => {
     expect(link.getAttribute('href')).toBe('https://example.com/docs')
     expect(link.textContent).toBe('документацию')
   })
+
+  it('routes a relative link to the host instead of navigating away (BUG-045)', () => {
+    const openLink = vi.fn().mockReturnValue(true)
+    render(
+      <Markdown content="См. [руководство](./guide.md)." openLink={openLink} />,
+    )
+    const link = screen.getByRole('link', { name: 'руководство' })
+    // `fireEvent` returns false when `preventDefault` was called.
+    expect(fireEvent.click(link)).toBe(false)
+    expect(openLink).toHaveBeenCalledWith('./guide.md')
+  })
+
+  it('does not intercept anchors or external links', () => {
+    const openLink = vi.fn().mockReturnValue(true)
+    render(
+      <Markdown content="[раздел](#section) и [сайт](https://example.com/x)" openLink={openLink} />,
+    )
+    fireEvent.click(screen.getByRole('link', { name: 'раздел' }))
+    fireEvent.click(screen.getByRole('link', { name: 'сайт' }))
+    expect(openLink).not.toHaveBeenCalled()
+  })
 })
 
 describe('Markdown code highlighting', () => {
@@ -63,6 +84,16 @@ describe('Markdown code highlighting', () => {
     )
     const code = container.querySelector('pre code')
     expect(code?.className ?? '').toContain('hljs')
+  })
+
+  it('reveals tokens for a language outside the default common set (BUG-045)', () => {
+    // `powershell` used to be skipped: the block got the `hljs` class from
+    // `ignoreMissing` but no token spans, so it rendered monochrome.
+    const { container } = render(
+      <Markdown content={'```powershell\nGet-ChildItem -Path .\n```\n'} detectCode />,
+    )
+    const code = container.querySelector('pre code')
+    expect(code?.querySelectorAll('span').length ?? 0).toBeGreaterThan(0)
   })
 
   it('leaves unreported languages unhighlighted without detectCode', () => {

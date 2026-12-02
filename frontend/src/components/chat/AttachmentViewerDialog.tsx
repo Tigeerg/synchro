@@ -17,6 +17,7 @@ import {
   RefreshIcon,
 } from '../ui/Icons'
 import { FileTypeIcon } from '../ui/FileTypeIcon'
+import { CodeSheet } from '../preview/CodeSheet'
 import { Markdown } from './Markdown'
 
 /** Minimal file identity the preview dialog needs (attachment or workspace file). */
@@ -72,6 +73,8 @@ interface AttachmentViewerDialogProps {
   rawTextStatus?: 'failed' | 'pending' | 'unsupported' | null
   /** Resolve relative images inside a Markdown preview. */
   resolveImage?: (raw: string) => Promise<string | null>
+  /** Open a relative link that points at another project file. */
+  openLink?: (href: string) => boolean
   /** Diagram Edit/Export toolbar state (D5); omit to hide it. */
   diagram?: ViewerDiagramInfo
   diagramActions?: ViewerDiagramActions
@@ -284,6 +287,7 @@ export function AttachmentViewerDialog({
   onLoadMore,
   rawTextStatus = null,
   resolveImage,
+  openLink,
   diagram,
   diagramActions,
 }: AttachmentViewerDialogProps): JSX.Element | null {
@@ -471,8 +475,20 @@ export function AttachmentViewerDialog({
             <div className="m-auto w-full max-w-[820px]">
               <div className={`${DOC_INNER} doc-markdown`}>
                 {/* react-markdown renders no raw HTML; URLs use the default sanitizer. */}
-                <Markdown content={preview.text} resolveImage={resolveImage} detectCode />
+                <Markdown
+                  content={preview.text}
+                  resolveImage={resolveImage}
+                  openLink={openLink}
+                  detectCode
+                />
               </div>
+            </div>
+          ) : preview.kind === 'code' ? (
+            <div className="mx-auto flex w-full max-w-[1100px] flex-col items-center gap-2">
+              {rawTextNotice ? (
+                <p className="text-[11px] text-amber-200/90">{rawTextNotice}</p>
+              ) : null}
+              <CodeSheet text={preview.text} language={preview.language} name={file.name} />
             </div>
           ) : preview.kind === 'docx' ? (
             <DocxPreview data={preview.data} />

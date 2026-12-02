@@ -222,5 +222,11 @@ export function resolveRelativeFile(
     return exact
   }
   const name = target.split('/').pop()
-  return name ? (files.find((file) => file.name === name) ?? null) : null
+  if (!name) {
+    return null
+  }
+  // A bare name is a last resort: only when exactly one file has it, so a
+  // duplicated `README.md` elsewhere cannot silently open the wrong document.
+  const byName = files.filter((file) => file.name === name)
+  return byName.length === 1 ? byName[0] : null
 }

@@ -116,6 +116,33 @@ describe('AttachmentViewerDialog diagram toolbar', () => {
   })
 })
 
+describe('AttachmentViewerDialog code sheet (BUG-045)', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('renders a code file with the dark sheet and highlighted tokens', () => {
+    render(
+      <AttachmentViewerDialog
+        open
+        file={{ name: 'app.py', size_bytes: 40 }}
+        text={null}
+        loading={false}
+        preview={{ kind: 'code', text: 'def hello():\n    return 1\n', language: 'python' }}
+        previewLoading={false}
+        error={null}
+        onClose={() => {}}
+        onDownload={() => {}}
+      />,
+    )
+
+    const sheet = document.body.querySelector('.synchro-code')
+    expect(sheet).not.toBeNull()
+    expect(sheet?.querySelector('.hljs-keyword')?.textContent).toBe('def')
+    expect(sheet?.textContent).toContain('return 1')
+  })
+})
+
 describe('AttachmentViewerDialog image sheet', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en')

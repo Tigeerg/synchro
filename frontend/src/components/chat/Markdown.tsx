@@ -2,9 +2,15 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import rehypeHighlight from 'rehype-highlight'
+import { rehypeSynchroHighlight, rehypeSynchroHighlightDetect } from '../../lib/rehypeHighlight'
 
-const REHYPE_PLUGINS = [rehypeHighlight]
+type RehypePlugins = Parameters<typeof ReactMarkdown>[0]['rehypePlugins']
+
+// Markdown-level highlighting uses one shared grammar registry (all 190
+// languages, so ` ```powershell `/` ```dockerfile ` get tokens too). A plugin
+// instance is a plain function; the expensive `lowlight` setup happens once.
+const REHYPE_PLUGINS = [rehypeSynchroHighlight] as unknown as RehypePlugins
+const REHYPE_PLUGINS_DETECT = [rehypeSynchroHighlightDetect] as unknown as RehypePlugins
 
 /** A file name to turn into an in-app link that opens the attachment viewer. */
 export interface FileMention {
@@ -20,6 +26,11 @@ interface MarkdownProps {
   resolveImage?: (raw: string) => Promise<string | null>
   /** Highlight code blocks that carry no language (auto-detect). */
   detectCode?: boolean
+  /**
+   * Called for a relative link before the browser navigates. The host opens
+   * the referenced project file and returns true when it handled the click.
+   */
+  openLink?: (href: string) => boolean
 }
 
 // Minimal mdast node types (avoid pulling @types/mdast into the bundle deps).
@@ -40,6 +51,9 @@ interface ParentNode {
 type AnyNode = ParentNode | TextNode | { type: string; [key: string]: unknown }
 
 const SCHEME = 'synchro-file://'
+
+/** Absolute URLs, protocol-relative URLs and in-page anchors are not ours. */
+const EXTERNAL_HREF = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -198,24 +212,16 @@ export const Markdown = memo(function Markdown({
   fileMentions = [],
   resolveImage,
   detectCode = false,
+  openLink,
 }: MarkdownProps): JSX.Element {
   const names = useMemo(() => fileMentions.map((m) => m.name), [fileMentions])
   const remarkPlugins = useMemo(
     () => [remarkGfm, remarkFileMentions(names)],
     [names],
   )
-  // `detect: true` highlights fenced blocks that carry no language, which is
-  // why some code looked plain next to highlighted neighbours (BUG-042).
-  const rehypePlugins = useMemo(() => {
-    if (!detectCode) {
-      return REHYPE_PLUGINS
-    }
-    // Type taken from the renderer itself so no transitive package is imported.
-    const withDetect: Parameters<typeof ReactMarkdown>[0]['rehypePlugins'] = [
-      [rehypeHighlight, { detect: true, ignoreMissing: true }],
-    ]
-    return withDetect
-  }, [detectCode])
+  // `detect` highlights fenced blocks that carry no language, which is why
+  // some code looked plain next to highlighted neighbours (BUG-042).
+  const rehypePlugins = detectCode ? REHYPE_PLUGINS_DETECT : REHYPE_PLUGINS
 
   // Only our internal scheme passes the default URL sanitizer unchanged.
   const urlTransform = useCallback(
@@ -243,7 +249,19 @@ export const Markdown = memo(function Markdown({
           }
         }
         return (
-          <a {...props} href={href} target="_blank" rel="noreferrer noopener">
+          <a
+            {...props}
+            href={href}
+            target="_blank"
+            rel="noreferrer noopener"
+            onClick={(event) => {
+              // A link to another file in the same project opens in the viewer
+              // instead of navigating the browser to a non-existent URL.
+              if (href && openLink && !EXTERNAL_HREF.test(href) && openLink(href)) {
+                event.preventDefault()
+              }
+            }}
+          >
             {children}
           </a>
         )
@@ -253,7 +271,7 @@ export const Markdown = memo(function Markdown({
         return <MarkdownImage src={props.src} alt={props.alt} resolve={resolveImage} />
       },
     }),
-    [fileMentions, resolveImage],
+    [fileMentions, resolveImage, openLink],
   )
 
   return (

@@ -9,12 +9,14 @@ export type DocumentPreview =
   | { kind: 'html'; html: string }
   | { kind: 'docx'; data: ArrayBuffer }
   | { kind: 'markdown'; text: string }
+  | { kind: 'code'; text: string; language: string | null }
   | { kind: 'none' }
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'])
 const SHEET_EXT = new Set(['xlsx', 'xls', 'ods', 'csv'])
 const DRAWIO_EXT = new Set(['drawio', 'dio'])
 const MARKDOWN_EXT = new Set(['md', 'markdown'])
+const PLAIN_EXT = new Set(['txt', 'log'])
 const TEXT_EXT = new Set([
   'txt',
   'log',
@@ -47,13 +49,109 @@ const TEXT_EXT = new Set([
   'env',
 ])
 
+/**
+ * Source-code extensions → highlight.js grammar (BUG-045). Every entry here is
+ * also treated as text, so the viewer opens it as a highlighted code sheet
+ * instead of sending it down the document-extraction path.
+ */
+const CODE_LANGUAGE_BY_EXT: Record<string, string> = {
+  py: 'python',
+  pyw: 'python',
+  ts: 'typescript',
+  tsx: 'typescript',
+  js: 'javascript',
+  jsx: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  rs: 'rust',
+  go: 'go',
+  java: 'java',
+  kt: 'kotlin',
+  kts: 'kotlin',
+  c: 'c',
+  h: 'c',
+  cpp: 'cpp',
+  cxx: 'cpp',
+  cc: 'cpp',
+  hpp: 'cpp',
+  hh: 'cpp',
+  cs: 'csharp',
+  rb: 'ruby',
+  php: 'php',
+  sh: 'bash',
+  bash: 'bash',
+  zsh: 'bash',
+  ps1: 'powershell',
+  psm1: 'powershell',
+  bat: 'dos',
+  cmd: 'dos',
+  sql: 'sql',
+  toml: 'ini',
+  ini: 'ini',
+  cfg: 'ini',
+  conf: 'ini',
+  env: 'ini',
+  properties: 'ini',
+  css: 'css',
+  scss: 'scss',
+  less: 'less',
+  vue: 'xml',
+  svelte: 'xml',
+  html: 'xml',
+  htm: 'xml',
+  r: 'r',
+  json: 'json',
+  yaml: 'yaml',
+  yml: 'yaml',
+  xml: 'xml',
+  md: 'markdown',
+  markdown: 'markdown',
+}
+
+/** Extension-less files that are still plain text/code. */
+const TEXT_BASENAMES = new Set([
+  '.gitignore',
+  '.gitattributes',
+  '.dockerignore',
+  '.editorconfig',
+  '.prettierrc',
+  '.eslintrc',
+  '.npmrc',
+  '.nvmrc',
+  'dockerfile',
+  'makefile',
+  'license',
+  'procfile',
+])
+
+const BASENAME_LANGUAGE: Record<string, string> = {
+  dockerfile: 'dockerfile',
+  makefile: 'makefile',
+}
+
 /** Upper bound for the raw-text fallback (characters rendered in the viewer). */
 export const TEXT_PREVIEW_LIMIT = 400_000
 
+/** highlight.js grammar for a file name, or null for plain text. */
+export function codeLanguageFor(name: string): string | null {
+  const base = (name.split('/').pop() ?? name).toLowerCase()
+  if (base in BASENAME_LANGUAGE) {
+    return BASENAME_LANGUAGE[base]
+  }
+  if (PLAIN_EXT.has(extension(base)) || base.startsWith('.')) {
+    return null
+  }
+  return CODE_LANGUAGE_BY_EXT[extension(base)] ?? null
+}
+
 /** True for formats we can show as plain text without document extraction. */
 export function isTextLikeFile(name: string, mime?: string | null): boolean {
-  const ext = extension(name)
-  if (TEXT_EXT.has(ext) || MARKDOWN_EXT.has(ext)) {
+  const base = (name.split('/').pop() ?? name).toLowerCase()
+  if (TEXT_BASENAMES.has(base) || base === '.env' || base.startsWith('.env.')) {
+    return true
+  }
+  const ext = extension(base)
+  if (TEXT_EXT.has(ext) || ext in CODE_LANGUAGE_BY_EXT || MARKDOWN_EXT.has(ext)) {
     return true
   }
   const type = (mime ?? '').toLowerCase()
@@ -506,6 +604,12 @@ export async function buildDocumentPreview(blob: Blob, name: string): Promise<Do
   if (MARKDOWN_EXT.has(ext)) {
     const text = decodeTextPreview(await blobToArrayBuffer(blob))
     return text === null ? { kind: 'none' } : { kind: 'markdown', text }
+  }
+  if (isTextLikeFile(name)) {
+    // Source code and configs: show the file itself on a dark, highlighted
+    // sheet instead of the extracted (anonymised) plain text (BUG-045).
+    const text = decodeTextPreview(await blobToArrayBuffer(blob))
+    return text === null ? { kind: 'none' } : { kind: 'code', text, language: codeLanguageFor(name) }
   }
   if (ext === 'docx') {
     try {

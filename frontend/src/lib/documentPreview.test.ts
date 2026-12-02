@@ -307,6 +307,46 @@ describe('documentPreview markdown (BUG-036)', () => {
   })
 })
 
+describe('documentPreview source code (BUG-045)', () => {
+  it('renders a .py file as highlighted code, not as plain text', async () => {
+    const preview = await buildDocumentPreview(
+      new Blob(['def hello(name):\n    return f"hi {name}"\n']),
+      'app.py',
+    )
+    expect(preview.kind).toBe('code')
+    if (preview.kind === 'code') {
+      expect(preview.language).toBe('python')
+      expect(preview.text).toContain('def hello(name):')
+    }
+  })
+
+  it('maps common repository extensions to highlight.js languages', async () => {
+    const cases: Array<[string, string]> = [
+      ['view.tsx', 'typescript'],
+      ['main.rs', 'rust'],
+      ['Dockerfile', 'dockerfile'],
+      ['styles.scss', 'scss'],
+      ['schema.sql', 'sql'],
+    ]
+    for (const [name, language] of cases) {
+      const preview = await buildDocumentPreview(new Blob(['x']), name)
+      expect(preview.kind, name).toBe('code')
+      if (preview.kind === 'code') {
+        expect(preview.language, name).toBe(language)
+      }
+    }
+  })
+
+  it('treats extension-less dotfiles as code', async () => {
+    const preview = await buildDocumentPreview(new Blob(['node_modules/\n']), '.gitignore')
+    expect(preview.kind).toBe('code')
+    if (preview.kind === 'code') {
+      expect(preview.language).toBeNull()
+      expect(preview.text).toContain('node_modules/')
+    }
+  })
+})
+
 describe('isTextLikeFile (BUG-036)', () => {
   it('accepts plain text formats and text/* mime types', () => {
     expect(isTextLikeFile('notes.txt')).toBe(true)

@@ -350,7 +350,7 @@
   line-height: 1.45;
 }
 
-/* Syntax highlighting (rehype-highlight / highlight.js) tuned to theme tokens.
+/* Syntax highlighting (lowlight / highlight.js) tuned to theme tokens.
  * Only token colours change — the code block keeps its own surface/border. */
 .markdown .hljs-comment,
 .markdown .hljs-quote {
@@ -499,13 +499,29 @@
   font-size: 0.86em;
 }
 
+/* GitHub Dark palette shared by Markdown code blocks (on the paper sheet) and
+ * the standalone code viewer (BUG-042/BUG-045). */
+:root .doc-markdown .markdown,
+:root .synchro-code {
+  --code-bg: #0d1117;
+  --code-border: #30363d;
+  --code-fg: #e6edf3;
+  --code-comment: #8b949e;
+  --code-keyword: #ff7b72;
+  --code-string: #a5d6ff;
+  --code-number: #79c0ff;
+  --code-title: #d2a8ff;
+  --code-attr: #79c0ff;
+  --code-builtin: #ffa657;
+}
+
 :root .doc-markdown .markdown pre {
   margin: 1em 0;
-  border: 1px solid #30363d;
+  border: 1px solid var(--code-border);
   border-radius: 0.6rem;
-  /* Dark "code card" on the paper sheet (GitHub Dark palette, BUG-042). */
-  background-color: #0d1117;
-  color: #e6edf3;
+  /* Dark "code card" on the paper sheet. */
+  background-color: var(--code-bg);
+  color: var(--code-fg);
   padding: 0.9rem 1rem;
   font-size: 0.82rem;
   line-height: 1.6;
@@ -517,43 +533,79 @@
   border: 0;
   background: transparent;
   padding: 0;
-  color: #e6edf3;
+  color: var(--code-fg);
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* Standalone code sheet: the whole file is one dark block. */
+:root .synchro-code pre {
+  margin: 0;
+  background-color: var(--code-bg);
+  color: var(--code-fg);
+  tab-size: 4;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root .synchro-code pre code {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-family: inherit;
   font-size: inherit;
   line-height: inherit;
 }
 
 /* GitHub Dark tokens: strong contrast and distinguishable colours. */
 :root .doc-markdown .markdown .hljs-comment,
-:root .doc-markdown .markdown .hljs-quote {
-  color: #8b949e;
+:root .doc-markdown .markdown .hljs-quote,
+:root .synchro-code .hljs-comment,
+:root .synchro-code .hljs-quote {
+  color: var(--code-comment);
   font-style: italic;
 }
 
 :root .doc-markdown .markdown .hljs-keyword,
 :root .doc-markdown .markdown .hljs-selector-tag,
 :root .doc-markdown .markdown .hljs-doctag,
-:root .doc-markdown .markdown .hljs-template-tag {
-  color: #ff7b72;
+:root .doc-markdown .markdown .hljs-template-tag,
+:root .synchro-code .hljs-keyword,
+:root .synchro-code .hljs-selector-tag,
+:root .synchro-code .hljs-doctag,
+:root .synchro-code .hljs-template-tag {
+  color: var(--code-keyword);
 }
 
 :root .doc-markdown .markdown .hljs-string,
 :root .doc-markdown .markdown .hljs-template-variable,
-:root .doc-markdown .markdown .hljs-regexp {
-  color: #a5d6ff;
+:root .doc-markdown .markdown .hljs-regexp,
+:root .synchro-code .hljs-string,
+:root .synchro-code .hljs-template-variable,
+:root .synchro-code .hljs-regexp {
+  color: var(--code-string);
 }
 
 :root .doc-markdown .markdown .hljs-number,
 :root .doc-markdown .markdown .hljs-literal,
 :root .doc-markdown .markdown .hljs-symbol,
-:root .doc-markdown .markdown .hljs-bullet {
-  color: #79c0ff;
+:root .doc-markdown .markdown .hljs-bullet,
+:root .synchro-code .hljs-number,
+:root .synchro-code .hljs-literal,
+:root .synchro-code .hljs-symbol,
+:root .synchro-code .hljs-bullet {
+  color: var(--code-number);
 }
 
 :root .doc-markdown .markdown .hljs-title,
 :root .doc-markdown .markdown .hljs-title.function_,
 :root .doc-markdown .markdown .hljs-section,
-:root .doc-markdown .markdown .hljs-name {
-  color: #d2a8ff;
+:root .doc-markdown .markdown .hljs-name,
+:root .synchro-code .hljs-title,
+:root .synchro-code .hljs-title.function_,
+:root .synchro-code .hljs-section,
+:root .synchro-code .hljs-name {
+  color: var(--code-title);
 }
 
 :root .doc-markdown .markdown .hljs-attr,
@@ -561,23 +613,35 @@
 :root .doc-markdown .markdown .hljs-variable,
 :root .doc-markdown .markdown .hljs-property,
 :root .doc-markdown .markdown .hljs-selector-id,
-:root .doc-markdown .markdown .hljs-selector-class {
-  color: #79c0ff;
+:root .doc-markdown .markdown .hljs-selector-class,
+:root .synchro-code .hljs-attr,
+:root .synchro-code .hljs-attribute,
+:root .synchro-code .hljs-variable,
+:root .synchro-code .hljs-property,
+:root .synchro-code .hljs-selector-id,
+:root .synchro-code .hljs-selector-class {
+  color: var(--code-attr);
 }
 
 :root .doc-markdown .markdown .hljs-built_in,
 :root .doc-markdown .markdown .hljs-type,
 :root .doc-markdown .markdown .hljs-class .hljs-title,
-:root .doc-markdown .markdown .hljs-params {
-  color: #ffa657;
+:root .doc-markdown .markdown .hljs-params,
+:root .synchro-code .hljs-built_in,
+:root .synchro-code .hljs-type,
+:root .synchro-code .hljs-class .hljs-title,
+:root .synchro-code .hljs-params {
+  color: var(--code-builtin);
 }
 
-:root .doc-markdown .markdown .hljs-addition {
+:root .doc-markdown .markdown .hljs-addition,
+:root .synchro-code .hljs-addition {
   color: #aff5b4;
   background-color: rgba(46, 160, 67, 0.15);
 }
 
-:root .doc-markdown .markdown .hljs-deletion {
+:root .doc-markdown .markdown .hljs-deletion,
+:root .synchro-code .hljs-deletion {
   color: #ffdcd7;
   background-color: rgba(248, 81, 73, 0.15);
 }

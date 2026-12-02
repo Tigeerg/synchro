@@ -476,6 +476,7 @@ export function ProjectFilesManager({
         projectId={projectId}
         files={files}
         file={viewTarget}
+        onOpenFile={setViewTarget}
         onClose={() => setViewTarget(null)}
         onDownload={(file) => void handleDownload(file)}
       />

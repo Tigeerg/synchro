@@ -87,6 +87,8 @@ interface FilePreviewControllerProps {
   onDownload: () => void
   /** Resolve a relative image path from a Markdown document to a usable URL. */
   resolveImage?: (raw: string) => Promise<string | null>
+  /** Open a relative link to another project file (returns true if handled). */
+  openLink?: (href: string) => boolean
   /** When set, shows the Edit/Export toolbar for diagram attachments (D5). */
   diagram?: DiagramEditSource
 }
@@ -105,6 +107,7 @@ export function FilePreviewController({
   onClose,
   onDownload,
   resolveImage,
+  openLink,
   diagram,
 }: FilePreviewControllerProps): JSX.Element {
   const { t } = useTranslation()
@@ -326,6 +329,10 @@ export function FilePreviewController({
 
   const hasMore = text?.meta?.has_more === true
 
+  // A code sheet is read from the file bytes, not from the extracted text: when
+  // extraction failed/was unsupported the note must say so (BUG-036/BUG-045).
+  const shownRawStatus = rawTextStatus ?? (preview?.kind === 'code' ? rawStatus : null)
+
   // --- Diagram round-trip (D5) ----------------------------------------------
 
   // A `.drawio` source exists when the model provides it or the raw file itself
@@ -493,8 +500,9 @@ export function FilePreviewController({
       preview={preview}
       previewLoading={previewLoading}
       error={error}
-      rawTextStatus={rawTextStatus}
+      rawTextStatus={shownRawStatus}
       resolveImage={resolveImage}
+      openLink={openLink}
       diagram={diagramProps}
       diagramActions={
         hasDrawioSource

@@ -64,6 +64,8 @@ describe('FilePreviewController raw-text fallback (BUG-036)', () => {
     )
 
     await waitFor(() => expect(screen.getByText(/Showing the raw file text/)).toBeTruthy())
-    expect(screen.getByText(/\{"ok": true\}/)).toBeTruthy()
+    // JSON is highlighted into token spans, so compare the visible text as a whole.
+    const sheet = document.body.querySelector('.synchro-code code')
+    expect(sheet?.textContent ?? '').toContain('{"ok": true}')
   })
 })

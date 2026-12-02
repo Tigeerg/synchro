@@ -992,6 +992,7 @@ function WorkspaceFilesBody({
         projectId={projectId}
         files={state.files}
         file={viewTarget}
+        onOpenFile={setViewTarget}
         onClose={handleViewClose}
         onDownload={(file) => void handleDownload(file)}
       />

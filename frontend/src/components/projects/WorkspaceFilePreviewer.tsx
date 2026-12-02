@@ -10,6 +10,8 @@ interface WorkspaceFilePreviewerProps {
   file: WorkspaceFile | null
   /** All project files, used to resolve relative images inside Markdown. */
   files?: WorkspaceFile[]
+  /** Open another project file linked from the current document. */
+  onOpenFile?: (file: WorkspaceFile) => void
   onClose: () => void
   onDownload: (file: WorkspaceFile) => void
 }
@@ -22,6 +24,7 @@ export function WorkspaceFilePreviewer({
   projectId,
   file,
   files = [],
+  onOpenFile,
   onClose,
   onDownload,
 }: WorkspaceFilePreviewerProps): JSX.Element | null {
@@ -70,6 +73,21 @@ export function WorkspaceFilePreviewer({
     [filePath, files, objectUrls, projectId],
   )
 
+  const openLink = useCallback(
+    (href: string): boolean => {
+      if (!onOpenFile || !filePath) {
+        return false
+      }
+      const target = resolveRelativeFile(filePath, href, files)
+      if (!target) {
+        return false
+      }
+      onOpenFile(target)
+      return true
+    },
+    [filePath, files, onOpenFile],
+  )
+
   if (!file) {
     return null
   }
@@ -88,6 +106,7 @@ export function WorkspaceFilePreviewer({
       loadBytes={() => workspaceApi.download(projectId, file.id).then((b) => b.arrayBuffer())}
       loadText={(offset, limit) => workspaceApi.extractedText(projectId, file.id, { offset, limit })}
       resolveImage={resolveImage}
+      openLink={openLink}
       onClose={onClose}
       onDownload={() => onDownload(file)}
     />

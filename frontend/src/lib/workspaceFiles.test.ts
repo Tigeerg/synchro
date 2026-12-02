@@ -164,6 +164,11 @@ describe('resolveRelativeFile (BUG-041)', () => {
     expect(resolveRelativeFile('docs/README.md', 'diagram.svg', files)?.id).toBe('1')
   })
 
+  it('does not guess when several files share the name', () => {
+    const duplicates = [file('1', 'a/logo.svg'), file('2', 'b/logo.svg')]
+    expect(resolveRelativeFile('docs/README.md', 'logo.svg', duplicates)).toBeNull()
+  })
+
   it('returns null when the path escapes the project or is missing', () => {
     expect(resolveRelativeFile('docs/README.md', '../../../etc/passwd', files)).toBeNull()
     expect(resolveRelativeFile('docs/README.md', './missing.png', files)).toBeNull()
