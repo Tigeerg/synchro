@@ -594,21 +594,6 @@ async def update_conversation(
     return await read_conversation(session, loaded)
 
 
-def _unique_path(candidate: str, taken: set[str]) -> str:
-    """Append " (2)", " (3)"… before the extension until ``candidate`` is free."""
-    if candidate not in taken:
-        return candidate
-    head, sep, tail = candidate.rpartition("/")
-    name, dot, ext = tail.partition(".")
-    n = 2
-    while True:
-        new_tail = f"{name} ({n}){dot}{ext}" if dot else f"{name} ({n})"
-        proposal = f"{head}{sep}{new_tail}"
-        if proposal not in taken:
-            return proposal
-        n += 1
-
-
 async def _chat_attachment_rows(
     session: AsyncSession, conversation: Conversation
 ) -> list[tuple[Any, Project]]:
@@ -657,6 +642,39 @@ def _unique_folder_name(name: str, taken: set[str]) -> str:
     return f"{name} ({index})"
 
 
+def _blocked_path(candidate: str, taken: set[str]) -> str | None:
+    """Why ``candidate`` is unusable: ``file`` (exact/folder-vs-file), ``folder``
+    (an ancestor is a file) or ``None`` when free."""
+    if candidate in taken:
+        return "file"
+    parts = candidate.split("/")
+    for index in range(1, len(parts)):
+        if "/".join(parts[:index]) in taken:
+            return "folder"
+    prefix = candidate + "/"
+    if any(path.startswith(prefix) for path in taken):
+        return "file"
+    return None
+
+
+def _free_migration_path(candidate: str, taken: set[str]) -> str:
+    """Rename the file part until it no longer collides with a file or folder."""
+    if _blocked_path(candidate, taken) is None:
+        return candidate
+    parts = candidate.split("/")
+    if any("/".join(parts[:index]) in taken for index in range(1, len(parts))):
+        raise ValidationError(f"a file blocks the target folder: {candidate}")
+    head, sep, tail = candidate.rpartition("/")
+    name, dot, ext = tail.partition(".")
+    index = 2
+    while True:
+        new_tail = f"{name} ({index}){dot}{ext}" if dot else f"{name} ({index})"
+        proposal = f"{head}{sep}{new_tail}"
+        if _blocked_path(proposal, taken) is None:
+            return proposal
+        index += 1
+
+
 async def _migrate_chat_files_to_project(
     session: AsyncSession,
     settings: Settings,
@@ -678,7 +696,7 @@ async def _migrate_chat_files_to_project(
     from starlette.concurrency import run_in_threadpool
 
     from app.models.workspace import WorkspaceFile
-    from app.services.workspace import _file_path  # noqa: PLC2701 - internal path helper
+    from app.services.workspace import MAX_PATH_LENGTH, _file_path  # noqa: PLC2701
 
     if strategy not in ("root", "chat_folder", "sort"):
         raise ValidationError(f"unknown chat files strategy: {strategy}")
@@ -699,6 +717,11 @@ async def _migrate_chat_files_to_project(
         top_level = {path.split("/", 1)[0] for path in taken}
         folder_name = _unique_folder_name(folder_name, top_level)
     folders = mapping or {}
+
+    # Plan every target before moving any file: a path error must not leave the
+    # project half-migrated.
+    plan: list[tuple[Any, Any, str]] = []
+    reserved = set(taken)
     for file_row, old_project in system_files:
         rel = _chat_rel_path(conversation, file_row.path, file_row.name)
         if strategy == "chat_folder":
@@ -706,8 +729,13 @@ async def _migrate_chat_files_to_project(
         elif strategy == "sort":
             target_folder = folders.get(rel, folders.get(file_row.name, ""))
             rel = f"{target_folder}/{file_row.name}" if target_folder else file_row.name
-        candidate = _unique_path(rel, taken)
-        taken.add(candidate)
+        candidate = _free_migration_path(rel, reserved)
+        if len(candidate) > MAX_PATH_LENGTH:
+            raise ValidationError("a chat file path is too long for the project")
+        reserved.add(candidate)
+        plan.append((file_row, old_project, candidate))
+
+    for file_row, old_project, candidate in plan:
         old_disk = _file_path(settings, user.id, old_project.id, file_row.id)
         new_disk = _file_path(settings, user.id, new_project.id, file_row.id)
 

@@ -108,6 +108,7 @@ async def test_nonempty_project_asks_before_touching_anything(ctx) -> None:
 
     message = str(caught.value)
     assert "Как поступить с файлами чата" in message
+    assert "свой вариант" in message
     assert "Docs" in message
     assert "doc.txt" in message
     await ctx.session.refresh(ctx.conversation)
@@ -260,6 +261,47 @@ async def test_sort_strategy_requires_every_file_in_mapping(ctx) -> None:
         )
 
     assert "mapping" in str(caught.value)
+
+
+async def test_sort_strategy_accepts_intermediate_folder(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project, folder="Docs/2026")
+    chat_row = await _chat_file(ctx)
+
+    await move_chat_to_project(
+        ctx,
+        {
+            "project_id": str(project.id),
+            "files": "sort",
+            "mapping": {"doc.txt": "Docs"},
+        },
+    )
+
+    row = await _state(ctx, chat_row.id)
+    assert row.path == "Docs/doc.txt"
+
+
+async def test_root_move_avoids_folder_with_the_same_name(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project, folder="doc.txt")
+    chat_row = await _chat_file(ctx)
+
+    await move_chat_to_project(ctx, {"project_id": str(project.id), "files": "root"})
+
+    row = await _state(ctx, chat_row.id)
+    assert row.path == "doc (2).txt"
+
+
+async def test_system_project_is_rejected(ctx) -> None:
+    system = await get_or_create_attachments_project(ctx.session, ctx.settings, ctx.user)
+    await _chat_file(ctx)
+
+    with pytest.raises(SkillError) as caught:
+        await move_chat_to_project(ctx, {"project_id": str(system.id)})
+
+    assert "служебный" in str(caught.value)
+    await ctx.session.refresh(ctx.conversation)
+    assert ctx.conversation.project_id is None
 
 
 async def test_empty_project_does_not_ask(ctx) -> None:

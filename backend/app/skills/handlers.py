@@ -2983,6 +2983,8 @@ async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any])
 
     target_id = project.id
     target_label = project.name
+    if project.is_system:
+        raise SkillError("это служебный проект; выберите обычный проект")
     if context.conversation.project_id == target_id:
         summary = f"чат уже находится в проекте «{target_label}»"
         return SkillResult(
@@ -3012,7 +3014,13 @@ async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any])
                 )
             ).all()
         )
-    project_folders = sorted({"/".join(p.split("/")[:-1]) for p in project_paths if "/" in p})
+    project_folders = sorted(
+        {
+            "/".join(path.split("/")[:index])
+            for path in project_paths
+            for index in range(1, len(path.split("/")))
+        }
+    )
     top_folders = sorted({p.split("/", 1)[0] for p in project_paths if "/" in p})
     if not chat_files:
         strategy = "root"
@@ -3024,7 +3032,7 @@ async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any])
                 f"в проекте «{target_label}» уже есть файлы{folder_note}, а в чате файлов: "
                 f"{len(chat_files)} ({names}). Как поступить с файлами чата: 1) разложить по "
                 "папкам проекта — предложу схему, 2) положить в корень проекта, 3) сохранить "
-                "отдельной папкой чата? Пока ничего не изменено."
+                "отдельной папкой чата, 4) предложить свой вариант? Пока ничего не изменено."
             )
         strategy = "root"
     elif strategy == "sort":
