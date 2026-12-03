@@ -78,7 +78,8 @@ describe('price currency for the exchange-rate field', () => {
   })
 })
 
-describe('parseModelsText', () => {  it('trims lines, drops blanks and removes duplicates', () => {
+describe('parseModelsText', () => {
+  it('trims lines, drops blanks and removes duplicates', () => {
     expect(parseModelsText('model-a\n\n model-b \r\nmodel-a\n')).toEqual(['model-a', 'model-b'])
   })
 

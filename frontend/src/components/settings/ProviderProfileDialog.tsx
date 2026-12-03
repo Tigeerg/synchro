@@ -10,6 +10,7 @@ import type {
 import { cn } from '../../lib/cn'
 import {
   PROVIDER_KINDS,
+  inferPriceCurrency,
   parsePricesText,
   providerKindKey,
   serializePrices,
@@ -192,7 +193,16 @@ export function ProviderProfileDialog({
       } else if (removeProxy) {
         payload.proxy_url = ''
       }
-      payload.rub_per_usd = showRate && rateUsd.trim() ? Number(rateUsd) : null
+      const currency = discoveredCurrency ?? inferPriceCurrency(kind, baseUrl)
+      if (showRate) {
+        payload.rub_per_usd = rateUsd.trim() ? Number(rateUsd) : null
+      } else if (currency === 'RUB') {
+        // AITunnel publishes RUB prices: a stale USD rate would be misleading.
+        payload.rub_per_usd = null
+      } else {
+        // Unknown provider: do not silently erase a previously saved rate.
+        payload.rub_per_usd = profile?.rub_per_usd ?? null
+      }
       if (profile) {
         await providerProfilesApi.update(profile.id, payload)
       } else {

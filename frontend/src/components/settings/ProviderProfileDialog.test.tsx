@@ -144,6 +144,34 @@ describe('ProviderProfileDialog defaults', () => {
     expect(screen.queryByLabelText(i18n.t('providers.form.rateLabel'))).toBeNull()
   })
 
+  it('clears a stale rate when saving an AITunnel profile', async () => {
+    render(
+      <ProviderProfileDialog
+        open
+        profile={profile({ base_url: 'https://api.aitunnel.ru/v1', rub_per_usd: 90 })}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(updateMock).toHaveBeenCalled())
+    expect(updateMock.mock.calls[0][1]).toMatchObject({ rub_per_usd: null })
+  })
+
+  it('keeps a saved rate for an unrecognised provider', async () => {
+    render(
+      <ProviderProfileDialog
+        open
+        profile={profile({ base_url: 'https://custom.example/v1', rub_per_usd: 77 })}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(updateMock).toHaveBeenCalled())
+    expect(updateMock.mock.calls[0][1]).toMatchObject({ rub_per_usd: 77 })
+  })
+
   it('lists only the selected models of each category in the default selects', () => {
     render(
       <ProviderProfileDialog open profile={profile()} onClose={() => {}} onSaved={() => {}} />,
