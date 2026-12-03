@@ -107,16 +107,18 @@ async def stream_events(
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
     after: Annotated[int, Query(ge=0)] = 0,
     user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),
 ) -> StreamingResponse:
-    await _owned_run(session, user, run_id)
+    database = request.app.state.db
+    async with database.session_factory() as check_session:
+        run = await agent_journal.get_owned_run(check_session, user.id, run_id)
+    if run is None:
+        raise NotFoundError("run not found")
     try:
         header_cursor = int(last_event_id) if last_event_id else 0
     except ValueError:
         header_cursor = 0
     cursor_start = max(after, header_cursor)
-    database = request.app.state.db
 
     async def event_stream():
         cursor = cursor_start

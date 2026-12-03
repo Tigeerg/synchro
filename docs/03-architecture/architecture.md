@@ -286,9 +286,11 @@ S3 РФ (Yandex Object Storage, VK Cloud, Selectel, Cloud.ru, Timeweb) для ma
 флагом `agent_journal_enabled` и выключен по умолчанию; без него чат работает как прежде.
 **Следствие:** старые чаты и `tool_runs` не переписываются, вызовы из старого текста не
 восстанавливаются; журнал — основа для серверной очереди и синхронизации (этапы Э2–Э3).
-Серверная очередь (Э2.1) уже реализована за флагом `agent_message_queue_enabled`: сообщение
-принимается через `POST /conversations/{id}/turns`, исполняется фоновым воркером в отдельной
-сессии и переживает закрытие браузера.
+Полный набор таблиц: `agent_runs` (в т.ч. `partial_text`/`usage_recorded`), `agent_steps`,
+`agent_tool_calls`, `agent_tool_results`, `agent_events`, `agent_message_queue`,
+`project_tool_permissions`. Серверная очередь (Э2.1) реализована за флагом
+`agent_message_queue_enabled`: сообщение принимается через `POST /conversations/{id}/turns`,
+исполняется фоновым воркером в отдельной сессии и переживает закрытие браузера.
 
 ## 8. Единый хаб чатов (Этап 1, реализован)
 

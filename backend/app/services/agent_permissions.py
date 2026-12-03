@@ -42,7 +42,7 @@ def resource_for(arguments: dict) -> str:
 def _matches(pattern: str, resource: str) -> bool:
     if pattern == "":
         return True
-    return resource == pattern or resource.startswith(pattern + "/") or resource.startswith(pattern)
+    return resource == pattern or resource.startswith(pattern + "/")
 
 
 async def project_decision(
@@ -73,14 +73,16 @@ async def evaluate(
     settings: Settings | None,
 ) -> PermissionDecision:
     resource = resource_for(arguments)
+    # Dangerous tools stay denied even if a project rule says `allow`: a single
+    # project cannot widen the platform's hard limit.
+    if skill.danger == "critical":
+        return PermissionDecision("deny", "critical")
     project_id = conversation.project_id
     if project_id is not None:
         row = await project_decision(session, project_id, skill.key, resource)
         if row is not None:
             return PermissionDecision(row.decision, "project")
 
-    if skill.danger == "critical":
-        return PermissionDecision("deny", "critical")
     auto_approved = bool(settings is not None and skill.key in (settings.auto_approve_skills or []))
     if auto_approved:
         return PermissionDecision("allow", "auto_approve")

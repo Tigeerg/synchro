@@ -381,8 +381,17 @@ async def process_item(
                 run_status = (
                     "cancelled" if cancelled else ("done" if completed and not failed else "failed")
                 )
+                current = await agent_journal.get_run_status(journal, run_id)
+                if current in ("awaiting_confirmation", "awaiting_input"):
+                    # The turn stopped at a confirmation; the run waits, the queue
+                    # item itself is finished (Stage 4.3).
+                    run_status = current
                 await agent_journal.finish_run(journal, run_id, status=run_status)
-                item.status = run_status
+                item.status = (
+                    "done"
+                    if run_status in ("awaiting_confirmation", "awaiting_input")
+                    else run_status
+                )
                 item.finished_at = _now()
                 if run_status == "failed" and not item.error:
                     item.error = "execution failed"

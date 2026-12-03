@@ -155,6 +155,22 @@ async def test_project_allow_executes_confirm_without_pending(ctx) -> None:
     assert outcome.pending_tool_id is None
 
 
+async def test_project_allow_does_not_unlock_critical(ctx) -> None:
+    context, project = ctx
+    await set_permission(
+        context.session,
+        context.user,
+        project.id,
+        skill_key="dangerous_tool",
+        resource_pattern="",
+        decision="allow",
+    )
+    decision = await evaluate(
+        context.session, context.conversation, _skill("dangerous_tool", "critical"), {}, None
+    )
+    assert (decision.decision, decision.source) == ("deny", "critical")
+
+
 async def test_project_deny_blocks_safe_skill_and_confirm_is_not_consent(ctx) -> None:
     context, project = ctx
     await set_permission(

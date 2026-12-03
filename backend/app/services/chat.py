@@ -400,9 +400,22 @@ async def build_project_rules_context(
     if project is None or project.user_id != conversation.user_id:
         return ""
     instructions = (project.instructions or "").strip()
-    if not instructions:
+    from app.services.project_instructions import (
+        collect_instruction_files,
+        render_instruction_block,
+    )
+
+    files = await collect_instruction_files(session, project.id)
+    parts: list[str] = []
+    if instructions:
+        parts.append(instructions)
+    remaining = limit - (len(instructions) + 2 if instructions else 0)
+    discovered = render_instruction_block(files, max(0, remaining))
+    if discovered:
+        parts.append(discovered)
+    if not parts:
         return ""
-    return PROJECT_RULES_CONTEXT_HEADER + "\n" + instructions[:limit]
+    return PROJECT_RULES_CONTEXT_HEADER + "\n" + "\n\n".join(parts)[:limit]
 
 
 async def prepare_chat(
@@ -511,25 +524,15 @@ async def prepare_chat(
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
         context.append(ProviderMessage(role="system", content=rules_context))
-    tools_context = await _recent_tool_context(
-        session, conversation, settings, branch_id=branch.id if branch is not None else None
-    )
-    if tools_context:
-        context.append(ProviderMessage(role="system", content=tools_context))
-    plan_context = _plan_context(conversation)
-    if plan_context:
-        context.append(ProviderMessage(role="system", content=plan_context))
-    if conversation.research_mode:
-        context.append(
-            ProviderMessage(
-                role="system",
-                content=RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION,
-            )
-        )
-    _append_platform_hints(context)
     resolved_user = await session.get(User, conversation.user_id)
-    for block in await _user_skill_overlays(session, resolved_user, conversation.agent_key):
-        context.append(ProviderMessage(role="system", content=block))
+    await _append_thread_tail(
+        context,
+        session,
+        conversation,
+        settings,
+        branch_id=branch.id if branch is not None else None,
+        user=resolved_user,
+    )
     # Vision: attach image inputs of this message to the last user turn when the
     # model supports images; otherwise tell the model the images exist but are
     # not visible, so it stops claiming the attachment "did not arrive".
@@ -602,6 +605,7 @@ async def _stream_reply_impl(
     # only when the provider rejects the request before any content was emitted.
     context_retried = False
     content_started = False
+    pending_confirmation = False
     max_rounds = effective_tool_rounds(settings, conversation.research_mode)
     # Attachment rows created by skills during this reply; bound to the assistant
     # message once it is committed so they never stay free composer chips.
@@ -931,6 +935,8 @@ async def _stream_reply_impl(
                 await agent_journal.set_run_status(
                     journal_session, journal_run_id, "awaiting_confirmation"
                 )
+            if outcome.status == "pending":
+                pending_confirmation = True
             if call.name in _FILE_PRODUCING_SKILLS and outcome.status != "ok":
                 file_failed = True
             generated_attachment_ids.update(outcome.attachment_ids)
@@ -970,6 +976,13 @@ async def _stream_reply_impl(
                     name=call.name,
                 )
             )
+            if pending_confirmation:
+                # Stop here: the turn waits for the user's decision. A new turn
+                # (enqueued after approval) resumes the remaining steps (Stage 4.3).
+                break
+
+        if pending_confirmation:
+            break
 
         if file_failed:
             # The file skill errored (e.g. SVG sanitizer). Never let the model
@@ -1018,6 +1031,9 @@ async def _stream_reply_impl(
         saved = [name for name in names if name]
         if saved:
             final_text = "Готово. Сохранено: " + ", ".join(saved)
+
+    if not final_text and pending_confirmation:
+        final_text = "Ожидаю подтверждения действия в интерфейсе."
 
     if not final_text:
         truncated = last_finish == "length" or (reasoning_emitted and not final_text)
@@ -1250,10 +1266,11 @@ async def stream_reply(
             if run_id is not None:
                 usage = done_data.get("usage") or {}
                 status = "done" if completed else ("failed" if failed else "unknown")
-                if not completed and not failed:
-                    current = await agent_journal.get_run_status(journal_session, run_id)
-                    if current in ("awaiting_confirmation", "awaiting_input"):
-                        status = current
+                current = await agent_journal.get_run_status(journal_session, run_id)
+                if current in ("awaiting_confirmation", "awaiting_input"):
+                    # The turn stopped at a confirmation; the run waits for the
+                    # user's decision instead of finishing (Stage 4.3).
+                    status = current
                 message_id = done_data.get("message_id")
                 try:
                     await agent_journal.finish_run(
@@ -1570,23 +1587,15 @@ async def _rebuild_chat_context(
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
         context.append(ProviderMessage(role="system", content=rules_context))
-    tools_context = await _recent_tool_context(session, conversation, settings)
-    if tools_context:
-        context.append(ProviderMessage(role="system", content=tools_context))
-    plan_context = _plan_context(conversation)
-    if plan_context:
-        context.append(ProviderMessage(role="system", content=plan_context))
-    if conversation.research_mode:
-        context.append(
-            ProviderMessage(
-                role="system",
-                content=RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION,
-            )
-        )
-    _append_platform_hints(context)
-    user = await session.get(User, conversation.user_id)
-    for block in await _user_skill_overlays(session, user, conversation.agent_key):
-        context.append(ProviderMessage(role="system", content=block))
+    resolved_user = await session.get(User, conversation.user_id)
+    await _append_thread_tail(
+        context,
+        session,
+        conversation,
+        settings,
+        branch_id=None,
+        user=resolved_user,
+    )
     # Re-attach images of the latest user turn after compaction, same as prepare_chat.
     last_user_id = await session.scalar(
         select(Message.id)
@@ -1606,6 +1615,39 @@ async def _rebuild_chat_context(
                     context[index] = replace(context[index], images=tuple(images))
                     break
     return context
+
+
+async def _append_thread_tail(
+    context: list[ProviderMessage],
+    session: AsyncSession,
+    conversation: Conversation,
+    settings: Settings,
+    *,
+    branch_id: uuid.UUID | None,
+    user: User | None,
+) -> None:
+    """Append the per-thread tail blocks shared by prepare_chat and the retry.
+
+    One place for tool history, Focus Chain plan, research mode, platform hints
+    and user-skill overlays (Stage 6.1), so a change never diverges between the
+    normal request and the post-compaction rebuild.
+    """
+    tools_context = await _recent_tool_context(session, conversation, settings, branch_id=branch_id)
+    if tools_context:
+        context.append(ProviderMessage(role="system", content=tools_context))
+    plan_context = _plan_context(conversation)
+    if plan_context:
+        context.append(ProviderMessage(role="system", content=plan_context))
+    if conversation.research_mode:
+        context.append(
+            ProviderMessage(
+                role="system",
+                content=RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION,
+            )
+        )
+    _append_platform_hints(context)
+    for block in await _user_skill_overlays(session, user, conversation.agent_key):
+        context.append(ProviderMessage(role="system", content=block))
 
 
 def _provider_stream(
