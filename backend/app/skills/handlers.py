@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import difflib
+import hashlib
 import math
 import re
 import uuid
@@ -1399,6 +1400,65 @@ async def read_lines(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     return SkillResult(
         summary=f"{target}: строки {start}–{end} из {len(lines)}",
         payload={"items": items, "total_lines": len(lines)},
+    )
+
+
+async def edit_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Precise single-occurrence edit with conflict detection (Stage 5.2).
+
+    ``find`` must occur exactly once; ``expected_sha256`` (from a prior read)
+    refuses to clobber a file that changed since. The stored text is refreshed so
+    ranged reads and search see the new content.
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    from app.services.workspace import resolve_file_path
+
+    data = _as_object(arguments)
+    target = _string_arg(data, "path") or _string_arg(data, "name")
+    if not target:
+        raise SkillError("нужен path или name")
+    find_text = _string_arg(data, "find", required=True) or ""
+    replace_text = _string_arg(data, "replace")
+    if replace_text is None:
+        raise SkillError("нужен replace (можно пустую строку для удаления)")
+    expected_sha = _string_arg(data, "expected_sha256")
+
+    _project, row = await _find_chat_file(context, target)
+    if row is None:
+        raise SkillError("файл не найден")
+    if expected_sha and expected_sha != row.sha256:
+        raise SkillError("файл изменился с момента чтения — перечитайте его и повторите правку")
+    settings = context.settings or get_settings()
+    disk_path = resolve_file_path(settings, row)
+    raw = await run_in_threadpool(disk_path.read_bytes) if disk_path.exists() else b""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise SkillError("файл не является текстовым — правка недоступна") from exc
+
+    occurrences = text.count(find_text)
+    if occurrences == 0:
+        raise SkillError("строка для замены не найдена")
+    if occurrences > 1:
+        raise SkillError("строка встречается несколько раз — добавьте больше контекста")
+    new_text = text.replace(find_text, replace_text, 1)
+    payload = new_text.encode("utf-8")
+
+    def _write() -> None:
+        disk_path.write_bytes(payload)
+
+    await run_in_threadpool(_write)
+    row.size_bytes = len(payload)
+    row.sha256 = hashlib.sha256(payload).hexdigest()
+    row.extracted_text = new_text
+    row.anonymized_text = None
+    row.extract_status = "ready"
+    await context.session.commit()
+    prefix = _chat_prefix(context)
+    return SkillResult(
+        summary=f"файл «{row.name}» обновлён",
+        payload={"path": _strip_prefix(row.path, prefix), "sha256": row.sha256},
     )
 
 
@@ -4425,6 +4485,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "find_files": find_files,
     "search_files": search_files,
     "read_lines": read_lines,
+    "edit_file": edit_file,
     "create_folder": create_folder,
     "move_file": move_file,
     "read_chat_file": read_chat_file,

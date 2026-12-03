@@ -10,6 +10,7 @@ import type {
   AdminUser,
   AdminUserAccessUpdate,
   AdminUserList,
+  ActiveRunState,
   AgentList,
   AgentRun,
   AgentRunEvent,
@@ -1488,6 +1489,18 @@ export const agentRunsApi = {
   /** Current state of one run (owner-scoped). */
   getRun(runId: string, signal?: AbortSignal): Promise<AgentRun> {
     return request<AgentRun>(`/agent-runs/${encodeURIComponent(runId)}`, signalInit(signal))
+  },
+
+  /**
+   * The run this chat is waiting on, for a client with no local state (Stage 3).
+   * Owner-scoped; returns all-null fields when the queue is disabled or the chat
+   * is idle, so it is safe to call on every chat open.
+   */
+  activeRun(conversationId: string, signal?: AbortSignal): Promise<ActiveRunState> {
+    return request<ActiveRunState>(
+      `/conversations/${encodeURIComponent(conversationId)}/active-run`,
+      signalInit(signal),
+    )
   },
 
   /** Ordered events after `after` (for catch-up without a live connection). */

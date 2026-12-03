@@ -29,6 +29,8 @@ interface MessageListProps {
   optimisticPending?: boolean
   streaming: boolean
   streamText: string
+  /** `queued` while the durable turn waits for a worker on the server. */
+  runStage?: 'queued' | null
   /** Model's separate reasoning/thinking stream (shown collapsed). */
   reasoning?: string
   tool: StreamToolEvent | null
@@ -79,6 +81,7 @@ function MessageListImpl({
   optimisticPending = true,
   streaming,
   streamText,
+  runStage = null,
   reasoning = '',
   tool,
   tools,
@@ -248,15 +251,17 @@ function MessageListImpl({
                 <ActivityIndicator
                   active={streaming && !streamError}
                   label={
-                    tools.some((step) => step.status === 'running')
-                      ? t('chat.activityTool', {
-                          name: tools.find((step) => step.status === 'running')?.skill ?? '',
-                        })
-                      : !streamText && reasoning
-                        ? t('chat.activityThinking')
-                        : streamText
-                          ? t('chat.activityWriting')
-                          : t('chat.activityWorking')
+                    runStage === 'queued'
+                      ? t('chat.serverQueued')
+                      : tools.some((step) => step.status === 'running')
+                        ? t('chat.activityTool', {
+                            name: tools.find((step) => step.status === 'running')?.skill ?? '',
+                          })
+                        : !streamText && reasoning
+                          ? t('chat.activityThinking')
+                          : streamText
+                            ? t('chat.activityWriting')
+                            : t('chat.activityWorking')
                   }
                 />
                 {tools.length > 0 ? <StepsProgress tools={tools} running={streaming} id="stream-progress" /> : null}
@@ -276,7 +281,7 @@ function MessageListImpl({
                       />
                     ) : null}
                   </div>
-                ) : streamError || stopped ? null : (
+                ) : streamError || stopped || runStage === 'queued' ? null : (
                   <TypingIndicator />
                 )}
 

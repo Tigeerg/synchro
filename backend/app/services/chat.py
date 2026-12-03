@@ -1098,7 +1098,10 @@ async def _stream_reply_impl(
     # Cumulative counters survive a later chat deletion (overall statistics).
     # With the journal on, a run records usage exactly once, so a retry cannot
     # double count (Stage 2.2).
-    if await agent_journal.claim_usage(journal_session, journal_run_id):
+    # Without a journal there is no run row to own the usage; accrue here as
+    # before. With the journal, finish_run records it exactly once, atomically
+    # with the run totals (Stage 2.2 review).
+    if journal_session is None or journal_run_id is None:
         accrue_user_totals(resolved_user, input_tokens, output_tokens, cost_rub)
     await session.commit()
     await session.refresh(assistant)
@@ -1357,6 +1360,7 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "find_files",
     "search_files",
     "read_lines",
+    "edit_file",
     "create_folder",
     "move_file",
     "read_chat_file",

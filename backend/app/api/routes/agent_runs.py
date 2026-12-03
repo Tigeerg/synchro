@@ -125,11 +125,18 @@ async def stream_events(
         queue = agent_journal.subscribe(run_id)
         try:
             # Replay what is already durable so a reconnect never leaves a stale
-            # status, then follow live events.
-            async with database.session_factory() as replay_session:
-                for event in await agent_journal.list_events(replay_session, run_id, after=cursor):
+            # status, then follow live events. Paged: a long run is never
+            # truncated at one page.
+            while True:
+                async with database.session_factory() as replay_session:
+                    page = await agent_journal.list_events(replay_session, run_id, after=cursor)
+                if not page:
+                    break
+                for event in page:
                     cursor = event.seq
                     yield _event_line(event.type, event.seq, event.payload)
+                if len(page) < agent_journal.EVENT_PAGE_SIZE:
+                    break
             async with database.session_factory() as initial_session:
                 current = await agent_journal.get_owned_run(initial_session, user.id, run_id)
             if current is not None and current.status in TERMINAL_STATUSES:
@@ -141,12 +148,18 @@ async def stream_events(
                     async with database.session_factory() as check_session:
                         fresh = await agent_journal.get_owned_run(check_session, user.id, run_id)
                     if fresh is not None and fresh.status in TERMINAL_STATUSES:
-                        async with database.session_factory() as drain_session:
-                            for missed in await agent_journal.list_events(
-                                drain_session, run_id, after=cursor
-                            ):
+                        while True:
+                            async with database.session_factory() as drain_session:
+                                page = await agent_journal.list_events(
+                                    drain_session, run_id, after=cursor
+                                )
+                            if not page:
+                                break
+                            for missed in page:
                                 cursor = missed.seq
                                 yield _event_line(missed.type, missed.seq, missed.payload)
+                            if len(page) < agent_journal.EVENT_PAGE_SIZE:
+                                break
                         break
                     yield ": keepalive\n\n"
                     continue

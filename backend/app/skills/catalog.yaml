@@ -1933,6 +1933,35 @@
     required: [path]
     additionalProperties: false
 
+- key: edit_file
+  name: "Изменить файл точечно"
+  description: "Заменить одну уникальную строку в текстовом файле чата/проекта. Требует find (встречается ровно один раз) и replace; необязательный expected_sha256 из read_lines блокирует затирание файла, изменённого извне. Требует подтверждения."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      path:
+        type: string
+        minLength: 1
+        maxLength: 500
+        description: "путь или имя файла"
+      find:
+        type: string
+        minLength: 1
+        maxLength: 4000
+        description: "строка, которая должна встретиться ровно один раз"
+      replace:
+        type: string
+        maxLength: 8000
+        description: "замена (пустая строка — удалить)"
+      expected_sha256:
+        type: string
+        maxLength: 64
+        description: "sha256 из предыдущего чтения; при несовпадении правка отклоняется"
+    required: [path, find, replace]
+    additionalProperties: false
+
 - key: create_folder
   name: "Создать папку"
   description: "Подготовить папку для файлов (папки неявные: появляются, когда в них кладут файл). Возвращает подтверждённый путь."

@@ -12,8 +12,15 @@ from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.services.attachments import get_or_create_attachments_project
 from app.services.file_versions import _BytesStream
-from app.services.workspace import create_file
-from app.skills.handlers import SkillContext, SkillError, find_files, read_lines, search_files
+from app.services.workspace import create_file, resolve_file_path
+from app.skills.handlers import (
+    SkillContext,
+    SkillError,
+    edit_file,
+    find_files,
+    read_lines,
+    search_files,
+)
 
 
 @pytest.fixture
@@ -117,6 +124,72 @@ async def test_find_files_is_available_everywhere(fctx) -> None:
     row = await _file(context, hidden, f"chat-{context.conversation.id}/a.txt", "a.txt", "hello")
     stored = await context.session.get(WorkspaceFile, row.id)
     assert stored is not None
+
+
+async def _file_bytes(context: SkillContext, hidden, name: str, content: bytes, mime="text/plain"):
+    return await create_file(
+        context.session,
+        context.user,
+        hidden,
+        context.settings,
+        _BytesStream(content),
+        name,
+        mime,
+        f"chat-{context.conversation.id}",
+    )
+
+
+async def test_edit_file_updates_content_and_sha(fctx) -> None:
+    import hashlib
+
+    context, hidden = fctx
+    row = await _file_bytes(context, hidden, "a.txt", b"hello world\n")
+
+    result = await edit_file(context, {"path": "a.txt", "find": "world", "replace": "there"})
+
+    updated = await context.session.get(WorkspaceFile, row.id)
+    assert updated is not None
+    assert result.payload["sha256"] == hashlib.sha256(b"hello there\n").hexdigest()
+    assert updated.sha256 == result.payload["sha256"]
+    disk = resolve_file_path(context.settings, updated)
+    assert disk.read_text(encoding="utf-8") == "hello there\n"
+
+    reread = await read_lines(context, {"path": "a.txt"})
+    assert reread.payload["items"][0]["text"] == "hello there"
+
+
+async def test_edit_file_refuses_stale_expected_sha(fctx) -> None:
+    context, hidden = fctx
+    row = await _file_bytes(context, hidden, "a.txt", b"hello\n")
+
+    with pytest.raises(SkillError):
+        await edit_file(
+            context,
+            {"path": "a.txt", "find": "hello", "replace": "bye", "expected_sha256": "0" * 64},
+        )
+    updated = await context.session.get(WorkspaceFile, row.id)
+    assert updated is not None
+    assert resolve_file_path(context.settings, updated).read_text(encoding="utf-8") == "hello\n"
+
+
+async def test_edit_file_requires_unique_find(fctx) -> None:
+    context, hidden = fctx
+    await _file_bytes(context, hidden, "a.txt", b"x x\n")
+
+    with pytest.raises(SkillError):
+        await edit_file(context, {"path": "a.txt", "find": "x", "replace": "y"})
+    with pytest.raises(SkillError):
+        await edit_file(context, {"path": "a.txt", "find": "z", "replace": "y"})
+
+
+async def test_edit_file_rejects_binary(fctx) -> None:
+    context, hidden = fctx
+    await _file_bytes(
+        context, hidden, "bin.dat", b"\xff\xfe\x00\x01", mime="application/octet-stream"
+    )
+
+    with pytest.raises(SkillError):
+        await edit_file(context, {"path": "bin.dat", "find": "a", "replace": "b"})
 
 
 def test_resolve_inside_refuses_symlink_escape(tmp_path) -> None:

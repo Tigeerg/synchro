@@ -586,6 +586,7 @@ export const en: TranslationCatalog = {
     draft: 'Draft response',
     queued: 'Queued',
     queuedCancel: 'Remove',
+    serverQueued: 'Queued on the server, waiting to start…',
     filesTitle: 'Chat files',
     filesEmpty: 'No files in this chat yet.',
     filesButton: 'Files',

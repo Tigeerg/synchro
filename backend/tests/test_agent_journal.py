@@ -15,7 +15,6 @@ from app.models.agent_execution import (
 )
 from app.models.chat import Conversation, ConversationBranch, Message, MessageRole
 from app.models.user import User
-from app.services import agent_journal
 from app.services.agent_journal import (
     finish_run,
     history_for_model,
@@ -262,9 +261,21 @@ async def test_usage_is_recorded_once(app, client, owner) -> None:
     async with app.state.db.session_factory() as session:
         conversation = await session.get(Conversation, conversation_id)
         user = await session.get(User, user_id)
+        assert user is not None and conversation is not None
         run_id = await start_run(session, conversation, user=user, kind="chat", model="test-model")
-        assert await agent_journal.claim_usage(session, run_id) is True
-        assert await agent_journal.claim_usage(session, run_id) is False
+        await finish_run(
+            session, run_id, status="done", input_tokens=10, output_tokens=5, cost_rub=0.25
+        )
+        # A second finish (retry / duplicate) must not accrue again.
+        await finish_run(
+            session, run_id, status="done", input_tokens=10, output_tokens=5, cost_rub=0.25
+        )
+        await session.refresh(user)
+        run = await session.get(AgentRun, run_id)
+        assert run is not None
+        assert run.usage_recorded is True
+        assert run.output_tokens == 5
+        assert float(user.total_cost_rub) == 0.25
 
 
 async def test_prepare_chat_uses_journal_history(app, client, owner) -> None:

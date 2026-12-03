@@ -34,8 +34,13 @@ from app.models.agent_execution import (
 )
 from app.models.chat import Conversation
 from app.models.user import User
+from app.services.usage_accrual import accrue_user_totals
 
 logger = logging.getLogger(__name__)
+
+# Page size for event replay; the client reconnects with `Last-Event-ID` so a
+# very long run is streamed in pages, never silently truncated (Stage 3.1).
+EVENT_PAGE_SIZE = 1000
 
 UNKNOWN_CALL_RESULT = (
     "Результат неизвестен: вызов был начат, но сервер не сохранил итог "
@@ -311,6 +316,14 @@ async def finish_run(
     row.cost_rub = cost_rub
     row.assistant_message_id = _as_uuid(assistant_message_id)
     row.error = _bound(error, 4000)
+    # Record usage exactly once, atomically with the run totals and the user's
+    # lifetime counters: a crash before this commit loses both together instead
+    # of marking usage recorded without accruing it (Stage 2.2 review).
+    if not row.usage_recorded and (input_tokens or output_tokens or cost_rub):
+        row.usage_recorded = True
+        user = await session.get(User, row.user_id)
+        if user is not None:
+            accrue_user_totals(user, input_tokens, output_tokens, cost_rub)
     if status == "done":
         # The durable assistant message is written; the draft is no longer needed.
         row.partial_text = None
@@ -330,25 +343,6 @@ async def save_partial(session: AsyncSession, run_id: uuid.UUID | None, text: st
         return
     row.partial_text = _bound(text, 200_000)
     await session.commit()
-
-
-async def claim_usage(session: AsyncSession, run_id: uuid.UUID | None) -> bool:
-    """Return True when this run's usage has not been recorded yet.
-
-    A compare-and-set on ``usage_recorded`` keeps a retried execution from
-    double-counting tokens/cost. Without a run (journal off) the caller accrues
-    as before.
-    """
-    if run_id is None:
-        return True
-    result = await session.execute(
-        update(AgentRun)
-        .where(AgentRun.id == run_id, AgentRun.usage_recorded.is_(False))
-        .values(usage_recorded=True)
-        .execution_options(synchronize_session=False)
-    )
-    await session.commit()
-    return result.rowcount == 1
 
 
 async def set_run_status(session: AsyncSession, run_id: uuid.UUID | None, status: str) -> None:

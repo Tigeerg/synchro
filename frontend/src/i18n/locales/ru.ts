@@ -584,6 +584,7 @@ export const ru = {
     draft: 'Черновик ответа',
     queued: 'В очереди',
     queuedCancel: 'Убрать',
+    serverQueued: 'Задача в очереди на сервере, ждём запуска…',
     filesTitle: 'Файлы чата',
     filesEmpty: 'В этом чате пока нет файлов.',
     filesButton: 'Файлы',

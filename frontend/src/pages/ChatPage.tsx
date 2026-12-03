@@ -1102,6 +1102,7 @@ export function ChatPage(): JSX.Element {
             optimisticPending={!stream.acknowledged}
             streaming={stream.streaming}
             streamText={stream.text}
+            runStage={stream.runStage}
             reasoning={stream.reasoning}
             tool={stream.tool}
             tools={stream.tools}

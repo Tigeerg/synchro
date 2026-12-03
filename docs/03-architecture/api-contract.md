@@ -330,6 +330,7 @@ type Conversation = {
 | POST | `/conversations/{id}/turns` | `{content, model?, attachment_ids?}` + header `Idempotency-Key?` | `202 {queue_item_id, run_id, status, queue_position}` |
 | GET | `/conversations/{id}/turns` | - | `QueueItemRead[]` |
 | POST | `/conversations/{id}/turns/{item_id}/cancel` | - | `{queue_item_id, run_id, status, queue_position}` |
+| GET | `/conversations/{id}/active-run` | - | `{run_id, queue_item_id, status, last_seq}` |
 | GET | `/agent-runs/config` | - | `{queue_enabled, journal_enabled}` |
 | GET | `/agent-runs/{id}` | - | `AgentRunRead` |
 | GET | `/agent-runs/{id}/events` | `after?` | `AgentEventRead[]` |

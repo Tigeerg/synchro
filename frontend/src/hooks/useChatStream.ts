@@ -3,6 +3,7 @@ import { agentRunsApi, streamAgentRun } from '../api/endpoints'
 import { ApiError, isAbortError, toUserMessage } from '../api/errors'
 import { streamChatMessage } from '../api/stream'
 import type {
+  ActiveRunState,
   AgentRun,
   AgentRunEvent,
   AgentRunsConfig,
@@ -46,6 +47,12 @@ export interface ChatStreamData {
   errorCode: string | null
   stopped: boolean
   queue: QueuedMessage[]
+  /**
+   * Stage 3.2: `queued` while the durable turn is waiting for a worker (a
+   * discovered run with no `run_id` yet) — the UI shows a "waiting" status
+   * instead of the composing indicator. Null otherwise.
+   */
+  runStage: 'queued' | null
 }
 
 export interface ChatStreamState extends ChatStreamData {
@@ -87,6 +94,7 @@ interface InternalState {
   errorCode: string | null
   stopped: boolean
   queue: QueuedMessage[]
+  runStage: 'queued' | null
 }
 
 interface ChatRuntime {
@@ -107,6 +115,8 @@ interface ChatRuntime {
   idempotencyKey: string | null
   /** Durable queue item backing the watched run (used by "stop"). */
   queueItemId: string | null
+  /** A `resume()` probe is in flight; guards against double discovery. */
+  resuming: boolean
 }
 
 const INITIAL_STATE: InternalState = {
@@ -121,6 +131,7 @@ const INITIAL_STATE: InternalState = {
   errorCode: null,
   stopped: false,
   queue: [],
+  runStage: null,
 }
 
 /** Statuses that end a durable run; anything after them is ignored. */
@@ -313,6 +324,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
           lastSeq: 0,
           idempotencyKey: null,
           queueItemId: null,
+          resuming: false,
         }
         runtimes.set(id, runtime)
       }
@@ -391,6 +403,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
         errorCode: null,
         stopped: false,
         queue: runtime.queue,
+        runStage: null,
       }))
 
       let accumulated = ''
@@ -849,6 +862,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
         errorCode: null,
         stopped: false,
         queue: runtime.queue,
+        runStage: null,
       }))
 
       let accepted
@@ -990,38 +1004,37 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
   )
 
   /**
-   * Resume a durable run saved for this chat (Stage 3.2). Called on chat open:
-   * if a run is still active the hook keeps following its events from the saved
-   * `seq`; if it already finished, the final state is read and the messages are
-   * reloaded through `onSettled`.
+   * Resume a durable run for this chat (Stage 3.2). Called on chat open.
+   *
+   * The server is the source of truth: `GET /conversations/{id}/active-run` is
+   * asked even when localStorage is empty, so a second device or browser
+   * discovers a turn already running for this chat. When a run is active the
+   * hook follows its ordered events from the saved `seq` (or the server's
+   * `last_seq` when the run is new to this client); when only a queue item
+   * exists the UI shows a waiting status while the queue is polled for the run
+   * id; when nothing is active the messages are reloaded so an answer that
+   * arrived while away shows up.
    */
   const resume = useCallback(
     (conversationId: string, options: ResumeRunOptions): void => {
-      const stored = readActiveRun(userIdRef.current, conversationId)
-      if (!stored || !stored.runId) {
-        return
-      }
       const runtime = ensureRuntime(conversationId)
-      if (runtime.streaming) {
+      if (runtime.streaming || runtime.resuming) {
         return
       }
-      void (async () => {
-        const config = await resolveConfig()
-        if (!config.queue_enabled) {
-          clearActiveRun(userIdRef.current, conversationId)
-          return
-        }
-        if (runtime.streaming) {
-          return
-        }
+      runtime.resuming = true
+      const startGeneration = runtime.runId
+
+      /** Attach the runtime to a run and follow its events starting after `after`. */
+      const watch = async (runId: string, after: number, key: string): Promise<void> => {
         const generation = runtime.runId + 1
         runtime.runId = generation
         runtime.cancelled = false
         runtime.durable = true
         runtime.streaming = true
-        runtime.agentRunId = stored.runId
-        runtime.lastSeq = stored.seq
-        runtime.idempotencyKey = stored.key
+        runtime.resuming = false
+        runtime.agentRunId = runId
+        runtime.lastSeq = after
+        runtime.idempotencyKey = key
         runtime.queueItemId = null
         const controller = new AbortController()
         runtime.controller = controller
@@ -1030,21 +1043,176 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
           streaming: true,
           queue: current.queue,
         }))
-        writeActiveRun(userIdRef.current, conversationId, {
-          runId: stored.runId,
-          seq: stored.seq,
-          key: stored.key,
-        })
+        writeActiveRun(userIdRef.current, conversationId, { runId, seq: after, key })
         await watchRun({
           conversationId,
           runtime,
           generation,
           controller,
-          runId: stored.runId as string,
-          idempotencyKey: stored.key,
+          runId,
+          idempotencyKey: key,
           onPendingTool: options.onPendingTool,
           onSettled: options.onSettled,
         })
+      }
+
+      /**
+       * The turn is queued but has no run id yet: show the waiting status and
+       * poll `active-run` until the run appears (then follow it) or the queue
+       * empties (then reload the messages).
+       */
+      const waitQueued = async (queueItemId: string): Promise<void> => {
+        const generation = runtime.runId + 1
+        runtime.runId = generation
+        runtime.cancelled = false
+        runtime.durable = true
+        runtime.streaming = true
+        runtime.resuming = false
+        runtime.agentRunId = null
+        runtime.lastSeq = 0
+        runtime.idempotencyKey = ''
+        runtime.queueItemId = queueItemId
+        const controller = new AbortController()
+        runtime.controller = controller
+        patchState(conversationId, (current) => ({
+          ...INITIAL_STATE,
+          streaming: true,
+          runStage: 'queued',
+          queue: current.queue,
+        }))
+
+        for (let attempt = 0; attempt < RUN_DISCOVER_ATTEMPTS; attempt += 1) {
+          await wait(RUN_POLL_MS)
+          if (runtime.runId !== generation || controller.signal.aborted) {
+            return
+          }
+          let active: ActiveRunState | null = null
+          try {
+            active = await agentRunsApi.activeRun(conversationId, controller.signal)
+          } catch (caught) {
+            if (isAbortError(caught)) {
+              return
+            }
+            continue
+          }
+          if (runtime.runId !== generation) {
+            return
+          }
+          if (active?.run_id) {
+            // Hand off to the run stream without consuming a new generation.
+            runtime.agentRunId = active.run_id
+            runtime.lastSeq = active.last_seq
+            runtime.queueItemId = null
+            patchState(conversationId, (current) => ({
+              ...INITIAL_STATE,
+              streaming: true,
+              queue: current.queue,
+            }))
+            writeActiveRun(userIdRef.current, conversationId, {
+              runId: active.run_id,
+              seq: active.last_seq,
+              key: '',
+            })
+            await watchRun({
+              conversationId,
+              runtime,
+              generation,
+              controller,
+              runId: active.run_id,
+              idempotencyKey: '',
+              onPendingTool: options.onPendingTool,
+              onSettled: options.onSettled,
+            })
+            return
+          }
+          if (active?.queue_item_id) {
+            runtime.queueItemId = active.queue_item_id
+            continue
+          }
+          // Neither a run nor a queue item: the queued turn finished (or went away).
+          break
+        }
+
+        if (runtime.runId !== generation) {
+          return
+        }
+        runtime.streaming = false
+        runtime.durable = false
+        runtime.controller = null
+        runtime.queueItemId = null
+        clearActiveRun(userIdRef.current, conversationId)
+        patchState(conversationId, (current) => ({
+          ...current,
+          streaming: false,
+          runStage: null,
+        }))
+        try {
+          await options.onSettled()
+        } catch {
+          // A refresh failure must not leave the waiting status stuck.
+        }
+      }
+
+      void (async () => {
+        const config = await resolveConfig()
+        if (!config.queue_enabled) {
+          runtime.resuming = false
+          clearActiveRun(userIdRef.current, conversationId)
+          return
+        }
+        if (runtime.runId !== startGeneration || runtime.streaming) {
+          runtime.resuming = false
+          return
+        }
+        const stored = readActiveRun(userIdRef.current, conversationId)
+
+        // Server is the source of truth: probe the active run even without a
+        // local record, so a second device discovers an in-flight turn.
+        let active: ActiveRunState | null = null
+        let probeFailed = false
+        try {
+          active = await agentRunsApi.activeRun(conversationId)
+        } catch (caught) {
+          probeFailed = true
+          if (isAbortError(caught)) {
+            runtime.resuming = false
+            return
+          }
+        }
+        if (runtime.runId !== startGeneration || runtime.streaming) {
+          runtime.resuming = false
+          return
+        }
+
+        if (active?.run_id) {
+          const sameRun = stored?.runId === active.run_id
+          await watch(
+            active.run_id,
+            sameRun && stored ? stored.seq : active.last_seq,
+            sameRun && stored ? stored.key : '',
+          )
+          return
+        }
+        if (active?.queue_item_id) {
+          await waitQueued(active.queue_item_id)
+          return
+        }
+
+        // No active run server-side. A local record only wins when the probe
+        // failed (offline); otherwise the run finished and the chat is reloaded.
+        if (probeFailed && stored?.runId) {
+          await watch(stored.runId, stored.seq, stored.key)
+          return
+        }
+        runtime.resuming = false
+        if (stored?.runId) {
+          clearActiveRun(userIdRef.current, conversationId)
+          try {
+            await options.onSettled()
+          } catch {
+            // Ignore; there is nothing more to show.
+          }
+        }
       })()
     },
     [ensureRuntime, patchState, resolveConfig, watchRun],
@@ -1063,6 +1231,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
       runtime.queue = []
       runtime.enqueuedGap = 0
       runtime.streaming = false
+      runtime.resuming = false
       runtime.controller?.abort()
       if (runtime.durable) {
         if (runtime.queueItemId) {
@@ -1099,6 +1268,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
       runtime.lastSeq = 0
       runtime.idempotencyKey = null
       runtime.queueItemId = null
+      runtime.resuming = false
       patchState(conversationId, () => INITIAL_STATE)
     },
     [cancelFlush, ensureRuntime, patchState],

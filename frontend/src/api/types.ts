@@ -915,6 +915,22 @@ export interface AgentRun {
   finished_at: string | null
 }
 
+/**
+ * The run a chat is waiting on, from `GET /conversations/{id}/active-run`
+ * (Stage 3). Lets a second device/browser with no local state discover an
+ * in-flight turn. All fields are null when the queue is disabled or idle.
+ */
+export interface ActiveRunState {
+  /** The durable run id, or null while the turn is still only queued. */
+  run_id: string | null
+  /** The durable queue item backing the turn (null once a run exists). */
+  queue_item_id: string | null
+  /** Run/queue item status (`queued`, `running`, `awaiting_confirmation`, …) or null. */
+  status: string | null
+  /** Last event seq already persisted for the run (resume cursor); 0 when none. */
+  last_seq: number
+}
+
 /** One ordered event from `GET /agent-runs/{id}/events` or its SSE projection. */
 export interface AgentRunEvent {
   seq: number

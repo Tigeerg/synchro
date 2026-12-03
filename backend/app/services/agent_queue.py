@@ -23,7 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.models.agent_execution import AgentQueueItem, AgentRun
+from app.models.agent_execution import AgentQueueItem, AgentRun, AgentToolCall
 from app.models.chat import Conversation
 from app.models.user import User
 from app.schemas.chat import ChatRequest
@@ -148,6 +148,12 @@ async def claim_next(
     SQLite (single process, tests) relies on the CAS update alone.
     """
     stmt = select(AgentQueueItem).where(AgentQueueItem.status == "queued")
+    # Sequential per conversation: do not start the next turn while a run is
+    # active (running or waiting for the user's confirmation/answer).
+    waiting = select(AgentRun.conversation_id).where(
+        AgentRun.status.in_(("running", "awaiting_confirmation", "awaiting_input"))
+    )
+    stmt = stmt.where(AgentQueueItem.conversation_id.notin_(waiting))
     if conversation_id is not None:
         stmt = stmt.where(AgentQueueItem.conversation_id == conversation_id)
     stmt = stmt.order_by(AgentQueueItem.created_at.asc()).limit(1)
@@ -230,7 +236,28 @@ async def reconcile_stale_queue(session: AsyncSession, settings: Settings) -> in
     )
     changed = 0
     for item in rows:
-        if item.attempts >= item.max_attempts:
+        unknown_outcome = False
+        if item.run_id is not None:
+            run = await session.get(AgentRun, item.run_id)
+            if run is not None and run.status == "unknown":
+                unknown_outcome = True
+            if not unknown_outcome:
+                unknown_outcome = (
+                    await session.scalar(
+                        select(AgentToolCall.id)
+                        .where(
+                            AgentToolCall.run_id == item.run_id,
+                            AgentToolCall.status == "unknown",
+                        )
+                        .limit(1)
+                    )
+                ) is not None
+        if unknown_outcome:
+            # An external action may already have happened; never auto-run it.
+            item.status = "unknown"
+            item.error = "результат действия неизвестен; автоматический повтор запрещён"
+            item.finished_at = _now()
+        elif item.attempts >= item.max_attempts:
             item.status = "failed"
             item.error = "executor stopped; attempts exhausted"
             item.finished_at = _now()
@@ -347,6 +374,7 @@ async def process_item(
             completed = False
             failed = False
             cancelled = False
+            done_data: dict = {}
             seen = 0
             try:
                 async for event in _stream_reply_impl(
@@ -364,6 +392,7 @@ async def process_item(
                 ):
                     if event.kind == "done":
                         completed = True
+                        done_data = event.data or {}
                     elif event.kind == "error":
                         failed = True
                     seen += 1
@@ -386,7 +415,17 @@ async def process_item(
                     # The turn stopped at a confirmation; the run waits, the queue
                     # item itself is finished (Stage 4.3).
                     run_status = current
-                await agent_journal.finish_run(journal, run_id, status=run_status)
+                usage = done_data.get("usage") or {}
+                message_id = done_data.get("message_id")
+                await agent_journal.finish_run(
+                    journal,
+                    run_id,
+                    status=run_status,
+                    input_tokens=int(usage.get("input_tokens") or 0),
+                    output_tokens=int(usage.get("output_tokens") or 0),
+                    cost_rub=float(usage.get("cost_rub") or 0.0),
+                    assistant_message_id=uuid.UUID(message_id) if message_id else None,
+                )
                 item.status = (
                     "done"
                     if run_status in ("awaiting_confirmation", "awaiting_input")

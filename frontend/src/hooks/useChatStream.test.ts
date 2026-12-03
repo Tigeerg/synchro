@@ -13,6 +13,7 @@ const { agentRunsApi, streamAgentRun } = vi.hoisted(() => ({
     cancelTurn: vi.fn(),
     getRun: vi.fn(),
     events: vi.fn(),
+    activeRun: vi.fn(),
   },
   streamAgentRun: vi.fn(),
 }))
@@ -27,6 +28,14 @@ beforeEach(() => {
   agentRunsApi.cancelTurn.mockReset()
   agentRunsApi.getRun.mockReset()
   agentRunsApi.events.mockReset()
+  agentRunsApi.activeRun.mockReset()
+  // Default: no active run server-side (idle chat).
+  agentRunsApi.activeRun.mockResolvedValue({
+    run_id: null,
+    queue_item_id: null,
+    status: null,
+    last_seq: 0,
+  })
   streamAgentRun.mockReset()
   // Default: the durable queue is off, so every test keeps the interactive path.
   agentRunsApi.config.mockResolvedValue({ queue_enabled: false, journal_enabled: false })
@@ -647,12 +656,144 @@ describe('useChatStreams durable run queue (Stage 3.2)', () => {
     void result
   })
 
+  it('discovers an active run for a second client with empty localStorage', async () => {
+    enabled()
+    // A different device/browser: nothing saved locally, but the server reports
+    // an in-flight run for this chat.
+    expect(window.localStorage.getItem('synchro.agentRun:c1:u1')).toBeNull()
+    agentRunsApi.activeRun.mockResolvedValue({
+      run_id: 'run-remote',
+      queue_item_id: null,
+      status: 'running',
+      last_seq: 4,
+    })
+    agentRunsApi.getRun.mockResolvedValue({
+      id: 'run-remote',
+      conversation_id: 'c1',
+      status: 'done',
+      model: 'mock',
+      last_seq: 4,
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_rub: 0,
+      partial_text: null,
+      error: null,
+      created_at: 'now',
+      started_at: 'now',
+      finished_at: 'now',
+    })
+    streamAgentRun.mockImplementation(async () => {})
+
+    const { result } = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    const onSettled = vi.fn().mockResolvedValue(undefined)
+    await act(async () => {
+      result.current.resume('c1', { onSettled })
+    })
+    await act(async () => {})
+
+    // The server active-run probe ran even though localStorage was empty, and
+    // the hook subscribed to the discovered run from the server cursor.
+    expect(agentRunsApi.activeRun).toHaveBeenCalledWith('c1')
+    expect(streamAgentRun).toHaveBeenCalledTimes(1)
+    expect(streamAgentRun.mock.calls[0]?.[0]).toBe('run-remote')
+    expect(streamAgentRun.mock.calls[0]?.[1]).toBe(4)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(result.current.get('c1').streaming).toBe(false)
+  })
+
+  it('shows the waiting status and polls a queued turn until its run appears', async () => {
+    vi.useFakeTimers()
+    try {
+      enabled()
+      // First probe: queued with no run yet; second: the run is ready.
+      agentRunsApi.activeRun
+        .mockResolvedValueOnce({
+          run_id: null,
+          queue_item_id: 'item-q',
+          status: 'queued',
+          last_seq: 0,
+        })
+        .mockResolvedValueOnce({
+          run_id: 'run-q',
+          queue_item_id: null,
+          status: 'running',
+          last_seq: 0,
+        })
+      agentRunsApi.getRun.mockResolvedValue({
+        id: 'run-q',
+        conversation_id: 'c1',
+        status: 'done',
+        model: 'mock',
+        last_seq: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        cost_rub: 0,
+        partial_text: null,
+        error: null,
+        created_at: 'now',
+        started_at: 'now',
+        finished_at: 'now',
+      })
+      streamAgentRun.mockImplementation(async () => {})
+
+      const { result } = renderHook(() => useChatStreams('u1'))
+      // Config is cached; the first resume probe reports the queued item.
+      await act(async () => {})
+      const onSettled = vi.fn().mockResolvedValue(undefined)
+      await act(async () => {
+        result.current.resume('c1', { onSettled })
+      })
+      // The probe resolved into the waiting state.
+      expect(result.current.get('c1').streaming).toBe(true)
+      expect(result.current.get('c1').runStage).toBe('queued')
+
+      // Advance one poll interval: the run id now appears and the hook follows it.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000)
+      })
+      await act(async () => {})
+
+      expect(agentRunsApi.activeRun.mock.calls.length).toBeGreaterThanOrEqual(2)
+      expect(streamAgentRun).toHaveBeenCalledTimes(1)
+      expect(streamAgentRun.mock.calls[0]?.[0]).toBe('run-q')
+      expect(onSettled).toHaveBeenCalledTimes(1)
+      expect(result.current.get('c1').streaming).toBe(false)
+      expect(result.current.get('c1').runStage).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not probe active-run when the durable queue is disabled', async () => {
+    // Config stays at the default (queue disabled).
+    const { result } = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    const onSettled = vi.fn().mockResolvedValue(undefined)
+    await act(async () => {
+      result.current.resume('c1', { onSettled })
+    })
+    await act(async () => {})
+
+    expect(agentRunsApi.activeRun).not.toHaveBeenCalled()
+    expect(streamAgentRun).not.toHaveBeenCalled()
+    expect(onSettled).not.toHaveBeenCalled()
+    expect(result.current.get('c1').streaming).toBe(false)
+  })
+
   it('resumes a saved run from its last seq on chat open', async () => {
     enabled()
     window.localStorage.setItem(
       'synchro.agentRun:c1:u1',
       JSON.stringify({ runId: 'run-9', seq: 7, key: 'key-9' }),
     )
+    // Server confirms the same run is active: the local cursor (seq 7) wins.
+    agentRunsApi.activeRun.mockResolvedValue({
+      run_id: 'run-9',
+      queue_item_id: null,
+      status: 'running',
+      last_seq: 9,
+    })
     streamAgentRun.mockImplementation(async () => {})
     agentRunsApi.getRun.mockResolvedValue({
       id: 'run-9',
@@ -676,7 +817,9 @@ describe('useChatStreams durable run queue (Stage 3.2)', () => {
     await act(async () => {
       result.current.resume('c1', { onSettled })
     })
+    await act(async () => {})
 
+    expect(agentRunsApi.activeRun).toHaveBeenCalledWith('c1')
     expect(streamAgentRun).toHaveBeenCalledTimes(1)
     expect(streamAgentRun.mock.calls[0]?.[0]).toBe('run-9')
     expect(streamAgentRun.mock.calls[0]?.[1]).toBe(7)

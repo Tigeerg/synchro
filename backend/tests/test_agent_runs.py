@@ -9,12 +9,13 @@ from sqlalchemy import select
 
 from app.models.agent_execution import AgentRun
 from app.models.chat import Message, MessageRole
-from app.services import agent_journal
+from app.services import agent_journal, agent_queue
 from tests.conftest import register_second_user
 
 
 def _enable(app) -> None:
     app.state.settings.agent_journal_enabled = True
+    app.state.settings.agent_message_queue_enabled = True
 
 
 async def _create_project_chat(client: httpx.AsyncClient, headers: dict) -> dict:
@@ -133,6 +134,33 @@ async def test_subagent_run_is_journaled(app, client, owner) -> None:
         assert run.branch_id is not None
         events = await agent_journal.list_events(session, run.id)
         assert any(event.type == "role" for event in events)
+
+
+async def test_active_run_is_discoverable_without_local_state(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    url = f"/api/v1/conversations/{chat['id']}/active-run"
+
+    empty = await client.get(url, headers=owner["headers"])
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["run_id"] is None
+
+    accepted = await client.post(
+        f"/api/v1/conversations/{chat['id']}/turns",
+        json={"content": "Hello"},
+        headers=owner["headers"],
+    )
+    assert accepted.status_code == 202, accepted.text
+
+    queued = await client.get(url, headers=owner["headers"])
+    assert queued.status_code == 200, queued.text
+    assert queued.json()["queue_item_id"] == accepted.json()["queue_item_id"]
+    assert queued.json()["status"] == "queued"
+
+    await agent_queue.process_next(app.state.db, app.state.settings, app.state.provider)
+    finished = await client.get(url, headers=owner["headers"])
+    assert finished.status_code == 200, finished.text
+    assert finished.json()["run_id"] is None
 
 
 async def test_event_stream_replays_and_closes(app, client, owner) -> None:

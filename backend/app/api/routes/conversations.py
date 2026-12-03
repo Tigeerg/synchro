@@ -16,7 +16,7 @@ from starlette.background import BackgroundTask
 
 from app.api.deps import get_app_settings, get_current_user, get_provider, get_session
 from app.core.config import Settings
-from app.models.agent_execution import AgentToolCall
+from app.models.agent_execution import AgentQueueItem, AgentRun, AgentToolCall
 from app.models.chat import CONVERSATION_MODE_FLOW, Message, MessageRole
 from app.models.pending_tool import PendingTool
 from app.models.user import User
@@ -451,6 +451,50 @@ async def cancel_turn(
         status=item.status,
         queue_position=0,
     )
+
+
+@router.get("/{conversation_id}/active-run")
+async def get_active_run(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """The run this chat is waiting on, for a device without local state (Stage 3)."""
+    if not agent_queue.enabled(settings):
+        return {"run_id": None, "queue_item_id": None, "status": None, "last_seq": 0}
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    run = await session.scalar(
+        select(AgentRun)
+        .where(
+            AgentRun.conversation_id == conversation.id,
+            AgentRun.status.in_(("queued", "running", "awaiting_confirmation", "awaiting_input")),
+        )
+        .order_by(AgentRun.created_at.desc())
+    )
+    if run is None:
+        pending = await session.scalar(
+            select(AgentQueueItem)
+            .where(
+                AgentQueueItem.conversation_id == conversation.id,
+                AgentQueueItem.status.in_(("queued", "claimed", "running")),
+            )
+            .order_by(AgentQueueItem.created_at.desc())
+        )
+        if pending is None:
+            return {"run_id": None, "queue_item_id": None, "status": None, "last_seq": 0}
+        return {
+            "run_id": str(pending.run_id) if pending.run_id else None,
+            "queue_item_id": str(pending.id),
+            "status": pending.status,
+            "last_seq": 0,
+        }
+    return {
+        "run_id": str(run.id),
+        "queue_item_id": None,
+        "status": run.status,
+        "last_seq": run.last_seq,
+    }
 
 
 @router.post("/{conversation_id}/classify-message", response_model=ClassifyMessageRead)
