@@ -2844,9 +2844,9 @@ def _normalize_project_text(value: str | None) -> str:
 def _project_match_rank(query: str, name: str) -> int | None:
     """0 exact/alias, 1 partial, 2 token candidate; None means no match."""
     normalized_query = _normalize_project_text(query)
-    normalized_name = _normalize_project_text(name)
     if not normalized_query:
-        return 0
+        return None
+    normalized_name = _normalize_project_text(name)
     if normalized_query == normalized_name:
         return 0
     if normalized_query in normalized_name or normalized_name in normalized_query:
@@ -2856,10 +2856,14 @@ def _project_match_rank(query: str, name: str) -> int | None:
     return None
 
 
-async def _project_candidates(context: SkillContext, query: str = "") -> list[tuple[int, Any]]:
+async def _project_candidates(
+    context: SkillContext, query: str = "", *, allow_empty: bool = False
+) -> list[tuple[int, Any]]:
     from app.services.projects import list_projects as list_user_projects
 
     projects = await list_user_projects(context.session, context.user)
+    if allow_empty and not _normalize_project_text(query):
+        return [(0, project) for project in projects]
     ranked: list[tuple[int, Any]] = []
     for project in projects:
         rank = _project_match_rank(query, project.name)
@@ -2873,28 +2877,32 @@ async def list_projects(context: SkillContext, arguments: dict[str, Any]) -> Ski
     """List the caller's project folders; never reads files or other users."""
     data = _as_object(arguments)
     query = _string_arg(data, "query") or ""
+    if len(query) > 120:
+        raise SkillError("query длиннее 120 символов")
     limit = _int_arg(data, "limit", default=10, minimum=1, maximum=20)
-    ranked = await _project_candidates(context, query)
+    has_query = bool(_normalize_project_text(query))
+    ranked = await _project_candidates(context, query, allow_empty=True)
     items = [
         {
             "id": str(project.id),
             "name": project.name,
             "description": (project.description or "")[:240],
             "conversation_count": project.conversation_count,
-            "match": "exact" if rank == 0 else "candidate",
+            "match": ("all" if not has_query else "exact") if rank == 0 else "candidate",
         }
         for rank, project in ranked[:limit]
     ]
     if not items:
-        summary = f"проекты не найдены по запросу «{query}»" if query else "проектов пока нет"
+        summary = f"проекты не найдены по запросу «{query}»" if has_query else "проектов пока нет"
     else:
         summary = f"найдено проектов: {len(items)}"
+    exact_count = sum(1 for rank, _ in ranked if rank == 0)
     return SkillResult(
         summary=summary,
         payload={
             "query": query,
             "items": items,
-            "ambiguous": sum(1 for i in items if i["match"] == "exact") > 1,
+            "ambiguous": has_query and exact_count > 1,
         },
     )
 
@@ -2930,9 +2938,10 @@ async def create_project(context: SkillContext, arguments: dict[str, Any]) -> Sk
 async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Move the current chat into a project by verified id (or resolved name).
 
-    Reversible and prevalidated, so it runs without a confirmation dialog. A
-    non-exact name is only a candidate: the handler refuses to guess and lists
-    the matches, letting the model ask one clarifying question.
+    It deletes nothing and prevalidates the target, so it runs without a
+    confirmation dialog; chat files become project files. A non-exact name is
+    only a candidate: the handler refuses to guess and lists the matches,
+    letting the model ask one clarifying question.
     """
     from app.schemas.chat import ConversationUpdate
     from app.services.conversations import update_conversation

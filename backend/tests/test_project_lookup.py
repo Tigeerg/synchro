@@ -15,9 +15,17 @@ from sqlalchemy import func, select
 from app.models.chat import Conversation
 from app.models.project import Project
 from app.models.user import User
+from app.schemas.chat import ChatRequest
 from app.schemas.projects import ProjectCreate
 from app.services.ai.base import ToolCall
-from app.services.chat import _execute_tool_call, _resolve_skills
+from app.services.attachments import get_or_create_attachments_project
+from app.services.chat import (
+    PROJECT_TOOLS_HINT,
+    _execute_tool_call,
+    _rebuild_chat_context,
+    _resolve_skills,
+    prepare_chat,
+)
 from app.services.projects import create_project as create_project_service
 from app.skills.handlers import (
     SkillContext,
@@ -160,3 +168,69 @@ async def test_move_is_available_in_plain_chat_and_runs_without_approval(ctx) ->
     assert outcome.pending_tool_id is None
     await ctx.session.refresh(ctx.conversation)
     assert ctx.conversation.project_id == project.id
+
+
+async def test_list_without_query_returns_all_without_ambiguity(ctx) -> None:
+    await _project(ctx, "One")
+    await _project(ctx, "Two")
+
+    result = await list_projects(ctx, {})
+    assert {item["name"] for item in result.payload["items"]} == {"One", "Two"}
+    assert all(item["match"] == "all" for item in result.payload["items"])
+    assert result.payload["ambiguous"] is False
+
+    with pytest.raises(SkillError):
+        await list_projects(ctx, {"query": "x" * 121})
+
+
+async def test_punctuation_only_name_is_not_a_match(ctx) -> None:
+    await _project(ctx, "Synchro")
+
+    with pytest.raises(SkillError):
+        await move_chat_to_project(ctx, {"project_name": "!!!"})
+    await ctx.session.refresh(ctx.conversation)
+    assert ctx.conversation.project_id is None
+
+
+async def test_system_attachments_project_is_hidden(ctx) -> None:
+    system_project = await get_or_create_attachments_project(ctx.session, ctx.settings, ctx.user)
+    await _project(ctx, "Visible")
+
+    result = await list_projects(ctx, {})
+    ids = {item["id"] for item in result.payload["items"]}
+    assert str(system_project.id) not in ids
+    assert "Visible" in {item["name"] for item in result.payload["items"]}
+
+
+async def test_flow_chat_move_is_refused_before_any_change(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    ctx.conversation.mode = "flow"
+    await ctx.session.commit()
+
+    with pytest.raises(SkillError):
+        await move_chat_to_project(ctx, {"project_id": str(project.id)})
+    await ctx.session.refresh(ctx.conversation)
+    assert ctx.conversation.project_id is None
+
+
+async def test_project_hint_is_added_even_with_snapshot_prompt(ctx) -> None:
+    ctx.conversation.system_prompt = "old snapshot without project instructions"
+    await ctx.session.commit()
+
+    prepared = await prepare_chat(
+        ctx.session,
+        ctx.settings,
+        ctx.conversation,
+        ChatRequest(content="перенеси чат в синхро"),
+        allowed_models=["test-model"],
+    )
+    assert any(
+        PROJECT_TOOLS_HINT in message.content
+        for message in prepared.context
+        if message.role == "system"
+    )
+
+    rebuilt = await _rebuild_chat_context(ctx.session, ctx.conversation, ctx.settings)
+    assert any(
+        PROJECT_TOOLS_HINT in message.content for message in rebuilt if message.role == "system"
+    )

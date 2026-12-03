@@ -77,9 +77,6 @@ async def test_create_project_and_move_chat(app, owner) -> None:
             _call("move_chat_to_project", {"project_name": "VPN сервис"}),
             app.state.settings,
             {},
-            approval=approval_for(
-                user, conv, "move_chat_to_project", {"project_name": "VPN сервис"}
-            ),
         )
         assert moved.status == "ok", moved.content
 
@@ -106,6 +103,5 @@ async def test_move_chat_unknown_project_is_error(app, owner) -> None:
             _call("move_chat_to_project", {"project_name": "missing"}),
             app.state.settings,
             {},
-            approval=approval_for(user, conv, "move_chat_to_project", {"project_name": "missing"}),
         )
     assert outcome.status == "error"

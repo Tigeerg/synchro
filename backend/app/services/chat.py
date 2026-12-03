@@ -141,6 +141,17 @@ PROJECT_TOOLS_HINT = (
 )
 
 
+def _append_platform_hints(context: list[ProviderMessage]) -> None:
+    """Append the server-side rules every turn carries.
+
+    Both the normal request and the post-compaction retry call this helper, so
+    a chat whose ``system_prompt`` was stored as an old snapshot still receives
+    the current platform instructions.
+    """
+    context.append(ProviderMessage(role="system", content=PRESET_CUSTOMIZATION_HINT))
+    context.append(ProviderMessage(role="system", content=PROJECT_TOOLS_HINT))
+
+
 def effective_tool_rounds(settings: Settings | None, research_mode: bool) -> int:
     """Pick the tool-round cap for a chat (Step 2.2.3).
 
@@ -503,8 +514,7 @@ async def prepare_chat(
                 content=RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION,
             )
         )
-    context.append(ProviderMessage(role="system", content=PRESET_CUSTOMIZATION_HINT))
-    context.append(ProviderMessage(role="system", content=PROJECT_TOOLS_HINT))
+    _append_platform_hints(context)
     resolved_user = await session.get(User, conversation.user_id)
     for block in await _user_skill_overlays(session, resolved_user, conversation.agent_key):
         context.append(ProviderMessage(role="system", content=block))
@@ -1262,6 +1272,7 @@ async def _rebuild_chat_context(
                 content=RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION,
             )
         )
+    _append_platform_hints(context)
     user = await session.get(User, conversation.user_id)
     for block in await _user_skill_overlays(session, user, conversation.agent_key):
         context.append(ProviderMessage(role="system", content=block))
