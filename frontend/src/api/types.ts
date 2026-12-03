@@ -623,7 +623,13 @@ export interface UpdateConversationRequest {
   research_mode?: boolean
   /** Hide/show a system chat in the hub list (e.g. the embedded assistant chat). */
   hidden?: boolean
+  /** Files policy when moving into a project (B1-UI). */
+  chat_files?: ChatFilesStrategy
+  /** Only for `chat_files: 'sort'`: chat file path (or name) -> project folder. */
+  chat_file_map?: Record<string, string>
 }
+
+export type ChatFilesStrategy = 'root' | 'chat_folder' | 'sort'
 
 export interface Message {
   id: string

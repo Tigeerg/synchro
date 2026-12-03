@@ -349,6 +349,71 @@ async def test_path_plan_error_leaves_chat_and_file_untouched(ctx) -> None:
     assert row.project_id != project.id
 
 
+async def test_api_patch_accepts_chat_files_strategy(app, owner, client) -> None:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        conversation = Conversation(user_id=user.id, title="API chat", model="test-model")
+        session.add(conversation)
+        await session.flush()
+        hidden = await get_or_create_attachments_project(session, app.state.settings, user)
+        row = await create_file(
+            session,
+            user,
+            hidden,
+            app.state.settings,
+            _BytesStream(b"chat"),
+            "doc.txt",
+            "text/plain",
+            f"chat-{conversation.id}",
+        )
+        await attach_file(session, user, conversation, row.id, app.state.settings)
+        project = Project(user_id=user.id, name="Target")
+        session.add(project)
+        await session.flush()
+        await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _BytesStream(b"project"),
+            "existing.txt",
+            "text/plain",
+            "Docs",
+        )
+        await session.commit()
+        conversation_id = conversation.id
+        project_id = project.id
+        file_id = row.id
+
+    response = await client.patch(
+        f"/api/v1/conversations/{conversation_id}",
+        json={"project_id": str(project_id), "chat_files": "chat_folder"},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["project_id"] == str(project_id)
+
+    async with app.state.db.session_factory() as session:
+        moved = await session.get(WorkspaceFile, file_id)
+        assert moved is not None
+        assert moved.path == "API chat/doc.txt"
+
+
+async def test_api_patch_rejects_unknown_chat_files_strategy(owner, client) -> None:
+    chat = await client.post(
+        "/api/v1/conversations", json={"model": "test-model"}, headers=owner["headers"]
+    )
+    assert chat.status_code == 201, chat.text
+
+    response = await client.patch(
+        f"/api/v1/conversations/{chat.json()['id']}",
+        json={"chat_files": "bogus"},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 422
+
+
 async def test_empty_project_does_not_ask(ctx) -> None:
     project = await _project(ctx, "Empty")
     chat_row = await _chat_file(ctx)

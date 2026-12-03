@@ -325,7 +325,7 @@ type Conversation = {
 | POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?, preset_key?, provider_profile_id?, hidden?}` | `201 Conversation` |
 | GET | `/conversations/{id}` | — | `Conversation` |
 | GET | `/conversations/{id}/usage` | — | `UsageRead` |
-| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?, hidden?}` | `Conversation` |
+| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?, hidden?, chat_files?, chat_file_map?}` | `Conversation` |
 | DELETE | `/conversations/{id}` | — | `204` |
 | PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
 | PUT | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
@@ -359,6 +359,15 @@ Moving applies the project preset + role prompt, chooses the project's default r
 the current one is unavailable, and snapshots the project provider. Detaching clears the
 project role, preset, prompt and provider snapshot; the chat becomes standard. A Flow chat
 cannot be moved into a project.
+
+`chat_files` and `chat_file_map` choose where a projectless chat's attachments land when it
+moves into a project that already has files or folders: `root` (project root), `chat_folder`
+(a folder named after the chat) or `sort` with `chat_file_map` mapping each attachment path
+(or name) to an existing project folder (`""` = root). Without them the server uses `root`.
+The server validates the strategy, that the map covers every attachment and that every target
+folder exists; otherwise the move is rejected with `422` and nothing changes. The fields are
+ignored when `project_id` is absent. Ignored for a chat that already belongs to a project —
+its files stay in the previous project.
 
 `provider_profile_id` selects the API provider of a standalone chat. It is only valid
 without `project_id`: a project chat always takes the project provider and the combination

@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { conversationsApi } from '../../api/endpoints'
+import { attachmentsApi, conversationsApi, workspaceApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
-import type { Conversation, Project } from '../../api/types'
+import type {
+  AttachmentRead,
+  ChatFilesStrategy,
+  Conversation,
+  Project,
+  UpdateConversationRequest,
+} from '../../api/types'
+import { MoveFilesOptions } from '../projects/MoveFilesOptions'
 import { Button } from '../ui/Button'
 import { AlertIcon } from '../ui/Icons'
 import { controlClassName } from '../ui/Input'
@@ -28,6 +35,13 @@ export function ProjectPickerDialog({
   const [projectId, setProjectId] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [checkError, setCheckError] = useState<string | null>(null)
+  const [files, setFiles] = useState<AttachmentRead[]>([])
+  const [folders, setFolders] = useState<string[]>([])
+  const [projectHasFiles, setProjectHasFiles] = useState(false)
+  const [strategy, setStrategy] = useState<ChatFilesStrategy | null>(null)
+  const [mapping, setMapping] = useState<Record<string, string>>({})
 
   const selected = useMemo(
     () => projects.find((project) => project.id === projectId) ?? null,
@@ -41,18 +55,93 @@ export function ProjectPickerDialog({
     setProjectId(conversation.project_id ?? '')
     setSubmitting(false)
     setError(null)
+    setStrategy(null)
+    setMapping({})
   }, [conversation.project_id, open])
 
+  // Only a projectless chat merges its files into the project on move; ask how
+  // to handle them when the target project already has files or folders.
+  useEffect(() => {
+    if (!open || !projectId || conversation.project_id !== null) {
+      setFiles([])
+      setFolders([])
+      setProjectHasFiles(false)
+      setChecking(false)
+      setCheckError(null)
+      return
+    }
+    const controller = new AbortController()
+    let active = true
+    setChecking(true)
+    setCheckError(null)
+    Promise.all([
+      workspaceApi.list(projectId, controller.signal),
+      attachmentsApi.list(conversation.id, controller.signal),
+    ])
+      .then(([workspace, attachments]) => {
+        if (!active) {
+          return
+        }
+        const nextFolders = workspace.folders ?? []
+        setFolders(nextFolders)
+        setProjectHasFiles(workspace.total > 0 || nextFolders.length > 0)
+        setFiles(attachments.items)
+        setMapping(
+          Object.fromEntries(attachments.items.map((item) => [item.path, ''])),
+        )
+        setStrategy(null)
+      })
+      .catch((caught: unknown) => {
+        if (active && !controller.signal.aborted) {
+          setCheckError(toUserMessage(caught))
+          setFiles([])
+          setFolders([])
+          setProjectHasFiles(false)
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setChecking(false)
+        }
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [open, projectId, conversation.id, conversation.project_id])
+
+  const needsChoice =
+    conversation.project_id === null &&
+    projectId !== '' &&
+    projectHasFiles &&
+    files.length > 0
+  const sortAllowed = folders.length > 0
+
   async function handleSubmit(): Promise<void> {
-    if (submitting) {
+    if (submitting || checking) {
       return
     }
     setSubmitting(true)
     setError(null)
     try {
-      const updated = await conversationsApi.update(conversation.id, {
+      const payload: UpdateConversationRequest = {
         project_id: projectId || null,
-      })
+      }
+      if (needsChoice) {
+        const nextStrategy: ChatFilesStrategy =
+          strategy === null
+            ? 'root'
+            : strategy === 'sort' && !sortAllowed
+              ? 'root'
+              : strategy
+        payload.chat_files = nextStrategy
+        if (nextStrategy === 'sort') {
+          payload.chat_file_map = Object.fromEntries(
+            files.map((file) => [file.path, mapping[file.path] ?? '']),
+          )
+        }
+      }
+      const updated = await conversationsApi.update(conversation.id, payload)
       onSaved(updated)
       onClose()
     } catch (caught) {
@@ -77,7 +166,16 @@ export function ProjectPickerDialog({
           <Button variant="ghost" onClick={onClose} disabled={submitting}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" onClick={() => void handleSubmit()} loading={submitting}>
+          <Button
+            variant="primary"
+            onClick={() => void handleSubmit()}
+            loading={submitting}
+            disabled={
+              checking ||
+              checkError !== null ||
+              (needsChoice && strategy === null)
+            }
+          >
             {t('chat.projectSubmit')}
           </Button>
         </>
@@ -119,6 +217,26 @@ export function ProjectPickerDialog({
                 <p className="text-xs leading-5 text-content-muted">{t('chat.projectPickHint')}</p>
               ) : null}
             </div>
+
+            {checking ? (
+              <p className="text-xs text-content-muted">{t('project.moveFilesChecking')}</p>
+            ) : null}
+            {checkError ? (
+              <p role="alert" className="text-sm text-red-200">
+                {checkError}
+              </p>
+            ) : null}
+            {needsChoice && !checking && !checkError ? (
+              <MoveFilesOptions
+                strategy={strategy}
+                onStrategyChange={setStrategy}
+                files={files}
+                folders={folders}
+                mapping={mapping}
+                onMappingChange={setMapping}
+                disabled={submitting}
+              />
+            ) : null}
           </>
         )}
 

@@ -123,6 +123,20 @@ class ConversationUpdate(BaseModel):
     research_mode: bool | None = None
     # Hide/show a system chat in the hub list (e.g. the embedded assistant chat).
     hidden: bool | None = None
+    # Files policy when the chat moves into a project (Step B1-UI). Ignored
+    # without a project change; the server still validates the target paths.
+    chat_files: Literal["root", "chat_folder", "sort"] | None = None
+    chat_file_map: dict[str, str] | None = Field(default=None, max_length=1000)
+
+    @field_validator("chat_file_map")
+    @classmethod
+    def check_chat_file_map(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        if value is None:
+            return None
+        for key, folder in value.items():
+            if not key or len(key) > 300 or len(folder) > 300:
+                raise ValueError("chat_file_map keys and folders must be 1..300 characters")
+        return value
 
     @field_validator("title")
     @classmethod

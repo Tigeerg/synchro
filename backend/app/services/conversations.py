@@ -383,6 +383,13 @@ async def update_conversation(
     chat_file_map: dict[str, str] | None = None,
 ) -> ConversationRead:
     data = payload.model_dump(exclude_unset=True)
+    # The files policy is not a conversation column: take it out before setattr.
+    payload_files_strategy = data.pop("chat_files", None)
+    payload_file_map = data.pop("chat_file_map", None)
+    if payload_files_strategy is not None:
+        chat_files_strategy = payload_files_strategy
+    if payload_file_map is not None:
+        chat_file_map = payload_file_map
     project_changed = "project_id" in data
     # Entering or leaving a project re-derives the provider, so an explicit
     # provider in the same request is ignored rather than conflicting.
