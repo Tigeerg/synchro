@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 85
-    assert len({skill.key for skill in skills}) == 85
+    assert len(skills) == 88
+    assert len({skill.key for skill in skills}) == 88
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -140,6 +140,9 @@ def test_catalog_loads_valid_skills() -> None:
         "run_project_tests",
         "run_project_build",
         "list_files",
+        "find_files",
+        "search_files",
+        "read_lines",
         "create_folder",
         "move_file",
         "read_chat_file",
@@ -208,7 +211,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "85"
+    assert result.stdout.strip() == "88"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -372,6 +375,9 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "run_project_tests",
         "run_project_build",
         "list_files",
+        "find_files",
+        "search_files",
+        "read_lines",
         "create_folder",
         "move_file",
         "read_chat_file",

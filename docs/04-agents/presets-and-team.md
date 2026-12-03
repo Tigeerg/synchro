@@ -83,7 +83,7 @@
 - обработчик — `async def handler(context, args) -> SkillResult`, где `SkillResult` — это
   короткая сводка и `payload` с данными.
 
-Сейчас в каталоге **85 скиллов**. Основные группы: поиск и история, веб-поиск, управление
+Сейчас в каталоге **88 скиллов**. Основные группы: поиск и история, веб-поиск, управление
 чатом, проекты (`list_projects`, `create_project`, `move_chat_to_project`), документы
 (`doc_generate`, `send_file`), изображения (`generate_image`), диаграммы
 (`create_diagram`, `create_drawio`, `render_svg`), интерфейсы (`webapp_generate`),
@@ -91,7 +91,9 @@
 SSH-управление своими серверами (`ssh_list`, `ssh_run`, `ssh_write_file` (SFTP),
 `ssh_daemon`; ключи зашифрованы, команды — только по подтверждению),
 пользовательские пресеты и роли, оркестрация (`run_role_chain`), личный ассистент
-(дела, планы, события, заметки, новости), файлы и папки, чекпоинты и git, песочница
+(дела, планы, события, заметки, новости), файлы и папки (`list_files`, `find_files` —
+поиск по шаблону, `search_files` — по содержимому, `read_lines` — диапазон строк),
+чекпоинты и git, песочница
 (`run_python`, `write_file`, `read_file`), бизнес-инструменты (`unit_economics`,
 `reconcile_lists`, `doc_diff`, `positioning_statement`, `competency_matrix`). Изменяющие
 скилы имеют `danger: confirm` и выполняются только после подтверждения пользователя;

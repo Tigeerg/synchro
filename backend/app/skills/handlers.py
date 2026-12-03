@@ -1323,6 +1323,85 @@ async def list_files(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     )
 
 
+async def find_files(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Find files by glob pattern among the chat/project files (Stage 5.2)."""
+    import fnmatch
+
+    data = _as_object(arguments)
+    pattern = (_string_arg(data, "pattern", required=True) or "").lower()
+    limit = _int_arg(data, "limit", default=50, minimum=1, maximum=200)
+    _project, rows = await _chat_files(context)
+    prefix = _chat_prefix(context)
+    matches: list[str] = []
+    for row in rows:
+        rel = _strip_prefix(row.path, prefix)
+        if fnmatch.fnmatch(rel.lower(), pattern) or fnmatch.fnmatch(row.name.lower(), pattern):
+            matches.append(rel)
+    matches.sort()
+    return SkillResult(
+        summary=f"Найдено файлов: {len(matches)}",
+        payload={"items": matches[:limit], "total": len(matches)},
+    )
+
+
+async def search_files(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Search file contents (extracted/anonymized text) with line numbers."""
+    data = _as_object(arguments)
+    query = _string_arg(data, "query", required=True) or ""
+    limit = _int_arg(data, "limit", default=20, minimum=1, maximum=100)
+    context_lines = _int_arg(data, "context", default=0, minimum=0, maximum=5)
+    needle = query.lower()
+    _project, rows = await _chat_files(context)
+    prefix = _chat_prefix(context)
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        text = row.anonymized_text or row.extracted_text or ""
+        if not text:
+            continue
+        haystack = text.lower()
+        index = haystack.find(needle)
+        if index == -1:
+            continue
+        lines = text.splitlines()
+        line_no = text[:index].count("\n") + 1
+        start = max(0, line_no - 1 - context_lines)
+        end = min(len(lines), line_no + context_lines)
+        snippet = "\n".join(lines[start:end])
+        results.append(
+            {
+                "path": _strip_prefix(row.path, prefix),
+                "line": line_no,
+                "snippet": snippet[:400],
+            }
+        )
+        if len(results) >= limit:
+            break
+    return SkillResult(summary=f"Совпадений: {len(results)}", payload={"items": results})
+
+
+async def read_lines(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Read a line range with line numbers (Stage 5.2)."""
+    data = _as_object(arguments)
+    target = _string_arg(data, "path") or _string_arg(data, "name")
+    if not target:
+        raise SkillError("нужен path или name")
+    start = _int_arg(data, "start", default=1, minimum=1, maximum=1_000_000)
+    end = _int_arg(data, "end", default=start + 199, minimum=1, maximum=1_000_000)
+    if end < start:
+        raise SkillError("end должен быть не меньше start")
+    _project, row = await _find_chat_file(context, target)
+    if row is None:
+        raise SkillError("файл не найден")
+    text = row.anonymized_text or row.extracted_text or ""
+    lines = text.splitlines()
+    end = min(end, len(lines))
+    items = [{"line": number, "text": lines[number - 1]} for number in range(start, end + 1)]
+    return SkillResult(
+        summary=f"{target}: строки {start}–{end} из {len(lines)}",
+        payload={"items": items, "total_lines": len(lines)},
+    )
+
+
 async def create_folder(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Validate a folder path; folders are implicit and appear with the first file."""
     data = _as_object(arguments)
@@ -4343,6 +4422,9 @@ HANDLERS: dict[str, SkillHandler] = {
     "update_plan": update_plan,
     "apply_diff": apply_diff,
     "list_files": list_files,
+    "find_files": find_files,
+    "search_files": search_files,
+    "read_lines": read_lines,
     "create_folder": create_folder,
     "move_file": move_file,
     "read_chat_file": read_chat_file,

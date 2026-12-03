@@ -157,7 +157,10 @@ def write_workspace_file(workspace: str, path: str, content: str, runner_url: st
         except (httpx.HTTPError, ValueError) as exc:
             return {"status": "failed", "error": f"песочница недоступна: {exc}"}
     base = _local_workspace(workspace)
-    target = base / _safe_rel(path)
+    try:
+        target = _resolve_inside(base, path)
+    except ValueError as exc:
+        return {"status": "failed", "error": str(exc)}
     existing = target.stat().st_size if target.is_file() else 0
     total = sum(item.stat().st_size for item in base.rglob("*") if item.is_file())
     if total - existing + size > _MAX_WORKSPACE_TOTAL_BYTES:
@@ -176,7 +179,10 @@ def read_workspace_file(workspace: str, path: str, runner_url: str = "") -> dict
             return _post(runner_url.strip(), "/read", {"workspace": workspace, "path": path}, 15)
         except (httpx.HTTPError, ValueError) as exc:
             return {"status": "failed", "error": f"песочница недоступна: {exc}"}
-    target = _local_workspace(workspace) / _safe_rel(path)
+    try:
+        target = _resolve_inside(_local_workspace(workspace), path)
+    except ValueError as exc:
+        return {"status": "failed", "error": str(exc)}
     if not target.is_file():
         return {"status": "failed", "error": "файл не найден"}
     data = target.read_bytes()[: 64 * 1024]
@@ -404,6 +410,16 @@ def _safe_rel(path: str) -> Path:
     if candidate.is_absolute() or any(part == ".." for part in candidate.parts):
         raise ValueError("path escapes the workspace")
     return candidate
+
+
+def _resolve_inside(base: Path, path: str) -> Path:
+    """Resolve ``path`` under ``base`` and refuse escapes through symlinks."""
+    rel = _safe_rel(path)
+    base_resolved = base.resolve()
+    target = (base_resolved / rel).resolve()
+    if target != base_resolved and base_resolved not in target.parents:
+        raise ValueError("path escapes the workspace (symlink)")
+    return target
 
 
 def _run_local(code: str, timeout: int, workspace: str = "") -> dict:

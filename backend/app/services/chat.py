@@ -1337,6 +1337,9 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     # every chat so any role can organise files, not just curator/documentalist
     # (mutation skills stay confirm-gated).
     "list_files",
+    "find_files",
+    "search_files",
+    "read_lines",
     "create_folder",
     "move_file",
     "read_chat_file",
@@ -1384,8 +1387,17 @@ def _resolve_skills(
         always.append(catalog["web_search"])
     resolved = role_skills + tuple(always)
     if settings is not None:
-        return filter_skills_by_tier(resolved, settings.allowed_skill_tiers)
-    return resolved
+        resolved = filter_skills_by_tier(resolved, settings.allowed_skill_tiers)
+    # One ToolSpec per key: a role skill that is also always-available must not
+    # produce a duplicate provider tool (Stage 6.2).
+    seen: set[str] = set()
+    unique: list[Skill] = []
+    for skill in resolved:
+        if skill.key in seen:
+            continue
+        seen.add(skill.key)
+        unique.append(skill)
+    return tuple(unique)
 
 
 def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:

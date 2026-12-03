@@ -80,6 +80,12 @@ async def test_management_tools_added_to_role_tools(app, owner: dict) -> None:
     assert {"search_history", "list_project_chats", "get_current_time"} <= keys
 
 
+async def test_resolved_skills_have_no_duplicate_keys(app, owner: dict) -> None:
+    context = await _conversation_context(app, owner, agent_key="curator")
+    keys = [skill.key for skill in _resolve_skills(context.conversation)]
+    assert len(keys) == len(set(keys))
+
+
 def test_web_search_tool_offered_when_provider_ready() -> None:
     from tests.conftest import TEST_SECRET
 
