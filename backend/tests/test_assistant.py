@@ -265,7 +265,12 @@ async def test_agenda_today(client: httpx.AsyncClient, owner: dict) -> None:
     await _create_task(client, _auth(owner), title="Без срока")
     await client.post(
         "/api/v1/events",
-        json={"title": "Созвон", "starts_at": (now + timedelta(hours=1)).isoformat()},
+        json={
+            "title": "Созвон",
+            # Always inside today: "now + 1h" rolls into tomorrow near the end of
+            # the UTC day and the agenda then legitimately excludes it.
+            "starts_at": (day_start + timedelta(hours=12)).isoformat(),
+        },
         headers=_auth(owner),
     )
 

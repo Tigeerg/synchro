@@ -50,6 +50,8 @@ const PAUSED_BRANCH_RUN_STATUSES: ReadonlySet<string> = new Set([
 const BRANCH_RUN_POLL_MS = 1000
 /** How many times to look for the run id while the queue item is still `queued` (~60 s). */
 const BRANCH_RUN_DISCOVER_ATTEMPTS = 60
+/** Hard cap on following a run (~15 min) so a stuck `running` never polls forever. */
+const BRANCH_RUN_WATCH_ATTEMPTS = 900
 
 function wait(milliseconds: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds))
@@ -194,7 +196,7 @@ export function BranchCard({
 
   /** Follow a durable run: poll `partial_text`/status until it stops or pauses. */
   const watchBranchRun = useCallback(async (runId: string, signal: AbortSignal): Promise<void> => {
-    for (;;) {
+    for (let attempt = 0; attempt < BRANCH_RUN_WATCH_ATTEMPTS; attempt += 1) {
       if (signal.aborted) {
         return
       }
@@ -332,7 +334,8 @@ export function BranchCard({
         } catch {
           // Keep the locally appended messages; the next open reloads.
         }
-        setSendState(IDLE_SEND)
+        // Keep a failure visible after the reload; a successful send clears it.
+        setSendState((current) => (current.error ? { ...IDLE_SEND, error: current.error } : IDLE_SEND))
         onChanged()
       }
     })()
@@ -448,9 +451,9 @@ export function BranchCard({
             </div>
           )}
 
-          {messagesError ? (
+          {sendState.error || messagesError ? (
             <p role="alert" className="mt-2 text-sm text-red-200">
-              {messagesError}
+              {sendState.error || messagesError}
             </p>
           ) : null}
 

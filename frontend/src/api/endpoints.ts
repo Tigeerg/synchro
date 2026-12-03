@@ -707,14 +707,6 @@ export const branchesApi = {
       body: JSON.stringify(payload),
     })
   },
-
-  /** Cancel a queued/running branch turn durably. */
-  cancelTurn(branchId: string, itemId: string): Promise<TurnAccepted> {
-    return request<TurnAccepted>(
-      `/branches/${encodeURIComponent(branchId)}/turns/${encodeURIComponent(itemId)}/cancel`,
-      { method: 'POST' },
-    )
-  },
 }
 
 /** Build `?offset=&limit=` for the paginated text endpoints (P1.3). */

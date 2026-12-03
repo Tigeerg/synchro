@@ -1856,6 +1856,86 @@ async def read_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     )
 
 
+# --- workspace hydration: project files into the sandbox (E5.1) ---------------
+#
+# The code-mode agents already run tests/build with run_python/git/apply_diff in
+# the chat's sandbox workspace, but that workspace starts empty. This skill fills
+# it from the chat's project so the cycle works against the real sources. It only
+# reads the project; oversized/binary files are skipped and the sandbox applies
+# its own per-file/total quotas.
+
+_SI_MAX_FILES = 200
+_SI_MAX_TOTAL_BYTES = 4_000_000
+_SI_MAX_FILE_BYTES = 200_000
+
+
+async def sandbox_import(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Copy the chat's project text files into its sandbox workspace (E5.1)."""
+    from app.models.workspace import WorkspaceFile
+    from app.services.code_sandbox import write_workspace_file
+    from app.services.workspace import FOLDER_MARKER, resolve_file_path
+
+    if context.settings is None:
+        raise SkillError("настройки недоступны")
+    project_id = getattr(context.conversation, "project_id", None)
+    if project_id is None:
+        raise SkillError("у чата нет проекта: нечего загружать в песочницу")
+    rows = list(
+        await context.session.scalars(
+            select(WorkspaceFile)
+            .where(
+                WorkspaceFile.project_id == project_id,
+                WorkspaceFile.user_id == context.user.id,
+            )
+            .order_by(WorkspaceFile.path)
+        )
+    )
+    runner_url = context.settings.sandbox_url or ""
+    workspace = _sandbox_workspace(context)
+    imported = 0
+    total = 0
+    skipped: list[str] = []
+    for row in rows:
+        if row.name == FOLDER_MARKER:
+            continue
+        if (
+            imported >= _SI_MAX_FILES
+            or row.size_bytes > _SI_MAX_FILE_BYTES
+            or total + row.size_bytes > _SI_MAX_TOTAL_BYTES
+        ):
+            skipped.append(row.path)
+            continue
+        disk = resolve_file_path(context.settings, row)
+        if not disk.is_file():
+            skipped.append(row.path)
+            continue
+        try:
+            text = disk.read_bytes().decode("utf-8")
+        except (UnicodeDecodeError, OSError):
+            skipped.append(row.path)
+            continue
+        result = await asyncio.to_thread(
+            write_workspace_file, workspace, row.path, text, runner_url=runner_url
+        )
+        if result.get("status") != "ok":
+            skipped.append(row.path)
+            continue
+        imported += 1
+        total += row.size_bytes
+    summary = f"В песочницу загружено файлов: {imported}"
+    if skipped:
+        summary += f", пропущено: {len(skipped)}"
+    return SkillResult(
+        summary=summary,
+        payload={
+            "imported": imported,
+            "skipped": skipped[:20],
+            "skipped_total": len(skipped),
+            "bytes": total,
+        },
+    )
+
+
 # --- image generation (generate_image, Idea 1.3) ------------------------------
 #
 # The assistant asks the chat's provider profile for an image via the OpenAI-
@@ -4537,6 +4617,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "run_python": run_python,
     "write_file": write_file,
     "read_file": read_file,
+    "sandbox_import": sandbox_import,
     "send_file": send_file,
     "list_user_presets": list_user_presets,
     "get_user_preset": get_user_preset,

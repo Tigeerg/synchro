@@ -75,8 +75,8 @@ async def enqueue_turn(
             )
         )
         if existing is not None:
-            if existing.conversation_id != conversation.id:
-                raise ConflictError("idempotency key already used in another chat")
+            if existing.conversation_id != conversation.id or existing.branch_id != branch_id:
+                raise ConflictError("idempotency key already used in another chat or branch")
             return existing, False
 
     item = AgentQueueItem(
@@ -106,8 +106,8 @@ async def enqueue_turn(
         )
         if existing is None:
             raise
-        if existing.conversation_id != conversation.id:
-            raise ConflictError("idempotency key already used in another chat") from None
+        if existing.conversation_id != conversation.id or existing.branch_id != branch_id:
+            raise ConflictError("idempotency key already used in another chat or branch") from None
         return existing, False
     await session.refresh(item)
     return item, True

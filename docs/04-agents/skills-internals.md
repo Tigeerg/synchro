@@ -169,7 +169,7 @@ async def create_diagram(context: SkillContext, arguments: dict) -> SkillResult:
   `write_file`.
 - **`critical`** — отдельный подтверждающий путь, в чате не исполняется напрямую.
 
-### 3.6. Песочница (`run_python`, `write_file`, `read_file`)
+### 3.6. Песочница (`run_python`, `write_file`, `read_file`, `sandbox_import`)
 
 ![Архитектура песочницы: backend → контейнер sandbox → подпроцесс → рабочая папка чата](../assets/skills.sandbox.svg)
 
@@ -177,7 +177,9 @@ async def create_diagram(context: SkillContext, arguments: dict) -> SkillResult:
 рабочая папка `write → run → read`.*
 
 Исполнение кода изолировано: нет интернета, нет секретов, лимиты; сбой убивает
-только контейнер песочницы.
+только контейнер песочницы. `sandbox_import` наполняет рабочую папку чата текстовыми
+файлами текущего проекта (только чтение из проекта; бинарные и слишком большие файлы
+пропускаются), чтобы прогонять тесты и сборку против реальных исходников.
 
 ### 3.7. Чем это НЕ похоже на OpenCode
 

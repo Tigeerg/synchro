@@ -565,3 +565,42 @@ async def test_branch_turn_runs_durably_and_marks_status(
     assert status == "done"
     items = await branch_messages(client, owner["headers"], branch_id)
     assert any(item["role"] == "assistant" for item in items)
+
+
+async def test_branch_turn_idempotency_key_is_branch_scoped(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    app.state.settings.agent_journal_enabled = True
+    app.state.settings.agent_message_queue_enabled = True
+    conversation = await create_conversation(client, owner["headers"])
+    await stream_turn(client, owner["headers"], conversation["id"], "base")
+    msgs = await main_messages(client, owner["headers"], conversation["id"])
+    parent_id = msgs[0]["id"]
+
+    async def _branch() -> str:
+        created = await client.post(
+            f"/api/v1/conversations/{conversation['id']}/branches",
+            json={"parent_message_id": parent_id},
+            headers=owner["headers"],
+        )
+        assert created.status_code == 201, created.text
+        return created.json()["id"]
+
+    first_branch = await _branch()
+    second_branch = await _branch()
+
+    headers = dict(owner["headers"])
+    headers["Idempotency-Key"] = "branch-shared"
+    first = await client.post(
+        f"/api/v1/branches/{first_branch}/turns",
+        json={"content": "hi"},
+        headers=headers,
+    )
+    assert first.status_code == 202, first.text
+    # The same key in a different branch of the same chat is a conflict, not a reuse.
+    second = await client.post(
+        f"/api/v1/branches/{second_branch}/turns",
+        json={"content": "hi"},
+        headers=headers,
+    )
+    assert second.status_code == 409, second.text
