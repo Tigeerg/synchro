@@ -576,8 +576,8 @@ async def update_conversation(
                 data["system_prompt"] = build_system_prompt(preset, agent)
         else:
             raise ValidationError("agent_key requires a project or preset")
-    for field, value in data.items():
-        setattr(conversation, field, value)
+    # Migrate files before touching conversation fields: a path-plan error must
+    # leave both the chat and the project exactly as they were.
     if project_changed and new_project is not None:
         await _migrate_chat_files_to_project(
             session,
@@ -588,6 +588,8 @@ async def update_conversation(
             strategy=chat_files_strategy,
             mapping=chat_file_map,
         )
+    for field, value in data.items():
+        setattr(conversation, field, value)
     conversation.updated_at = datetime.now(UTC)
     await session.commit()
     loaded = await _reload_conversation(session, conversation.id)
@@ -643,17 +645,17 @@ def _unique_folder_name(name: str, taken: set[str]) -> str:
 
 
 def _blocked_path(candidate: str, taken: set[str]) -> str | None:
-    """Why ``candidate`` is unusable: ``file`` (exact/folder-vs-file), ``folder``
-    (an ancestor is a file) or ``None`` when free."""
+    """Why ``candidate`` is unusable: ``taken`` (same path, or a folder that
+    holds files), ``ancestor_file`` (a parent path is a file) or ``None``."""
     if candidate in taken:
-        return "file"
+        return "taken"
     parts = candidate.split("/")
     for index in range(1, len(parts)):
         if "/".join(parts[:index]) in taken:
-            return "folder"
+            return "ancestor_file"
     prefix = candidate + "/"
     if any(path.startswith(prefix) for path in taken):
-        return "file"
+        return "taken"
     return None
 
 
@@ -663,12 +665,17 @@ def _free_migration_path(candidate: str, taken: set[str]) -> str:
         return candidate
     parts = candidate.split("/")
     if any("/".join(parts[:index]) in taken for index in range(1, len(parts))):
-        raise ValidationError(f"a file blocks the target folder: {candidate}")
+        raise ValidationError(f"путь занят файлом: {candidate}")
     head, sep, tail = candidate.rpartition("/")
     name, dot, ext = tail.partition(".")
     index = 2
     while True:
-        new_tail = f"{name} ({index}){dot}{ext}" if dot else f"{name} ({index})"
+        if not name and dot:
+            new_tail = f"{dot}{ext} ({index})"
+        elif dot:
+            new_tail = f"{name} ({index}){dot}{ext}"
+        else:
+            new_tail = f"{name} ({index})"
         proposal = f"{head}{sep}{new_tail}"
         if _blocked_path(proposal, taken) is None:
             return proposal

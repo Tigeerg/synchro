@@ -15,7 +15,9 @@ from app.models.project import Project
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.projects import ProjectCreate
+from app.services.ai.base import ToolCall
 from app.services.attachments import attach_file, get_or_create_attachments_project
+from app.services.chat import _execute_tool_call, _resolve_skills
 from app.services.file_versions import _BytesStream
 from app.services.projects import create_project as create_project_service
 from app.services.workspace import create_file
@@ -302,6 +304,49 @@ async def test_system_project_is_rejected(ctx) -> None:
     assert "служебный" in str(caught.value)
     await ctx.session.refresh(ctx.conversation)
     assert ctx.conversation.project_id is None
+
+
+def test_dotfile_rename_keeps_dot_prefix() -> None:
+    from app.services.conversations import _free_migration_path
+
+    assert _free_migration_path(".env", {".env"}) == ".env (2)"
+
+
+async def test_path_plan_error_leaves_chat_and_file_untouched(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await create_file(
+        ctx.session,
+        ctx.user,
+        project,
+        ctx.settings,
+        _BytesStream(b"root"),
+        "Docs",
+        "text/plain",
+        None,
+    )
+    await ctx.session.commit()
+    chat_row = await _chat_file(ctx, "x.txt", subfolder="Docs")
+    allowed = {skill.key: skill for skill in _resolve_skills(ctx.conversation, ctx.settings)}
+
+    outcome = await _execute_tool_call(
+        ctx.session,
+        ctx.user,
+        ctx.conversation,
+        allowed,
+        ToolCall(
+            id="move-1",
+            name="move_chat_to_project",
+            arguments=f'{{"project_id": "{project.id}", "files": "root"}}',
+        ),
+        settings=ctx.settings,
+    )
+
+    assert outcome.status == "error"
+    await ctx.session.refresh(ctx.conversation)
+    assert ctx.conversation.project_id is None
+    row = await ctx.session.get(WorkspaceFile, chat_row.id)
+    assert row is not None
+    assert row.project_id != project.id
 
 
 async def test_empty_project_does_not_ask(ctx) -> None:

@@ -3064,7 +3064,7 @@ async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any])
             chat_files_strategy=strategy,
             chat_file_map=mapping if strategy == "sort" else None,
         )
-    except Exception as exc:  # Flow conflict / validation -> model-facing message
+    except Exception as exc:  # Flow conflict / path plan / validation -> model-facing message
         raise SkillError(f"не удалось перенести чат: {exc}") from exc
     summary = f"чат перенесён в проект «{target_label}»"
     await _record_skill_run(context, "move_chat_to_project", data, "ok", result=summary)
