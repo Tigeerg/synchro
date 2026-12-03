@@ -108,14 +108,22 @@ async def cancel_run(
             .where(AgentToolCall.run_id == run.id, AgentToolCall.pending_tool_id.is_not(None))
             .order_by(AgentToolCall.created_at.desc())
         )
-        if call is not None and call.pending_tool_id is not None:
-            pending = await session.get(PendingTool, call.pending_tool_id)
-            if pending is not None and pending.status in ("pending", "executing"):
-                pending.status = "rejected"
-                pending.result = REJECTED_RESULT
-                pending.resolved_at = now
-            call.status = "rejected"
-            call.finished_at = now
+        pending = (
+            await session.get(PendingTool, call.pending_tool_id)
+            if call is not None and call.pending_tool_id is not None
+            else None
+        )
+        if pending is not None and pending.status == "executing":
+            # The user already approved and the action is running; revoking it now
+            # would lie about a side effect that may still complete.
+            return {"run_id": str(run.id), "status": run.status, "cancelled": False}
+        if pending is not None and pending.status == "pending":
+            pending.status = "rejected"
+            pending.result = REJECTED_RESULT
+            pending.resolved_at = now
+            await agent_journal.mark_call_from_pending(
+                session, pending.id, status="rejected", error=REJECTED_RESULT
+            )
         run.status = "cancelled"
         run.cancel_requested_at = now
         run.finished_at = now

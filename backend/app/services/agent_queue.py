@@ -346,11 +346,7 @@ async def process_item(
                 session,
                 settings,
                 conversation,
-                ChatRequest(
-                    content=item.content,
-                    model=item.model,
-                    attachment_ids=queue_attachments,
-                ),
+                ChatRequest(content=item.content, model=item.model),
                 allowed_models=resolved.allowed_models,
                 default_model=resolved.default_model,
                 branch=branch,
@@ -377,6 +373,12 @@ async def process_item(
             item.run_id = run_id
             item.status = "running"
             item.started_at = _now()
+            if branch is not None:
+                # Mirror the interactive branch stream so other tabs show
+                # "running" while the durable executor owns the turn.
+                branch.run_status = "running"
+                branch.started_at = _now()
+                branch.finished_at = None
             await session.commit()
 
             completed = False
@@ -442,6 +444,15 @@ async def process_item(
                 item.finished_at = _now()
                 if run_status == "failed" and not item.error:
                     item.error = "execution failed"
+                if branch is not None:
+                    # A confirmation pause still ends this branch turn; the run
+                    # itself waits for the user's decision (Stage 4.3).
+                    branch.run_status = (
+                        "done"
+                        if run_status in ("done", "awaiting_confirmation", "awaiting_input")
+                        else "failed"
+                    )
+                    branch.finished_at = _now()
                 await session.commit()
 
         # Post-reply hooks (rolling summary, Flow compression, title). The

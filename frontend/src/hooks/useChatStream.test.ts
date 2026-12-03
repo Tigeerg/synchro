@@ -923,6 +923,55 @@ describe('useChatStreams durable run queue (Stage 3.2)', () => {
     await act(async () => {})
   })
 
+  it('does not reuse the send key when the attachment set changes', async () => {
+    enabled()
+    agentRunsApi.enqueueTurn
+      .mockRejectedValueOnce(new ApiError('network error', 0, 'network'))
+      .mockResolvedValueOnce({
+        queue_item_id: 'item-att',
+        run_id: 'run-att',
+        status: 'queued',
+        queue_position: 1,
+      })
+    agentRunsApi.getRun.mockResolvedValue({
+      id: 'run-att',
+      conversation_id: 'c1',
+      status: 'done',
+      model: 'mock',
+      last_seq: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_rub: 0,
+      partial_text: null,
+      error: null,
+      created_at: 'now',
+      started_at: 'now',
+      finished_at: 'now',
+    })
+    streamAgentRun.mockImplementation(async () => {})
+
+    const first = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    await act(async () => {
+      void first.result.current.send(makeInput({ content: 'hi', attachmentIds: ['a-1'] }))
+    })
+    const stored = window.localStorage.getItem('synchro.sendKey:c1:u1')
+    const firstKey = (JSON.parse(stored as string) as { key: string }).key
+
+    // A reload resends the same text but with a different attachment: it is a
+    // different task and must get a fresh idempotency key.
+    first.unmount()
+    const second = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    await act(async () => {
+      void second.result.current.send(makeInput({ content: 'hi', attachmentIds: ['a-2'] }))
+    })
+
+    expect(agentRunsApi.enqueueTurn).toHaveBeenCalledTimes(2)
+    expect(agentRunsApi.enqueueTurn.mock.calls[1]?.[2]).not.toBe(firstKey)
+    await act(async () => {})
+  })
+
   it('stop() cancels a restored durable run on the server', async () => {
     enabled()
     // A run was restored from active-run: run_id is known, queue_item_id is null.

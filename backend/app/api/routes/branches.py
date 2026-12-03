@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
@@ -13,7 +14,8 @@ from app.api.deps import get_app_settings, get_current_user, get_provider, get_s
 from app.core.config import Settings
 from app.models.user import User
 from app.schemas.branch import BranchCreate, BranchList, BranchMergeRequest, BranchRead
-from app.schemas.chat import ChatRequest, MessageList, MessageRead
+from app.schemas.chat import ChatRequest, MessageList, MessageRead, TurnAccepted, TurnRequest
+from app.services import agent_queue
 from app.services.ai.base import ChatProvider
 from app.services.branches import (
     _to_read,
@@ -26,6 +28,7 @@ from app.services.branches import (
 )
 from app.services.chat import prepare_chat, stream_reply
 from app.services.conversations import get_owned_conversation
+from app.services.errors import NotFoundError
 from app.services.flow import run_post_chat_tasks
 from app.services.provider_resolution import resolve_conversation_provider
 
@@ -180,4 +183,41 @@ async def stream_branch_message(
             "X-Accel-Buffering": "no",
         },
         background=background,
+    )
+
+
+@router.post("/branches/{branch_id}/turns", response_model=TurnAccepted, status_code=202)
+async def accept_branch_turn(
+    branch_id: uuid.UUID,
+    payload: TurnRequest,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=200)] = None,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> TurnAccepted:
+    """Accept a branch message for durable execution (Stage 3).
+
+    The turn runs in the branch context even if the browser closes; the same
+    ``Idempotency-Key`` never creates a second task.
+    """
+    if not agent_queue.enabled(settings):
+        raise NotFoundError("durable turns are disabled")
+    branch = await get_owned_branch(session, user, branch_id)
+    conversation = await get_owned_conversation(session, user, branch.conversation_id)
+    item, _created = await agent_queue.enqueue_turn(
+        session,
+        user,
+        conversation,
+        content=payload.content,
+        model=payload.model,
+        attachment_ids=payload.attachment_ids,
+        idempotency_key=(idempotency_key or None),
+        branch_id=branch.id,
+    )
+    position = await agent_queue.queue_position(session, item)
+    return TurnAccepted(
+        queue_item_id=item.id,
+        run_id=item.run_id,
+        status=item.status,
+        queue_position=position,
     )

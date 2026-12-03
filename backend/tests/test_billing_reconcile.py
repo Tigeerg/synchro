@@ -18,7 +18,10 @@ from app.services.billing_reconcile import reconcile_billing
 async def test_reconcile_compares_our_spend_with_provider(app, owner) -> None:
     user_id = uuid.UUID(owner["user"]["id"])
     start = datetime.now(UTC) - timedelta(days=2)
-    end = datetime.now(UTC)
+    # A hair in the future so rows inserted just after this line (whose created_at
+    # defaults to "now") still fall inside the snapshot window; otherwise a slow
+    # machine can cross a second boundary and the window excludes them.
+    end = datetime.now(UTC) + timedelta(minutes=1)
     async with app.state.db.session_factory() as session:
         user = await session.get(User, user_id)
         conversation = Conversation(user_id=user_id, title="C", model="m1")

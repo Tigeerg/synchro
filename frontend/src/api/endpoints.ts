@@ -690,6 +690,31 @@ export const branchesApi = {
       jsonBody({ content }),
     )
   },
+
+  /**
+   * Accept a message into a branch durably (HTTP 202). `404` means the durable
+   * queue is off for the server/branch; `422`/`405` mark unsupported input, so
+   * the caller silently falls back to the interactive branch stream.
+   */
+  enqueueTurn(
+    branchId: string,
+    payload: { content: string; model?: string; attachment_ids?: string[] },
+    idempotencyKey: string,
+  ): Promise<TurnAccepted> {
+    return request<TurnAccepted>(`/branches/${encodeURIComponent(branchId)}/turns`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(payload),
+    })
+  },
+
+  /** Cancel a queued/running branch turn durably. */
+  cancelTurn(branchId: string, itemId: string): Promise<TurnAccepted> {
+    return request<TurnAccepted>(
+      `/branches/${encodeURIComponent(branchId)}/turns/${encodeURIComponent(itemId)}/cancel`,
+      { method: 'POST' },
+    )
+  },
 }
 
 /** Build `?offset=&limit=` for the paginated text endpoints (P1.3). */

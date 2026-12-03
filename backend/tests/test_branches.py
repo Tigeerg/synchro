@@ -9,6 +9,7 @@ from alembic.config import Config
 
 from alembic import command
 from app.core.config import get_settings
+from app.services import agent_queue
 from app.services.branches import build_branch_context, get_owned_branch
 from app.services.conversations import get_owned_conversation
 from tests.conftest import register_second_user
@@ -527,3 +528,40 @@ def test_0017_branches_upgrade_head_on_clean_sqlite(tmp_path, monkeypatch) -> No
         assert branch_rows == 0
     finally:
         get_settings.cache_clear()
+
+
+async def test_branch_turn_runs_durably_and_marks_status(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    app.state.settings.agent_journal_enabled = True
+    app.state.settings.agent_message_queue_enabled = True
+    conversation = await create_conversation(client, owner["headers"])
+    await stream_turn(client, owner["headers"], conversation["id"], "base question")
+    msgs = await main_messages(client, owner["headers"], conversation["id"])
+    parent_id = msgs[0]["id"]
+    created = await client.post(
+        f"/api/v1/conversations/{conversation['id']}/branches",
+        json={"parent_message_id": parent_id},
+        headers=owner["headers"],
+    )
+    assert created.status_code == 201, created.text
+    branch_id = created.json()["id"]
+
+    accepted = await client.post(
+        f"/api/v1/branches/{branch_id}/turns",
+        json={"content": "durable branch question"},
+        headers=owner["headers"],
+    )
+    assert accepted.status_code == 202, accepted.text
+
+    assert (
+        await agent_queue.process_next(app.state.db, app.state.settings, app.state.provider) is True
+    )
+
+    branches = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/branches", headers=owner["headers"]
+    )
+    status = next(b["run_status"] for b in branches.json()["items"] if b["id"] == branch_id)
+    assert status == "done"
+    items = await branch_messages(client, owner["headers"], branch_id)
+    assert any(item["role"] == "assistant" for item in items)

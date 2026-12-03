@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { branchesApi } from '../../api/endpoints'
-import { isAbortError, toUserMessage } from '../../api/errors'
+import { agentRunsApi, branchesApi } from '../../api/endpoints'
+import { ApiError, isAbortError, toUserMessage } from '../../api/errors'
 import { streamBranchMessage } from '../../api/stream'
-import type { BranchRead, Message } from '../../api/types'
+import type { AgentRun, BranchRead, Message, TurnAccepted } from '../../api/types'
 import { branchMergeContent } from '../../lib/branches'
 import { cn } from '../../lib/cn'
 import { MAX_MESSAGE_LENGTH } from '../../lib/constants'
@@ -32,6 +32,49 @@ interface SendState {
 
 const IDLE_SEND: SendState = { streaming: false, streamText: '', error: null, optimistic: null }
 
+/** Statuses that end a durable branch run; polling stops once one is reached. */
+const TERMINAL_BRANCH_RUN_STATUSES: ReadonlySet<string> = new Set([
+  'done',
+  'failed',
+  'cancelled',
+  'unknown',
+])
+
+/** Run statuses that pause the turn (waiting on a tool confirmation or user input). */
+const PAUSED_BRANCH_RUN_STATUSES: ReadonlySet<string> = new Set([
+  'awaiting_confirmation',
+  'awaiting_input',
+])
+
+/** How often a durable branch run is polled for `partial_text`/status. */
+const BRANCH_RUN_POLL_MS = 1000
+/** How many times to look for the run id while the queue item is still `queued` (~60 s). */
+const BRANCH_RUN_DISCOVER_ATTEMPTS = 60
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds))
+}
+
+/** One idempotency key per branch send; a repeated POST with it never duplicates. */
+function makeIdempotencyKey(): string {
+  const cryptoApi = globalThis.crypto
+  if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+    return cryptoApi.randomUUID()
+  }
+  return `branch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+/** A 404 (feature off) or 422/405 (unsupported input) means: use the plain branch stream. */
+function isQueueUnsupported(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.status === 404 || error.status === 422 || error.status === 405)
+  )
+}
+
+/** Outcome of the durable branch send: accepted, or fall back to the interactive stream. */
+type DurableOutcome = 'durable' | 'fallback'
+
 export function BranchCard({
   branch,
   conversationId,
@@ -53,6 +96,11 @@ export function BranchCard({
   const [deleteBusy, setDeleteBusy] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
   const loadedRef = useRef(false)
+  // The durable-queue flag is resolved once (first send) and never re-fetched.
+  const queueConfigRef = useRef<{ value: boolean | null; promise: Promise<boolean> | null }>({
+    value: null,
+    promise: null,
+  })
 
   const loadMessages = useCallback(async (): Promise<void> => {
     setLoadingMessages(true)
@@ -84,6 +132,140 @@ export function BranchCard({
 
   const canSend = Boolean(text.trim()) && !sendState.streaming
 
+  /**
+   * Resolve the durable-queue flag once via `GET /agent-runs/config`. A failed
+   * lookup is treated as "queue off" so the card keeps the interactive stream.
+   */
+  const ensureQueueEnabled = useCallback((): Promise<boolean> => {
+    const ref = queueConfigRef.current
+    if (ref.value !== null) {
+      return Promise.resolve(ref.value)
+    }
+    if (!ref.promise) {
+      ref.promise = agentRunsApi
+        .config()
+        .then((config) => {
+          const enabled = Boolean(config?.queue_enabled)
+          ref.value = enabled
+          return enabled
+        })
+        .catch(() => {
+          ref.value = false
+          return false
+        })
+    }
+    return ref.promise
+  }, [])
+
+  // Resolve the durable-queue capability once, when the branch is first opened.
+  useEffect(() => {
+    if (open) {
+      void ensureQueueEnabled()
+    }
+  }, [open, ensureQueueEnabled])
+
+  /** Poll the chat queue until the accepted item gets a run id (or fails). */
+  const discoverBranchRunId = useCallback(
+    async (queueItemId: string, signal: AbortSignal): Promise<string | null> => {
+      for (let attempt = 0; attempt < BRANCH_RUN_DISCOVER_ATTEMPTS; attempt += 1) {
+        if (signal.aborted) {
+          return null
+        }
+        try {
+          const turns = await agentRunsApi.listTurns(conversationId, signal)
+          const mine = turns.find((item) => item.id === queueItemId)
+          if (mine?.run_id) {
+            return mine.run_id
+          }
+          if (mine && (mine.status === 'failed' || mine.status === 'cancelled')) {
+            return null
+          }
+        } catch (caught) {
+          if (isAbortError(caught)) {
+            return null
+          }
+        }
+        await wait(BRANCH_RUN_POLL_MS)
+      }
+      return null
+    },
+    [conversationId],
+  )
+
+  /** Follow a durable run: poll `partial_text`/status until it stops or pauses. */
+  const watchBranchRun = useCallback(async (runId: string, signal: AbortSignal): Promise<void> => {
+    for (;;) {
+      if (signal.aborted) {
+        return
+      }
+      let run: AgentRun
+      try {
+        run = await agentRunsApi.getRun(runId, signal)
+      } catch (caught) {
+        if (isAbortError(caught)) {
+          return
+        }
+        await wait(BRANCH_RUN_POLL_MS)
+        continue
+      }
+      if (signal.aborted) {
+        return
+      }
+      if (run.partial_text) {
+        const nextText = run.partial_text
+        setSendState((current) =>
+          current.streamText === nextText ? current : { ...current, streamText: nextText },
+        )
+      }
+      if (TERMINAL_BRANCH_RUN_STATUSES.has(run.status)) {
+        if (run.status === 'failed' || run.status === 'unknown') {
+          const message = (run.error && run.error.trim()) || t('stream.runFailed')
+          setSendState((current) => ({ ...current, error: message }))
+        }
+        return
+      }
+      if (PAUSED_BRANCH_RUN_STATUSES.has(run.status)) {
+        return
+      }
+      await wait(BRANCH_RUN_POLL_MS)
+    }
+  }, [t])
+
+  /**
+   * Send through the durable branch queue. Returns `'fallback'` when the queue is
+   * unsupported (404/422/405) so the caller can use the interactive stream; any
+   * other error propagates to be shown as a short message.
+   */
+  const runDurableBranchSend = useCallback(
+    async (content: string, signal: AbortSignal): Promise<DurableOutcome> => {
+      let accepted: TurnAccepted
+      try {
+        accepted = await branchesApi.enqueueTurn(
+          branch.id,
+          { content, ...(model ? { model } : {}) },
+          makeIdempotencyKey(),
+        )
+      } catch (caught) {
+        if (isQueueUnsupported(caught)) {
+          return 'fallback'
+        }
+        throw caught
+      }
+      if (signal.aborted) {
+        return 'durable'
+      }
+
+      const runId =
+        accepted.run_id ?? (await discoverBranchRunId(accepted.queue_item_id, signal))
+      if (signal.aborted || !runId) {
+        return 'durable'
+      }
+      await watchBranchRun(runId, signal)
+      return 'durable'
+    },
+    [branch.id, discoverBranchRunId, model, watchBranchRun],
+  )
+
   const handleSend = useCallback((): void => {
     const content = text.trim()
     if (!content || sendState.streaming) {
@@ -109,20 +291,32 @@ export function BranchCard({
 
     void (async () => {
       try {
-        await streamBranchMessage(
-          branch.id,
-          content,
-          model,
-          {
-            onDelta: (delta) => setSendState((current) => ({ ...current, streamText: current.streamText + delta })),
-            onError: (streamError) =>
-              setSendState((current) => ({
-                ...current,
-                error: streamError.message || t('branch.error'),
-              })),
-          },
-          controller.signal,
-        )
+        const queueEnabled = await ensureQueueEnabled()
+        if (controller.signal.aborted) {
+          return
+        }
+        let outcome: DurableOutcome = 'fallback'
+        if (queueEnabled) {
+          outcome = await runDurableBranchSend(content, controller.signal)
+        }
+        if (outcome === 'fallback') {
+          // Queue off or unsupported: transparent rollback to the live stream.
+          await streamBranchMessage(
+            branch.id,
+            content,
+            model,
+            {
+              onDelta: (delta) =>
+                setSendState((current) => ({ ...current, streamText: current.streamText + delta })),
+              onError: (streamError) =>
+                setSendState((current) => ({
+                  ...current,
+                  error: streamError.message || t('branch.error'),
+                })),
+            },
+            controller.signal,
+          )
+        }
       } catch (caught) {
         if (!isAbortError(caught)) {
           setSendState((current) => ({ ...current, error: toUserMessage(caught) || t('branch.error') }))
@@ -142,7 +336,18 @@ export function BranchCard({
         onChanged()
       }
     })()
-  }, [branch.id, conversationId, items, model, onChanged, sendState.streaming, t, text])
+  }, [
+    branch.id,
+    conversationId,
+    ensureQueueEnabled,
+    items,
+    model,
+    onChanged,
+    runDurableBranchSend,
+    sendState.streaming,
+    t,
+    text,
+  ])
 
   const openMerge = useCallback((): void => {
     setMergeOpen(true)

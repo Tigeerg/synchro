@@ -539,6 +539,7 @@ Git-зеркало проекта материализуется из логич
 | DELETE | `/branches/{bid}` | — | `204` |
 | GET | `/branches/{bid}/messages` | — | `{items: Message[]}` |
 | POST | `/branches/{bid}/messages/stream` | `{content, model?}` | SSE (как у чата) |
+| POST | `/branches/{bid}/turns` | `{content, model?, attachment_ids?}` + header `Idempotency-Key?` | `202 {queue_item_id, run_id, status, queue_position}` |
 | POST | `/branches/{bid}/merge` | `{content}` | `Message` |
 | POST | `/branches/{bid}/cancel` | — | `204` |
 
