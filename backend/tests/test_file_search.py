@@ -182,6 +182,32 @@ async def test_edit_file_requires_unique_find(fctx) -> None:
         await edit_file(context, {"path": "a.txt", "find": "z", "replace": "y"})
 
 
+async def test_edit_file_can_delete_and_use_read_sha(fctx) -> None:
+    context, hidden = fctx
+    row = await _file_bytes(context, hidden, "a.txt", b"keep\n  remove me  \n")
+
+    read = await read_lines(context, {"path": "a.txt"})
+    sha = read.payload["sha256"]
+
+    await edit_file(
+        context,
+        {"path": "a.txt", "find": "  remove me  \n", "replace": "", "expected_sha256": sha},
+    )
+    updated = await context.session.get(WorkspaceFile, row.id)
+    assert updated is not None
+    assert resolve_file_path(context.settings, updated).read_text(encoding="utf-8") == "keep\n"
+
+
+async def test_edit_file_preserves_replacement_whitespace(fctx) -> None:
+    context, hidden = fctx
+    row = await _file_bytes(context, hidden, "a.txt", b"x\ny\n")
+
+    await edit_file(context, {"path": "a.txt", "find": "y", "replace": "  y2  "})
+    updated = await context.session.get(WorkspaceFile, row.id)
+    assert updated is not None
+    assert resolve_file_path(context.settings, updated).read_text(encoding="utf-8") == "x\n  y2  \n"
+
+
 async def test_edit_file_rejects_binary(fctx) -> None:
     context, hidden = fctx
     await _file_bytes(

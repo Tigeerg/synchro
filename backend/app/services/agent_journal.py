@@ -319,11 +319,21 @@ async def finish_run(
     # Record usage exactly once, atomically with the run totals and the user's
     # lifetime counters: a crash before this commit loses both together instead
     # of marking usage recorded without accruing it (Stage 2.2 review).
-    if not row.usage_recorded and (input_tokens or output_tokens or cost_rub):
+    # Record usage exactly once, atomically: only the transaction that flips
+    # `usage_recorded` accrues, so two concurrent finishers cannot double count
+    # and a crash before this commit loses both together (Stage 2.2 review).
+    claimed = await session.execute(
+        update(AgentRun)
+        .where(AgentRun.id == run_id, AgentRun.usage_recorded.is_(False))
+        .values(usage_recorded=True)
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount == 1:
         row.usage_recorded = True
-        user = await session.get(User, row.user_id)
-        if user is not None:
-            accrue_user_totals(user, input_tokens, output_tokens, cost_rub)
+        if input_tokens or output_tokens or cost_rub:
+            user = await session.get(User, row.user_id)
+            if user is not None:
+                accrue_user_totals(user, input_tokens, output_tokens, cost_rub)
     if status == "done":
         # The durable assistant message is written; the draft is no longer needed.
         row.partial_text = None

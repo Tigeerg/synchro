@@ -140,6 +140,18 @@ async def stream_events(
             async with database.session_factory() as initial_session:
                 current = await agent_journal.get_owned_run(initial_session, user.id, run_id)
             if current is not None and current.status in TERMINAL_STATUSES:
+                # Drain everything written between the last page and the status
+                # check, so a terminal stream is never short of events.
+                while True:
+                    async with database.session_factory() as final_session:
+                        page = await agent_journal.list_events(final_session, run_id, after=cursor)
+                    if not page:
+                        break
+                    for event in page:
+                        cursor = event.seq
+                        yield _event_line(event.type, event.seq, event.payload)
+                    if len(page) < agent_journal.EVENT_PAGE_SIZE:
+                        break
                 return
             while True:
                 try:

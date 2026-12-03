@@ -98,6 +98,31 @@ def _string_arg(
     return cleaned
 
 
+def _raw_string_arg(
+    arguments: dict[str, Any],
+    name: str,
+    *,
+    required: bool = False,
+    allow_empty: bool = False,
+    max_length: int | None = None,
+) -> str | None:
+    """Like ``_string_arg`` but preserves whitespace (precise edits, Stage 5.2)."""
+    value = arguments.get(name)
+    if value is None:
+        if required:
+            raise SkillError(f"argument '{name}' is required")
+        return None
+    if not isinstance(value, str):
+        raise SkillError(f"argument '{name}' must be a string")
+    if value == "" and not allow_empty:
+        if required:
+            raise SkillError(f"argument '{name}' must not be empty")
+        return None
+    if max_length is not None and len(value) > max_length:
+        raise SkillError(f"argument '{name}' must be at most {max_length} characters")
+    return value
+
+
 def _int_arg(
     arguments: dict[str, Any],
     name: str,
@@ -1311,6 +1336,7 @@ async def list_files(context: SkillContext, arguments: dict[str, Any]) -> SkillR
             "name": row.name,
             "path": _strip_prefix(row.path, prefix),
             "size_bytes": row.size_bytes,
+            "sha256": row.sha256,
             "extract_status": row.extract_status,
         }
         for row in rows
@@ -1399,7 +1425,7 @@ async def read_lines(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     items = [{"line": number, "text": lines[number - 1]} for number in range(start, end + 1)]
     return SkillResult(
         summary=f"{target}: строки {start}–{end} из {len(lines)}",
-        payload={"items": items, "total_lines": len(lines)},
+        payload={"items": items, "total_lines": len(lines), "sha256": row.sha256},
     )
 
 
@@ -1418,8 +1444,10 @@ async def edit_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     target = _string_arg(data, "path") or _string_arg(data, "name")
     if not target:
         raise SkillError("нужен path или name")
-    find_text = _string_arg(data, "find", required=True) or ""
-    replace_text = _string_arg(data, "replace")
+    find_text = _raw_string_arg(data, "find", required=True)
+    if not find_text:
+        raise SkillError("find не может быть пустым")
+    replace_text = _raw_string_arg(data, "replace", required=True, allow_empty=True)
     if replace_text is None:
         raise SkillError("нужен replace (можно пустую строку для удаления)")
     expected_sha = _string_arg(data, "expected_sha256")
@@ -1444,6 +1472,8 @@ async def edit_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
         raise SkillError("строка встречается несколько раз — добавьте больше контекста")
     new_text = text.replace(find_text, replace_text, 1)
     payload = new_text.encode("utf-8")
+    if len(payload) > 200_000:
+        raise SkillError("файл слишком большой для правки (лимит 200000 байт)")
 
     def _write() -> None:
         disk_path.write_bytes(payload)
