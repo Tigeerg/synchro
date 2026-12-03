@@ -1821,6 +1821,7 @@ export const en: TranslationCatalog = {
       'The response was cut off: the model ran into the output limit while reasoning. Try again.',
     internalError: 'An internal error occurred while generating the response. Try again.',
     modelFailed: 'The model could not answer. Try again.',
+    runFailed: 'Could not finish the response. Try again.',
     emptyStream: 'The server did not send a response stream. Try again.',
     corrupted: 'The server sent a corrupted response stream. Try again.',
     incomplete: 'The server sent an incomplete response stream. Try again.',

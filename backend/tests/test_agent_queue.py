@@ -139,6 +139,34 @@ async def test_claim_is_exclusive(app, client, owner) -> None:
         assert second is None
 
 
+async def test_idempotency_key_is_chat_scoped(app, client, owner) -> None:
+    _enable(app)
+    first_chat = await _create_chat(client, owner["headers"])
+    second_chat = await _create_chat(client, owner["headers"])
+
+    first = await _accept(client, owner["headers"], first_chat["id"], key="same-key")
+    assert first.status_code == 202, first.text
+    second = await _accept(client, owner["headers"], second_chat["id"], key="same-key")
+    assert second.status_code == 409, second.text
+
+
+async def test_claim_increments_attempts(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_chat(client, owner["headers"])
+    accepted = await _accept(client, owner["headers"], chat["id"], key="attempt-1")
+    item_id = uuid.UUID(accepted.json()["queue_item_id"])
+
+    async with app.state.db.session_factory() as session:
+        claimed = await agent_queue.claim_next(session, executor_id="a")
+        assert claimed is not None
+
+    async with app.state.db.session_factory() as session:
+        item = await session.get(AgentQueueItem, item_id)
+        assert item is not None
+        assert item.attempts == 1
+        assert item.status == "claimed"
+
+
 async def test_reconcile_requeues_stale_claimed(app, client, owner) -> None:
     _enable(app)
     chat = await _create_chat(client, owner["headers"])

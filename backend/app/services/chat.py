@@ -590,6 +590,8 @@ async def _stream_reply_impl(
     response_model = prepared.model
     final_text = ""
     final_parts: list[str] = []
+    produced_chars = 0
+    checkpoint_at = 0
     empty_retries = 0
     truncated_retries = 0
     continuation_retries = 0
@@ -656,7 +658,23 @@ async def _stream_reply_impl(
                     last_finish = chunk.finish_reason
                 if chunk.text:
                     round_pieces.append(chunk.text)
+                    produced_chars += len(chunk.text)
                     content_started = True
+                    # Checkpoint the partial answer at a coarse boundary, never
+                    # once per token, and before yielding so a client that closes
+                    # the stream right after a delta still has the text saved
+                    # (Stage 2.2).
+                    if (
+                        journal_session is not None
+                        and journal_run_id is not None
+                        and produced_chars - checkpoint_at >= 200
+                    ):
+                        checkpoint_at = produced_chars
+                        await agent_journal.save_partial(
+                            journal_session,
+                            journal_run_id,
+                            "".join(final_parts) + "".join(round_pieces),
+                        )
                     yield ChatEvent(kind="delta", data={"text": chunk.text})
                 round_input = max(round_input, chunk.input_tokens)
                 round_output = max(round_output, chunk.output_tokens)
@@ -861,6 +879,12 @@ async def _stream_reply_impl(
                 skill_key=call.name,
                 arguments=action_arguments(_safe_arguments(call.arguments)),
             )
+            await agent_journal.append_event(
+                journal_session,
+                journal_run_id,
+                "tool",
+                {"phase": "start", "skill": call.name, "status": "running"},
+            )
             try:
                 outcome = await _execute_tool_call(
                     session,
@@ -891,6 +915,17 @@ async def _stream_reply_impl(
                 outcome,
                 settings=settings,
                 user_id=owner_id,
+            )
+            await agent_journal.append_event(
+                journal_session,
+                journal_run_id,
+                "tool",
+                {
+                    "phase": "done",
+                    "skill": call.name,
+                    "status": outcome.status,
+                    "summary": outcome.summary[:500],
+                },
             )
             if call.name in _FILE_PRODUCING_SKILLS and outcome.status != "ok":
                 file_failed = True
@@ -1041,7 +1076,10 @@ async def _stream_reply_impl(
     conversation.updated_at = datetime.now(UTC)
     session.add(assistant)
     # Cumulative counters survive a later chat deletion (overall statistics).
-    accrue_user_totals(resolved_user, input_tokens, output_tokens, cost_rub)
+    # With the journal on, a run records usage exactly once, so a retry cannot
+    # double count (Stage 2.2).
+    if await agent_journal.claim_usage(journal_session, journal_run_id):
+        accrue_user_totals(resolved_user, input_tokens, output_tokens, cost_rub)
     await session.commit()
     await session.refresh(assistant)
     # Step 0.35.0 binding: files a skill generated during the reply belong to
@@ -1230,6 +1268,19 @@ async def stream_reply(
                     )
                 except Exception:  # pragma: no cover - journal must not break the stream
                     logger.exception("agent journal finish_run failed run=%s", run_id)
+                try:
+                    await agent_journal.append_event(
+                        journal_session,
+                        run_id,
+                        status,
+                        {
+                            "status": status,
+                            "message_id": done_data.get("message_id"),
+                            "usage": done_data.get("usage") or {},
+                        },
+                    )
+                except Exception:  # pragma: no cover - journal must not break the stream
+                    logger.exception("agent journal append terminal event failed run=%s", run_id)
 
 
 def _journal_session_factory(session: AsyncSession, database: Any):

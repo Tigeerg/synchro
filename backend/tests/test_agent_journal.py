@@ -15,6 +15,7 @@ from app.models.agent_execution import (
 )
 from app.models.chat import Conversation, ConversationBranch, Message, MessageRole
 from app.models.user import User
+from app.services import agent_journal
 from app.services.agent_journal import (
     finish_run,
     history_for_model,
@@ -24,6 +25,7 @@ from app.services.agent_journal import (
     record_call_result,
     start_run,
 )
+from app.services.ai.base import ProviderChunk
 
 
 def _enable(app) -> None:
@@ -87,6 +89,7 @@ async def test_journal_records_run_step_and_tool_call(app, client, owner) -> Non
         assert run.kind == "chat"
         assert run.assistant_message_id is not None
         assert run.finished_at is not None
+        assert run.partial_text is None
 
         steps = list(await session.scalars(select(AgentStep).where(AgentStep.run_id == run.id)))
         assert steps
@@ -200,6 +203,68 @@ async def test_pending_rejection_closes_the_journal_call(app, client, owner) -> 
         assert closed is not None
         assert closed.status == "rejected"
         assert closed.finished_at is not None
+
+
+async def test_partial_answer_is_checkpointed(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    conversation_id = uuid.UUID(chat["id"])
+
+    class BigProvider:
+        name = "big"
+
+        async def stream(self, messages, model, tools=()):  # noqa: ANN001, ANN202
+            yield ProviderChunk(text="A" * 250, model=model)
+            yield ProviderChunk(text="B" * 250, model=model, finish_reason="stop")
+
+    from app.services.chat import PreparedChat, stream_reply
+
+    async with app.state.db.session_factory() as session:
+        conversation = await session.get(Conversation, conversation_id)
+        assert conversation is not None
+        prepared = PreparedChat(
+            conversation_id=str(conversation_id),
+            user_message_id="00000000-0000-0000-0000-000000000000",
+            model="test-model",
+            title="T",
+            context=[],
+        )
+        generator = stream_reply(
+            session,
+            BigProvider(),
+            conversation,
+            prepared,
+            settings=app.state.settings,
+            database=app.state.db,
+        )
+        async for event in generator:
+            if event.kind == "delta":
+                break
+        await generator.aclose()
+
+    async with app.state.db.session_factory() as session:
+        run = await session.scalar(
+            select(AgentRun)
+            .where(AgentRun.conversation_id == conversation_id)
+            .order_by(AgentRun.created_at.desc())
+        )
+        assert run is not None
+        assert run.status == "unknown"
+        assert run.partial_text is not None
+        assert len(run.partial_text) >= 200
+
+
+async def test_usage_is_recorded_once(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    conversation_id = uuid.UUID(chat["id"])
+    user_id = uuid.UUID(owner["user"]["id"])
+    async with app.state.db.session_factory() as session:
+        conversation = await session.get(Conversation, conversation_id)
+        user = await session.get(User, user_id)
+        run_id = await start_run(session, conversation, user=user, kind="chat", model="test-model")
+        assert await agent_journal.claim_usage(session, run_id) is True
+        assert await agent_journal.claim_usage(session, run_id) is False
 
 
 async def test_prepare_chat_uses_journal_history(app, client, owner) -> None:

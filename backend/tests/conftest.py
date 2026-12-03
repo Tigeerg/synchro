@@ -75,6 +75,7 @@ POSTGRES_TEST_FILES = frozenset(
         "test_migrations_postgres.py",
         "test_agent_journal.py",
         "test_agent_queue.py",
+        "test_agent_runs.py",
         "test_workspace.py",
         "test_workspace_bugs.py",
         "test_project_files_scenario.py",

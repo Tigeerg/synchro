@@ -366,7 +366,7 @@ async def stream_message(
 async def accept_turn(
     conversation_id: uuid.UUID,
     payload: TurnRequest,
-    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=200)] = None,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),

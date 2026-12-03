@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -90,6 +91,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # on startup before the loop begins.
         queue_task: asyncio.Task | None = None
         if app_settings.agent_message_queue_enabled:
+            workers = os.environ.get("UVICORN_WORKERS") or os.environ.get("WEB_CONCURRENCY")
+            try:
+                if workers is not None and int(workers) > 1:
+                    raise RuntimeError(
+                        "the durable turn queue requires a single backend process; "
+                        "unset UVICORN_WORKERS/WEB_CONCURRENCY or disable "
+                        "SYNCHRO_AGENT_MESSAGE_QUEUE_ENABLED"
+                    )
+            except ValueError:
+                pass
             from app.services import agent_queue
 
             async with database.session_factory() as session:

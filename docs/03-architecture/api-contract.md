@@ -330,6 +330,10 @@ type Conversation = {
 | POST | `/conversations/{id}/turns` | `{content, model?, attachment_ids?}` + header `Idempotency-Key?` | `202 {queue_item_id, run_id, status, queue_position}` |
 | GET | `/conversations/{id}/turns` | - | `QueueItemRead[]` |
 | POST | `/conversations/{id}/turns/{item_id}/cancel` | - | `{queue_item_id, run_id, status, queue_position}` |
+| GET | `/agent-runs/config` | - | `{queue_enabled, journal_enabled}` |
+| GET | `/agent-runs/{id}` | - | `AgentRunRead` |
+| GET | `/agent-runs/{id}/events` | `after?` | `AgentEventRead[]` |
+| GET | `/agent-runs/{id}/stream` | header `Last-Event-ID` или `after?` | SSE: `id: <seq>`, `event: <type>`, `data: {...}` |
 | DELETE | `/conversations/{id}` | — | `204` |
 | PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
 | PUT | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
@@ -389,7 +393,13 @@ same `Idempotency-Key` header returns the same queue item instead of creating a 
 a background executor runs the turn independent of the HTTP connection. `GET
 /conversations/{id}/turns` lists the queue (owner-scoped, `QueueItemRead[]`), and `POST
 /conversations/{id}/turns/{item_id}/cancel` cancels durably. Flow chats and attachments are
-rejected with `422`; with the flag off both new routes return `404`.
+rejected with `422`; with the flag off the new routes return `404`.
+
+`GET /agent-runs/{id}` returns the run state (owner-scoped), `GET /agent-runs/{id}/events?after=seq`
+returns ordered events after a sequence number, and `GET /agent-runs/{id}/stream` is an SSE
+projection: it first replays durable events after `Last-Event-ID` (or `after`) and then follows
+live updates. The database is the source of truth, so a client that lost a live event catches
+up by re-reading events after its last `seq` instead of keeping a wrong status.
 
 `provider_profile_id` selects the API provider of a standalone chat. It is only valid
 without `project_id`: a project chat always takes the project provider and the combination

@@ -1,0 +1,108 @@
+"""Run state and ordered event stream (Stage 3.1)."""
+
+from __future__ import annotations
+
+import uuid
+
+import httpx
+from sqlalchemy import select
+
+from app.models.agent_execution import AgentRun
+from tests.conftest import register_second_user
+
+
+def _enable(app) -> None:
+    app.state.settings.agent_journal_enabled = True
+
+
+async def _create_project_chat(client: httpx.AsyncClient, headers: dict) -> dict:
+    project = await client.post(
+        "/api/v1/projects",
+        json={"name": "Runs project", "preset_key": "personal_assistant"},
+        headers=headers,
+    )
+    assert project.status_code == 201, project.text
+    body = project.json()
+    response = await client.post(
+        "/api/v1/conversations",
+        json={
+            "model": "test-model",
+            "project_id": body["id"],
+            "preset_key": body["preset_key"],
+            "agent_key": body["default_agent_key"],
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def _stream(client: httpx.AsyncClient, headers: dict, conversation_id: str) -> None:
+    response = await client.post(
+        f"/api/v1/conversations/{conversation_id}/messages/stream",
+        json={"content": "Какое сейчас время?"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+
+async def _latest_run(app, conversation_id: str) -> uuid.UUID:
+    async with app.state.db.session_factory() as session:
+        run = await session.scalar(
+            select(AgentRun)
+            .where(AgentRun.conversation_id == uuid.UUID(conversation_id))
+            .order_by(AgentRun.created_at.desc())
+        )
+        assert run is not None
+        return run.id
+
+
+async def test_run_state_and_ordered_events(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    await _stream(client, owner["headers"], chat["id"])
+    run_id = await _latest_run(app, chat["id"])
+
+    state = await client.get(f"/api/v1/agent-runs/{run_id}", headers=owner["headers"])
+    assert state.status_code == 200, state.text
+    assert state.json()["status"] == "done"
+    assert state.json()["last_seq"] >= 2
+
+    events = await client.get(f"/api/v1/agent-runs/{run_id}/events", headers=owner["headers"])
+    assert events.status_code == 200, events.text
+    body = events.json()
+    seqs = [item["seq"] for item in body]
+    assert seqs == sorted(seqs)
+    types = [item["type"] for item in body]
+    assert "tool" in types
+    assert "done" in types
+
+    resumed = await client.get(
+        f"/api/v1/agent-runs/{run_id}/events?after={seqs[0]}",
+        headers=owner["headers"],
+    )
+    assert resumed.status_code == 200, resumed.text
+    assert all(item["seq"] > seqs[0] for item in resumed.json())
+
+
+async def test_run_is_owner_scoped(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    await _stream(client, owner["headers"], chat["id"])
+    run_id = await _latest_run(app, chat["id"])
+
+    second = await register_second_user(client)
+    response = await client.get(f"/api/v1/agent-runs/{run_id}", headers=second["headers"])
+    assert response.status_code == 404
+
+
+async def test_event_stream_replays_and_closes(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    await _stream(client, owner["headers"], chat["id"])
+    run_id = await _latest_run(app, chat["id"])
+
+    response = await client.get(f"/api/v1/agent-runs/{run_id}/stream", headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    assert "id: " in response.text
+    assert "event: done" in response.text

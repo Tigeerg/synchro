@@ -117,7 +117,7 @@ export function ChatPage(): JSX.Element {
   const branchesState = useBranches(conversationId)
   // Per-chat stream manager: switching the active chat never aborts a stream
   // running in another chat. Render the active chat's stream state only.
-  const streams = useChatStreams()
+  const streams = useChatStreams(user?.id ?? null)
   const stream = streams.get(conversationId)
   // Draft attachments are shown in the composer only if they were added in the
   // current view session; older free attachments stay in "Файлы чата" (BUG-028).
@@ -699,6 +699,22 @@ export function ChatPage(): JSX.Element {
     }
   })
 
+  // Stage 3.2: if a durable run was active when the user left this chat, keep
+  // following it from the saved `seq` (or reflect the answer that arrived while
+  // away). No-op when the durable queue is disabled or there is nothing saved.
+  useEffect(() => {
+    if (!conversationId || isFlow) {
+      return
+    }
+    streams.resume(conversationId, {
+      onSettled: () => refreshAfterStream(conversationId),
+      onPendingTool: (event) => confirmations.add(event, conversationId),
+    })
+    // Only the active chat matters; resume is idempotent while a run streams.
+    // It also re-checks once the signed-in user is known (the storage key needs it).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId, isFlow, user?.id])
+
   const performSend = useCallback(
     (content: string, sendConversationId: string, lastSequence: number): void => {
       // Move the free attachments onto the message immediately (they leave the
@@ -714,6 +730,9 @@ export function ChatPage(): JSX.Element {
         content,
         model: '',
         sequence: lastSequence + 1,
+        // Stage 3.2: the durable queue rejects flow chats and does not bind
+        // attachments yet, so those messages keep the interactive stream.
+        queueEligible: !isFlow && movingAttachments.length === 0,
         onSettled: async () => {
           await refreshAfterStream(sendConversationId)
           if (movingAttachments.length > 0) {
@@ -723,7 +742,7 @@ export function ChatPage(): JSX.Element {
         onPendingTool: (event) => confirmations.add(event, sendConversationId),
       })
     },
-    [composerAttachments, confirmations.add, refreshAfterStream, stream.streaming, streams],
+    [composerAttachments, confirmations.add, isFlow, refreshAfterStream, stream.streaming, streams],
   )
 
   /**

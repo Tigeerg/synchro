@@ -845,6 +845,78 @@ export interface AgentTaskList {
   items: AgentTask[]
 }
 
+/** Feature flags from `GET /agent-runs/config` (Stage 3.2 durable queue). */
+export interface AgentRunsConfig {
+  /** When true the client should send through `POST /conversations/{id}/turns`. */
+  queue_enabled: boolean
+  /** When true the run journal is written (runs/events are observable). */
+  journal_enabled: boolean
+}
+
+/** Result of `POST /conversations/{id}/turns` (durable queue, HTTP 202). */
+export interface TurnAccepted {
+  queue_item_id: string
+  /** Null while the queue item is still waiting (`queued`) for a worker. */
+  run_id: string | null
+  status: string
+  /** 1-based position in the chat queue, 0 when not queued. */
+  queue_position: number
+}
+
+/** Lifecycle state of a durable agent run. */
+export type AgentRunStatus =
+  | 'queued'
+  | 'running'
+  | 'awaiting_confirmation'
+  | 'awaiting_input'
+  | 'done'
+  | 'failed'
+  | 'cancelled'
+  | 'unknown'
+
+/** State of one durable run from `GET /agent-runs/{id}` (Stage 3.2). */
+export interface AgentRun {
+  id: string
+  conversation_id: string
+  status: AgentRunStatus
+  model: string
+  /** Last event sequence already persisted for this run. */
+  last_seq: number
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+  /** Checkpointed assistant text while the run is still going; null when done. */
+  partial_text: string | null
+  error: string | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+
+/** One ordered event from `GET /agent-runs/{id}/events` or its SSE projection. */
+export interface AgentRunEvent {
+  seq: number
+  /** Event name, e.g. `tool` or a terminal status (`done`/`failed`/...). */
+  type: string
+  payload: Record<string, unknown>
+  created_at: string
+}
+
+/** One durable queue item from `GET /conversations/{id}/turns`. */
+export interface QueueItem {
+  id: string
+  conversation_id: string
+  status: string
+  mode: string
+  content_preview: string
+  run_id: string | null
+  attempts: number
+  error: string | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+
 export interface HealthResponse {
   status: 'ok' | string
   version: string

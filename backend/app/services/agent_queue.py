@@ -29,7 +29,7 @@ from app.models.user import User
 from app.schemas.chat import ChatRequest
 from app.services import agent_journal
 from app.services.chat import _stream_reply_impl, prepare_chat
-from app.services.errors import ValidationError
+from app.services.errors import ConflictError, ValidationError
 from app.services.provider_resolution import resolve_conversation_provider
 
 logger = logging.getLogger(__name__)
@@ -79,6 +79,8 @@ async def enqueue_turn(
             )
         )
         if existing is not None:
+            if existing.conversation_id != conversation.id:
+                raise ConflictError("idempotency key already used in another chat")
             return existing, False
 
     item = AgentQueueItem(
@@ -108,6 +110,8 @@ async def enqueue_turn(
         )
         if existing is None:
             raise
+        if existing.conversation_id != conversation.id:
+            raise ConflictError("idempotency key already used in another chat") from None
         return existing, False
     await session.refresh(item)
     return item, True
@@ -158,7 +162,12 @@ async def claim_next(
             AgentQueueItem.id == item.id,
             AgentQueueItem.status == "queued",
         )
-        .values(status="claimed", claimed_at=_now(), claimed_by=executor_id)
+        .values(
+            status="claimed",
+            claimed_at=_now(),
+            claimed_by=executor_id,
+            attempts=AgentQueueItem.attempts + 1,
+        )
         .execution_options(synchronize_session=False)
     )
     if claimed.rowcount != 1:
@@ -300,15 +309,25 @@ async def process_item(
             await session.commit()
             return
 
-        resolved = await resolve_conversation_provider(session, settings, conversation, provider)
-        prepared = await prepare_chat(
-            session,
-            settings,
-            conversation,
-            ChatRequest(content=item.content, model=item.model),
-            allowed_models=resolved.allowed_models,
-            default_model=resolved.default_model,
-        )
+        try:
+            resolved = await resolve_conversation_provider(
+                session, settings, conversation, provider
+            )
+            prepared = await prepare_chat(
+                session,
+                settings,
+                conversation,
+                ChatRequest(content=item.content, model=item.model),
+                allowed_models=resolved.allowed_models,
+                default_model=resolved.default_model,
+            )
+        except Exception:
+            logger.exception("agent queue prepare failed item=%s", item_id)
+            item.status = "failed"
+            item.error = "не удалось подготовить запрос"
+            item.finished_at = _now()
+            await session.commit()
+            return
 
         async with database.session_factory() as journal:
             run_id = await agent_journal.start_run(

@@ -1,0 +1,166 @@
+"""Run state and ordered event stream (Stage 3.1).
+
+The DB is the source of truth; SSE is a projection the client can resume from
+with ``Last-Event-ID`` (or ``?after=``). This is what lets a second device see a
+task started elsewhere.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_app_settings, get_current_user, get_session
+from app.core.config import Settings
+from app.models.agent_execution import AgentRun
+from app.models.user import User
+from app.schemas.chat import AgentEventRead, AgentRunRead
+from app.services import agent_journal
+from app.services.errors import NotFoundError
+
+router = APIRouter(prefix="/agent-runs", tags=["agent-runs"])
+
+TERMINAL_STATUSES = {"done", "failed", "cancelled", "unknown"}
+
+
+def _run_read(run: AgentRun) -> AgentRunRead:
+    return AgentRunRead(
+        id=run.id,
+        conversation_id=run.conversation_id,
+        branch_id=run.branch_id,
+        kind=run.kind,
+        status=run.status,
+        model=run.model,
+        last_seq=run.last_seq,
+        input_tokens=run.input_tokens,
+        output_tokens=run.output_tokens,
+        cost_rub=float(run.cost_rub or 0),
+        partial_text=run.partial_text,
+        error=run.error,
+        created_at=run.created_at,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+    )
+
+
+def _event_line(event_type: str, seq: int, payload: dict) -> str:
+    data = json.dumps(payload or {}, ensure_ascii=False)
+    return f"id: {seq}\nevent: {event_type}\ndata: {data}\n\n"
+
+
+async def _owned_run(session: AsyncSession, user: User, run_id: uuid.UUID) -> AgentRun:
+    run = await agent_journal.get_owned_run(session, user.id, run_id)
+    if run is None:
+        raise NotFoundError("run not found")
+    return run
+
+
+@router.get("/config")
+async def agent_runs_config(
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+) -> dict:
+    """Whether the client should use the durable turn queue (Stage 3.2)."""
+    return {
+        "queue_enabled": bool(settings.agent_message_queue_enabled),
+        "journal_enabled": bool(settings.agent_journal_enabled),
+    }
+
+
+@router.get("/{run_id}", response_model=AgentRunRead)
+async def get_run(
+    run_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> AgentRunRead:
+    run = await _owned_run(session, user, run_id)
+    return _run_read(run)
+
+
+@router.get("/{run_id}/events", response_model=list[AgentEventRead])
+async def get_events(
+    run_id: uuid.UUID,
+    after: Annotated[int, Query(ge=0)] = 0,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[AgentEventRead]:
+    await _owned_run(session, user, run_id)
+    events = await agent_journal.list_events(session, run_id, after=after)
+    return [
+        AgentEventRead(
+            seq=event.seq, type=event.type, payload=event.payload, created_at=event.created_at
+        )
+        for event in events
+    ]
+
+
+@router.get("/{run_id}/stream")
+async def stream_events(
+    run_id: uuid.UUID,
+    request: Request,
+    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+    after: Annotated[int, Query(ge=0)] = 0,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> StreamingResponse:
+    await _owned_run(session, user, run_id)
+    try:
+        header_cursor = int(last_event_id) if last_event_id else 0
+    except ValueError:
+        header_cursor = 0
+    cursor_start = max(after, header_cursor)
+    database = request.app.state.db
+
+    async def event_stream():
+        cursor = cursor_start
+        queue = agent_journal.subscribe(run_id)
+        try:
+            # Replay what is already durable so a reconnect never leaves a stale
+            # status, then follow live events.
+            async with database.session_factory() as replay_session:
+                for event in await agent_journal.list_events(replay_session, run_id, after=cursor):
+                    cursor = event.seq
+                    yield _event_line(event.type, event.seq, event.payload)
+            async with database.session_factory() as initial_session:
+                current = await agent_journal.get_owned_run(initial_session, user.id, run_id)
+            if current is not None and current.status in TERMINAL_STATUSES:
+                return
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15)
+                except TimeoutError:
+                    async with database.session_factory() as check_session:
+                        fresh = await agent_journal.get_owned_run(check_session, user.id, run_id)
+                    if fresh is not None and fresh.status in TERMINAL_STATUSES:
+                        async with database.session_factory() as drain_session:
+                            for missed in await agent_journal.list_events(
+                                drain_session, run_id, after=cursor
+                            ):
+                                cursor = missed.seq
+                                yield _event_line(missed.type, missed.seq, missed.payload)
+                        break
+                    yield ": keepalive\n\n"
+                    continue
+                if event["seq"] <= cursor:
+                    continue
+                cursor = event["seq"]
+                yield _event_line(event["type"], event["seq"], event["payload"])
+        finally:
+            agent_journal.unsubscribe(run_id, queue)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

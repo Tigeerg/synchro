@@ -11,6 +11,9 @@ import type {
   AdminUserAccessUpdate,
   AdminUserList,
   AgentList,
+  AgentRun,
+  AgentRunEvent,
+  AgentRunsConfig,
   AgentTask,
   AgentTaskList,
   AnalyticsResponse,
@@ -136,6 +139,8 @@ import type {
   BugReportInput,
   BugReportList,
   BugReportUpdate,
+  QueueItem,
+  TurnAccepted,
 } from './types'
 
 export interface ConversationQuery {
@@ -165,6 +170,10 @@ function jsonBodyWith(body: unknown, init: RequestInit): RequestInit {
 
 function signalInit(signal?: AbortSignal): RequestInit {
   return signal ? { signal } : {}
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export const authApi = {
@@ -1400,6 +1409,179 @@ export const agentApi = {
   cancelTask(id: string): Promise<AgentTask> {
     return request<AgentTask>(`/agent/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
   },
+}
+
+/**
+ * Durable turn queue and run synchronization (Stage 3.2). Off by default: with
+ * `queue_enabled === false` these endpoints return 404 and the client keeps the
+ * interactive stream. The DB is the source of truth, so the run resource and its
+ * ordered events are enough to recover a client that missed a live event.
+ */
+export const agentRunsApi = {
+  /** Whether the durable queue / journal are enabled for this server. */
+  config(signal?: AbortSignal): Promise<AgentRunsConfig> {
+    return request<AgentRunsConfig>('/agent-runs/config', signalInit(signal))
+  },
+
+  /** Accept a message durably. The same `idempotencyKey` never creates a second task. */
+  enqueueTurn(
+    conversationId: string,
+    payload: { content: string; model?: string },
+    idempotencyKey: string,
+  ): Promise<TurnAccepted> {
+    return request<TurnAccepted>(
+      `/conversations/${encodeURIComponent(conversationId)}/turns`,
+      {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
+  /** The current queue of a chat (owner-scoped, newest first). */
+  listTurns(conversationId: string, signal?: AbortSignal): Promise<QueueItem[]> {
+    return request<QueueItem[]>(
+      `/conversations/${encodeURIComponent(conversationId)}/turns`,
+      signalInit(signal),
+    )
+  },
+
+  /** Cancel a queued/running turn durably. */
+  cancelTurn(conversationId: string, itemId: string): Promise<TurnAccepted> {
+    return request<TurnAccepted>(
+      `/conversations/${encodeURIComponent(conversationId)}/turns/${encodeURIComponent(itemId)}/cancel`,
+      { method: 'POST' },
+    )
+  },
+
+  /** Current state of one run (owner-scoped). */
+  getRun(runId: string, signal?: AbortSignal): Promise<AgentRun> {
+    return request<AgentRun>(`/agent-runs/${encodeURIComponent(runId)}`, signalInit(signal))
+  },
+
+  /** Ordered events after `after` (for catch-up without a live connection). */
+  events(runId: string, after = 0, signal?: AbortSignal): Promise<AgentRunEvent[]> {
+    return request<AgentRunEvent[]>(
+      `/agent-runs/${encodeURIComponent(runId)}/events?after=${after}`,
+      signalInit(signal),
+    )
+  },
+}
+
+export interface AgentRunStreamHandlers {
+  onEvent?: (event: AgentRunEvent) => void
+}
+
+/**
+ * Consume `GET /agent-runs/{id}/stream` (SSE projection): the server first
+ * replays durable events after `after`/`Last-Event-ID`, then follows live updates
+ * and closes on a terminal status. Uses fetch + ReadableStream (not EventSource)
+ * so the bearer token and the abort signal are handled by `authFetch`.
+ */
+export async function streamAgentRun(
+  runId: string,
+  after: number,
+  handlers: AgentRunStreamHandlers,
+  signal: AbortSignal,
+): Promise<void> {
+  const query = after > 0 ? `?after=${after}` : ''
+  const response = await authFetch(
+    `/agent-runs/${encodeURIComponent(runId)}/stream${query}`,
+    {
+      headers: after > 0 ? { 'Last-Event-ID': String(after) } : {},
+      signal,
+    },
+  )
+  if (!response.ok) {
+    throw await errorFromResponse(response)
+  }
+  if (!response.body) {
+    return
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let eventName = ''
+  let seq = 0
+  let dataLines: string[] = []
+
+  const dispatch = (): void => {
+    const name = eventName || 'message'
+    const rawData = dataLines.join('\n')
+    eventName = ''
+    dataLines = []
+    if (!rawData.trim()) {
+      return
+    }
+    let payload: unknown
+    try {
+      payload = JSON.parse(rawData)
+    } catch {
+      // A malformed frame is ignored; the DB stays the source of truth.
+      return
+    }
+    handlers.onEvent?.({
+      seq,
+      type: name,
+      payload: isRecord(payload) ? payload : {},
+      created_at: new Date().toISOString(),
+    })
+  }
+
+  const processLine = (rawLine: string): void => {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    if (!line) {
+      dispatch()
+      return
+    }
+    if (line.startsWith(':')) {
+      // Keepalive comment.
+      return
+    }
+    const colon = line.indexOf(':')
+    const field = colon === -1 ? line : line.slice(0, colon)
+    const rawValue = colon === -1 ? '' : line.slice(colon + 1)
+    const value = rawValue.startsWith(' ') ? rawValue.slice(1) : rawValue
+    if (field === 'event') {
+      eventName = value
+    } else if (field === 'data') {
+      dataLines.push(value)
+    } else if (field === 'id') {
+      const parsed = Number(value)
+      if (Number.isFinite(parsed)) {
+        seq = parsed
+      }
+    }
+  }
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) {
+        break
+      }
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+      let lineBreak = buffer.indexOf('\n')
+      while (lineBreak !== -1) {
+        processLine(buffer.slice(0, lineBreak))
+        buffer = buffer.slice(lineBreak + 1)
+        lineBreak = buffer.indexOf('\n')
+      }
+    }
+    buffer += decoder.decode()
+    if (buffer) {
+      for (const line of buffer.split('\n')) {
+        processLine(line)
+      }
+    }
+    if (dataLines.length > 0) {
+      dispatch()
+    }
+  } finally {
+    reader.releaseLock()
+  }
 }
 
 export const adminApi = {

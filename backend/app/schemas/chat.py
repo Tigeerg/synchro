@@ -188,6 +188,31 @@ class QueueItemRead(BaseModel):
     finished_at: datetime | None = None
 
 
+class AgentEventRead(BaseModel):
+    seq: int
+    type: str
+    payload: dict
+    created_at: datetime
+
+
+class AgentRunRead(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    branch_id: uuid.UUID | None = None
+    kind: str
+    status: str
+    model: str
+    last_seq: int
+    input_tokens: int
+    output_tokens: int
+    cost_rub: float
+    partial_text: str | None = None
+    error: str | None = None
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class MovePreview(BaseModel):
     """What a project attach would do with this chat's files (B1-UI)."""
 

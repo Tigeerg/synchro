@@ -1,11 +1,36 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api/errors'
 import { useChatStream, useChatStreams, type SendMessageInput } from './useChatStream'
 
 const { streamChatMessage } = vi.hoisted(() => ({ streamChatMessage: vi.fn() }))
+const { agentRunsApi, streamAgentRun } = vi.hoisted(() => ({
+  agentRunsApi: {
+    config: vi.fn(),
+    enqueueTurn: vi.fn(),
+    listTurns: vi.fn(),
+    cancelTurn: vi.fn(),
+    getRun: vi.fn(),
+    events: vi.fn(),
+  },
+  streamAgentRun: vi.fn(),
+}))
 
 vi.mock('../api/stream', () => ({ streamChatMessage }))
+vi.mock('../api/endpoints', () => ({ agentRunsApi, streamAgentRun }))
+
+beforeEach(() => {
+  agentRunsApi.config.mockReset()
+  agentRunsApi.enqueueTurn.mockReset()
+  agentRunsApi.listTurns.mockReset()
+  agentRunsApi.cancelTurn.mockReset()
+  agentRunsApi.getRun.mockReset()
+  agentRunsApi.events.mockReset()
+  streamAgentRun.mockReset()
+  // Default: the durable queue is off, so every test keeps the interactive path.
+  agentRunsApi.config.mockResolvedValue({ queue_enabled: false, journal_enabled: false })
+})
 
 interface Deferred {
   resolve: () => void
@@ -420,5 +445,243 @@ describe('useChatStreams manager (per-chat streams)', () => {
     // A's queue is untouched.
     expect(result.current.get('a').queue.map((item) => item.content)).toEqual(['A2'])
     expect(result.current.get('b').queue).toHaveLength(0)
+  })
+})
+
+describe('useChatStreams durable run queue (Stage 3.2)', () => {
+  const pending: Deferred[] = []
+
+  beforeEach(() => {
+    pending.length = 0
+    window.localStorage.clear()
+    streamChatMessage.mockReset()
+    streamChatMessage.mockImplementation(() => {
+      const d = deferred()
+      pending.push(d)
+      return d.promise
+    })
+  })
+
+  async function flushConfig(): Promise<void> {
+    await act(async () => {})
+    await act(async () => {})
+  }
+
+  function enabled(): void {
+    agentRunsApi.config.mockResolvedValue({ queue_enabled: true, journal_enabled: true })
+  }
+
+  it('sends through the durable queue and follows the run stream to completion', async () => {
+    enabled()
+    agentRunsApi.enqueueTurn.mockResolvedValue({
+      queue_item_id: 'item-1',
+      run_id: 'run-1',
+      status: 'queued',
+      queue_position: 1,
+    })
+    streamAgentRun.mockImplementation(
+      async (_runId: string, _after: number, handlers: { onEvent?: (event: unknown) => void }) => {
+        handlers.onEvent?.({
+          seq: 1,
+          type: 'tool',
+          payload: { phase: 'start', skill: 'web_search', status: 'running' },
+          created_at: 'now',
+        })
+        handlers.onEvent?.({
+          seq: 2,
+          type: 'done',
+          payload: { status: 'done' },
+          created_at: 'now',
+        })
+      },
+    )
+    const onSettled = vi.fn().mockResolvedValue(undefined)
+
+    const { result } = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    await act(async () => {
+      void result.current.send(makeInput({ content: 'hi', onSettled }))
+    })
+
+    expect(streamChatMessage).not.toHaveBeenCalled()
+    expect(agentRunsApi.enqueueTurn).toHaveBeenCalledTimes(1)
+    const [chatId, payload, key] = agentRunsApi.enqueueTurn.mock.calls[0] as [
+      string,
+      { content: string },
+      string,
+    ]
+    expect(chatId).toBe('c1')
+    expect(payload.content).toBe('hi')
+    expect(typeof key).toBe('string')
+    expect(key.length).toBeGreaterThan(0)
+
+    const state = result.current.get('c1')
+    expect(state.streaming).toBe(false)
+    expect(state.optimisticUser).toBeNull()
+    expect(onSettled).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores events whose seq was already applied (dedupe)', async () => {
+    enabled()
+    agentRunsApi.enqueueTurn.mockResolvedValue({
+      queue_item_id: 'item-2',
+      run_id: 'run-2',
+      status: 'queued',
+      queue_position: 1,
+    })
+    let releaseStream: () => void = () => {}
+    const streamDone = new Promise<void>((resolve) => {
+      releaseStream = resolve
+    })
+    streamAgentRun.mockImplementation(
+      (_runId: string, _after: number, handlers: { onEvent?: (event: unknown) => void }) => {
+        const toolStart = {
+          seq: 1,
+          type: 'tool',
+          payload: { phase: 'start', skill: 'web_search', status: 'running' },
+          created_at: 'now',
+        }
+        handlers.onEvent?.(toolStart)
+        handlers.onEvent?.(toolStart) // stale duplicate: must be ignored
+        handlers.onEvent?.({
+          seq: 2,
+          type: 'tool',
+          payload: { phase: 'done', skill: 'web_search', status: 'ok', summary: 'ok' },
+          created_at: 'now',
+        })
+        return streamDone
+      },
+    )
+
+    const { result } = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    await act(async () => {
+      void result.current.send(makeInput({ content: 'hi' }))
+    })
+
+    // Two distinct events applied; the duplicate seq 1 did not add a third step.
+    expect(result.current.get('c1').tools).toHaveLength(2)
+
+    agentRunsApi.getRun.mockResolvedValue({
+      id: 'run-2',
+      conversation_id: 'c1',
+      status: 'done',
+      model: 'mock',
+      last_seq: 2,
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_rub: 0,
+      partial_text: null,
+      error: null,
+      created_at: 'now',
+      started_at: 'now',
+      finished_at: 'now',
+    })
+    releaseStream()
+    await act(async () => {})
+    expect(result.current.get('c1').streaming).toBe(false)
+  })
+
+  it('falls back to the interactive stream when the queue is off (404)', async () => {
+    enabled()
+    agentRunsApi.enqueueTurn.mockRejectedValue(new ApiError('durable turns are disabled', 404))
+
+    const { result } = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    await act(async () => {
+      void result.current.send(makeInput({ content: 'hi' }))
+    })
+
+    expect(streamChatMessage).toHaveBeenCalledTimes(1)
+    expect(streamChatMessage.mock.calls[0]?.[1]).toBe('hi')
+    expect(result.current.get('c1').streaming).toBe(true)
+
+    pending[0]?.resolve()
+    await act(async () => {})
+    expect(result.current.get('c1').streaming).toBe(false)
+  })
+
+  it('persists the active run id per chat so a reload can resume it', async () => {
+    enabled()
+    agentRunsApi.enqueueTurn.mockResolvedValue({
+      queue_item_id: 'item-3',
+      run_id: 'run-3',
+      status: 'queued',
+      queue_position: 1,
+    })
+    let releaseStream: () => void = () => {}
+    const streamDone = new Promise<void>((resolve) => {
+      releaseStream = resolve
+    })
+    streamAgentRun.mockImplementation(() => streamDone)
+
+    const { result } = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    await act(async () => {
+      void result.current.send(makeInput({ content: 'hi' }))
+    })
+
+    const raw = window.localStorage.getItem('synchro.agentRun:c1:u1')
+    expect(raw).not.toBeNull()
+    expect(raw).toContain('run-3')
+
+    agentRunsApi.getRun.mockResolvedValue({
+      id: 'run-3',
+      conversation_id: 'c1',
+      status: 'done',
+      model: 'mock',
+      last_seq: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_rub: 0,
+      partial_text: null,
+      error: null,
+      created_at: 'now',
+      started_at: 'now',
+      finished_at: 'now',
+    })
+    releaseStream()
+    await act(async () => {})
+    // A finished run drops its saved record.
+    expect(window.localStorage.getItem('synchro.agentRun:c1:u1')).toBeNull()
+    void result
+  })
+
+  it('resumes a saved run from its last seq on chat open', async () => {
+    enabled()
+    window.localStorage.setItem(
+      'synchro.agentRun:c1:u1',
+      JSON.stringify({ runId: 'run-9', seq: 7, key: 'key-9' }),
+    )
+    streamAgentRun.mockImplementation(async () => {})
+    agentRunsApi.getRun.mockResolvedValue({
+      id: 'run-9',
+      conversation_id: 'c1',
+      status: 'done',
+      model: 'mock',
+      last_seq: 7,
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_rub: 0,
+      partial_text: null,
+      error: null,
+      created_at: 'now',
+      started_at: 'now',
+      finished_at: 'now',
+    })
+
+    const { result } = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    const onSettled = vi.fn().mockResolvedValue(undefined)
+    await act(async () => {
+      result.current.resume('c1', { onSettled })
+    })
+
+    expect(streamAgentRun).toHaveBeenCalledTimes(1)
+    expect(streamAgentRun.mock.calls[0]?.[0]).toBe('run-9')
+    expect(streamAgentRun.mock.calls[0]?.[1]).toBe(7)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(agentRunsApi.getRun).toHaveBeenCalledWith('run-9')
+    expect(result.current.get('c1').streaming).toBe(false)
   })
 })

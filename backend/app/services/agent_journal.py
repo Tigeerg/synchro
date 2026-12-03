@@ -11,6 +11,7 @@ Contract: docs/06-contracts/agent-execution-core-design.md.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -24,7 +25,13 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.models.agent_execution import AgentRun, AgentStep, AgentToolCall, AgentToolResult
+from app.models.agent_execution import (
+    AgentEvent,
+    AgentRun,
+    AgentStep,
+    AgentToolCall,
+    AgentToolResult,
+)
 from app.models.chat import Conversation
 from app.models.user import User
 
@@ -304,8 +311,41 @@ async def finish_run(
     row.cost_rub = cost_rub
     row.assistant_message_id = _as_uuid(assistant_message_id)
     row.error = _bound(error, 4000)
+    if status == "done":
+        # The durable assistant message is written; the draft is no longer needed.
+        row.partial_text = None
     row.finished_at = _now()
     await session.commit()
+
+
+async def save_partial(session: AsyncSession, run_id: uuid.UUID | None, text: str) -> None:
+    """Checkpoint the assistant text at a safe boundary (a completed round)."""
+    if run_id is None or not text:
+        return
+    row = await session.get(AgentRun, run_id)
+    if row is None:
+        return
+    row.partial_text = _bound(text, 200_000)
+    await session.commit()
+
+
+async def claim_usage(session: AsyncSession, run_id: uuid.UUID | None) -> bool:
+    """Return True when this run's usage has not been recorded yet.
+
+    A compare-and-set on ``usage_recorded`` keeps a retried execution from
+    double-counting tokens/cost. Without a run (journal off) the caller accrues
+    as before.
+    """
+    if run_id is None:
+        return True
+    result = await session.execute(
+        update(AgentRun)
+        .where(AgentRun.id == run_id, AgentRun.usage_recorded.is_(False))
+        .values(usage_recorded=True)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return result.rowcount == 1
 
 
 async def reconcile_orphaned_runs(session: AsyncSession) -> tuple[int, int]:
@@ -424,3 +464,86 @@ async def _store_result(settings: Settings, user_id: uuid.UUID, text: str) -> di
     except OSError:  # pragma: no cover - disk failure must not break the reply
         return None
     return {"storage_key": str(path), "sha256": digest, "mime": "text/plain"}
+
+
+# --- ordered run events and live subscribers (Stage 3.1) ----------------------
+#
+# The DB is the source of truth. Subscribers are in-process only: the supported
+# deployment runs a single backend process, and a lost live event is recovered by
+# the client re-reading ``GET /agent-runs/{id}/events?after=seq``.
+
+_subscribers: dict[uuid.UUID, set[asyncio.Queue]] = {}
+
+
+def subscribe(run_id: uuid.UUID) -> asyncio.Queue:
+    queue: asyncio.Queue = asyncio.Queue()
+    _subscribers.setdefault(run_id, set()).add(queue)
+    return queue
+
+
+def unsubscribe(run_id: uuid.UUID, queue: asyncio.Queue) -> None:
+    subscribers = _subscribers.get(run_id)
+    if not subscribers:
+        return
+    subscribers.discard(queue)
+    if not subscribers:
+        _subscribers.pop(run_id, None)
+
+
+def _publish(run_id: uuid.UUID, event: dict[str, Any]) -> None:
+    for queue in list(_subscribers.get(run_id, ())):
+        try:
+            queue.put_nowait(event)
+        except asyncio.QueueFull:  # pragma: no cover - unbounded queues never fill
+            logger.warning("agent event subscriber queue full run=%s", run_id)
+
+
+async def append_event(
+    session: AsyncSession,
+    run_id: uuid.UUID | None,
+    event_type: str,
+    payload: dict[str, Any] | None = None,
+) -> int | None:
+    """Append the next ordered event for a run and notify live subscribers."""
+    if run_id is None:
+        return None
+    row = await session.get(AgentRun, run_id)
+    if row is None:
+        return None
+    seq = (row.last_seq or 0) + 1
+    row.last_seq = seq
+    session.add(AgentEvent(run_id=run_id, seq=seq, type=event_type, payload=payload or {}))
+    try:
+        await session.commit()
+    except Exception:  # pragma: no cover - events must never break execution
+        logger.exception("agent journal append_event failed run=%s", run_id)
+        await session.rollback()
+        return None
+    event = {"seq": seq, "type": event_type, "payload": payload or {}}
+    _publish(run_id, event)
+    return seq
+
+
+async def list_events(
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    *,
+    after: int = 0,
+    limit: int = 1000,
+) -> list[AgentEvent]:
+    rows = await session.scalars(
+        select(AgentEvent)
+        .where(AgentEvent.run_id == run_id, AgentEvent.seq > max(0, after))
+        .order_by(AgentEvent.seq.asc())
+        .limit(max(1, min(limit, 5000)))
+    )
+    return list(rows)
+
+
+async def get_owned_run(
+    session: AsyncSession, user_id: uuid.UUID, run_id: uuid.UUID
+) -> AgentRun | None:
+    run = await session.get(AgentRun, run_id)
+    if run is None or run.user_id != user_id:
+        return None
+    return run

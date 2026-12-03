@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { isAbortError, toUserMessage } from '../api/errors'
+import { agentRunsApi, streamAgentRun } from '../api/endpoints'
+import { ApiError, isAbortError, toUserMessage } from '../api/errors'
 import { streamChatMessage } from '../api/stream'
-import type { Message, StreamToolEvent } from '../api/types'
+import type {
+  AgentRun,
+  AgentRunEvent,
+  AgentRunsConfig,
+  Message,
+  StreamToolEvent,
+} from '../api/types'
+import i18n from '../i18n'
 
 export interface SendMessageInput {
   conversationId: string
@@ -11,6 +19,11 @@ export interface SendMessageInput {
   onSettled: () => Promise<void>
   /** A confirm-gated tool event; the page owns the durable confirmation list. */
   onPendingTool?: (event: StreamToolEvent) => void
+  /**
+   * Stage 3.2: when false the message always uses the interactive stream
+   * (flow chats and messages with attachments do not use the durable queue).
+   */
+  queueEligible?: boolean
 }
 
 export interface QueuedMessage {
@@ -42,6 +55,12 @@ export interface ChatStreamState extends ChatStreamData {
   cancelQueueItem: (id: string) => void
 }
 
+/** Options for resuming a durable run that outlived the previous page view. */
+export interface ResumeRunOptions {
+  onSettled: () => Promise<void>
+  onPendingTool?: (event: StreamToolEvent) => void
+}
+
 /**
  * Streaming state kept per conversation so that switching the active chat never
  * aborts a stream running in another chat. Several chats can stream at once.
@@ -52,6 +71,8 @@ export interface ChatStreamsApi {
   stop: (conversationId: string | null | undefined) => void
   reset: (conversationId: string | null | undefined) => void
   cancelQueueItem: (conversationId: string | null | undefined, id: string) => void
+  /** Resume watching a durable run persisted for this chat (Stage 3.2). */
+  resume: (conversationId: string, options: ResumeRunOptions) => void
 }
 
 interface InternalState {
@@ -76,6 +97,16 @@ interface ChatRuntime {
   enqueuedGap: number
   streaming: boolean
   cancelled: boolean
+  /** Stage 3.2: the interactive stream is replaced by the durable turn queue. */
+  durable: boolean
+  /** The durable run currently watched for this chat (null while none). */
+  agentRunId: string | null
+  /** Last event `seq` already applied for `agentRunId` (dedupe / resume). */
+  lastSeq: number
+  /** Idempotency key of the in-flight durable send. */
+  idempotencyKey: string | null
+  /** Durable queue item backing the watched run (used by "stop"). */
+  queueItemId: string | null
 }
 
 const INITIAL_STATE: InternalState = {
@@ -92,6 +123,29 @@ const INITIAL_STATE: InternalState = {
   queue: [],
 }
 
+/** Statuses that end a durable run; anything after them is ignored. */
+const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set([
+  'done',
+  'failed',
+  'cancelled',
+  'unknown',
+])
+
+/** How often the run state is polled to show `partial_text` progress. */
+const RUN_POLL_MS = 1500
+/** How long the hook keeps polling after the live stream drops, before giving up. */
+const RUN_TERMINAL_WAIT_MS = 60_000
+/** How many times to look for the run id while the queue item is still `queued`. */
+const RUN_DISCOVER_ATTEMPTS = 40
+
+const ACTIVE_RUN_PREFIX = 'synchro.agentRun'
+
+interface ActiveRunRecord {
+  runId: string | null
+  seq: number
+  key: string
+}
+
 function wait(milliseconds: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds))
 }
@@ -102,15 +156,130 @@ function makeQueuedId(): string {
   return `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Per-user storage key. A null user (anonymous) maps to null so nothing leaks. */
+function activeRunStorageKey(userId: string | null, chatId: string): string | null {
+  if (!userId) {
+    return null
+  }
+  return `${ACTIVE_RUN_PREFIX}:${chatId}:${userId}`
+}
+
+function readActiveRun(userId: string | null, chatId: string): ActiveRunRecord | null {
+  const key = activeRunStorageKey(userId, chatId)
+  if (!key) {
+    return null
+  }
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) {
+      return null
+    }
+    const parsed = JSON.parse(raw) as unknown
+    if (!isRecord(parsed)) {
+      return null
+    }
+    const runId = typeof parsed.runId === 'string' ? parsed.runId : null
+    const seq = typeof parsed.seq === 'number' && Number.isFinite(parsed.seq) ? parsed.seq : 0
+    const recordKey = typeof parsed.key === 'string' ? parsed.key : ''
+    if (!runId && !recordKey) {
+      return null
+    }
+    return { runId, seq, key: recordKey }
+  } catch {
+    // Private mode or a disabled storage must not break streaming.
+    return null
+  }
+}
+
+function writeActiveRun(userId: string | null, chatId: string, record: ActiveRunRecord): void {
+  const key = activeRunStorageKey(userId, chatId)
+  if (!key) {
+    return
+  }
+  try {
+    window.localStorage.setItem(key, JSON.stringify(record))
+  } catch {
+    // Private mode or a disabled storage must not break streaming.
+  }
+}
+
+function clearActiveRun(userId: string | null, chatId: string): void {
+  const key = activeRunStorageKey(userId, chatId)
+  if (!key) {
+    return
+  }
+  try {
+    window.localStorage.removeItem(key)
+  } catch {
+    // Private mode or a disabled storage must not break streaming.
+  }
+}
+
+/** One idempotency key per user send; a repeated POST with it never duplicates. */
+function makeIdempotencyKey(): string {
+  const cryptoApi = globalThis.crypto
+  if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+    return cryptoApi.randomUUID()
+  }
+  return `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+/** A 404 (feature off) or 422/405 (unsupported input) means: use the plain stream. */
+function isQueueUnsupported(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.status === 404 || error.status === 422 || error.status === 405)
+  )
+}
+
+/** Map a durable `tool` run event's payload to the shared stream tool shape. */
+function mapRunToolEvent(payload: Record<string, unknown>): StreamToolEvent | null {
+  const skill = typeof payload.skill === 'string' ? payload.skill : null
+  const phase = payload.phase
+  const status = payload.status
+  if (!skill || (phase !== 'start' && phase !== 'done')) {
+    return null
+  }
+  if (status !== 'running' && status !== 'ok' && status !== 'error' && status !== 'pending') {
+    return null
+  }
+  const summary = typeof payload.summary === 'string' ? payload.summary : null
+  const pendingToolId = typeof payload.pending_tool_id === 'string' ? payload.pending_tool_id : null
+  const rawArguments = payload.arguments
+  return {
+    phase,
+    skill,
+    status,
+    ...(summary ? { summary } : {}),
+    ...(pendingToolId ? { pendingToolId } : {}),
+    ...(isRecord(rawArguments) ? { arguments: rawArguments } : {}),
+  }
+}
+
 /**
  * Manager that tracks a separate, independent stream per conversation. The
  * ChatPage mounts one instance for the whole page, so switching tabs or the
  * active chat leaves any in-flight stream running and preserves its state.
+ *
+ * Stage 3.2: when the durable turn queue is enabled the send goes to
+ * `POST /conversations/{id}/turns` and the hook follows the run's ordered events
+ * (with the DB as the source of truth) instead of a request-bound SSE stream.
+ * `resume()` continues a run saved under `userId` after a reload or chat switch.
  */
-export function useChatStreams(): ChatStreamsApi {
+export function useChatStreams(userId: string | null = null): ChatStreamsApi {
   const [states, setStates] = useState<Record<string, InternalState>>({})
   const runtimesRef = useRef(new Map<string, ChatRuntime>())
   const sendFnRef = useRef<(input: SendMessageInput) => Promise<void>>(async () => {})
+  const configRef = useRef<{
+    value: AgentRunsConfig | null
+    promise: Promise<AgentRunsConfig> | null
+  }>({ value: null, promise: null })
+  const userIdRef = useRef(userId)
+  userIdRef.current = userId
   const { current: runtimes } = runtimesRef
 
   const patchState = useCallback(
@@ -139,6 +308,11 @@ export function useChatStreams(): ChatStreamsApi {
           enqueuedGap: 0,
           streaming: false,
           cancelled: true,
+          durable: false,
+          agentRunId: null,
+          lastSeq: 0,
+          idempotencyKey: null,
+          queueItemId: null,
         }
         runtimes.set(id, runtime)
       }
@@ -147,6 +321,30 @@ export function useChatStreams(): ChatStreamsApi {
     [runtimes],
   )
 
+  /** Load `GET /agent-runs/config` once; a failure keeps the interactive stream. */
+  const resolveConfig = useCallback(async (): Promise<AgentRunsConfig> => {
+    if (configRef.current.value) {
+      return configRef.current.value
+    }
+    if (!configRef.current.promise) {
+      configRef.current.promise = agentRunsApi
+        .config()
+        .then((config) => {
+          configRef.current.value = config
+          return config
+        })
+        .catch(() => ({ queue_enabled: false, journal_enabled: false }))
+        .finally(() => {
+          configRef.current.promise = null
+        })
+    }
+    return configRef.current.promise
+  }, [])
+
+  useEffect(() => {
+    void resolveConfig()
+  }, [resolveConfig])
+
   const cancelFlush = useCallback((runtime: ChatRuntime): void => {
     if (runtime.flushTimer !== null) {
       window.clearTimeout(runtime.flushTimer)
@@ -154,12 +352,15 @@ export function useChatStreams(): ChatStreamsApi {
     }
   }, [])
 
-  const runSend = useCallback(
+  // --- interactive (legacy) streaming path ------------------------------------
+
+  const runLegacySend = useCallback(
     async (input: SendMessageInput): Promise<void> => {
       const id = input.conversationId
       const runtime = ensureRuntime(id)
       const runId = runtime.runId + 1
       runtime.runId = runId
+      runtime.durable = false
       runtime.controller?.abort()
       const controller = new AbortController()
       runtime.controller = controller
@@ -357,13 +558,417 @@ export function useChatStreams(): ChatStreamsApi {
     [cancelFlush, ensureRuntime, patchState],
   )
 
-  sendFnRef.current = runSend
+  // --- durable queue path (Stage 3.2) -----------------------------------------
+
+  /** Poll `GET /conversations/{id}/turns` until the queued item gets a run id. */
+  const discoverRunId = useCallback(
+    async (
+      runtime: ChatRuntime,
+      generation: number,
+      conversationId: string,
+      queueItemId: string,
+      signal: AbortSignal,
+    ): Promise<string | null> => {
+      for (let attempt = 0; attempt < RUN_DISCOVER_ATTEMPTS; attempt += 1) {
+        if (runtime.runId !== generation || signal.aborted) {
+          return null
+        }
+        try {
+          const items = await agentRunsApi.listTurns(conversationId, signal)
+          if (runtime.runId !== generation) {
+            return null
+          }
+          const mine = items.find((item) => item.id === queueItemId)
+          if (mine?.run_id) {
+            return mine.run_id
+          }
+          if (mine && (mine.status === 'failed' || mine.status === 'cancelled')) {
+            return null
+          }
+        } catch (caught) {
+          if (isAbortError(caught)) {
+            return null
+          }
+        }
+        await wait(RUN_POLL_MS)
+      }
+      return null
+    },
+    [],
+  )
+
+  /**
+   * Follow one durable run: the SSE projection for ordered tool/terminal events
+   * plus a light poll of `partial_text`/status. The DB is the source of truth, so
+   * the terminal state read after the stream wins over any intermediate event.
+   */
+  const watchRun = useCallback(
+    async (params: {
+      conversationId: string
+      runtime: ChatRuntime
+      generation: number
+      controller: AbortController
+      runId: string
+      idempotencyKey: string
+      onPendingTool?: (event: StreamToolEvent) => void
+      onSettled: () => Promise<void>
+    }): Promise<void> => {
+      const { conversationId, runtime, generation, controller, runId } = params
+      let terminalReached = false
+      let completed = false
+      let runError: string | null = null
+      let wasStopped = false
+      let pollTimer: number | null = null
+
+      const persist = (): void => {
+        writeActiveRun(userIdRef.current, conversationId, {
+          runId: runtime.agentRunId,
+          seq: runtime.lastSeq,
+          key: params.idempotencyKey,
+        })
+      }
+      const clearPoll = (): void => {
+        if (pollTimer !== null) {
+          window.clearInterval(pollTimer)
+          pollTimer = null
+        }
+      }
+
+      const applyRun = (run: AgentRun): void => {
+        if (runtime.runId !== generation) {
+          return
+        }
+        // Note: `run.last_seq` is deliberately NOT written to `runtime.lastSeq`
+        // here. The poll is only for `partial_text`/status; advancing the stream
+        // cursor from it could skip a live tool event the SSE has not delivered
+        // yet. The cursor advances only from the ordered stream events.
+        // A later partial snapshot never shrinks the shown text.
+        if (run.partial_text) {
+          const nextText = run.partial_text
+          patchState(conversationId, (current) =>
+            current.text === nextText ? current : { ...current, text: nextText },
+          )
+        }
+        if (TERMINAL_RUN_STATUSES.has(run.status)) {
+          terminalReached = true
+          if (run.status === 'done') {
+            completed = true
+          } else if (run.status === 'failed' || run.status === 'unknown') {
+            runError = (run.error && run.error.trim()) || i18n.t('stream.runFailed')
+            patchState(conversationId, (current) => ({ ...current, error: runError }))
+          } else if (run.status === 'cancelled') {
+            wasStopped = true
+          }
+          controller.abort()
+        }
+      }
+
+      const onEvent = (event: AgentRunEvent): void => {
+        if (runtime.runId !== generation) {
+          return
+        }
+        // Ignore duplicates / stale replays: seq is monotonic within a run.
+        if (event.seq <= runtime.lastSeq) {
+          return
+        }
+        runtime.lastSeq = event.seq
+        persist()
+        if (event.type === 'tool') {
+          const tool = mapRunToolEvent(event.payload)
+          if (tool) {
+            patchState(conversationId, (current) => ({
+              ...current,
+              tools: [...current.tools, tool],
+              tool,
+            }))
+            if (tool.pendingToolId) {
+              params.onPendingTool?.(tool)
+            }
+          }
+          return
+        }
+        if (TERMINAL_RUN_STATUSES.has(event.type)) {
+          const status =
+            typeof event.payload.status === 'string' ? event.payload.status : event.type
+          terminalReached = true
+          if (status === 'done') {
+            completed = true
+          } else if (status === 'failed' || status === 'unknown') {
+            const payloadError =
+              typeof event.payload.error === 'string' && event.payload.error.trim()
+                ? event.payload.error
+                : null
+            runError = payloadError ?? i18n.t('stream.runFailed')
+            patchState(conversationId, (current) => ({ ...current, error: runError }))
+          } else if (status === 'cancelled') {
+            wasStopped = true
+          }
+          controller.abort()
+        }
+      }
+
+      // `partial_text` is only exposed on the run resource, so poll it while the
+      // live projection carries tool/terminal events.
+      pollTimer = window.setInterval(() => {
+        if (terminalReached || runtime.runId !== generation) {
+          return
+        }
+        void agentRunsApi
+          .getRun(runtime.agentRunId ?? runId)
+          .then(applyRun)
+          .catch(() => {
+            // The stream remains the primary source; a missed poll is harmless.
+          })
+      }, RUN_POLL_MS)
+
+      try {
+        await streamAgentRun(runId, runtime.lastSeq, { onEvent }, controller.signal)
+      } catch (caught) {
+        if (runtime.runId !== generation) {
+          return
+        }
+        if (isAbortError(caught) && !terminalReached) {
+          wasStopped = true
+        }
+      } finally {
+        clearPoll()
+      }
+
+      if (runtime.runId !== generation) {
+        return
+      }
+
+      // The stream ended: read the persisted state once (it overrides events).
+      if (!terminalReached && runtime.agentRunId) {
+        try {
+          applyRun(await agentRunsApi.getRun(runtime.agentRunId))
+        } catch {
+          // Fall through to the polling loop below.
+        }
+      }
+      if (runtime.runId !== generation) {
+        return
+      }
+
+      // A dropped connection without a terminal event: keep checking until done.
+      const deadline = Date.now() + RUN_TERMINAL_WAIT_MS
+      while (
+        !terminalReached &&
+        !wasStopped &&
+        runtime.runId === generation &&
+        Date.now() < deadline
+      ) {
+        await wait(RUN_POLL_MS)
+        if (runtime.runId !== generation) {
+          return
+        }
+        try {
+          applyRun(await agentRunsApi.getRun(runtime.agentRunId ?? runId))
+        } catch {
+          // Transient poll failure: keep trying until the deadline.
+        }
+      }
+      if (runtime.runId !== generation) {
+        return
+      }
+
+      runtime.streaming = false
+      runtime.durable = false
+      runtime.controller = null
+      runtime.agentRunId = null
+      runtime.lastSeq = 0
+      runtime.idempotencyKey = null
+      runtime.queueItemId = null
+      clearActiveRun(userIdRef.current, conversationId)
+      patchState(conversationId, (current) => ({
+        ...current,
+        streaming: false,
+        ...(wasStopped ? { stopped: true } : {}),
+        ...(runError ? { error: runError } : {}),
+      }))
+
+      try {
+        await params.onSettled()
+      } catch (caught) {
+        console.debug('Failed to refresh chat state after a durable run.', caught)
+      }
+
+      if (runtime.runId === generation) {
+        patchState(conversationId, (current) => ({
+          ...current,
+          optimisticUser: null,
+          acknowledged: false,
+          text: completed && !runError ? '' : current.text,
+          reasoning: completed && !runError ? '' : current.reasoning,
+          tool: completed && !runError ? null : current.tool,
+          tools: completed && !runError ? [] : current.tools,
+        }))
+      }
+    },
+    [patchState],
+  )
+
+  const runDurableSend = useCallback(
+    async (input: SendMessageInput, runtime: ChatRuntime): Promise<void> => {
+      const id = input.conversationId
+      const generation = runtime.runId + 1
+      runtime.runId = generation
+      runtime.controller?.abort()
+      const controller = new AbortController()
+      runtime.controller = controller
+      const idempotencyKey = makeIdempotencyKey()
+
+      const optimisticUser: Message = {
+        id: `pending-${Date.now()}`,
+        conversation_id: id,
+        sequence: input.sequence,
+        role: 'user',
+        content: input.content,
+        model: input.model || null,
+        input_tokens: 0,
+        output_tokens: 0,
+        cost_rub: 0,
+        created_at: new Date().toISOString(),
+      }
+
+      runtime.streaming = true
+      runtime.durable = true
+      runtime.agentRunId = null
+      runtime.lastSeq = 0
+      runtime.idempotencyKey = idempotencyKey
+      runtime.queueItemId = null
+      patchState(id, () => ({
+        streaming: true,
+        text: '',
+        reasoning: '',
+        tool: null,
+        tools: [],
+        optimisticUser,
+        acknowledged: false,
+        error: null,
+        errorCode: null,
+        stopped: false,
+        queue: runtime.queue,
+      }))
+
+      let accepted
+      try {
+        accepted = await agentRunsApi.enqueueTurn(
+          id,
+          { content: input.content, ...(input.model ? { model: input.model } : {}) },
+          idempotencyKey,
+        )
+      } catch (caught) {
+        if (runtime.runId !== generation) {
+          return
+        }
+        if (isQueueUnsupported(caught)) {
+          // The feature is off / the chat is unsupported: transparent rollback.
+          runtime.durable = false
+          runtime.controller = null
+          await runLegacySend(input)
+          return
+        }
+        runtime.streaming = false
+        runtime.durable = false
+        runtime.controller = null
+        const message = toUserMessage(caught)
+        patchState(id, (current) => ({
+          ...current,
+          streaming: false,
+          error: message,
+          optimisticUser: null,
+          acknowledged: false,
+        }))
+        try {
+          await input.onSettled()
+        } catch {
+          // A refresh failure must not hide the error above.
+        }
+        return
+      }
+      if (runtime.runId !== generation) {
+        return
+      }
+
+      runtime.queueItemId = accepted.queue_item_id
+      runtime.agentRunId = accepted.run_id
+      writeActiveRun(userIdRef.current, id, {
+        runId: accepted.run_id,
+        seq: 0,
+        key: idempotencyKey,
+      })
+      patchState(id, (current) => ({ ...current, acknowledged: true }))
+
+      let runId = accepted.run_id
+      if (!runId) {
+        runId = await discoverRunId(
+          runtime,
+          generation,
+          id,
+          accepted.queue_item_id,
+          controller.signal,
+        )
+      }
+      if (runtime.runId !== generation) {
+        return
+      }
+      if (!runId) {
+        // The run could not be observed now; the key is kept for a later resume.
+        runtime.streaming = false
+        runtime.durable = false
+        runtime.controller = null
+        patchState(id, (current) => ({
+          ...current,
+          streaming: false,
+          error: i18n.t('stream.runFailed'),
+        }))
+        try {
+          await input.onSettled()
+        } catch {
+          // Ignore; the error message above is already shown.
+        }
+        return
+      }
+      runtime.agentRunId = runId
+      writeActiveRun(userIdRef.current, id, { runId, seq: runtime.lastSeq, key: idempotencyKey })
+
+      await watchRun({
+        conversationId: id,
+        runtime,
+        generation,
+        controller,
+        runId,
+        idempotencyKey,
+        onPendingTool: input.onPendingTool,
+        onSettled: input.onSettled,
+      })
+    },
+    [discoverRunId, patchState, runLegacySend, watchRun],
+  )
+
+  /** Decide between the durable queue and the interactive stream at send time. */
+  const dispatchSend = useCallback(
+    async (input: SendMessageInput): Promise<void> => {
+      const runtime = ensureRuntime(input.conversationId)
+      const config = configRef.current.value
+      if (Boolean(config?.queue_enabled) && input.queueEligible !== false) {
+        return runDurableSend(input, runtime)
+      }
+      return runLegacySend(input)
+    },
+    [ensureRuntime, runDurableSend, runLegacySend],
+  )
+
+  sendFnRef.current = dispatchSend
 
   const send = useCallback(
     async (input: SendMessageInput): Promise<void> => {
       const runtime = ensureRuntime(input.conversationId)
       runtime.cancelled = false
-      if (!runtime.streaming && runtime.queue.length === 0) {
+      const config = configRef.current.value
+      const durable = Boolean(config?.queue_enabled) && input.queueEligible !== false
+      if (durable || (!runtime.streaming && runtime.queue.length === 0)) {
         runtime.enqueuedGap = 0
         await sendFnRef.current(input)
         return
@@ -384,6 +989,67 @@ export function useChatStreams(): ChatStreamsApi {
     [ensureRuntime, patchState],
   )
 
+  /**
+   * Resume a durable run saved for this chat (Stage 3.2). Called on chat open:
+   * if a run is still active the hook keeps following its events from the saved
+   * `seq`; if it already finished, the final state is read and the messages are
+   * reloaded through `onSettled`.
+   */
+  const resume = useCallback(
+    (conversationId: string, options: ResumeRunOptions): void => {
+      const stored = readActiveRun(userIdRef.current, conversationId)
+      if (!stored || !stored.runId) {
+        return
+      }
+      const runtime = ensureRuntime(conversationId)
+      if (runtime.streaming) {
+        return
+      }
+      void (async () => {
+        const config = await resolveConfig()
+        if (!config.queue_enabled) {
+          clearActiveRun(userIdRef.current, conversationId)
+          return
+        }
+        if (runtime.streaming) {
+          return
+        }
+        const generation = runtime.runId + 1
+        runtime.runId = generation
+        runtime.cancelled = false
+        runtime.durable = true
+        runtime.streaming = true
+        runtime.agentRunId = stored.runId
+        runtime.lastSeq = stored.seq
+        runtime.idempotencyKey = stored.key
+        runtime.queueItemId = null
+        const controller = new AbortController()
+        runtime.controller = controller
+        patchState(conversationId, (current) => ({
+          ...INITIAL_STATE,
+          streaming: true,
+          queue: current.queue,
+        }))
+        writeActiveRun(userIdRef.current, conversationId, {
+          runId: stored.runId,
+          seq: stored.seq,
+          key: stored.key,
+        })
+        await watchRun({
+          conversationId,
+          runtime,
+          generation,
+          controller,
+          runId: stored.runId as string,
+          idempotencyKey: stored.key,
+          onPendingTool: options.onPendingTool,
+          onSettled: options.onSettled,
+        })
+      })()
+    },
+    [ensureRuntime, patchState, resolveConfig, watchRun],
+  )
+
   const stop = useCallback(
     (conversationId: string | null | undefined): void => {
       if (!conversationId) {
@@ -398,6 +1064,14 @@ export function useChatStreams(): ChatStreamsApi {
       runtime.enqueuedGap = 0
       runtime.streaming = false
       runtime.controller?.abort()
+      if (runtime.durable) {
+        if (runtime.queueItemId) {
+          void agentRunsApi.cancelTurn(conversationId, runtime.queueItemId).catch(() => {
+            // A failed durable cancel leaves the run to finish server-side.
+          })
+        }
+        clearActiveRun(userIdRef.current, conversationId)
+      }
       patchState(conversationId, (current) => ({ ...current, queue: [], streaming: false }))
     },
     [patchState, runtimes],
@@ -409,6 +1083,9 @@ export function useChatStreams(): ChatStreamsApi {
         return
       }
       const runtime = ensureRuntime(conversationId)
+      if (runtime.durable) {
+        clearActiveRun(userIdRef.current, conversationId)
+      }
       runtime.runId += 1
       runtime.cancelled = true
       runtime.controller?.abort()
@@ -417,6 +1094,11 @@ export function useChatStreams(): ChatStreamsApi {
       runtime.queue = []
       runtime.enqueuedGap = 0
       runtime.streaming = false
+      runtime.durable = false
+      runtime.agentRunId = null
+      runtime.lastSeq = 0
+      runtime.idempotencyKey = null
+      runtime.queueItemId = null
       patchState(conversationId, () => INITIAL_STATE)
     },
     [cancelFlush, ensureRuntime, patchState],
@@ -451,9 +1133,9 @@ export function useChatStreams(): ChatStreamsApi {
   // When the chat page unmounts (navigating to other sections), do NOT abort an
   // in-flight stream: closing the SSE connection makes the server stop and skip
   // persisting the assistant reply (BR-2026-0009 — the answer was lost after
-  // leaving the chat). Letting the request finish means the server saves the
-  // full reply, so returning to the chat shows it. The user message is persisted
-  // regardless. Explicit "stop" and logout still abort via `stop()`/`reset()`.
+  // leaving the chat). For a durable run the server executes independently of
+  // the browser; the saved run id lets a later open resume the progress. Explicit
+  // "stop" and logout still abort via `stop()`/`reset()`.
   useEffect(() => {
     const live = runtimes
     return () => {
@@ -465,8 +1147,8 @@ export function useChatStreams(): ChatStreamsApi {
   }, [cancelFlush, runtimes])
 
   return useMemo(
-    () => ({ get, send, stop, reset, cancelQueueItem }),
-    [cancelQueueItem, get, reset, send, stop],
+    () => ({ get, send, stop, reset, cancelQueueItem, resume }),
+    [cancelQueueItem, get, reset, resume, send, stop],
   )
 }
 
@@ -475,8 +1157,8 @@ export function useChatStreams(): ChatStreamsApi {
  * time. It binds to the conversationId of the most recent `send()` and keeps
  * that chat's state rendered even across unrelated re-renders.
  */
-export function useChatStream(): ChatStreamState {
-  const streams = useChatStreams()
+export function useChatStream(userId: string | null = null): ChatStreamState {
+  const streams = useChatStreams(userId)
   const [activeId, setActiveId] = useState<string | null>(null)
   const activeIdRef = useRef<string | null>(null)
   activeIdRef.current = activeId
