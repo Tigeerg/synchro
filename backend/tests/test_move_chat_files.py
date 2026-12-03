@@ -22,6 +22,7 @@ from app.services.file_versions import _BytesStream
 from app.services.projects import create_project as create_project_service
 from app.services.workspace import create_file
 from app.skills.handlers import SkillContext, SkillError, move_chat_to_project
+from tests.conftest import register_second_user
 
 
 @pytest.fixture
@@ -533,6 +534,64 @@ async def test_api_patch_validates_sort_mapping(app, owner, client) -> None:
         chat = await session.get(Conversation, conversation_id)
         assert chat is not None
         assert chat.project_id is None
+
+
+async def test_api_patch_rejects_the_system_project(app, owner, client) -> None:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        chat = Conversation(user_id=user.id, model="test-model")
+        session.add(chat)
+        await session.commit()
+        chat_id = chat.id
+        system = await get_or_create_attachments_project(session, app.state.settings, user)
+        system_id = system.id
+
+    response = await client.patch(
+        f"/api/v1/conversations/{chat_id}",
+        json={"project_id": str(system_id)},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 422, response.text
+
+    async with app.state.db.session_factory() as session:
+        row = await session.get(Conversation, chat_id)
+        assert row is not None
+        assert row.project_id is None
+
+
+async def test_move_preview_is_owner_scoped_and_rejects_system(app, owner, client) -> None:
+    second = await register_second_user(client)
+    async with app.state.db.session_factory() as session:
+        second_user = await session.get(User, uuid.UUID(second["user"]["id"]))
+        assert second_user is not None
+        foreign = await create_project_service(
+            session,
+            second_user,
+            ProjectCreate(name="Foreign"),
+            app.state.settings,
+        )
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        chat = Conversation(user_id=user.id, model="test-model")
+        session.add(chat)
+        await session.commit()
+        chat_id = chat.id
+        system = await get_or_create_attachments_project(session, app.state.settings, user)
+        system_id = system.id
+        foreign_id = foreign.id
+
+    foreign_response = await client.get(
+        f"/api/v1/conversations/{chat_id}/move-preview?project_id={foreign_id}",
+        headers=owner["headers"],
+    )
+    assert foreign_response.status_code == 404, foreign_response.text
+
+    system_response = await client.get(
+        f"/api/v1/conversations/{chat_id}/move-preview?project_id={system_id}",
+        headers=owner["headers"],
+    )
+    assert system_response.status_code == 422, system_response.text
 
 
 async def test_empty_project_does_not_ask(ctx) -> None:

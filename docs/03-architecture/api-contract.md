@@ -368,7 +368,8 @@ moves into a project that already has files or folders: `root` (project root), `
 The server validates the strategy, that the map covers every attachment and that every target
 folder exists in the project; otherwise the move is rejected with `422` and nothing changes.
 The fields are ignored when `project_id` is absent. Ignored for a chat that already belongs
-to a project — its files stay in the previous project.
+to a project — its files stay in the previous project. The hidden system project
+("Вложения") is rejected with `422` as a move target.
 
 `GET /conversations/{id}/move-preview?project_id=…` returns `MovePreview`
 `{chat_files: string[], project_has_files: boolean, project_folders: string[]}` so the move

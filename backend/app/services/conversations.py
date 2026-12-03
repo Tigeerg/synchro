@@ -412,6 +412,8 @@ async def update_conversation(
             if conversation.mode == CONVERSATION_MODE_FLOW:
                 raise ConflictError("Flow chat cannot be moved to a project")
             new_project = await get_owned_project(session, user, target_project_id)
+            if new_project.is_system:
+                raise ValidationError("нельзя перенести чат в служебный проект")
             new_profile = await resolve_project_profile(session, user, new_project)
             data["project_id"] = new_project.id
             data["preset_key"] = None
