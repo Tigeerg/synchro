@@ -1171,7 +1171,14 @@ export function ChatPage(): JSX.Element {
         value={draft}
         onChange={updateDraft}
         onSend={handleSend}
-        onStop={() => streams.stop(conversationId)}
+        onStop={() => {
+          if (!conversationId) {
+            return
+          }
+          streams.stop(conversationId, {
+            onSettled: () => refreshAfterStream(conversationId),
+          })
+        }}
         streaming={stream.streaming}
         queue={stream.queue}
         micVisible={isFlow}

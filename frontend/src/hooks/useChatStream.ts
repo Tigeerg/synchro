@@ -68,6 +68,11 @@ export interface ResumeRunOptions {
   onPendingTool?: (event: StreamToolEvent) => void
 }
 
+/** Options for stopping a chat's stream: `onSettled` re-reads state after a server cancel. */
+export interface StopStreamOptions {
+  onSettled?: () => Promise<void> | void
+}
+
 /**
  * Streaming state kept per conversation so that switching the active chat never
  * aborts a stream running in another chat. Several chats can stream at once.
@@ -75,7 +80,7 @@ export interface ResumeRunOptions {
 export interface ChatStreamsApi {
   get: (conversationId: string | null | undefined) => ChatStreamData
   send: (input: SendMessageInput) => Promise<void>
-  stop: (conversationId: string | null | undefined) => void
+  stop: (conversationId: string | null | undefined, options?: StopStreamOptions) => void
   reset: (conversationId: string | null | undefined) => void
   cancelQueueItem: (conversationId: string | null | undefined, id: string) => void
   /** Resume watching a durable run persisted for this chat (Stage 3.2). */
@@ -150,11 +155,20 @@ const RUN_TERMINAL_WAIT_MS = 60_000
 const RUN_DISCOVER_ATTEMPTS = 40
 
 const ACTIVE_RUN_PREFIX = 'synchro.agentRun'
+/** Pending idempotency key of a durable send that has not been confirmed yet. */
+const SEND_KEY_PREFIX = 'synchro.sendKey'
 
 interface ActiveRunRecord {
   runId: string | null
   seq: number
   key: string
+}
+
+/** A durable send persisted before its `POST .../turns` so a lost response is retried, not duplicated. */
+interface PendingSendRecord {
+  key: string
+  content: string
+  model: string
 }
 
 function wait(milliseconds: number): Promise<void> {
@@ -220,6 +234,67 @@ function writeActiveRun(userId: string | null, chatId: string, record: ActiveRun
 
 function clearActiveRun(userId: string | null, chatId: string): void {
   const key = activeRunStorageKey(userId, chatId)
+  if (!key) {
+    return
+  }
+  try {
+    window.localStorage.removeItem(key)
+  } catch {
+    // Private mode or a disabled storage must not break streaming.
+  }
+}
+
+/** Per-user storage key for the in-flight durable send. A null user maps to null. */
+function pendingSendStorageKey(userId: string | null, chatId: string): string | null {
+  if (!userId) {
+    return null
+  }
+  return `${SEND_KEY_PREFIX}:${chatId}:${userId}`
+}
+
+function readPendingSend(userId: string | null, chatId: string): PendingSendRecord | null {
+  const key = pendingSendStorageKey(userId, chatId)
+  if (!key) {
+    return null
+  }
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) {
+      return null
+    }
+    const parsed = JSON.parse(raw) as unknown
+    if (!isRecord(parsed)) {
+      return null
+    }
+    const sendKey = typeof parsed.key === 'string' ? parsed.key : ''
+    if (!sendKey) {
+      return null
+    }
+    return {
+      key: sendKey,
+      content: typeof parsed.content === 'string' ? parsed.content : '',
+      model: typeof parsed.model === 'string' ? parsed.model : '',
+    }
+  } catch {
+    // Private mode or a disabled storage must not break streaming.
+    return null
+  }
+}
+
+function writePendingSend(userId: string | null, chatId: string, record: PendingSendRecord): void {
+  const key = pendingSendStorageKey(userId, chatId)
+  if (!key) {
+    return
+  }
+  try {
+    window.localStorage.setItem(key, JSON.stringify(record))
+  } catch {
+    // Private mode or a disabled storage must not break streaming.
+  }
+}
+
+function clearPendingSend(userId: string | null, chatId: string): void {
+  const key = pendingSendStorageKey(userId, chatId)
   if (!key) {
     return
   }
@@ -829,7 +904,21 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
       runtime.controller?.abort()
       const controller = new AbortController()
       runtime.controller = controller
-      const idempotencyKey = makeIdempotencyKey()
+      // Reuse a persisted key when retrying the SAME message so a lost response
+      // (network drop, reload) resolves to the same server task, never a dupe.
+      const pendingSend = readPendingSend(userIdRef.current, id)
+      const canReuse =
+        pendingSend !== null &&
+        pendingSend.content === input.content &&
+        pendingSend.model === (input.model || '')
+      const idempotencyKey = canReuse && pendingSend ? pendingSend.key : makeIdempotencyKey()
+      // Persist BEFORE the POST: if the connection drops after the server
+      // accepted it, the key survives and the retry sends the same idempotency key.
+      writePendingSend(userIdRef.current, id, {
+        key: idempotencyKey,
+        content: input.content,
+        model: input.model || '',
+      })
 
       const optimisticUser: Message = {
         id: `pending-${Date.now()}`,
@@ -878,10 +967,17 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
         }
         if (isQueueUnsupported(caught)) {
           // The feature is off / the chat is unsupported: transparent rollback.
+          clearPendingSend(userIdRef.current, id)
           runtime.durable = false
           runtime.controller = null
           await runLegacySend(input)
           return
+        }
+        // A definitive client rejection means the server created nothing, so drop
+        // the key for a clean retry. A network error or a 5xx is ambiguous (the
+        // server may have accepted the turn): keep the key to retry idempotently.
+        if (caught instanceof ApiError && caught.status >= 400 && caught.status < 500) {
+          clearPendingSend(userIdRef.current, id)
         }
         runtime.streaming = false
         runtime.durable = false
@@ -907,6 +1003,9 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
 
       runtime.queueItemId = accepted.queue_item_id
       runtime.agentRunId = accepted.run_id
+      // The task is accepted (and its queue/run confirmed): the send key has done
+      // its job. The active-run record keeps the key for resume dedupe.
+      clearPendingSend(userIdRef.current, id)
       writeActiveRun(userIdRef.current, id, {
         runId: accepted.run_id,
         seq: 0,
@@ -1043,6 +1142,9 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
           streaming: true,
           queue: current.queue,
         }))
+        // The run is confirmed active server-side: the pending send (if any) is
+        // no longer needed for retries.
+        clearPendingSend(userIdRef.current, conversationId)
         writeActiveRun(userIdRef.current, conversationId, { runId, seq: after, key })
         await watchRun({
           conversationId,
@@ -1108,6 +1210,8 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
               streaming: true,
               queue: current.queue,
             }))
+            // The queued turn now has a run: it was accepted, so drop any pending send key.
+            clearPendingSend(userIdRef.current, conversationId)
             writeActiveRun(userIdRef.current, conversationId, {
               runId: active.run_id,
               seq: active.last_seq,
@@ -1219,7 +1323,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
   )
 
   const stop = useCallback(
-    (conversationId: string | null | undefined): void => {
+    (conversationId: string | null | undefined, options?: StopStreamOptions): void => {
       if (!conversationId) {
         return
       }
@@ -1227,21 +1331,40 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
       if (!runtime) {
         return
       }
+      // Capture the durable targets before clearing the runtime: a restored run
+      // may have a `run_id` with no local `queue_item_id`.
+      const wasDurable = runtime.durable
+      const runId = runtime.agentRunId
+      const queueItemId = runtime.queueItemId
       runtime.cancelled = true
       runtime.queue = []
       runtime.enqueuedGap = 0
       runtime.streaming = false
       runtime.resuming = false
       runtime.controller?.abort()
-      if (runtime.durable) {
-        if (runtime.queueItemId) {
-          void agentRunsApi.cancelTurn(conversationId, runtime.queueItemId).catch(() => {
+      if (wasDurable) {
+        // The durable run keeps executing server-side after the HTTP stream is
+        // aborted, so aborting the client subscription is not enough: cancel it
+        // on the server. `cancelRun` also cancels a linked queue item.
+        if (runId) {
+          void agentRunsApi.cancelRun(runId).catch(() => {
+            // A failed cancel leaves the run to finish server-side.
+          })
+        }
+        if (queueItemId) {
+          void agentRunsApi.cancelTurn(conversationId, queueItemId).catch(() => {
             // A failed durable cancel leaves the run to finish server-side.
           })
         }
         clearActiveRun(userIdRef.current, conversationId)
+        clearPendingSend(userIdRef.current, conversationId)
       }
       patchState(conversationId, (current) => ({ ...current, queue: [], streaming: false }))
+      if (wasDurable && options?.onSettled) {
+        void Promise.resolve(options.onSettled()).catch(() => {
+          // A refresh failure must not undo the visible stop.
+        })
+      }
     },
     [patchState, runtimes],
   )

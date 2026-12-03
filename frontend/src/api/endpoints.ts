@@ -13,6 +13,7 @@ import type {
   ActiveRunState,
   AgentList,
   AgentRun,
+  AgentRunCancelResult,
   AgentRunEvent,
   AgentRunsConfig,
   AgentTask,
@@ -1489,6 +1490,18 @@ export const agentRunsApi = {
   /** Current state of one run (owner-scoped). */
   getRun(runId: string, signal?: AbortSignal): Promise<AgentRun> {
     return request<AgentRun>(`/agent-runs/${encodeURIComponent(runId)}`, signalInit(signal))
+  },
+
+  /**
+   * Cancel a running durable run (owner-scoped). When the run has a linked queue
+   * item the server cancels it too, so this is the fallback for a restored run
+   * whose `queue_item_id` is not known on the client.
+   */
+  cancelRun(runId: string, signal?: AbortSignal): Promise<AgentRunCancelResult> {
+    return request<AgentRunCancelResult>(
+      `/agent-runs/${encodeURIComponent(runId)}/cancel`,
+      { method: 'POST', ...(signal ? { signal } : {}) },
+    )
   },
 
   /**

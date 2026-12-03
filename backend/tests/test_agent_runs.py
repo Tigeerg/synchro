@@ -7,7 +7,7 @@ import uuid
 import httpx
 from sqlalchemy import select
 
-from app.models.agent_execution import AgentRun
+from app.models.agent_execution import AgentQueueItem, AgentRun
 from app.models.chat import Message, MessageRole
 from app.services import agent_journal, agent_queue
 from tests.conftest import register_second_user
@@ -161,6 +161,42 @@ async def test_active_run_is_discoverable_without_local_state(app, client, owner
     finished = await client.get(url, headers=owner["headers"])
     assert finished.status_code == 200, finished.text
     assert finished.json()["run_id"] is None
+
+
+async def test_cancel_run_cancels_its_queue_item(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    conversation_id = uuid.UUID(chat["id"])
+    async with app.state.db.session_factory() as session:
+        run = AgentRun(
+            user_id=uuid.UUID(owner["user"]["id"]),
+            conversation_id=conversation_id,
+            kind="chat",
+            status="running",
+            model="test-model",
+        )
+        session.add(run)
+        await session.flush()
+        item = AgentQueueItem(
+            user_id=run.user_id,
+            conversation_id=conversation_id,
+            run_id=run.id,
+            content="long task",
+            status="running",
+        )
+        session.add(item)
+        await session.commit()
+        run_id, item_id = run.id, item.id
+
+    response = await client.post(f"/api/v1/agent-runs/{run_id}/cancel", headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    assert response.json()["cancelled"] is True
+
+    async with app.state.db.session_factory() as session:
+        stored_run = await session.get(AgentRun, run_id)
+        stored_item = await session.get(AgentQueueItem, item_id)
+        assert stored_run is not None and stored_run.cancel_requested_at is not None
+        assert stored_item is not None and stored_item.status == "cancelled"
 
 
 async def test_event_stream_replays_and_closes(app, client, owner) -> None:

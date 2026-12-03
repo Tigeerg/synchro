@@ -10,15 +10,17 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings, get_current_user, get_session
 from app.core.config import Settings
-from app.models.agent_execution import AgentRun
+from app.models.agent_execution import AgentQueueItem, AgentRun
 from app.models.user import User
 from app.schemas.chat import AgentEventRead, AgentRunRead
 from app.services import agent_journal
@@ -81,6 +83,34 @@ async def get_run(
 ) -> AgentRunRead:
     run = await _owned_run(session, user, run_id)
     return _run_read(run)
+
+
+@router.post("/{run_id}/cancel")
+async def cancel_run(
+    run_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Cancel a run durably, including one recovered without local state (Stage 3).
+
+    Stops the queue item at the next safe boundary; an interactive request that
+    already finished is a no-op.
+    """
+    run = await _owned_run(session, user, run_id)
+    if run.status in TERMINAL_STATUSES:
+        return {"run_id": str(run.id), "status": run.status, "cancelled": False}
+    run.cancel_requested_at = datetime.now(UTC)
+    item = await session.scalar(
+        select(AgentQueueItem).where(
+            AgentQueueItem.run_id == run.id,
+            AgentQueueItem.status.in_(("queued", "claimed", "running")),
+        )
+    )
+    if item is not None:
+        item.status = "cancelled"
+        item.finished_at = datetime.now(UTC)
+    await session.commit()
+    return {"run_id": str(run.id), "status": run.status, "cancelled": True}
 
 
 @router.get("/{run_id}/events", response_model=list[AgentEventRead])

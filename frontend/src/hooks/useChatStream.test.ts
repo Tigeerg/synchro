@@ -11,6 +11,7 @@ const { agentRunsApi, streamAgentRun } = vi.hoisted(() => ({
     enqueueTurn: vi.fn(),
     listTurns: vi.fn(),
     cancelTurn: vi.fn(),
+    cancelRun: vi.fn(),
     getRun: vi.fn(),
     events: vi.fn(),
     activeRun: vi.fn(),
@@ -26,6 +27,7 @@ beforeEach(() => {
   agentRunsApi.enqueueTurn.mockReset()
   agentRunsApi.listTurns.mockReset()
   agentRunsApi.cancelTurn.mockReset()
+  agentRunsApi.cancelRun.mockReset()
   agentRunsApi.getRun.mockReset()
   agentRunsApi.events.mockReset()
   agentRunsApi.activeRun.mockReset()
@@ -826,5 +828,122 @@ describe('useChatStreams durable run queue (Stage 3.2)', () => {
     expect(onSettled).toHaveBeenCalledTimes(1)
     expect(agentRunsApi.getRun).toHaveBeenCalledWith('run-9')
     expect(result.current.get('c1').streaming).toBe(false)
+  })
+
+  it('reuses the persisted send key after a lost response so no duplicate task is created', async () => {
+    enabled()
+    // First POST: the server accepted the turn, but the response never arrived.
+    agentRunsApi.enqueueTurn
+      .mockRejectedValueOnce(new ApiError('network error', 0, 'network'))
+      .mockResolvedValueOnce({
+        queue_item_id: 'item-lost',
+        run_id: 'run-lost',
+        status: 'queued',
+        queue_position: 1,
+      })
+    agentRunsApi.getRun.mockResolvedValue({
+      id: 'run-lost',
+      conversation_id: 'c1',
+      status: 'done',
+      model: 'mock',
+      last_seq: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_rub: 0,
+      partial_text: null,
+      error: null,
+      created_at: 'now',
+      started_at: 'now',
+      finished_at: 'now',
+    })
+    streamAgentRun.mockImplementation(async () => {})
+
+    const first = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    await act(async () => {
+      void first.result.current.send(makeInput({ content: 'hi' }))
+    })
+
+    // The key is persisted before the POST and survives the lost response.
+    const stored = window.localStorage.getItem('synchro.sendKey:c1:u1')
+    expect(stored).not.toBeNull()
+    const firstKey = (JSON.parse(stored as string) as { key: string }).key
+    expect(agentRunsApi.enqueueTurn).toHaveBeenCalledTimes(1)
+    expect(agentRunsApi.enqueueTurn.mock.calls[0]?.[2]).toBe(firstKey)
+
+    // Simulate a reload: a fresh hook instance reads the same storage.
+    first.unmount()
+    const second = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    await act(async () => {
+      void second.result.current.send(makeInput({ content: 'hi' }))
+    })
+
+    // The retry reuses the SAME key (same server task, no second key).
+    expect(agentRunsApi.enqueueTurn).toHaveBeenCalledTimes(2)
+    expect(agentRunsApi.enqueueTurn.mock.calls[1]?.[2]).toBe(firstKey)
+    const keys = agentRunsApi.enqueueTurn.mock.calls.map((call) => call[2])
+    expect(new Set(keys).size).toBe(1)
+    // Accepted and confirmed: the key is cleaned up.
+    expect(window.localStorage.getItem('synchro.sendKey:c1:u1')).toBeNull()
+    await act(async () => {})
+  })
+
+  it('stop() cancels a restored durable run on the server', async () => {
+    enabled()
+    // A run was restored from active-run: run_id is known, queue_item_id is null.
+    agentRunsApi.activeRun.mockResolvedValue({
+      run_id: 'run-remote',
+      queue_item_id: null,
+      status: 'running',
+      last_seq: 0,
+    })
+    agentRunsApi.cancelRun.mockResolvedValue({
+      run_id: 'run-remote',
+      status: 'cancelled',
+      cancelled: true,
+    })
+    agentRunsApi.getRun.mockResolvedValue({
+      id: 'run-remote',
+      conversation_id: 'c1',
+      status: 'cancelled',
+      model: 'mock',
+      last_seq: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_rub: 0,
+      partial_text: null,
+      error: null,
+      created_at: 'now',
+      started_at: 'now',
+      finished_at: 'now',
+    })
+    streamAgentRun.mockImplementation(
+      (_runId: string, _after: number, _handlers: unknown, signal: AbortSignal) =>
+        new Promise<void>((_resolve, reject) => {
+          signal.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          )
+        }),
+    )
+
+    const { result } = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    await act(async () => {
+      result.current.resume('c1', { onSettled: async () => {} })
+    })
+    await act(async () => {})
+    expect(result.current.get('c1').streaming).toBe(true)
+
+    act(() => {
+      result.current.stop('c1')
+    })
+    await act(async () => {})
+
+    // The restored run is cancelled server-side (aborting the client stream alone
+    // would leave the run executing) and the local stream status is cleared.
+    expect(agentRunsApi.cancelRun).toHaveBeenCalledWith('run-remote')
+    expect(result.current.get('c1').streaming).toBe(false)
+    expect(window.localStorage.getItem('synchro.agentRun:c1:u1')).toBeNull()
   })
 })

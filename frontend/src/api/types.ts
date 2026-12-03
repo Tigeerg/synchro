@@ -885,6 +885,17 @@ export interface TurnAccepted {
   queue_position: number
 }
 
+/**
+ * Result of `POST /agent-runs/{id}/cancel` (durable queue, Stage 3.2). `status`
+ * is the run's status after the request; `cancelled` is true when the run (or a
+ * linked queue item) was actually cancelled, false when it had already finished.
+ */
+export interface AgentRunCancelResult {
+  run_id: string
+  status: AgentRunStatus
+  cancelled: boolean
+}
+
 /** Lifecycle state of a durable agent run. */
 export type AgentRunStatus =
   | 'queued'

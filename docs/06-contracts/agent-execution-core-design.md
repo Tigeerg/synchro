@@ -70,12 +70,13 @@
 | Частичный ответ на контрольных точках | `partial_text` | `test_partial_answer_is_checkpointed` | проверено исполнителем | — |
 | Расход ровно один раз, атомарно | `finish_run` (флаг + начисление) | `test_usage_recorded_once_and_not_lost` | проверено исполнителем | — |
 | Независимая сессия исполнителя | `agent_queue.process_item` | `test_process_next_runs_and_persists` | проверено исполнителем | — |
-| Отмена хранится на сервере | `cancel_item` + `/turns/{id}/cancel` | `test_cancel_before_run_stops_execution` | проверено исполнителем | UI-отмена восстановленного запуска |
+| Отмена хранится на сервере | `cancel_item` + `/turns/{id}/cancel` + `POST /agent-runs/{id}/cancel` | `test_cancel_before_run_stops_execution`, `test_cancel_run_cancels_its_queue_item`, `useChatStream.test.ts` | проверено исполнителем | — |
+| Отмена восстановленного запуска | `stop()` → `cancelRun`/`cancelTurn` (фронтенд) | `useChatStream.test.ts` | проверено исполнителем | живой прогон |
 | Состояние и события запуска | `agent_events`, 0079, `GET /agent-runs` | `test_run_state_and_ordered_events` | проверено исполнителем | — |
 | Полный догон событий | пагинация replay/drain | `test_terminal_stream_must_replay_all_events` | проверено исполнителем | — |
 | Синхронизация второго клиента | фронтенд `useChatStream` + resume | `useChatStream.test.ts` | реализовано, проверено исполнителем (моки) | живой прогон двух клиентов |
 | Активный запуск без локального состояния | `GET /conversations/{id}/active-run` + фронтенд | `test_active_run_is_discoverable_without_local_state`, `useChatStream.test.ts` | проверено исполнителем | живой прогон |
-| Ключ отправки переживает перезагрузку | `localStorage` run/seq/key | `useChatStream.test.ts` | реализовано, не проверено в браузере | реальный потерянный ответ |
+| Ключ отправки переживает перезагрузку | `localStorage` run/seq/key + переиспользование | `useChatStream.test.ts` | проверено исполнителем | живой потерянный ответ |
 | Итоговое сообщение и токены запуска | `finish_run` в очереди | `test_queue_run_must_keep_usage_and_assistant_link` | проверено исполнителем | — |
 | Единая политика allow/ask/deny | `agent_permissions.evaluate` | `test_agent_permissions.py` | проверено исполнителем | жёсткий гейт на `files` |
 | Проектные разрешения с отзывом | `project_tool_permissions`, 0080, API+UI | `test_agent_permissions.py` | проверено исполнителем | — |

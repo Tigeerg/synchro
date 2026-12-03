@@ -1448,8 +1448,6 @@ async def edit_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     if not find_text:
         raise SkillError("find не может быть пустым")
     replace_text = _raw_string_arg(data, "replace", required=True, allow_empty=True)
-    if replace_text is None:
-        raise SkillError("нужен replace (можно пустую строку для удаления)")
     expected_sha = _string_arg(data, "expected_sha256")
 
     _project, row = await _find_chat_file(context, target)

@@ -335,6 +335,7 @@ type Conversation = {
 | GET | `/agent-runs/{id}` | - | `AgentRunRead` |
 | GET | `/agent-runs/{id}/events` | `after?` | `AgentEventRead[]` |
 | GET | `/agent-runs/{id}/stream` | header `Last-Event-ID` или `after?` | SSE: `id: <seq>`, `event: <type>`, `data: {...}` |
+| POST | `/agent-runs/{id}/cancel` | - | `{run_id, status, cancelled}` |
 | GET | `/projects/{id}/permissions` | - | `ToolPermissionRead[]` |
 | PUT | `/projects/{id}/permissions` | `{skill_key, resource_pattern?, decision}` | `ToolPermissionRead` |
 | DELETE | `/projects/{id}/permissions` | `skill_key`, `resource_pattern?` | `204` |
