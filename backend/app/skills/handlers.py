@@ -2989,6 +2989,62 @@ async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any])
             summary=summary,
             payload={"project_id": str(target_id), "name": target_label, "already": True},
         )
+    if context.conversation.mode == "flow":
+        raise SkillError("чат «Флоу» нельзя перенести в проект")
+
+    # Files policy (Stage B): a chat with attachments must not silently merge
+    # into a project that already has its own files/folders. Ask once, then move
+    # with the chosen strategy.
+    from app.models.workspace import WorkspaceFile
+    from app.services.conversations import pending_chat_files
+
+    chat_files = await pending_chat_files(context.session, context.conversation)
+    strategy = _string_arg(data, "files") or "auto"
+    if strategy not in ("auto", "root", "chat_folder", "sort"):
+        raise SkillError("files должен быть auto, root, chat_folder или sort")
+    mapping = data.get("mapping")
+    project_paths: list[str] = []
+    if chat_files:
+        project_paths = list(
+            (
+                await context.session.scalars(
+                    select(WorkspaceFile.path).where(WorkspaceFile.project_id == project.id)
+                )
+            ).all()
+        )
+    project_folders = sorted({"/".join(p.split("/")[:-1]) for p in project_paths if "/" in p})
+    top_folders = sorted({p.split("/", 1)[0] for p in project_paths if "/" in p})
+    if not chat_files:
+        strategy = "root"
+    elif strategy == "auto":
+        if project_paths:
+            names = ", ".join(chat_files[:10]) + ("…" if len(chat_files) > 10 else "")
+            folder_note = f" (папки: {', '.join(top_folders[:10])})" if top_folders else ""
+            raise SkillError(
+                f"в проекте «{target_label}» уже есть файлы{folder_note}, а в чате файлов: "
+                f"{len(chat_files)} ({names}). Как поступить с файлами чата: 1) разложить по "
+                "папкам проекта — предложу схему, 2) положить в корень проекта, 3) сохранить "
+                "отдельной папкой чата? Пока ничего не изменено."
+            )
+        strategy = "root"
+    elif strategy == "sort":
+        if not isinstance(mapping, dict) or not mapping:
+            raise SkillError("для files=sort нужен mapping: файл чата → папка проекта")
+        if not all(isinstance(key, str) and isinstance(val, str) for key, val in mapping.items()):
+            raise SkillError("mapping должен быть объектом строка → строка")
+        missing = [
+            rel
+            for rel in chat_files
+            if rel not in mapping and rel.rsplit("/", 1)[-1] not in mapping
+        ]
+        if missing:
+            raise SkillError("в mapping нет файлов: " + ", ".join(missing[:10]))
+        unknown = sorted({val for val in mapping.values() if val and val not in project_folders})
+        if unknown:
+            available = ", ".join(project_folders[:10]) or "папок нет"
+            raise SkillError(
+                f"папки нет в проекте: {', '.join(unknown)}. Доступные папки: {available}"
+            )
 
     try:
         await update_conversation(
@@ -2997,6 +3053,8 @@ async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any])
             context.user,
             context.conversation,
             ConversationUpdate(project_id=target_id),
+            chat_files_strategy=strategy,
+            chat_file_map=mapping if strategy == "sort" else None,
         )
     except Exception as exc:  # Flow conflict / validation -> model-facing message
         raise SkillError(f"не удалось перенести чат: {exc}") from exc
@@ -3004,7 +3062,12 @@ async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any])
     await _record_skill_run(context, "move_chat_to_project", data, "ok", result=summary)
     return SkillResult(
         summary=summary,
-        payload={"project_id": str(target_id), "name": target_label},
+        payload={
+            "project_id": str(target_id),
+            "name": target_label,
+            "files": strategy,
+            "files_moved": len(chat_files),
+        },
     )
 
 

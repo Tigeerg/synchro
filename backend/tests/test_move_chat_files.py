@@ -1,0 +1,286 @@
+"""Files policy when a chat with attachments moves into a non-empty project.
+
+Owner's rule (Stage B): if the project already has files/folders and the chat
+has attachments, ask once what to do with them; never merge silently.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+
+from app.models.chat import Conversation
+from app.models.project import Project
+from app.models.user import User
+from app.models.workspace import WorkspaceFile
+from app.schemas.projects import ProjectCreate
+from app.services.attachments import attach_file, get_or_create_attachments_project
+from app.services.file_versions import _BytesStream
+from app.services.projects import create_project as create_project_service
+from app.services.workspace import create_file
+from app.skills.handlers import SkillContext, SkillError, move_chat_to_project
+
+
+@pytest.fixture
+async def ctx(app, owner):
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        conversation = Conversation(user_id=user.id, title="Docs chat", model="test-model")
+        session.add(conversation)
+        await session.commit()
+        await session.refresh(conversation)
+        yield SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+
+
+async def _project(context: SkillContext, name: str) -> Project:
+    detail = await create_project_service(
+        context.session,
+        context.user,
+        ProjectCreate(name=name),
+        context.settings,
+    )
+    project = await context.session.get(Project, detail.id)
+    assert project is not None
+    return project
+
+
+async def _project_file(context: SkillContext, project: Project, folder: str | None = None) -> None:
+    await create_file(
+        context.session,
+        context.user,
+        project,
+        context.settings,
+        _BytesStream(b"project"),
+        "existing.txt",
+        "text/plain",
+        folder,
+    )
+    await context.session.commit()
+
+
+async def _chat_file(
+    context: SkillContext,
+    name: str = "doc.txt",
+    *,
+    subfolder: str | None = None,
+) -> WorkspaceFile:
+    hidden = await get_or_create_attachments_project(
+        context.session, context.settings, context.user
+    )
+    folder = f"chat-{context.conversation.id}"
+    if subfolder:
+        folder = f"{folder}/{subfolder}"
+    row = await create_file(
+        context.session,
+        context.user,
+        hidden,
+        context.settings,
+        _BytesStream(b"chat"),
+        name,
+        "text/plain",
+        folder,
+    )
+    await attach_file(context.session, context.user, context.conversation, row.id, context.settings)
+    await context.session.commit()
+    return row
+
+
+async def _state(context: SkillContext, file_id: uuid.UUID) -> WorkspaceFile:
+    await context.session.refresh(context.conversation)
+    row = await context.session.get(WorkspaceFile, file_id)
+    assert row is not None
+    return row
+
+
+async def test_nonempty_project_asks_before_touching_anything(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project, folder="Docs")
+    chat_row = await _chat_file(ctx)
+
+    with pytest.raises(SkillError) as caught:
+        await move_chat_to_project(ctx, {"project_id": str(project.id)})
+
+    message = str(caught.value)
+    assert "Как поступить с файлами чата" in message
+    assert "Docs" in message
+    assert "doc.txt" in message
+    await ctx.session.refresh(ctx.conversation)
+    assert ctx.conversation.project_id is None
+    row = await _state(ctx, chat_row.id)
+    assert row.project_id != project.id
+
+
+async def test_root_strategy_moves_files_to_project_root(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project, folder="Docs")
+    chat_row = await _chat_file(ctx)
+
+    result = await move_chat_to_project(ctx, {"project_id": str(project.id), "files": "root"})
+
+    assert result.payload["files"] == "root"
+    await ctx.session.refresh(ctx.conversation)
+    assert ctx.conversation.project_id == project.id
+    row = await _state(ctx, chat_row.id)
+    assert row.project_id == project.id
+    assert row.path == "doc.txt"
+
+
+async def test_chat_folder_strategy_keeps_files_together(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project)
+    chat_row = await _chat_file(ctx)
+
+    await move_chat_to_project(ctx, {"project_id": str(project.id), "files": "chat_folder"})
+
+    row = await _state(ctx, chat_row.id)
+    assert row.project_id == project.id
+    assert row.path == "Docs chat/doc.txt"
+
+
+async def test_chat_folder_strategy_avoids_name_collision(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project, folder="Docs chat")
+    chat_row = await _chat_file(ctx)
+
+    await move_chat_to_project(ctx, {"project_id": str(project.id), "files": "chat_folder"})
+
+    row = await _state(ctx, chat_row.id)
+    assert row.path == "Docs chat (2)/doc.txt"
+
+
+async def test_chat_folder_strategy_avoids_root_file_collision(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await create_file(
+        ctx.session,
+        ctx.user,
+        project,
+        ctx.settings,
+        _BytesStream(b"root"),
+        "Docs chat",
+        "text/plain",
+        None,
+    )
+    await ctx.session.commit()
+    chat_row = await _chat_file(ctx)
+
+    await move_chat_to_project(ctx, {"project_id": str(project.id), "files": "chat_folder"})
+
+    row = await _state(ctx, chat_row.id)
+    assert row.path == "Docs chat (2)/doc.txt"
+
+
+async def test_chat_folder_name_falls_back_for_unsafe_title(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project)
+    chat_row = await _chat_file(ctx)
+    ctx.conversation.title = ".."
+    await ctx.session.commit()
+
+    await move_chat_to_project(ctx, {"project_id": str(project.id), "files": "chat_folder"})
+
+    row = await _state(ctx, chat_row.id)
+    assert row.path.startswith("chat-")
+    assert row.path.endswith("/doc.txt")
+
+
+async def test_sort_strategy_places_file_into_existing_folder(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project, folder="Docs")
+    chat_row = await _chat_file(ctx)
+
+    result = await move_chat_to_project(
+        ctx,
+        {
+            "project_id": str(project.id),
+            "files": "sort",
+            "mapping": {"doc.txt": "Docs"},
+        },
+    )
+
+    assert result.payload["files"] == "sort"
+    row = await _state(ctx, chat_row.id)
+    assert row.path == "Docs/doc.txt"
+
+
+async def test_sort_strategy_accepts_nested_chat_path(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project, folder="Docs")
+    chat_row = await _chat_file(ctx, "report.txt", subfolder="drafts")
+
+    await move_chat_to_project(
+        ctx,
+        {
+            "project_id": str(project.id),
+            "files": "sort",
+            "mapping": {"drafts/report.txt": "Docs"},
+        },
+    )
+
+    row = await _state(ctx, chat_row.id)
+    assert row.path == "Docs/report.txt"
+
+
+async def test_sort_strategy_rejects_unknown_folder_without_changes(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project, folder="Docs")
+    chat_row = await _chat_file(ctx)
+
+    with pytest.raises(SkillError) as caught:
+        await move_chat_to_project(
+            ctx,
+            {
+                "project_id": str(project.id),
+                "files": "sort",
+                "mapping": {"doc.txt": "Missing"},
+            },
+        )
+
+    assert "Доступные папки" in str(caught.value)
+    await ctx.session.refresh(ctx.conversation)
+    assert ctx.conversation.project_id is None
+    row = await _state(ctx, chat_row.id)
+    assert row.project_id != project.id
+
+
+async def test_sort_strategy_requires_every_file_in_mapping(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project, folder="Docs")
+    await _chat_file(ctx)
+
+    with pytest.raises(SkillError) as caught:
+        await move_chat_to_project(
+            ctx,
+            {"project_id": str(project.id), "files": "sort", "mapping": {}},
+        )
+
+    assert "mapping" in str(caught.value)
+
+
+async def test_empty_project_does_not_ask(ctx) -> None:
+    project = await _project(ctx, "Empty")
+    chat_row = await _chat_file(ctx)
+
+    result = await move_chat_to_project(ctx, {"project_id": str(project.id)})
+
+    assert result.payload["files"] == "root"
+    await ctx.session.refresh(ctx.conversation)
+    assert ctx.conversation.project_id == project.id
+    row = await _state(ctx, chat_row.id)
+    assert row.path == "doc.txt"
+
+
+async def test_project_with_structure_and_chat_without_files_does_not_ask(ctx) -> None:
+    project = await _project(ctx, "Synchro")
+    await _project_file(ctx, project, folder="Docs")
+
+    result = await move_chat_to_project(ctx, {"project_id": str(project.id)})
+
+    assert result.payload["files_moved"] == 0
+    await ctx.session.refresh(ctx.conversation)
+    assert ctx.conversation.project_id == project.id

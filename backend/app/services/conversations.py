@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import func, or_, select
 from sqlalchemy import inspect as sa_inspect
@@ -376,6 +378,9 @@ async def update_conversation(
     user: User,
     conversation: Conversation,
     payload: ConversationUpdate,
+    *,
+    chat_files_strategy: str = "root",
+    chat_file_map: dict[str, str] | None = None,
 ) -> ConversationRead:
     data = payload.model_dump(exclude_unset=True)
     project_changed = "project_id" in data
@@ -574,7 +579,15 @@ async def update_conversation(
     for field, value in data.items():
         setattr(conversation, field, value)
     if project_changed and new_project is not None:
-        await _migrate_chat_files_to_project(session, settings, user, conversation, new_project)
+        await _migrate_chat_files_to_project(
+            session,
+            settings,
+            user,
+            conversation,
+            new_project,
+            strategy=chat_files_strategy,
+            mapping=chat_file_map,
+        )
     conversation.updated_at = datetime.now(UTC)
     await session.commit()
     loaded = await _reload_conversation(session, conversation.id)
@@ -596,44 +609,103 @@ def _unique_path(candidate: str, taken: set[str]) -> str:
         n += 1
 
 
-async def _migrate_chat_files_to_project(
-    session: AsyncSession, settings: Settings, user: User, conversation, new_project
-) -> None:
-    """Move a projectless chat's files into the target project on attach.
-
-    The project becomes the shared store for all its chats, so the per-chat
-    ``chat-<id>/`` namespace is stripped and the files are relocated on disk to
-    the project's directory (paths stay unique inside the project).
-    """
-    from sqlalchemy import select as _select
-    from starlette.concurrency import run_in_threadpool
-
+async def _chat_attachment_rows(
+    session: AsyncSession, conversation: Conversation
+) -> list[tuple[Any, Project]]:
+    """``(file, project)`` rows attached to the chat, in stable order."""
     from app.models.attachment import ConversationAttachment
-    from app.models.project import Project
     from app.models.workspace import WorkspaceFile
-    from app.services.workspace import _file_path  # noqa: PLC2701 - internal path helper
 
-    rows = (
+    return (
         await session.execute(
-            _select(WorkspaceFile, Project)
+            select(WorkspaceFile, Project)
             .join(ConversationAttachment, ConversationAttachment.file_id == WorkspaceFile.id)
             .join(Project, Project.id == WorkspaceFile.project_id)
             .where(ConversationAttachment.conversation_id == conversation.id)
+            .order_by(WorkspaceFile.path)
         )
     ).all()
+
+
+async def pending_chat_files(session: AsyncSession, conversation: Conversation) -> list[str]:
+    """Relative paths of this chat's files that a project attach would move."""
+    rows = await _chat_attachment_rows(session, conversation)
+    return [
+        _chat_rel_path(conversation, row.path, row.name)
+        for row, project in rows
+        if project.is_system
+    ]
+
+
+def _chat_rel_path(conversation: Conversation, path: str, fallback_name: str) -> str:
+    prefix = f"chat-{conversation.id}/"
+    return path[len(prefix) :] if path.startswith(prefix) else fallback_name
+
+
+def _chat_folder_name(conversation: Conversation) -> str:
+    base = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", conversation.title or "")
+    base = re.sub(r"\s+", " ", base).strip()[:60].strip(" .")
+    return base or f"chat-{str(conversation.id)[:8]}"
+
+
+def _unique_folder_name(name: str, taken: set[str]) -> str:
+    if name not in taken:
+        return name
+    index = 2
+    while f"{name} ({index})" in taken:
+        index += 1
+    return f"{name} ({index})"
+
+
+async def _migrate_chat_files_to_project(
+    session: AsyncSession,
+    settings: Settings,
+    user: User,
+    conversation,
+    new_project,
+    *,
+    strategy: str = "root",
+    mapping: dict[str, str] | None = None,
+) -> None:
+    """Move a projectless chat's files into the target project on attach.
+
+    The project becomes the shared store for all its chats. ``strategy`` decides
+    where the files land: ``root`` (strip the per-chat namespace), ``chat_folder``
+    (keep them together in a folder named after the chat) or ``sort`` (a file ->
+    project-folder mapping chosen by the user). Paths stay unique inside the
+    project.
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    from app.models.workspace import WorkspaceFile
+    from app.services.workspace import _file_path  # noqa: PLC2701 - internal path helper
+
+    if strategy not in ("root", "chat_folder", "sort"):
+        raise ValidationError(f"unknown chat files strategy: {strategy}")
+    rows = await _chat_attachment_rows(session, conversation)
     system_files = [(row, project) for row, project in rows if project.is_system]
     if not system_files:
         return
     taken = set(
         (
             await session.scalars(
-                _select(WorkspaceFile.path).where(WorkspaceFile.project_id == new_project.id)
+                select(WorkspaceFile.path).where(WorkspaceFile.project_id == new_project.id)
             )
         ).all()
     )
-    prefix = f"chat-{conversation.id}/"
+    folder_name = _chat_folder_name(conversation)
+    if strategy == "chat_folder":
+        # A folder must not collide with an existing folder *or* a root file.
+        top_level = {path.split("/", 1)[0] for path in taken}
+        folder_name = _unique_folder_name(folder_name, top_level)
+    folders = mapping or {}
     for file_row, old_project in system_files:
-        rel = file_row.path[len(prefix) :] if file_row.path.startswith(prefix) else file_row.name
+        rel = _chat_rel_path(conversation, file_row.path, file_row.name)
+        if strategy == "chat_folder":
+            rel = f"{folder_name}/{rel}"
+        elif strategy == "sort":
+            target_folder = folders.get(rel, folders.get(file_row.name, ""))
+            rel = f"{target_folder}/{file_row.name}" if target_folder else file_row.name
         candidate = _unique_path(rel, taken)
         taken.add(candidate)
         old_disk = _file_path(settings, user.id, old_project.id, file_row.id)

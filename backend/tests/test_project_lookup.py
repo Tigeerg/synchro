@@ -207,8 +207,9 @@ async def test_flow_chat_move_is_refused_before_any_change(ctx) -> None:
     ctx.conversation.mode = "flow"
     await ctx.session.commit()
 
-    with pytest.raises(SkillError):
+    with pytest.raises(SkillError) as caught:
         await move_chat_to_project(ctx, {"project_id": str(project.id)})
+    assert "Флоу" in str(caught.value)
     await ctx.session.refresh(ctx.conversation)
     assert ctx.conversation.project_id is None
 
