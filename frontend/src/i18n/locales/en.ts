@@ -362,6 +362,32 @@ export const en: TranslationCatalog = {
     usageMore_many: '{{count}} more chats',
     usageMore_other: '{{count}} more chats',
     usageLess: 'Show less',
+    permissions: {
+      title: 'Tool permissions',
+      description:
+        'Rules for tools inside this project: allow, ask each time, or deny. The project decision applies before the catalog defaults.',
+      skillLabel: 'Tool',
+      skillPlaceholder: 'For example, run_python',
+      skillRequired: 'Enter the tool key.',
+      resourceLabel: 'Resource (optional)',
+      resourcePlaceholder: 'Folder or prefix, for example src/',
+      resourceHint: 'Empty — the rule applies to every resource of the tool.',
+      decisionLabel: 'Decision',
+      decision: {
+        allow: 'Allow',
+        ask: 'Ask',
+        deny: 'Deny',
+      },
+      add: 'Add',
+      anyResource: 'All resources',
+      revoke: 'Revoke',
+      revokeAria: 'Revoke the permission for “{{skill}}”',
+      loading: 'Loading permissions…',
+      loadError: 'Could not load the permissions.',
+      emptyTitle: 'No permissions yet',
+      emptyText:
+        'Project tools follow the catalog defaults. Add your own rule above.',
+    },
   },
   projectMap: {
     title: 'Project map',

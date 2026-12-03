@@ -334,6 +334,9 @@ type Conversation = {
 | GET | `/agent-runs/{id}` | - | `AgentRunRead` |
 | GET | `/agent-runs/{id}/events` | `after?` | `AgentEventRead[]` |
 | GET | `/agent-runs/{id}/stream` | header `Last-Event-ID` или `after?` | SSE: `id: <seq>`, `event: <type>`, `data: {...}` |
+| GET | `/projects/{id}/permissions` | - | `ToolPermissionRead[]` |
+| PUT | `/projects/{id}/permissions` | `{skill_key, resource_pattern?, decision}` | `ToolPermissionRead` |
+| DELETE | `/projects/{id}/permissions` | `skill_key`, `resource_pattern?` | `204` |
 | DELETE | `/conversations/{id}` | — | `204` |
 | PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
 | PUT | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
@@ -400,6 +403,13 @@ returns ordered events after a sequence number, and `GET /agent-runs/{id}/stream
 projection: it first replays durable events after `Last-Event-ID` (or `after`) and then follows
 live updates. The database is the source of truth, so a client that lost a live event catches
 up by re-reading events after its last `seq` instead of keeping a wrong status.
+
+`GET|PUT|DELETE /projects/{id}/permissions` manage project-scoped tool permissions
+(owner-scoped): a `{skill_key, resource_pattern}` pair maps to `allow|ask|deny`; the most
+specific non-revoked pattern wins, and `DELETE` revokes (the row is kept for audit). The
+server evaluates the policy before a tool runs: a project decision overrides the catalog,
+otherwise `safe` → allow, `confirm` → ask, `critical` → deny; a model-supplied
+`confirm: true` is not consent.
 
 `provider_profile_id` selects the API provider of a standalone chat. It is only valid
 without `project_id`: a project chat always takes the project provider and the combination

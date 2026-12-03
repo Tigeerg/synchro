@@ -167,3 +167,18 @@ class ProjectDetail(ProjectRead):
 
 class ProjectList(BaseModel):
     items: list[ProjectRead]
+
+
+class ToolPermissionRead(BaseModel):
+    id: uuid.UUID
+    skill_key: str
+    resource_pattern: str
+    decision: Literal["allow", "ask", "deny"]
+    created_at: datetime
+    revoked_at: datetime | None = None
+
+
+class ToolPermissionSet(BaseModel):
+    skill_key: str = Field(min_length=1, max_length=64)
+    resource_pattern: str = Field(default="", max_length=200)
+    decision: Literal["allow", "ask", "deny"]

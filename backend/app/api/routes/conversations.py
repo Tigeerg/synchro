@@ -16,6 +16,7 @@ from starlette.background import BackgroundTask
 
 from app.api.deps import get_app_settings, get_current_user, get_provider, get_session
 from app.core.config import Settings
+from app.models.agent_execution import AgentToolCall
 from app.models.chat import CONVERSATION_MODE_FLOW, Message, MessageRole
 from app.models.pending_tool import PendingTool
 from app.models.user import User
@@ -613,6 +614,19 @@ async def _pending_state_response(
     return action_payload(row, already_resolved=row.status != "pending", conflict=conflict)
 
 
+async def _waiting_run(session: AsyncSession, user: User, pending_id: uuid.UUID):
+    """The run that is waiting on this confirmation, if any (Stage 4.3)."""
+    call = await session.scalar(
+        select(AgentToolCall).where(AgentToolCall.pending_tool_id == pending_id)
+    )
+    if call is None or call.run_id is None:
+        return None
+    run = await agent_journal.get_owned_run(session, user.id, call.run_id)
+    if run is None or run.status != "awaiting_confirmation":
+        return None
+    return run
+
+
 @router.post("/{conversation_id}/pending-tools/{pending_id}/resolve")
 async def resolve_pending_tool(
     conversation_id: uuid.UUID,
@@ -677,6 +691,9 @@ async def resolve_pending_tool(
             session, pending.id, status="rejected", error=REJECTED_RESULT
         )
         await session.commit()
+        waiting = await _waiting_run(session, user, pending.id)
+        if waiting is not None:
+            await agent_journal.set_run_status(session, waiting.id, "failed")
         return action_payload(row)
 
     # Claim the row atomically: a double click, retry or concurrent request
@@ -752,6 +769,21 @@ async def resolve_pending_tool(
     await session.commit()
     await _append_assistant_message(session, conversation, outcome.summary)
     await session.commit()
+    waiting = await _waiting_run(session, user, pending.id)
+    if waiting is not None:
+        await agent_journal.set_run_status(session, waiting.id, "done")
+        if agent_queue.enabled(settings) and agent_journal.enabled(settings):
+            await agent_queue.enqueue_turn(
+                session,
+                user,
+                conversation,
+                content=(
+                    f"[система] Пользователь подтвердил инструмент {pending.skill_key}. "
+                    f"Результат: {(outcome.summary or 'выполнено')[:500]}. "
+                    "Продолжи выполнение оставшихся шагов и дай итог."
+                ),
+                idempotency_key=f"resume-{pending.id}",
+            )
     return action_payload(pending)
 
 

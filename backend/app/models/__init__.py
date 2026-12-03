@@ -38,6 +38,7 @@ from app.models.oauth_account import UserOAuthAccount
 from app.models.pending_tool import PendingTool
 from app.models.platform_provider import PlatformProvider
 from app.models.project import Project
+from app.models.project_permission import PERMISSION_DECISIONS, ProjectToolPermission
 from app.models.provider_billing import ProviderBilling
 from app.models.provider_profile import ProviderProfile
 from app.models.server_connection import ServerConnection
@@ -89,6 +90,8 @@ __all__ = [
     "Note",
     "PlatformProvider",
     "Project",
+    "PERMISSION_DECISIONS",
+    "ProjectToolPermission",
     "ProviderBilling",
     "ProviderProfile",
     "RefreshSession",

@@ -18,12 +18,17 @@ from app.schemas.projects import (
     ProjectDetail,
     ProjectList,
     ProjectUpdate,
+    ToolPermissionRead,
+    ToolPermissionSet,
 )
+from app.services import agent_permissions
+from app.services.errors import NotFoundError
 from app.services.project_usage import get_project_usage
 from app.services.projects import (
     agent_to_read,
     create_project,
     delete_project,
+    get_owned_project,
     get_project_detail,
     list_projects,
     preset_to_read,
@@ -227,3 +232,66 @@ async def push_project_git(
 
     project = await get_owned_project(session, user, project_id)
     return await project_git_push(session, settings, project, payload.message)
+
+
+@router.get("/projects/{project_id}/permissions", response_model=list[ToolPermissionRead])
+async def list_project_permissions(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[ToolPermissionRead]:
+    project = await get_owned_project(session, user, project_id)
+    rows = await agent_permissions.list_permissions(session, project.id)
+    return [
+        ToolPermissionRead(
+            id=row.id,
+            skill_key=row.skill_key,
+            resource_pattern=row.resource_pattern,
+            decision=row.decision,
+            created_at=row.created_at,
+            revoked_at=row.revoked_at,
+        )
+        for row in rows
+    ]
+
+
+@router.put("/projects/{project_id}/permissions", response_model=ToolPermissionRead)
+async def set_project_permission(
+    project_id: uuid.UUID,
+    payload: ToolPermissionSet,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ToolPermissionRead:
+    project = await get_owned_project(session, user, project_id)
+    row = await agent_permissions.set_permission(
+        session,
+        user,
+        project.id,
+        skill_key=payload.skill_key,
+        resource_pattern=payload.resource_pattern,
+        decision=payload.decision,
+    )
+    return ToolPermissionRead(
+        id=row.id,
+        skill_key=row.skill_key,
+        resource_pattern=row.resource_pattern,
+        decision=row.decision,
+        created_at=row.created_at,
+        revoked_at=row.revoked_at,
+    )
+
+
+@router.delete("/projects/{project_id}/permissions", status_code=204)
+async def revoke_project_permission(
+    project_id: uuid.UUID,
+    skill_key: str = Query(min_length=1, max_length=64),
+    resource_pattern: str = Query(default="", max_length=200),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    project = await get_owned_project(session, user, project_id)
+    revoked = await agent_permissions.revoke_permission(
+        session, project.id, skill_key=skill_key, resource_pattern=resource_pattern
+    )
+    if not revoked:
+        raise NotFoundError("permission not found")

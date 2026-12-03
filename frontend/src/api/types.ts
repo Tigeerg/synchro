@@ -518,6 +518,28 @@ export interface ProjectCreate {
 
 export type ProjectUpdate = Partial<ProjectCreate>
 
+/** Decision of a project-scoped tool permission rule (Stage Э4.2). */
+export type ToolPermissionDecision = 'allow' | 'ask' | 'deny'
+
+/** One active project-scoped tool permission from `GET /projects/{id}/permissions`. */
+export interface ToolPermission {
+  id: string
+  /** Catalog skill/tool key the rule applies to. */
+  skill_key: string
+  /** Resource scope (folder/prefix); empty string means every resource. */
+  resource_pattern: string
+  decision: ToolPermissionDecision
+  created_at: string
+  revoked_at: string | null
+}
+
+/** Body of `PUT /projects/{id}/permissions` (upsert by skill + resource). */
+export interface ToolPermissionSetInput {
+  skill_key: string
+  resource_pattern?: string
+  decision: ToolPermissionDecision
+}
+
 export interface Tag {
   id: string
   name: string

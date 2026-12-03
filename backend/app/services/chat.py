@@ -927,6 +927,10 @@ async def _stream_reply_impl(
                     "summary": outcome.summary[:500],
                 },
             )
+            if outcome.status == "pending" and journal_run_id is not None:
+                await agent_journal.set_run_status(
+                    journal_session, journal_run_id, "awaiting_confirmation"
+                )
             if call.name in _FILE_PRODUCING_SKILLS and outcome.status != "ok":
                 file_failed = True
             generated_attachment_ids.update(outcome.attachment_ids)
@@ -1246,6 +1250,10 @@ async def stream_reply(
             if run_id is not None:
                 usage = done_data.get("usage") or {}
                 status = "done" if completed else ("failed" if failed else "unknown")
+                if not completed and not failed:
+                    current = await agent_journal.get_run_status(journal_session, run_id)
+                    if current in ("awaiting_confirmation", "awaiting_input"):
+                        status = current
                 message_id = done_data.get("message_id")
                 try:
                     await agent_journal.finish_run(
@@ -1802,11 +1810,13 @@ async def _execute_tool_call(
         error = "подтверждение не соответствует этому действию"
         return await _record_error(session, user, conversation, call, arguments, error)
 
-    if skill.danger == "critical":
-        error = f"инструмент {skill.key} требует подтверждения и не выполнен"
+    from app.services.agent_permissions import evaluate as evaluate_permission
+
+    policy = await evaluate_permission(session, conversation, skill, arguments, settings)
+    if policy.decision == "deny":
+        error = f"инструмент {skill.key} запрещён политикой ({policy.source})"
         return await _record_error(session, user, conversation, call, arguments, error)
-    auto_approved = bool(settings is not None and skill.key in (settings.auto_approve_skills or []))
-    if skill.danger == "confirm" and approval is None and not auto_approved:
+    if policy.decision == "ask" and approval is None:
         # Record the call and let the UI ask the user. The dialog resolves it via
         # POST /conversations/{id}/pending-tools/{pid}/resolve (approve/reject).
         from app.models.pending_tool import PendingTool
@@ -1832,9 +1842,9 @@ async def _execute_tool_call(
         )
 
     # Handlers still check `confirm` as a local sanity gate (Step 2.3.1), but the
-    # value is minted here only after a server approval or the owner's explicit
-    # auto-approve policy. The model can never set it.
-    approved_by_server = approval is not None or auto_approved
+    # value is minted here only after a server approval or an explicit policy
+    # (project permission / owner auto-approve). The model can never set it.
+    approved_by_server = approval is not None or policy.decision == "allow"
     execution_arguments = (
         {**arguments, "confirm": True}
         if skill.danger == "confirm" and approved_by_server

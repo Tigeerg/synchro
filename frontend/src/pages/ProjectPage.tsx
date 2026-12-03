@@ -10,6 +10,7 @@ import { AddChatsToProjectDialog } from '../components/projects/AddChatsToProjec
 import { ProjectFormDialog } from '../components/projects/ProjectFormDialog'
 import { ProjectOverview } from '../components/projects/ProjectOverview'
 import { ProjectMapSection } from '../components/projects/ProjectMapSection'
+import { ProjectPermissionsSection } from '../components/projects/ProjectPermissionsSection'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { AlertIcon, ChevronLeftIcon, MenuIcon, RefreshIcon, SettingsIcon } from '../components/ui/Icons'
@@ -139,6 +140,7 @@ export function ProjectPage(): JSX.Element {
           >
             <ProjectOverview project={project} onEdit={() => setEditOpen(true)} />
             <ProjectMapSection project={project} />
+            <ProjectPermissionsSection projectId={project.id} />
             <ProjectConversationsSection
               conversations={conversations}
               creating={creating}

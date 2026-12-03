@@ -314,7 +314,10 @@ async def finish_run(
     if status == "done":
         # The durable assistant message is written; the draft is no longer needed.
         row.partial_text = None
-    row.finished_at = _now()
+    if status in ("awaiting_confirmation", "awaiting_input"):
+        row.finished_at = None
+    else:
+        row.finished_at = _now()
     await session.commit()
 
 
@@ -346,6 +349,26 @@ async def claim_usage(session: AsyncSession, run_id: uuid.UUID | None) -> bool:
     )
     await session.commit()
     return result.rowcount == 1
+
+
+async def set_run_status(session: AsyncSession, run_id: uuid.UUID | None, status: str) -> None:
+    """Change a run's status without finishing it (e.g. awaiting confirmation)."""
+    if run_id is None:
+        return
+    row = await session.get(AgentRun, run_id)
+    if row is None:
+        return
+    row.status = status
+    if status == "awaiting_confirmation" or status == "awaiting_input":
+        row.finished_at = None
+    await session.commit()
+
+
+async def get_run_status(session: AsyncSession, run_id: uuid.UUID | None) -> str | None:
+    if run_id is None:
+        return None
+    row = await session.get(AgentRun, run_id)
+    return None if row is None else row.status
 
 
 async def reconcile_orphaned_runs(session: AsyncSession) -> tuple[int, int]:

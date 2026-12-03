@@ -94,6 +94,8 @@ import type {
   Tag,
   TagList,
   Tokens,
+  ToolPermission,
+  ToolPermissionSetInput,
   ToolRunList,
   UpdateConversationRequest,
   UsageSummary,
@@ -428,6 +430,34 @@ export const projectsApi = {
     return request<ProjectUsage>(
       `/projects/${encodeURIComponent(projectId)}/usage?days=${days}`,
       signalInit(signal),
+    )
+  },
+
+  /** Project-scoped tool permissions (Э4.2): active rules only, newest per key. */
+  permissions(projectId: string, signal?: AbortSignal): Promise<ToolPermission[]> {
+    return request<ToolPermission[]>(
+      `/projects/${encodeURIComponent(projectId)}/permissions`,
+      signalInit(signal),
+    )
+  },
+
+  /** Create or replace one permission (upsert by `skill_key` + `resource_pattern`). */
+  setPermission(projectId: string, payload: ToolPermissionSetInput): Promise<ToolPermission> {
+    return request<ToolPermission>(
+      `/projects/${encodeURIComponent(projectId)}/permissions`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+    )
+  },
+
+  /** Revoke a permission (204). Omitted `resourcePattern` revokes the wildcard rule. */
+  revokePermission(projectId: string, skillKey: string, resourcePattern = ''): Promise<void> {
+    const params = new URLSearchParams({ skill_key: skillKey })
+    if (resourcePattern) {
+      params.set('resource_pattern', resourcePattern)
+    }
+    return request<void>(
+      `/projects/${encodeURIComponent(projectId)}/permissions?${params.toString()}`,
+      { method: 'DELETE' },
     )
   },
 }
