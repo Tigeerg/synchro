@@ -38,6 +38,8 @@
 - [docs/06-contracts/tool-confirmation-lifecycle-design.md](docs/06-contracts/tool-confirmation-lifecycle-design.md) —
   контракт жизненного цикла подтверждений: состояния, список/получение, идемпотентный
   resolve, потерянный ответ и `unknown` без авто-повтора.
+- [docs/06-contracts/agent-project-behavior-design.md](docs/06-contracts/agent-project-behavior-design.md) —
+  поведение агента: поиск/перенос проекта, разрешения этапа А и границы этапов Б–В.
 - [docs/06-contracts/step-2.6.8-context-window-design.md](docs/06-contracts/step-2.6.8-context-window-design.md) —
   контракт Этапа 2.6.8: индикатор заполнения контекста (заморожен 2026-11-10).
 - [docs/06-contracts/step-2.6.9-drawio-projects-design.md](docs/06-contracts/step-2.6.9-drawio-projects-design.md) —

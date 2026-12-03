@@ -1025,22 +1025,42 @@
     required: [name]
     additionalProperties: false
 
+- key: list_projects
+  name: "Проекты"
+  description: "Показать доступные пользователю проекты (id, название, краткое описание, число чатов). Используй перед переносом чата, чтобы найти реальный проект по названию; не ищи проекты в истории переписки. Можно передать query для поиска и limit (1–20)."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      query:
+        type: string
+        maxLength: 120
+        description: "Часть названия проекта (регистр и лишние пробелы не важны)"
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 10
+        description: "Сколько проектов вернуть"
+    additionalProperties: false
+
 - key: move_chat_to_project
   name: "Перенести чат в проект"
-  description: "Переместить текущий чат в проект по id или названию. Используй после создания проекта или когда пользователь просит перенести чат в проект. Требует подтверждения."
-  danger: confirm
+  description: "Переместить текущий чат в проект по проверенному id (получи его через list_projects) или по точному названию. Действие обратимо и выполняется без подтверждения. Если найдено несколько похожих проектов, задай один вопрос и не выбирай наугад."
+  danger: safe
   tier: base
   input_schema:
     type: object
     properties:
       project_id:
         type: string
-        description: "id проекта (uuid)"
+        description: "id проекта (uuid) из list_projects — предпочтительный способ"
       project_name:
         type: string
         minLength: 1
         maxLength: 120
-        description: "Название проекта, если id неизвестен"
+        description: "Точное название проекта, если id неизвестен"
     additionalProperties: false
 
 - key: run_role_chain

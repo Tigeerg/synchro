@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 84
-    assert len({skill.key for skill in skills}) == 84
+    assert len(skills) == 85
+    assert len({skill.key for skill in skills}) == 85
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -98,6 +98,7 @@ def test_catalog_loads_valid_skills() -> None:
         "apply_preset_to_chat",
         "run_role_chain",
         "create_project",
+        "list_projects",
         "move_chat_to_project",
         "run_python",
         "render_svg",
@@ -163,7 +164,6 @@ def test_catalog_loads_valid_skills() -> None:
         "apply_preset_to_chat",
         "run_role_chain",
         "create_project",
-        "move_chat_to_project",
         "run_python",
         "write_file",
         "ssh_run",
@@ -208,7 +208,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "84"
+    assert result.stdout.strip() == "85"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -330,6 +330,7 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "apply_preset_to_chat",
         "run_role_chain",
         "create_project",
+        "list_projects",
         "move_chat_to_project",
         "run_python",
         "render_svg",

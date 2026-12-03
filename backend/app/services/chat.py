@@ -128,6 +128,19 @@ PRESET_CUSTOMIZATION_HINT = (
 )
 
 
+PROJECT_TOOLS_HINT = (
+    "Проекты и перенос чата:\n"
+    "- Чтобы найти проект, используй list_projects (реальные данные), а не историю переписки.\n"
+    "- Переноси чат по project_id из list_projects; при нескольких подходящих проектах задай "
+    "один вопрос, какой выбрать, и не угадывай.\n"
+    "- Если проект не найден, скажи об этом; не создавай новый проект без прямой просьбы.\n"
+    "- Файлы текущего чата — не файлы целевого проекта; не утверждай, что видишь содержимое "
+    "проекта, пока не прочитал его отдельно.\n"
+    "- Простую команду выполни сразу; не задавай необязательные вопросы до результата.\n"
+    "- Об успехе говори только после успешного результата инструмента."
+)
+
+
 def effective_tool_rounds(settings: Settings | None, research_mode: bool) -> int:
     """Pick the tool-round cap for a chat (Step 2.2.3).
 
@@ -491,6 +504,7 @@ async def prepare_chat(
             )
         )
     context.append(ProviderMessage(role="system", content=PRESET_CUSTOMIZATION_HINT))
+    context.append(ProviderMessage(role="system", content=PROJECT_TOOLS_HINT))
     resolved_user = await session.get(User, conversation.user_id)
     for block in await _user_skill_overlays(session, resolved_user, conversation.agent_key):
         context.append(ProviderMessage(role="system", content=block))
@@ -1048,8 +1062,10 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     # Orchestration: the model can decide from context to run a task through a
     # role chain (confirm-gated; quota-spending; writes the task+result to chat).
     "run_role_chain",
-    # Project management from chat: the model could not create a project or move
-    # the current chat into one (user report) — both confirm-gated.
+    # Project management from chat: the model can see real projects, create one,
+    # and move the current chat. Moving is reversible/prevalidated and safe;
+    # creating still asks for confirmation.
+    "list_projects",
     "create_project",
     "move_chat_to_project",
 )

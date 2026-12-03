@@ -2825,6 +2825,80 @@ async def run_role_chain(context: SkillContext, arguments: dict[str, Any]) -> Sk
     )
 
 
+# A small, shared mechanism for project-name matching. It is deliberately not
+# bound to one owner project: aliases describe brand spelling, not an id.
+_PROJECT_NAME_ALIASES = {
+    "синхро": "synchro",
+    "синхрон": "synchro",
+    "синхра": "synchro",
+}
+
+
+def _normalize_project_text(value: str | None) -> str:
+    text = (value or "").lower().replace("ё", "е")
+    text = re.sub(r"[^\w\s]+", " ", text, flags=re.UNICODE)
+    tokens = [token for token in text.split() if token]
+    return " ".join(_PROJECT_NAME_ALIASES.get(token, token) for token in tokens)
+
+
+def _project_match_rank(query: str, name: str) -> int | None:
+    """0 exact/alias, 1 partial, 2 token candidate; None means no match."""
+    normalized_query = _normalize_project_text(query)
+    normalized_name = _normalize_project_text(name)
+    if not normalized_query:
+        return 0
+    if normalized_query == normalized_name:
+        return 0
+    if normalized_query in normalized_name or normalized_name in normalized_query:
+        return 1
+    if set(normalized_query.split()) & set(normalized_name.split()):
+        return 2
+    return None
+
+
+async def _project_candidates(context: SkillContext, query: str = "") -> list[tuple[int, Any]]:
+    from app.services.projects import list_projects as list_user_projects
+
+    projects = await list_user_projects(context.session, context.user)
+    ranked: list[tuple[int, Any]] = []
+    for project in projects:
+        rank = _project_match_rank(query, project.name)
+        if rank is not None:
+            ranked.append((rank, project))
+    ranked.sort(key=lambda item: (item[0], item[1].name.lower()))
+    return ranked
+
+
+async def list_projects(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """List the caller's project folders; never reads files or other users."""
+    data = _as_object(arguments)
+    query = _string_arg(data, "query") or ""
+    limit = _int_arg(data, "limit", default=10, minimum=1, maximum=20)
+    ranked = await _project_candidates(context, query)
+    items = [
+        {
+            "id": str(project.id),
+            "name": project.name,
+            "description": (project.description or "")[:240],
+            "conversation_count": project.conversation_count,
+            "match": "exact" if rank == 0 else "candidate",
+        }
+        for rank, project in ranked[:limit]
+    ]
+    if not items:
+        summary = f"проекты не найдены по запросу «{query}»" if query else "проектов пока нет"
+    else:
+        summary = f"найдено проектов: {len(items)}"
+    return SkillResult(
+        summary=summary,
+        payload={
+            "query": query,
+            "items": items,
+            "ambiguous": sum(1 for i in items if i["match"] == "exact") > 1,
+        },
+    )
+
+
 async def create_project(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Create a new project (folder of chats) on behalf of the owner."""
     from app.schemas.projects import ProjectCreate
@@ -2854,45 +2928,59 @@ async def create_project(context: SkillContext, arguments: dict[str, Any]) -> Sk
 
 
 async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
-    """Move the current chat into a project (by id or by name)."""
-    from sqlalchemy import func, select
+    """Move the current chat into a project by verified id (or resolved name).
 
-    from app.models.project import Project
+    Reversible and prevalidated, so it runs without a confirmation dialog. A
+    non-exact name is only a candidate: the handler refuses to guess and lists
+    the matches, letting the model ask one clarifying question.
+    """
     from app.schemas.chat import ConversationUpdate
     from app.services.conversations import update_conversation
+    from app.services.errors import ServiceError
+    from app.services.projects import get_owned_project
 
-    data = await _confirm_gate(context, _as_object(arguments), "move_chat_to_project")
+    data = _as_object(arguments)
     project_id_raw = _string_arg(data, "project_id")
     project_name = _string_arg(data, "project_name")
     if not project_id_raw and not project_name:
         raise SkillError("нужен project_id или project_name")
 
-    target_id: uuid.UUID | None = None
-    target_label = project_name or ""
+    settings = context.settings or get_settings()
+    project = None
     if project_id_raw:
         try:
             target_id = uuid.UUID(project_id_raw)
         except ValueError as exc:
             raise SkillError("project_id должен быть uuid") from exc
-        project = await context.session.scalar(
-            select(Project).where(Project.id == target_id, Project.user_id == context.user.id)
-        )
-        if project is None:
-            raise SkillError("проект не найден")
-        target_label = project.name
+        try:
+            project = await get_owned_project(context.session, context.user, target_id)
+        except ServiceError as exc:
+            raise SkillError("проект не найден") from exc
     else:
-        project = await context.session.scalar(
-            select(Project).where(
-                Project.user_id == context.user.id,
-                func.lower(Project.name) == (project_name or "").strip().lower(),
+        ranked = await _project_candidates(context, project_name or "")
+        exact = [item for rank, item in ranked if rank == 0]
+        if len(exact) == 1:
+            project = exact[0]
+        elif exact:
+            names = ", ".join(f"«{item.name}»" for item in exact)
+            raise SkillError(f"найдено несколько проектов: {names}. Уточните, какой выбрать.")
+        elif ranked:
+            names = ", ".join(f"«{item.name}»" for _, item in ranked[:5])
+            raise SkillError(
+                f"точного совпадения нет. Похожие проекты: {names}. Уточните название или id."
             )
-        )
-        if project is None:
+        else:
             raise SkillError(f"проект «{project_name}» не найден")
-        target_id = project.id
-        target_label = project.name
 
-    settings = context.settings or get_settings()
+    target_id = project.id
+    target_label = project.name
+    if context.conversation.project_id == target_id:
+        summary = f"чат уже находится в проекте «{target_label}»"
+        return SkillResult(
+            summary=summary,
+            payload={"project_id": str(target_id), "name": target_label, "already": True},
+        )
+
     try:
         await update_conversation(
             context.session,
@@ -2905,7 +2993,10 @@ async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any])
         raise SkillError(f"не удалось перенести чат: {exc}") from exc
     summary = f"чат перенесён в проект «{target_label}»"
     await _record_skill_run(context, "move_chat_to_project", data, "ok", result=summary)
-    return SkillResult(summary=summary, payload={"project_id": str(target_id)})
+    return SkillResult(
+        summary=summary,
+        payload={"project_id": str(target_id), "name": target_label},
+    )
 
 
 # --- assistant: tasks / goals / events / notes (Step 4.5.1) ------------------
@@ -4206,6 +4297,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "apply_preset_to_chat": apply_preset_to_chat,
     "run_role_chain": run_role_chain,
     "create_project": create_project,
+    "list_projects": list_projects,
     "move_chat_to_project": move_chat_to_project,
     "create_task": assistant_create_task,
     "list_tasks": assistant_list_tasks,

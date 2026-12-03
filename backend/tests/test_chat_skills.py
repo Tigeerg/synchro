@@ -37,6 +37,11 @@ CHAT_MANAGEMENT_KEYS = (
     "move_file",
     "read_chat_file",
     "delete_file",
+    # Project discovery / move are always available (list is safe, move is
+    # reversible); creating a project stays confirm-gated.
+    "list_projects",
+    "move_chat_to_project",
+    "create_project",
 )
 
 
