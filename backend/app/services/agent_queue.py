@@ -63,10 +63,6 @@ async def enqueue_turn(
     A repeated ``idempotency_key`` for the same user returns the existing item
     instead of creating a second task.
     """
-    if attachment_ids:
-        # Attachments are bound to a message by the interactive route; the queue
-        # path does not move them yet (Stage 2.1 keeps the feature honest).
-        raise ValidationError("the durable queue does not accept attachments yet")
     if mode != "enqueue":
         # `refine` (adjust the running task on a safe edge) arrives with Stage 3.
         raise ValidationError("only mode=enqueue is supported so far")
@@ -89,7 +85,7 @@ async def enqueue_turn(
         branch_id=branch_id,
         content=content,
         model=model,
-        attachment_ids=[],
+        attachment_ids=[str(value) for value in (attachment_ids or [])],
         mode=mode,
         idempotency_key=idempotency_key,
         status="queued",
@@ -345,14 +341,20 @@ async def process_item(
                 if item.branch_id is not None
                 else None
             )
+            queue_attachments = [uuid.UUID(value) for value in (item.attachment_ids or [])]
             prepared = await prepare_chat(
                 session,
                 settings,
                 conversation,
-                ChatRequest(content=item.content, model=item.model),
+                ChatRequest(
+                    content=item.content,
+                    model=item.model,
+                    attachment_ids=queue_attachments,
+                ),
                 allowed_models=resolved.allowed_models,
                 default_model=resolved.default_model,
                 branch=branch,
+                attachment_ids=tuple(queue_attachments),
             )
         except Exception:
             logger.exception("agent queue prepare failed item=%s", item_id)
@@ -441,3 +443,15 @@ async def process_item(
                 if run_status == "failed" and not item.error:
                     item.error = "execution failed"
                 await session.commit()
+
+        # Post-reply hooks (rolling summary, Flow compression, title). The
+        # interactive route runs these as a background task after the stream;
+        # the durable executor runs them once the run finished, so Flow notes and
+        # auto-titles exist even when the browser never came back.
+        if run_status == "done":
+            try:
+                from app.services.flow import run_post_chat_tasks
+
+                await run_post_chat_tasks(database, resolved.provider, settings, conversation.id)
+            except Exception:
+                logger.exception("agent queue post-chat tasks failed item=%s", item_id)

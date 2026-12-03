@@ -7,7 +7,7 @@ import uuid
 import httpx
 from sqlalchemy import select
 
-from app.models.agent_execution import AgentQueueItem, AgentRun
+from app.models.agent_execution import AgentQueueItem, AgentRun, AgentToolCall
 from app.models.chat import Message, MessageRole
 from app.services import agent_journal, agent_queue
 from tests.conftest import register_second_user
@@ -197,6 +197,108 @@ async def test_cancel_run_cancels_its_queue_item(app, client, owner) -> None:
         stored_item = await session.get(AgentQueueItem, item_id)
         assert stored_run is not None and stored_run.cancel_requested_at is not None
         assert stored_item is not None and stored_item.status == "cancelled"
+
+
+async def test_cancel_terminal_run_is_a_noop(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    async with app.state.db.session_factory() as session:
+        run = AgentRun(
+            user_id=uuid.UUID(owner["user"]["id"]),
+            conversation_id=uuid.UUID(chat["id"]),
+            kind="chat",
+            status="done",
+            model="test-model",
+        )
+        session.add(run)
+        await session.commit()
+        run_id = run.id
+
+    response = await client.post(f"/api/v1/agent-runs/{run_id}/cancel", headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    assert response.json()["cancelled"] is False
+
+
+async def test_cancel_run_is_owner_scoped(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    async with app.state.db.session_factory() as session:
+        run = AgentRun(
+            user_id=uuid.UUID(owner["user"]["id"]),
+            conversation_id=uuid.UUID(chat["id"]),
+            kind="chat",
+            status="running",
+            model="test-model",
+        )
+        session.add(run)
+        await session.commit()
+        run_id = run.id
+
+    second = await register_second_user(client)
+    response = await client.post(f"/api/v1/agent-runs/{run_id}/cancel", headers=second["headers"])
+    assert response.status_code == 404
+
+
+async def test_cancel_awaiting_run_rejects_pending_and_frees_chat(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    conversation_id = uuid.UUID(chat["id"])
+    from app.models.pending_tool import PendingTool
+
+    async with app.state.db.session_factory() as session:
+        run = AgentRun(
+            user_id=uuid.UUID(owner["user"]["id"]),
+            conversation_id=conversation_id,
+            kind="chat",
+            status="awaiting_confirmation",
+            model="test-model",
+        )
+        session.add(run)
+        await session.flush()
+        pending = PendingTool(
+            conversation_id=conversation_id,
+            user_id=run.user_id,
+            skill_key="create_project",
+            arguments={},
+            summary="wait",
+        )
+        session.add(pending)
+        await session.flush()
+        session.add(
+            AgentToolCall(
+                run_id=run.id,
+                conversation_id=conversation_id,
+                call_index=0,
+                skill_key="create_project",
+                arguments={},
+                args_digest="d",
+                status="awaiting_confirmation",
+                pending_tool_id=pending.id,
+            )
+        )
+        session.add(
+            AgentQueueItem(
+                user_id=run.user_id,
+                conversation_id=conversation_id,
+                content="next task",
+                status="queued",
+            )
+        )
+        await session.commit()
+        run_id, pending_id = run.id, pending.id
+
+    response = await client.post(f"/api/v1/agent-runs/{run_id}/cancel", headers=owner["headers"])
+    assert response.status_code == 200, response.text
+    assert response.json()["cancelled"] is True
+
+    async with app.state.db.session_factory() as session:
+        stored_run = await session.get(AgentRun, run_id)
+        stored_pending = await session.get(PendingTool, pending_id)
+        assert stored_run is not None and stored_run.status == "cancelled"
+        assert stored_pending is not None and stored_pending.status == "rejected"
+        # The chat is no longer blocked: the next queued task is claimable.
+        claimed = await agent_queue.claim_next(session, executor_id="review")
+        assert claimed is not None
 
 
 async def test_event_stream_replays_and_closes(app, client, owner) -> None:

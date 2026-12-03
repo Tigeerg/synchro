@@ -21,8 +21,14 @@ export interface SendMessageInput {
   /** A confirm-gated tool event; the page owns the durable confirmation list. */
   onPendingTool?: (event: StreamToolEvent) => void
   /**
-   * Stage 3.2: when false the message always uses the interactive stream
-   * (flow chats and messages with attachments do not use the durable queue).
+   * Attachment ids to bind to this message. The durable queue binds exactly
+   * these (Flow chats and messages with attachments use the durable queue too
+   * now, Stage 3).
+   */
+  attachmentIds?: string[]
+  /**
+   * When false the message always uses the interactive stream. Kept as an
+   * escape hatch; the durable queue handles flow chats and attachments.
    */
   queueEligible?: boolean
 }
@@ -169,6 +175,8 @@ interface PendingSendRecord {
   key: string
   content: string
   model: string
+  /** Comma-joined attachment ids so a retry with different files is a new task. */
+  attachments: string
 }
 
 function wait(milliseconds: number): Promise<void> {
@@ -274,6 +282,7 @@ function readPendingSend(userId: string | null, chatId: string): PendingSendReco
       key: sendKey,
       content: typeof parsed.content === 'string' ? parsed.content : '',
       model: typeof parsed.model === 'string' ? parsed.model : '',
+      attachments: typeof parsed.attachments === 'string' ? parsed.attachments : '',
     }
   } catch {
     // Private mode or a disabled storage must not break streaming.
@@ -906,11 +915,14 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
       runtime.controller = controller
       // Reuse a persisted key when retrying the SAME message so a lost response
       // (network drop, reload) resolves to the same server task, never a dupe.
+      const attachmentIds = input.attachmentIds ?? []
+      const attachmentsFingerprint = attachmentIds.join(',')
       const pendingSend = readPendingSend(userIdRef.current, id)
       const canReuse =
         pendingSend !== null &&
         pendingSend.content === input.content &&
-        pendingSend.model === (input.model || '')
+        pendingSend.model === (input.model || '') &&
+        pendingSend.attachments === attachmentsFingerprint
       const idempotencyKey = canReuse && pendingSend ? pendingSend.key : makeIdempotencyKey()
       // Persist BEFORE the POST: if the connection drops after the server
       // accepted it, the key survives and the retry sends the same idempotency key.
@@ -918,6 +930,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
         key: idempotencyKey,
         content: input.content,
         model: input.model || '',
+        attachments: attachmentsFingerprint,
       })
 
       const optimisticUser: Message = {
@@ -958,7 +971,11 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
       try {
         accepted = await agentRunsApi.enqueueTurn(
           id,
-          { content: input.content, ...(input.model ? { model: input.model } : {}) },
+          {
+            content: input.content,
+            ...(input.model ? { model: input.model } : {}),
+            ...(attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
+          },
           idempotencyKey,
         )
       } catch (caught) {
@@ -1345,13 +1362,13 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
       if (wasDurable) {
         // The durable run keeps executing server-side after the HTTP stream is
         // aborted, so aborting the client subscription is not enough: cancel it
-        // on the server. `cancelRun` also cancels a linked queue item.
+        // on the server. `cancelRun` also cancels a linked queue item, so the
+        // item-level call is only a fallback when the run id is unknown.
         if (runId) {
           void agentRunsApi.cancelRun(runId).catch(() => {
             // A failed cancel leaves the run to finish server-side.
           })
-        }
-        if (queueItemId) {
+        } else if (queueItemId) {
           void agentRunsApi.cancelTurn(conversationId, queueItemId).catch(() => {
             // A failed durable cancel leaves the run to finish server-side.
           })

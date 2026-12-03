@@ -20,11 +20,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings, get_current_user, get_session
 from app.core.config import Settings
-from app.models.agent_execution import AgentQueueItem, AgentRun
+from app.models.agent_execution import AgentQueueItem, AgentRun, AgentToolCall
+from app.models.pending_tool import PendingTool
 from app.models.user import User
 from app.schemas.chat import AgentEventRead, AgentRunRead
 from app.services import agent_journal
 from app.services.errors import NotFoundError
+from app.services.pending_tools import REJECTED_RESULT
 
 router = APIRouter(prefix="/agent-runs", tags=["agent-runs"])
 
@@ -97,6 +99,28 @@ async def cancel_run(
     already finished is a no-op.
     """
     run = await _owned_run(session, user, run_id)
+    if run.status in ("awaiting_confirmation", "awaiting_input"):
+        # Reject the pending action and finish the run, otherwise the chat stays
+        # blocked waiting for a decision that will never come.
+        now = datetime.now(UTC)
+        call = await session.scalar(
+            select(AgentToolCall)
+            .where(AgentToolCall.run_id == run.id, AgentToolCall.pending_tool_id.is_not(None))
+            .order_by(AgentToolCall.created_at.desc())
+        )
+        if call is not None and call.pending_tool_id is not None:
+            pending = await session.get(PendingTool, call.pending_tool_id)
+            if pending is not None and pending.status in ("pending", "executing"):
+                pending.status = "rejected"
+                pending.result = REJECTED_RESULT
+                pending.resolved_at = now
+            call.status = "rejected"
+            call.finished_at = now
+        run.status = "cancelled"
+        run.cancel_requested_at = now
+        run.finished_at = now
+        await session.commit()
+        return {"run_id": str(run.id), "status": "cancelled", "cancelled": True}
     if run.status in TERMINAL_STATUSES:
         return {"run_id": str(run.id), "status": run.status, "cancelled": False}
     run.cancel_requested_at = datetime.now(UTC)

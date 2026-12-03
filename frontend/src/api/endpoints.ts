@@ -1458,7 +1458,7 @@ export const agentRunsApi = {
   /** Accept a message durably. The same `idempotencyKey` never creates a second task. */
   enqueueTurn(
     conversationId: string,
-    payload: { content: string; model?: string },
+    payload: { content: string; model?: string; attachment_ids?: string[] },
     idempotencyKey: string,
   ): Promise<TurnAccepted> {
     return request<TurnAccepted>(

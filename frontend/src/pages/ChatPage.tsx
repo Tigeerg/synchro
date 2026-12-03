@@ -730,9 +730,10 @@ export function ChatPage(): JSX.Element {
         content,
         model: '',
         sequence: lastSequence + 1,
-        // Stage 3.2: the durable queue rejects flow chats and does not bind
-        // attachments yet, so those messages keep the interactive stream.
-        queueEligible: !isFlow && movingAttachments.length === 0,
+        // Stage 3: the durable queue now accepts Flow chats and binds exactly
+        // the attachments sent with the turn, so they execute there too.
+        queueEligible: true,
+        attachmentIds: movingAttachments.map((attachment) => attachment.id),
         onSettled: async () => {
           await refreshAfterStream(sendConversationId)
           if (movingAttachments.length > 0) {
@@ -742,7 +743,7 @@ export function ChatPage(): JSX.Element {
         onPendingTool: (event) => confirmations.add(event, sendConversationId),
       })
     },
-    [composerAttachments, confirmations.add, isFlow, refreshAfterStream, stream.streaming, streams],
+    [composerAttachments, confirmations.add, refreshAfterStream, stream.streaming, streams],
   )
 
   /**

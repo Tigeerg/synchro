@@ -428,6 +428,7 @@ async def prepare_chat(
     default_model: str | None = None,
     title_fn: Callable[[str], Awaitable[str]] | None = None,
     branch: ConversationBranch | None = None,
+    attachment_ids: tuple[uuid.UUID, ...] = (),
 ) -> PreparedChat:
     if len(payload.content) > settings.max_message_chars:
         raise PayloadTooLargeError(
@@ -500,17 +501,20 @@ async def prepare_chat(
     await session.commit()
     await session.refresh(user_message)
 
-    # Step 2.7.2 (0.35.0): bind every still-unbound attachment of this chat to
-    # the just-created user message so chips move from the composer to the sent
-    # message. Scope is the chat, not the whole account, and already-bound
-    # (earlier) attachments are left untouched.
+    # Step 2.7.2 (0.35.0): bind the attachments of this turn to the just-created
+    # user message so chips move from the composer to the sent message. The
+    # durable queue passes the exact attachment ids of the accepted turn; the
+    # interactive route sends none, so every still-unbound attachment of this
+    # chat is bound (scope is the chat, and already-bound rows are left alone).
+    bind_ids = tuple(attachment_ids or ())
+    bind_conditions = [
+        ConversationAttachment.conversation_id == conversation.id,
+        ConversationAttachment.message_id.is_(None),
+    ]
+    if bind_ids:
+        bind_conditions.append(ConversationAttachment.id.in_(bind_ids))
     await session.execute(
-        update(ConversationAttachment)
-        .where(
-            ConversationAttachment.conversation_id == conversation.id,
-            ConversationAttachment.message_id.is_(None),
-        )
-        .values(message_id=user_message.id)
+        update(ConversationAttachment).where(*bind_conditions).values(message_id=user_message.id)
     )
     await session.commit()
 

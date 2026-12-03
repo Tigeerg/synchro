@@ -380,8 +380,6 @@ async def accept_turn(
     if not agent_queue.enabled(settings):
         raise NotFoundError("durable turns are disabled")
     conversation = await get_owned_conversation(session, user, conversation_id)
-    if conversation.mode == CONVERSATION_MODE_FLOW:
-        raise ValidationError("flow chats do not use the durable queue")
     item, _created = await agent_queue.enqueue_turn(
         session,
         user,

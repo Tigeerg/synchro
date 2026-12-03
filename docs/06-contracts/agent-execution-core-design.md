@@ -70,7 +70,8 @@
 | Частичный ответ на контрольных точках | `partial_text` | `test_partial_answer_is_checkpointed` | проверено исполнителем | — |
 | Расход ровно один раз, атомарно | `finish_run` (флаг + начисление) | `test_usage_recorded_once_and_not_lost` | проверено исполнителем | — |
 | Независимая сессия исполнителя | `agent_queue.process_item` | `test_process_next_runs_and_persists` | проверено исполнителем | — |
-| Отмена хранится на сервере | `cancel_item` + `/turns/{id}/cancel` + `POST /agent-runs/{id}/cancel` | `test_cancel_before_run_stops_execution`, `test_cancel_run_cancels_its_queue_item`, `useChatStream.test.ts` | проверено исполнителем | — |
+| Отмена хранится на сервере | `cancel_item` + `/turns/{id}/cancel` + `POST /agent-runs/{id}/cancel` | `test_cancel_before_run_stops_execution`, `test_cancel_run_cancels_its_queue_item`, `test_cancel_terminal_run_is_a_noop`, `test_cancel_run_is_owner_scoped`, `useChatStream.test.ts` | проверено исполнителем | — |
+| Отмена запуска на подтверждении | `cancel` отклоняет pending-tool и завершает запуск (`cancelled`) | `test_cancel_awaiting_run_rejects_pending_and_frees_chat` | проверено исполнителем | — |
 | Отмена восстановленного запуска | `stop()` → `cancelRun`/`cancelTurn` (фронтенд) | `useChatStream.test.ts` | проверено исполнителем | живой прогон |
 | Состояние и события запуска | `agent_events`, 0079, `GET /agent-runs` | `test_run_state_and_ordered_events` | проверено исполнителем | — |
 | Полный догон событий | пагинация replay/drain | `test_terminal_stream_must_replay_all_events` | проверено исполнителем | — |
@@ -78,6 +79,7 @@
 | Активный запуск без локального состояния | `GET /conversations/{id}/active-run` + фронтенд | `test_active_run_is_discoverable_without_local_state`, `useChatStream.test.ts` | проверено исполнителем | живой прогон |
 | Ключ отправки переживает перезагрузку | `localStorage` run/seq/key + переиспользование | `useChatStream.test.ts` | проверено исполнителем | живой потерянный ответ |
 | Итоговое сообщение и токены запуска | `finish_run` в очереди | `test_queue_run_must_keep_usage_and_assistant_link` | проверено исполнителем | — |
+| Вложения и «Флоу» через очередь | `attachment_ids` → привязка ровно этих вложений; flow + по-чатовые задачи | `test_turns_accept_attachments_and_bind_them`, `test_flow_chat_uses_the_durable_queue`, `useChatStream.test.ts` | проверено исполнителем | живой прогон |
 | Единая политика allow/ask/deny | `agent_permissions.evaluate` | `test_agent_permissions.py` | проверено исполнителем | жёсткий гейт на `files` |
 | Проектные разрешения с отзывом | `project_tool_permissions`, 0080, API+UI | `test_agent_permissions.py` | проверено исполнителем | — |
 | `confirm: true` — не согласие | `tool_approval.action_arguments` | `test_agent_permissions.py` | проверено исполнителем | — |
@@ -406,12 +408,11 @@ cancelled | unknown`. `unknown` для запуска означает: испо
 6. **Хуки и MCP** — новые механизмы, а не расширение существующего API.
 7. **Расхождения документации и кода** (лимиты tool loop, bwrap vs per-uid, «оркестрации
    нет») стоит устранить до заморозки.
-8. **Очередь (Э2.1)**: вложения и `refine` не поддерживаются, интерфейс пока пользуется
-   стримом, а не `turns`; многопроцессный запуск с включённым флагом отклоняется на старте.
+8. **Очередь (Э2.1)**: вложения и чаты «Флоу» теперь поддерживаются; `refine` — нет;
+   многопроцессный запуск с включённым флагом отклоняется на старте.
 9. **Остаточные ограничения Э2–Э3:** при requeue очередь создаёт новый запуск, поэтому
    узкое окно «начислено, но статус не записан» теоретически может начислить расход
-   дважды; SSE-догон ограничен 1000 событиями; `stop()` для запуска, восстановленного
-   через resume, серверную отмену не шлёт.
+   дважды; SSE-догон пагинирован (без жёсткого потолка в 1000 событий).
 
 ## 11. Проверки и откат
 

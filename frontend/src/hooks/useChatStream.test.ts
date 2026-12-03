@@ -532,6 +532,40 @@ describe('useChatStreams durable run queue (Stage 3.2)', () => {
     expect(onSettled).toHaveBeenCalledTimes(1)
   })
 
+  it('sends the attachment ids with the durable turn', async () => {
+    enabled()
+    agentRunsApi.enqueueTurn.mockResolvedValue({
+      queue_item_id: 'item-a',
+      run_id: null,
+      status: 'queued',
+      queue_position: 1,
+    })
+    streamAgentRun.mockImplementation(
+      async (_runId: string, _after: number, handlers: { onEvent?: (event: unknown) => void }) => {
+        handlers.onEvent?.({
+          seq: 1,
+          type: 'done',
+          payload: { status: 'done' },
+          created_at: 'now',
+        })
+      },
+    )
+
+    const { result } = renderHook(() => useChatStreams('u1'))
+    await flushConfig()
+    await act(async () => {
+      void result.current.send(makeInput({ content: 'см. файл', attachmentIds: ['att-1', 'att-2'] }))
+    })
+
+    expect(agentRunsApi.enqueueTurn).toHaveBeenCalledTimes(1)
+    const [, payload] = agentRunsApi.enqueueTurn.mock.calls[0] as [
+      string,
+      { content: string; attachment_ids?: string[] },
+      string,
+    ]
+    expect(payload.attachment_ids).toEqual(['att-1', 'att-2'])
+  })
+
   it('ignores events whose seq was already applied (dedupe)', async () => {
     enabled()
     agentRunsApi.enqueueTurn.mockResolvedValue({

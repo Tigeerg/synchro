@@ -397,8 +397,10 @@ journal is enabled): it accepts `{content, model?, attachment_ids?}` and returns
 same `Idempotency-Key` header returns the same queue item instead of creating a second task;
 a background executor runs the turn independent of the HTTP connection. `GET
 /conversations/{id}/turns` lists the queue (owner-scoped, `QueueItemRead[]`), and `POST
-/conversations/{id}/turns/{item_id}/cancel` cancels durably. Flow chats and attachments are
-rejected with `422`; with the flag off the new routes return `404`.
+/conversations/{id}/turns/{item_id}/cancel` cancels durably. The queue binds exactly the
+`attachment_ids` of the turn to its user message (or every still-unbound attachment when the
+list is empty), supports Flow chats, and runs the post-reply hooks (rolling summary, Flow
+compression, title) after a successful turn; with the flag off the new routes return `404`.
 
 `GET /agent-runs/{id}` returns the run state (owner-scoped), `GET /agent-runs/{id}/events?after=seq`
 returns ordered events after a sequence number, and `GET /agent-runs/{id}/stream` is an SSE
