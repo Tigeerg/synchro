@@ -694,7 +694,9 @@ async def discover_models(
         raise ValidationError("API не вернул список моделей.")
 
     authoritative: set[str] = set()
-    if _is_aitunnel(base_url):
+    is_aitunnel = _is_aitunnel(base_url)
+    is_openrouter = _is_openrouter(base_url)
+    if is_aitunnel:
         catalog = await _fetch_aitunnel_catalog(transport)
         if catalog is not None:
             authoritative = _apply_aitunnel_catalog(items, catalog)
@@ -702,7 +704,7 @@ async def discover_models(
             _mark_plain_chat_models(items)
     else:
         _mark_plain_chat_models(items)
-        if _is_openrouter(base_url):
+        if is_openrouter:
             # OpenRouter image-generation models use modalities.output == image.
             _reclassify_openrouter_modalities(data, items)
             # Price conversion rate (idea 7.18): the dialog sends the owner's rate
@@ -742,6 +744,7 @@ async def discover_models(
     return ModelDiscoveryResult(
         models=[item.id for item in items],
         items=items,
+        price_currency="RUB" if is_aitunnel else ("USD" if is_openrouter else None),
     )
 
 

@@ -98,6 +98,7 @@ async def test_discovery_sorts_dedupes_and_sends_bearer(app, owner) -> None:
     )
 
     assert result.models == ["claude-3-5-sonnet", "gpt-4o"]
+    assert result.price_currency is None
     assert [item.provider for item in result.items] == [None, None]
     assert len(seen) == 1
     assert str(seen[0].url) == "https://api.aitunnel.test/v1/models"
@@ -146,6 +147,7 @@ async def test_discovery_merges_aitunnel_prices_and_providers(app, owner) -> Non
     )
 
     by_id = {item.id: item for item in result.items}
+    assert result.price_currency == "RUB"
     assert by_id["gpt-4o"].provider == "openai"
     assert by_id["gpt-4o"].input_price == 250
     assert by_id["gpt-4o"].output_price == 2000
@@ -903,6 +905,7 @@ async def test_openrouter_discovery_applies_rub_prices(app: Any, owner: dict) ->
         transport,
     )
     item = next(i for i in result.items if i.id == "openai/gpt-5.6")
+    assert result.price_currency == "USD"
     assert item.price_unit == "tokens"
     assert item.input_price == pytest.approx(225.0)
     assert item.output_price == pytest.approx(900.0)

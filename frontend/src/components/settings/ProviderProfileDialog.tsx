@@ -13,6 +13,7 @@ import {
   parsePricesText,
   providerKindKey,
   serializePrices,
+  shouldShowRubRate,
 } from '../../lib/providers'
 import { Button } from '../ui/Button'
 import { AlertIcon, KeyIcon } from '../ui/Icons'
@@ -57,6 +58,7 @@ export function ProviderProfileDialog({
   const [proxyUrl, setProxyUrl] = useState('')
   const [removeProxy, setRemoveProxy] = useState(false)
   const [rateUsd, setRateUsd] = useState('')
+  const [discoveredCurrency, setDiscoveredCurrency] = useState<'RUB' | 'USD' | null>(null)
   const [models, setModels] = useState<string[]>([])
   const [imageModels, setImageModels] = useState<string[]>([])
   const [videoModels, setVideoModels] = useState<string[]>([])
@@ -83,6 +85,7 @@ export function ProviderProfileDialog({
     setProxyUrl('')
     setRemoveProxy(false)
     setRateUsd(profile?.rub_per_usd != null ? String(profile.rub_per_usd) : '')
+    setDiscoveredCurrency(null)
     setModels(profile?.models ?? [])
     setImageModels(profile?.image_models ?? [])
     setVideoModels(profile?.video_models ?? [])
@@ -101,6 +104,12 @@ export function ProviderProfileDialog({
 
   const parsedPrices = useMemo(() => parsePricesText(pricesText), [pricesText])
   const effectiveDefault = models.includes(defaultModel) ? defaultModel : models[0] ?? ''
+  const showRate = shouldShowRubRate(kind, baseUrl, discoveredCurrency)
+
+  // A new base URL means the previous discovery no longer describes it.
+  useEffect(() => {
+    setDiscoveredCurrency(null)
+  }, [kind, baseUrl])
 
   useEffect(() => {
     if (models.length > 0 && !models.includes(defaultModel)) {
@@ -183,7 +192,7 @@ export function ProviderProfileDialog({
       } else if (removeProxy) {
         payload.proxy_url = ''
       }
-      payload.rub_per_usd = rateUsd.trim() ? Number(rateUsd) : null
+      payload.rub_per_usd = showRate && rateUsd.trim() ? Number(rateUsd) : null
       if (profile) {
         await providerProfilesApi.update(profile.id, payload)
       } else {
@@ -327,25 +336,28 @@ export function ProviderProfileDialog({
           </label>
         ) : null}
 
-        <Input
-          label={t('providers.form.rateLabel')}
-          type="number"
-          min={0}
-          step="0.01"
-          inputMode="decimal"
-          value={rateUsd}
-          onChange={(event) => setRateUsd(event.target.value)}
-          placeholder={t('providers.form.ratePlaceholder')}
-          hint={t('providers.form.rateHint')}
-        />
+        {showRate ? (
+          <Input
+            label={t('providers.form.rateLabel')}
+            type="number"
+            min={0}
+            step="0.01"
+            inputMode="decimal"
+            value={rateUsd}
+            onChange={(event) => setRateUsd(event.target.value)}
+            placeholder={t('providers.form.ratePlaceholder')}
+            hint={t('providers.form.rateHint')}
+          />
+        ) : null}
 
         <ModelDiscovery
           kind={kind}
           baseUrl={baseUrl}
           apiKey={apiKey}
           proxyUrl={proxyUrl}
-          rubPerUsd={rateUsd.trim() ? Number(rateUsd) : undefined}
+          rubPerUsd={showRate && rateUsd.trim() ? Number(rateUsd) : undefined}
           profile={profile}
+          onPriceCurrencyChange={setDiscoveredCurrency}
           selectedModels={models}
           onChange={(next, meta) => {
             setModels(next)

@@ -88,16 +88,17 @@ describe('ProjectFormDialog color selection', () => {
     )
   })
 
-  it('sends the selected project mode in the payload', async () => {
+  it('does not expose or send the retired project mode', async () => {
     const view = renderForm()
+    expect(view.queryByLabelText('Project mode')).toBeNull()
+
     fireEvent.change(view.getByPlaceholderText(/For example/), {
       target: { value: 'Finance' },
     })
-    fireEvent.change(view.getByLabelText('Project mode'), { target: { value: 'rules' } })
     fireEvent.click(view.getByRole('button', { name: 'Create project' }))
 
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
-    expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ mode: 'rules' }))
+    expect(createMock.mock.calls[0][0]).not.toHaveProperty('mode')
   })
 
   it('builds the create payload with color null when “No color” is selected', async () => {

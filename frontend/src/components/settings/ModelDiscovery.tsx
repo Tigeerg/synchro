@@ -30,6 +30,8 @@ import { ModelCapabilities } from '../ui/ModelCapabilities'
 export interface ModelSelectionMeta {
   providers: Record<string, string>
   prices: Record<string, [number, number]>
+  /** Currency of the discovered prices (RUB or USD) when known. */
+  priceCurrency?: 'RUB' | 'USD' | null
 }
 
 interface ModelDiscoveryProps {
@@ -56,6 +58,8 @@ interface ModelDiscoveryProps {
   noCredentialsHint?: string
   selectedModels: string[]
   onChange: (models: string[], meta: ModelSelectionMeta) => void
+  /** Reports the currency of the discovered prices (RUB/USD/null). */
+  onPriceCurrencyChange?: (currency: 'RUB' | 'USD' | null) => void
   /** Category-specific selections (Step 2.6.12), routed by discovery category. */
   selectedImageModels?: string[]
   onImageModelsChange?: (ids: string[]) => void
@@ -105,6 +109,7 @@ export function ModelDiscovery({
   noCredentialsHint,
   selectedModels,
   onChange,
+  onPriceCurrencyChange,
   selectedImageModels = [],
   onImageModelsChange,
   selectedVideoModels = [],
@@ -336,6 +341,7 @@ export function ModelDiscovery({
           }))
       setItems(discovered)
       setLoaded(true)
+      onPriceCurrencyChange?.(result.price_currency ?? null)
     } catch (caught) {
       setError(toUserMessage(caught))
     } finally {

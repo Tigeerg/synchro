@@ -7,11 +7,13 @@ import { ProviderProfileDialog } from './ProviderProfileDialog'
 
 const createMock = vi.fn()
 const updateMock = vi.fn()
+const discoverMock = vi.fn()
 
 vi.mock('../../api/endpoints', () => ({
   providerProfilesApi: {
     create: (...args: unknown[]) => createMock(...args),
     update: (...args: unknown[]) => updateMock(...args),
+    discoverModels: (...args: unknown[]) => discoverMock(...args),
   },
 }))
 
@@ -44,6 +46,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   createMock.mockReset()
   updateMock.mockReset()
+  discoverMock.mockReset()
   createMock.mockResolvedValue(profile())
   updateMock.mockResolvedValue(profile())
 })
@@ -72,6 +75,73 @@ describe('ProviderProfileDialog defaults', () => {
       selector: 'input',
     }) as HTMLInputElement
     expect(keyInput.placeholder).toBe(i18n.t('providers.form.apiKeyEditPlaceholder'))
+  })
+
+  it('hides the exchange rate for AITunnel RUB prices', () => {
+    render(
+      <ProviderProfileDialog
+        open
+        profile={profile({
+          base_url: 'https://api.aitunnel.ru/v1',
+          rub_per_usd: 90,
+        })}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />,
+    )
+    expect(screen.queryByLabelText(i18n.t('providers.form.rateLabel'))).toBeNull()
+  })
+
+  it('shows the exchange rate for OpenRouter USD prices', () => {
+    render(
+      <ProviderProfileDialog
+        open
+        profile={profile({ base_url: 'https://openrouter.ai/api/v1', rub_per_usd: 90 })}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />,
+    )
+    expect(screen.getByLabelText(i18n.t('providers.form.rateLabel'))).toBeTruthy()
+  })
+
+  it('shows the exchange rate when discovery reports USD prices', async () => {
+    discoverMock.mockResolvedValue({
+      models: ['model-a'],
+      items: [],
+      price_currency: 'USD',
+    })
+    render(
+      <ProviderProfileDialog
+        open
+        profile={profile({ base_url: 'https://custom.example/v1', models: ['model-a'] })}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />,
+    )
+    expect(screen.queryByLabelText(i18n.t('providers.form.rateLabel'))).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Load model list' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText(i18n.t('providers.form.rateLabel'))).toBeTruthy(),
+    )
+  })
+
+  it('keeps the exchange rate hidden when discovery reports RUB prices', async () => {
+    discoverMock.mockResolvedValue({
+      models: ['model-a'],
+      items: [],
+      price_currency: 'RUB',
+    })
+    render(
+      <ProviderProfileDialog
+        open
+        profile={profile({ base_url: 'https://custom.example/v1', models: ['model-a'] })}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Load model list' }))
+    await waitFor(() => expect(discoverMock).toHaveBeenCalled())
+    expect(screen.queryByLabelText(i18n.t('providers.form.rateLabel'))).toBeNull()
   })
 
   it('lists only the selected models of each category in the default selects', () => {

@@ -12,6 +12,44 @@ export function providerKindKey(kind: ProviderKind): string {
   return `providers.kinds.${kind}`
 }
 
+/**
+ * Currency of discovered prices before/after a discovery response.
+ *
+ * AITunnel publishes prices in RUB, OpenRouter in USD (the backend converts
+ * them with `rub_per_usd`). Unknown/local providers have no automatic prices,
+ * so the exchange-rate field is not needed there.
+ */
+export function inferPriceCurrency(
+  kind: ProviderKind,
+  baseUrl: string,
+): 'RUB' | 'USD' | null {
+  if (kind !== 'openai_compatible') {
+    return null
+  }
+  let host = ''
+  try {
+    host = new URL(baseUrl).hostname.toLowerCase()
+  } catch {
+    host = (baseUrl.match(/^[a-z]+:\/\/([^/:]+)/i)?.[1] ?? '').toLowerCase()
+  }
+  if (host === 'api.aitunnel.ru' || host.endsWith('.aitunnel.ru')) {
+    return 'RUB'
+  }
+  if (host === 'openrouter.ai' || host.endsWith('.openrouter.ai')) {
+    return 'USD'
+  }
+  return null
+}
+
+/** Show the RUB/USD rate only when discovered prices are actually in USD. */
+export function shouldShowRubRate(
+  kind: ProviderKind,
+  baseUrl: string,
+  discovered: 'RUB' | 'USD' | null | undefined,
+): boolean {
+  return (discovered ?? inferPriceCurrency(kind, baseUrl)) === 'USD'
+}
+
 const MODEL_PROVIDER_LABELS: Record<string, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic',

@@ -138,3 +138,7 @@ class DiscoveredModel(BaseModel):
 class ModelDiscoveryResult(BaseModel):
     models: list[str]
     items: list[DiscoveredModel] = Field(default_factory=list)
+    # Currency the discovered prices are expressed in. AITunnel publishes RUB;
+    # OpenRouter publishes USD and is converted with `rub_per_usd`. The dialog
+    # uses this to show the exchange-rate field only when it is actually needed.
+    price_currency: Literal["RUB", "USD"] | None = None

@@ -3,10 +3,12 @@ import type { ProviderProfile } from '../api/types'
 import {
   effectiveChatProvider,
   formatModelProvider,
+  inferPriceCurrency,
   parseModelsText,
   parsePricesText,
   selectableProviderProfiles,
   serializePrices,
+  shouldShowRubRate,
 } from './providers'
 
 function profile(id: string, enabled: boolean): ProviderProfile {
@@ -57,8 +59,26 @@ describe('effectiveChatProvider', () => {
   })
 })
 
-describe('parseModelsText', () => {
-  it('trims lines, drops blanks and removes duplicates', () => {
+describe('price currency for the exchange-rate field', () => {
+  it('recognises AITunnel as RUB and OpenRouter as USD', () => {
+    expect(inferPriceCurrency('openai_compatible', 'https://api.aitunnel.ru/v1')).toBe('RUB')
+    expect(inferPriceCurrency('openai_compatible', 'https://openrouter.ai/api/v1')).toBe('USD')
+  })
+
+  it('has no currency for direct or unknown providers', () => {
+    expect(inferPriceCurrency('gemini_direct', '')).toBeNull()
+    expect(inferPriceCurrency('openai_compatible', 'http://localhost:11434/v1')).toBeNull()
+  })
+
+  it('shows the rate only for USD prices, including a discovery override', () => {
+    expect(shouldShowRubRate('openai_compatible', 'https://openrouter.ai/api/v1', null)).toBe(true)
+    expect(shouldShowRubRate('openai_compatible', 'https://api.aitunnel.ru/v1', null)).toBe(false)
+    expect(shouldShowRubRate('openai_compatible', 'https://custom.example/v1', 'USD')).toBe(true)
+    expect(shouldShowRubRate('openai_compatible', 'https://custom.example/v1', 'RUB')).toBe(false)
+  })
+})
+
+describe('parseModelsText', () => {  it('trims lines, drops blanks and removes duplicates', () => {
     expect(parseModelsText('model-a\n\n model-b \r\nmodel-a\n')).toEqual(['model-a', 'model-b'])
   })
 

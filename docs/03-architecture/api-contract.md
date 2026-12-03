@@ -98,12 +98,15 @@ type ProviderProfile = {
 | GET | `/provider-profiles/{id}` | — | `ProviderProfile` |
 | PATCH | `/provider-profiles/{id}` | `Partial<ProviderProfileInput>` | `ProviderProfile` |
 | DELETE | `/provider-profiles/{id}` | — | `204` |
-| POST | `/provider-profiles/discover-models` | `{base_url?, api_key?, proxy_url?, profile_id?}` | `{models: string[], items: DiscoveredModel[]}` |
+| POST | `/provider-profiles/discover-models` | `{base_url?, api_key?, proxy_url?, profile_id?}` | `{models: string[], items: DiscoveredModel[], price_currency?}` |
 
 `POST /provider-profiles/discover-models` calls `{base_url}/models` of an
 OpenAI-compatible API and returns model ids for the form. `api_key` may be omitted when
 `profile_id` points to an owned profile with a stored key. The key is never returned or
 logged. Discovery is available for `openai_compatible` profiles.
+`price_currency` is `RUB` for AITunnel (prices come from its RUB catalog) or `USD` for
+OpenRouter (converted with `rub_per_usd`); `null`/absent means no automatic price
+conversion and no exchange-rate field is needed.
 
 `DiscoveredModel` is
 `{id, provider, category, selectable, price_unit, input_price, output_price, price_from, price_to}`.

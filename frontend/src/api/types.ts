@@ -275,6 +275,8 @@ export interface DiscoveredModel {
 export interface ModelDiscoveryResult {
   models: string[]
   items: DiscoveredModel[]
+  /** Currency of discovered prices: AITunnel is RUB, OpenRouter is USD. */
+  price_currency?: 'RUB' | 'USD' | null
 }
 
 export interface Preset {

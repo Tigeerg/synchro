@@ -8,7 +8,6 @@ import type {
   Preset,
   ProjectCreate,
   ProjectDetail,
-  ProjectMode,
   ProviderProfile,
 } from '../../api/types'
 import { cn } from '../../lib/cn'
@@ -54,7 +53,6 @@ export function ProjectFormDialog({
   const [description, setDescription] = useState('')
   const [instructions, setInstructions] = useState('')
   const [providerProfileId, setProviderProfileId] = useState('')
-  const [mode, setMode] = useState<ProjectMode>('files')
   const [color, setColor] = useState<string | null>(null)
   const [nameError, setNameError] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
@@ -72,14 +70,12 @@ export function ProjectFormDialog({
       setDescription(project.description ?? '')
       setInstructions(project.instructions ?? '')
       setProviderProfileId(project.provider_profile_id ?? '')
-      setMode(project.mode ?? 'files')
       setColor(project.color ?? null)
     } else {
       setName('')
       setDescription('')
       setInstructions('')
       setProviderProfileId('')
-      setMode('files')
       setColor(null)
     }
     setNameError(false)
@@ -113,7 +109,6 @@ export function ProjectFormDialog({
       instructions: instructions.trim() ? instructions.trim() : null,
       preset_key: null,
       provider_profile_id: providerProfileId || null,
-      mode,
       color: color ?? null,
     }
     try {
@@ -294,23 +289,6 @@ export function ProjectFormDialog({
             ))}
           </select>
           <p className="text-xs text-content-muted">{t('projects.create.providerHint')}</p>
-        </div>
-
-        <div className="space-y-1.5">
-          <label htmlFor={`${formId}-mode`} className="block text-sm font-medium text-content">
-            {t('projects.create.modeLabel')}
-          </label>
-          <select
-            id={`${formId}-mode`}
-            value={mode}
-            onChange={(event) => setMode(event.target.value as ProjectMode)}
-            className={cn(controlClassName, 'h-11 py-0')}
-          >
-            <option value="files">{t('projects.create.modes.files')}</option>
-            <option value="code">{t('projects.create.modes.code')}</option>
-            <option value="rules">{t('projects.create.modes.rules')}</option>
-          </select>
-          <p className="text-xs text-content-muted">{t('projects.create.modeHint')}</p>
         </div>
 
         {formError ? (
