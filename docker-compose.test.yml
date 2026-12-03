@@ -1,0 +1,12 @@
+# Local PostgreSQL test override (refactoring plan, stage 1.1).
+# Keeps the real compose file untouched: only exposes the db port on loopback.
+#   docker compose -f docker-compose.yml -f docker-compose.test.yml up -d db
+#   docker compose exec db createdb -U synchro synchro_test
+#   $env:SYNCHRO_ENVIRONMENT="test"
+#   $env:SYNCHRO_MIGRATION_DATABASE_URL="postgresql+asyncpg://synchro:<password>@localhost:5432/synchro_test"
+#   $env:SYNCHRO_TEST_DATABASE_URL=$env:SYNCHRO_MIGRATION_DATABASE_URL
+#   cd backend; python -m alembic upgrade head; python -m pytest -m postgres -q
+services:
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"

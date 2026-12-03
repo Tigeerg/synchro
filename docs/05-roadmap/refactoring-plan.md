@@ -71,7 +71,7 @@
 | Проверка | Сейчас | Пробел |
 |---|---|---|
 | Backend lint/format | `ruff check`, `ruff format --check` | нет |
-| Backend tests | `pytest` на SQLite (`aiosqlite`) | PostgreSQL не поднимается; план — 1.1 |
+| Backend tests | `pytest` на SQLite (`aiosqlite`) | PostgreSQL-набор реализован (1.56.0, шаг 1.1): `-m postgres`, advisory-job в CI |
 | Типы Python | нет | mypy/pyright не настроены |
 | Frontend | `tsc --noEmit`, `vitest`, `vite build` | нет ESLint (осознанно) |
 | Rust | нет job | `cargo fmt/clippy/test` не запускаются |
@@ -172,9 +172,9 @@ desktop/
 - **Критерии приёмки.** Модельный `confirm: true` не исполняет действие; повторный
   resolve → 404; изменённые аргументы → 409; авторазрешение владельца работает; все
   прежние тесты зелёные; ограничения среды записаны.
-- **Результат проверок (1.55.0).** Backend: `1532 passed, 6 skipped` на SQLite
-  (включая миграцию `0075`); frontend: `132 файла / 1020 тестов passed`, `typecheck` и
-  `build` — 0; документы — ссылки 0, манифест 0, changelog in sync. PostgreSQL, Rust и
+- **Результат проверок (1.56.0).** Backend: `1539 passed, 7 skipped` на SQLite (плюс
+  `86 passed` на PostgreSQL 16 в наборе `-m postgres`); frontend: `132 файла / 1020 тестов`,
+  `typecheck` и `build` — 0; документы — ссылки 0, манифест 0, changelog in sync. Rust и
   процент покрытия в этом заходе не запускались (см. ограничения в §2.4).
 
 **Дополнение 1.51.11.** Воспроизводящий тест из независимого ревью перенесён в основной
@@ -218,6 +218,11 @@ desktop/
   Откат — revert workflow-коммита.
 
 #### Этап 1.1. PostgreSQL: конкретный план
+
+> **Статус: реализован в 1.56.0.** Тестовая БД через `SYNCHRO_TEST_DATABASE_URL`,
+> guard `app/core/test_database.py`, маркер `postgres`, миграционный round-trip,
+> `docker-compose.test.yml`, advisory-job в CI. Локальный прогон на PostgreSQL 16:
+> `86 passed` (без обязательного `--timeout`, который даёт только `.[dev]`).
 
 - **Цель.** Проверять на настоящем PostgreSQL то, что SQLite маскирует: миграции,
   `JSON/JSONB`, `DISTINCT`/`LIKE`, блокировки строк, `RETURNING`, транзакции и

@@ -1616,3 +1616,45 @@ def test_0051_stt_usage_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
         assert "stt_usage" not in tables
     finally:
         get_settings.cache_clear()
+
+
+def test_0076_agent_execution_journal_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
+    database_path = tmp_path / "agent_journal.db"
+    monkeypatch.setenv("SYNCHRO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path.as_posix()}")
+    monkeypatch.setenv("SYNCHRO_JWT_SECRET", "test-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+
+    tables = ("agent_runs", "agent_steps", "agent_tool_calls", "agent_tool_results")
+    try:
+        config = _config(database_path)
+        command.upgrade(config, "0075_pending_tool_lifecycle")
+        with sqlite3.connect(database_path) as connection:
+            before = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+        assert not (set(tables) & before)
+
+        command.upgrade(config, "head")
+        with sqlite3.connect(database_path) as connection:
+            after = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            run_columns = {row[1] for row in connection.execute("PRAGMA table_info(agent_runs)")}
+            call_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(agent_tool_calls)")
+            }
+        assert set(tables) <= after
+        assert {"status", "last_seq", "assistant_message_id", "branch_id"} <= run_columns
+        assert {"skill_key", "args_digest", "pending_tool_id", "branch_id"} <= call_columns
+
+        command.downgrade(config, "0075_pending_tool_lifecycle")
+        with sqlite3.connect(database_path) as connection:
+            final = {
+                row[0]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+        assert not (set(tables) & final)
+    finally:
+        get_settings.cache_clear()

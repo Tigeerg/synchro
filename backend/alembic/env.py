@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -16,7 +17,23 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 settings = get_settings()
-config.set_main_option("sqlalchemy.url", settings.database_url)
+
+# Test-only migration target (refactoring plan, stage 1.1). A test database URL
+# is accepted only in the test environment and only when its name ends in
+# `_test`; otherwise migration refuses to run instead of falling back to the
+# product database.
+_database_url = settings.database_url
+_migration_url = os.environ.get("SYNCHRO_MIGRATION_DATABASE_URL", "").strip()
+if _migration_url:
+    if os.environ.get("SYNCHRO_ENVIRONMENT", "").strip() != "test":
+        raise RuntimeError(
+            "SYNCHRO_MIGRATION_DATABASE_URL is only allowed with SYNCHRO_ENVIRONMENT=test"
+        )
+    from app.core.test_database import assert_test_database
+
+    assert_test_database(_migration_url)
+    _database_url = _migration_url
+config.set_main_option("sqlalchemy.url", _database_url)
 target_metadata = Base.metadata
 
 
@@ -36,13 +53,13 @@ def _include_object(object_, name, type_, reflected, compare_to):  # noqa: ANN00
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=settings.database_url,
+        url=_database_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
         include_object=_include_object,
-        render_as_batch=settings.database_url.startswith("sqlite"),
+        render_as_batch=_database_url.startswith("sqlite"),
     )
     with context.begin_transaction():
         context.run_migrations()

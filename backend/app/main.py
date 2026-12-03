@@ -53,6 +53,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if orphaned:
             logger.warning("pending_tool_orphans_marked_unknown", extra={"count": orphaned})
 
+        # The execution journal has the same single-process rule: a run left in
+        # `running` belongs to a dead process, its outcome is unknown and it is
+        # never retried automatically. Off by default, so this is a no-op then.
+        if app_settings.agent_journal_enabled:
+            from app.services.agent_journal import reconcile_orphaned_runs
+
+            async with database.session_factory() as session:
+                runs, calls = await reconcile_orphaned_runs(session)
+                await session.commit()
+            if runs or calls:
+                logger.warning(
+                    "agent_journal_orphans_marked_unknown",
+                    extra={"runs": runs, "calls": calls},
+                )
+
         # Periodic safe cleanup of Flow chat memory (BUG-005, variant A). Started
         # only when enabled; cancelled on shutdown so the loop never outlives the
         # app or the DB engine.

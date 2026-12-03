@@ -64,6 +64,20 @@ python -m ruff format --check .
 python -m alembic upgrade head        # на чистой БД
 ```
 
+**PostgreSQL (обязательно при изменении миграций, блокировок, конкурентности или
+SQL-диалекта):**
+```
+# отдельная тестовая БД; см. docs/05-roadmap/refactoring-plan.md, этап 1.1
+$env:SYNCHRO_ENVIRONMENT="test"
+$env:SYNCHRO_MIGRATION_DATABASE_URL="postgresql+asyncpg://synchro:<пароль>@localhost:5432/synchro_test"
+$env:SYNCHRO_TEST_DATABASE_URL=$env:SYNCHRO_MIGRATION_DATABASE_URL
+cd backend
+python -m alembic upgrade head
+python -m pytest -m postgres -q
+```
+Guard `app/core/test_database.py` принимает только имя БД `*_test` и только при
+`SYNCHRO_ENVIRONMENT=test`; иначе — отказ, без перехода на продуктовую БД.
+
 **Фронтенд:**
 ```
 cd frontend

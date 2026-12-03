@@ -272,6 +272,18 @@ class Settings(BaseSettings):
     pending_tool_stale_seconds: int = Field(default=1800, ge=1)
     # Maximum rows returned by the pending-tools list endpoint.
     pending_tool_list_limit: int = Field(default=100, ge=1, le=200)
+    # Agent execution journal (Stage 1.1, draft contract
+    # docs/06-contracts/agent-execution-core-design.md). Off by default: without
+    # it the chat behaves exactly as before. When on, the tool loop records runs,
+    # steps and tool calls, and the model gets structured history instead of the
+    # old bounded tool_runs excerpt.
+    agent_journal_enabled: bool = False
+    # How many recent tool calls the journal feeds back to the model.
+    agent_journal_context_calls: int = Field(default=8, ge=1, le=50)
+    # Max characters of one tool call's arguments/results in the model context.
+    agent_journal_preview_chars: int = Field(default=2000, ge=200, le=20000)
+    # Tool output longer than this is stored in agent_tool_results by reference.
+    agent_journal_result_chars: int = Field(default=6000, ge=500, le=200_000)
     # Optional model routing: when a chat's model is the literal "auto" (and
     # routing is enabled), pick the strong model for research/long requests and
     # the cheap one otherwise. Off by default; explicit chat models never change.

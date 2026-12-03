@@ -16,11 +16,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models.attachment import ConversationAttachment
-from app.models.chat import Conversation, ConversationBranch, Message, MessageRole
+from app.models.chat import (
+    CONVERSATION_MODE_FLOW,
+    Conversation,
+    ConversationBranch,
+    Message,
+    MessageRole,
+)
 from app.models.project import Project
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.chat import ChatRequest
+from app.services import agent_journal
 from app.services.ai.base import (
     ChatProvider,
     ProviderChunk,
@@ -504,7 +511,9 @@ async def prepare_chat(
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
         context.append(ProviderMessage(role="system", content=rules_context))
-    tools_context = await _recent_tool_context(session, conversation)
+    tools_context = await _recent_tool_context(
+        session, conversation, settings, branch_id=branch.id if branch is not None else None
+    )
     if tools_context:
         context.append(ProviderMessage(role="system", content=tools_context))
     plan_context = _plan_context(conversation)
@@ -546,7 +555,7 @@ async def prepare_chat(
     )
 
 
-async def stream_reply(
+async def _stream_reply_impl(
     session: AsyncSession,
     provider: ChatProvider,
     conversation: Conversation,
@@ -556,6 +565,8 @@ async def stream_reply(
     settings: Settings | None = None,
     database: Any = None,
     connections: dict[str, set] | None = None,
+    journal_run_id: uuid.UUID | None = None,
+    journal_session: AsyncSession | None = None,
 ) -> AsyncIterator[ChatEvent]:
     meta_data: dict[str, Any] = {
         "conversation_id": prepared.conversation_id,
@@ -567,6 +578,7 @@ async def stream_reply(
     yield ChatEvent(kind="meta", data=meta_data)
 
     resolved_user = user or await session.get(User, conversation.user_id)
+    owner_id = resolved_user.id if resolved_user is not None else conversation.user_id
     allowed_skills = _resolve_skills(conversation, settings)
     allowed = {skill.key: skill for skill in allowed_skills}
     tools = _tool_specs(allowed_skills)
@@ -594,6 +606,7 @@ async def stream_reply(
     generated_attachment_ids: set[uuid.UUID] = set()
 
     for round_number in range(max_rounds):
+        step_id = await agent_journal.start_step(journal_session, journal_run_id, round_number)
         round_pieces: list[str] = []
         round_calls: list[ToolCall] = []
         round_input = 0
@@ -711,6 +724,15 @@ async def stream_reply(
         cost_rub += round_cost
         response_model = round_model
         calls = _merge_tool_calls(round_calls)
+        await agent_journal.finish_step(
+            journal_session,
+            step_id,
+            status="done",
+            finish_reason=last_finish,
+            input_tokens=round_input,
+            output_tokens=round_output,
+            cost_rub=round_cost,
+        )
 
         if not calls:
             round_text = "".join(round_pieces)
@@ -823,10 +845,21 @@ async def stream_reply(
             )
         )
         file_failed = False
-        for call in calls:
+        for call_index, call in enumerate(calls):
             yield ChatEvent(
                 kind="tool",
                 data={"phase": "start", "skill": call.name, "status": "running"},
+            )
+            journal_call_id = await agent_journal.record_call_proposed(
+                journal_session,
+                run_id=journal_run_id,
+                step_id=step_id,
+                conversation=conversation,
+                branch_id=branch.id if branch is not None else None,
+                call_index=call_index,
+                provider_call_id=call.id,
+                skill_key=call.name,
+                arguments=action_arguments(_safe_arguments(call.arguments)),
             )
             try:
                 outcome = await _execute_tool_call(
@@ -852,6 +885,13 @@ async def stream_reply(
                     content=f"Инструмент {call.name} завершился внутренней ошибкой.",
                     summary="ошибка инструмента",
                 )
+            await _journal_call_outcome(
+                journal_session,
+                journal_call_id,
+                outcome,
+                settings=settings,
+                user_id=owner_id,
+            )
             if call.name in _FILE_PRODUCING_SKILLS and outcome.status != "ok":
                 file_failed = True
             generated_attachment_ids.update(outcome.attachment_ids)
@@ -1025,6 +1065,158 @@ async def stream_reply(
         kind="done",
         data=done_data,
     )
+
+
+async def _journal_call_outcome(
+    session: AsyncSession | None,
+    call_row_id: uuid.UUID | None,
+    outcome: ToolOutcome,
+    *,
+    settings: Settings | None,
+    user_id: uuid.UUID,
+) -> None:
+    """Mirror a tool outcome into the journal; a no-op without a journal row."""
+    if call_row_id is None or session is None:
+        return
+    if outcome.status == "pending":
+        await agent_journal.mark_call_pending(session, call_row_id, outcome.pending_tool_id)
+        return
+    if outcome.status == "ok":
+        await agent_journal.record_call_result(
+            session,
+            call_row_id,
+            settings=settings,
+            user_id=user_id,
+            status="ok",
+            result=outcome.content,
+            detail=outcome.detail,
+        )
+        return
+    if outcome.status == "error":
+        await agent_journal.record_call_result(
+            session,
+            call_row_id,
+            settings=settings,
+            user_id=user_id,
+            status="error",
+            error=outcome.content,
+            detail=outcome.detail,
+        )
+        return
+    await agent_journal.record_call_result(
+        session,
+        call_row_id,
+        settings=settings,
+        user_id=user_id,
+        status=outcome.status,
+        result=outcome.content,
+        detail=outcome.detail,
+    )
+
+
+async def stream_reply(
+    session: AsyncSession,
+    provider: ChatProvider,
+    conversation: Conversation,
+    prepared: PreparedChat,
+    user: User | None = None,
+    branch: ConversationBranch | None = None,
+    settings: Settings | None = None,
+    database: Any = None,
+    connections: dict[str, set] | None = None,
+) -> AsyncIterator[ChatEvent]:
+    """Public entry point: run one turn and keep the execution journal honest.
+
+    When the journal is off this is a thin pass-through. When it is on, a run
+    row is created before any work and finished as ``done``/``failed``/``unknown``
+    afterwards, so a disconnect or crash never looks like success.
+    """
+    if not agent_journal.enabled(settings):
+        async for event in _stream_reply_impl(
+            session,
+            provider,
+            conversation,
+            prepared,
+            user,
+            branch,
+            settings,
+            database,
+            connections,
+        ):
+            yield event
+        return
+
+    resolved_user = user or await session.get(User, conversation.user_id)
+    kind = (
+        "branch"
+        if branch is not None
+        else ("flow" if conversation.mode == CONVERSATION_MODE_FLOW else "chat")
+    )
+    journal_factory = _journal_session_factory(session, database)
+    completed = False
+    failed = False
+    done_data: dict[str, Any] = {}
+    async with journal_factory() as journal_session:
+        run_id = await agent_journal.start_run(
+            journal_session,
+            conversation,
+            user=resolved_user,
+            kind=kind,
+            model=prepared.model,
+            branch_id=branch.id if branch is not None else None,
+            input_message_id=prepared.user_message_id,
+        )
+        try:
+            async for event in _stream_reply_impl(
+                session,
+                provider,
+                conversation,
+                prepared,
+                user,
+                branch,
+                settings,
+                database,
+                connections,
+                journal_run_id=run_id,
+                journal_session=journal_session,
+            ):
+                if event.kind == "done":
+                    completed = True
+                    done_data = event.data or {}
+                elif event.kind == "error":
+                    failed = True
+                yield event
+        finally:
+            if run_id is not None:
+                usage = done_data.get("usage") or {}
+                status = "done" if completed else ("failed" if failed else "unknown")
+                message_id = done_data.get("message_id")
+                try:
+                    await agent_journal.finish_run(
+                        journal_session,
+                        run_id,
+                        status=status,
+                        input_tokens=int(usage.get("input_tokens") or 0),
+                        output_tokens=int(usage.get("output_tokens") or 0),
+                        cost_rub=float(usage.get("cost_rub") or 0.0),
+                        assistant_message_id=uuid.UUID(message_id) if message_id else None,
+                        error=None if status == "done" else agent_journal.UNKNOWN_RUN_RESULT,
+                    )
+                except Exception:  # pragma: no cover - journal must not break the stream
+                    logger.exception("agent journal finish_run failed run=%s", run_id)
+
+
+def _journal_session_factory(session: AsyncSession, database: Any):
+    """A session factory for journal writes, independent of the request session.
+
+    ``database`` is the app Database on the normal path. Direct ``stream_reply``
+    callers may not pass it, so fall back to the request session's own bind.
+    """
+    if database is not None:
+        return database.session_factory
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    return async_sessionmaker(bind=session.bind, expire_on_commit=False)
 
 
 # Skill keys for managing the current chat (Step 2.2 §2.1). They are always
@@ -1202,14 +1394,30 @@ async def _offload_tool_content(
     )
 
 
-async def _recent_tool_context(session: AsyncSession, conversation: Conversation) -> str:
-    """Compact results of recent successful tool calls for this chat.
+async def _recent_tool_context(
+    session: AsyncSession,
+    conversation: Conversation,
+    settings: Settings | None = None,
+    *,
+    branch_id: uuid.UUID | None = None,
+) -> str:
+    """Tool history for the next request.
 
-    OpenCode keeps every tool call/result in the session, so a follow-up turn
-    can reuse fetched data instead of searching again. We persist runs in
-    ``tool_runs`` but used to drop them from the next request; this block feeds
-    the most recent ones back as a system message (bounded in size).
+    When the execution journal is on, this is the real structured history of
+    this thread (arguments, results, errors, branch-scoped). Otherwise it keeps
+    the legacy bounded excerpt of the most recent successful ``tool_runs``.
     """
+    if agent_journal.enabled(settings):
+        history = await agent_journal.history_for_model(
+            session,
+            conversation,
+            branch_id=branch_id,
+            limit=settings.agent_journal_context_calls if settings is not None else 8,
+            preview_chars=settings.agent_journal_preview_chars if settings is not None else 2000,
+        )
+        if history:
+            return history
+
     from app.models.tool_run import ToolRun
 
     rows = await session.scalars(
@@ -1262,7 +1470,7 @@ async def _rebuild_chat_context(
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
         context.append(ProviderMessage(role="system", content=rules_context))
-    tools_context = await _recent_tool_context(session, conversation)
+    tools_context = await _recent_tool_context(session, conversation, settings)
     if tools_context:
         context.append(ProviderMessage(role="system", content=tools_context))
     plan_context = _plan_context(conversation)

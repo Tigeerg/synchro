@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from pydantic import SecretStr
+from sqlalchemy import text
 
 # The product default provider is now `openai_compatible`, and an unconfigured
 # deployment fails `validate_for_startup()` loudly. Tests keep using the mock
@@ -14,17 +15,102 @@ from pydantic import SecretStr
 os.environ.setdefault("SYNCHRO_AI_PROVIDER", "mock")
 
 from app.core.config import Settings
+from app.core.test_database import assert_test_database
 from app.main import create_app
+from app.models import Base
 
 TEST_SECRET = "test-secret-at-least-32-characters-long"
 PASSWORD = "correct-horse-battery-staple"
 
 
+def _test_database_url() -> str:
+    """PostgreSQL test URL, or "" for the default SQLite run.
+
+    Fail-fast rules (refactoring plan, stage 1.1): a configured URL requires
+    ``SYNCHRO_ENVIRONMENT=test`` and a database name ending in ``_test``; with
+    ``SYNCHRO_REQUIRE_POSTGRES=1`` a missing URL is an error, not a silent skip.
+    """
+    url = os.environ.get("SYNCHRO_TEST_DATABASE_URL", "").strip()
+    required = os.environ.get("SYNCHRO_REQUIRE_POSTGRES", "").strip() == "1"
+    if not url:
+        if required:
+            raise RuntimeError("SYNCHRO_REQUIRE_POSTGRES=1 requires SYNCHRO_TEST_DATABASE_URL")
+        return ""
+    if os.environ.get("SYNCHRO_ENVIRONMENT", "").strip() != "test":
+        raise RuntimeError("SYNCHRO_TEST_DATABASE_URL requires SYNCHRO_ENVIRONMENT=test")
+    assert_test_database(url)
+    return url
+
+
+async def _require_migrated(application) -> None:
+    """PostgreSQL tests never call ``create_all``: the schema must be at head."""
+    try:
+        async with application.state.db.engine.connect() as connection:
+            version = await connection.scalar(text("SELECT version_num FROM alembic_version"))
+    except Exception as exc:  # noqa: BLE001 - convert to a clear instruction
+        raise RuntimeError(
+            "PostgreSQL test database is not migrated: run `alembic upgrade head` "
+            "against SYNCHRO_MIGRATION_DATABASE_URL first"
+        ) from exc
+    if not version:
+        raise RuntimeError("PostgreSQL test database has no alembic_version row")
+
+
+async def _truncate_all(application) -> None:
+    """Reset data between PostgreSQL tests without touching alembic_version."""
+    names = list(Base.metadata.tables.keys())
+    if not names:
+        return
+    async with application.state.db.engine.begin() as connection:
+        await connection.execute(
+            text("TRUNCATE TABLE " + ", ".join(names) + " RESTART IDENTITY CASCADE")
+        )
+
+
+# Files in the PostgreSQL suite (refactoring plan, stage 1.1). Tagged here so the
+# list lives in one place and the files themselves stay untouched. The SQLite run
+# still executes them; `pytest -m postgres` selects them for the PG job.
+POSTGRES_TEST_FILES = frozenset(
+    {
+        "test_migrations_postgres.py",
+        "test_workspace.py",
+        "test_workspace_bugs.py",
+        "test_project_files_scenario.py",
+        "test_pending_tools.py",
+        "test_tool_approval.py",
+        "test_branches.py",
+        "test_analytics.py",
+        "test_quotas.py",
+    }
+)
+
+
+# Migration tests that use a throwaway SQLite file even inside a marked module;
+# they are not PostgreSQL tests and stay out of `-m postgres`.
+SQLITE_ONLY_TESTS = frozenset(
+    {
+        "test_0017_branches_upgrade_head_on_clean_sqlite",
+        "test_0022_user_quotas_upgrade_and_downgrade",
+    }
+)
+
+
+def pytest_collection_modifyitems(config, items) -> None:  # noqa: ANN001 - pytest hook
+    marker = pytest.mark.postgres
+    for item in items:
+        if item.path.name not in POSTGRES_TEST_FILES:
+            continue
+        if item.name.split("[")[0] in SQLITE_ONLY_TESTS:
+            continue
+        item.add_marker(marker)
+
+
 @pytest.fixture
 async def app(tmp_path) -> AsyncIterator:
+    pg_url = _test_database_url()
     settings = Settings(
         environment="test",
-        database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
+        database_url=pg_url or f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
         jwt_secret=TEST_SECRET,
         secrets_key=SecretStr(TEST_SECRET),
         allow_registration=True,
@@ -41,8 +127,14 @@ async def app(tmp_path) -> AsyncIterator:
         diagnostics_dir=str(tmp_path / "diagnostics"),
     )
     application = create_app(settings)
-    await application.state.db.create_all()
+    if pg_url:
+        await _require_migrated(application)
+        await _truncate_all(application)
+    else:
+        await application.state.db.create_all()
     yield application
+    if pg_url:
+        await _truncate_all(application)
     await application.state.db.dispose()
 
 

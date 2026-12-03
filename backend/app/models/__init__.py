@@ -1,4 +1,12 @@
 from app.models.agent import AgentTask
+from app.models.agent_execution import (
+    RUN_STATUSES,
+    TOOL_CALL_STATUSES,
+    AgentRun,
+    AgentStep,
+    AgentToolCall,
+    AgentToolResult,
+)
 from app.models.attachment import ConversationAttachment
 from app.models.audit_log import AuditLog
 from app.models.base import Base
@@ -46,7 +54,13 @@ from app.models.workspace import WorkspaceFile
 __all__ = [
     "CONVERSATION_MODE_FLOW",
     "CONVERSATION_MODE_STANDARD",
+    "RUN_STATUSES",
+    "TOOL_CALL_STATUSES",
+    "AgentRun",
+    "AgentStep",
     "AgentTask",
+    "AgentToolCall",
+    "AgentToolResult",
     "AuditLog",
     "Base",
     "BugReport",
