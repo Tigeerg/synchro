@@ -826,10 +826,27 @@ async def stream_subagent(
     branch.started_at = datetime.now(UTC)
     await session.commit()
 
+    subagent_run_id = None
+    if agent_journal.enabled(settings):
+        subagent_run_id = await agent_journal.start_run(
+            session,
+            conversation,
+            user=user,
+            kind="subagent",
+            model=resolved.default_model or conversation.model,
+            branch_id=branch.id,
+        )
+
     async def event_stream():
         final_status = "done"
         try:
-            meta = json.dumps({"branch_id": str(branch.id)}, ensure_ascii=False)
+            meta = json.dumps(
+                {
+                    "branch_id": str(branch.id),
+                    "run_id": str(subagent_run_id) if subagent_run_id else None,
+                },
+                ensure_ascii=False,
+            )
             yield f"event: meta\ndata: {meta}\n\n"
             async for event in run_role_chain(
                 session,
@@ -845,6 +862,20 @@ async def stream_subagent(
                 if await request.is_disconnected():
                     final_status = "failed"
                     break
+                await agent_journal.append_event(
+                    session,
+                    subagent_run_id,
+                    "role",
+                    {
+                        "kind": event.kind,
+                        "role": event.role,
+                        "index": event.index,
+                        "total": event.total,
+                        "text": (event.text or "")[:1000],
+                        "error": event.error,
+                        "message_id": str(event.message_id) if event.message_id else None,
+                    },
+                )
                 data = json.dumps(
                     {
                         "role": event.role,
@@ -860,6 +891,11 @@ async def stream_subagent(
         finally:
             branch.run_status = final_status
             branch.finished_at = datetime.now(UTC)
+            await agent_journal.finish_run(
+                session,
+                subagent_run_id,
+                status="done" if final_status == "done" else "failed",
+            )
             await session.commit()
 
     return StreamingResponse(

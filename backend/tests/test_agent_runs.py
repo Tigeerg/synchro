@@ -8,6 +8,8 @@ import httpx
 from sqlalchemy import select
 
 from app.models.agent_execution import AgentRun
+from app.models.chat import Message, MessageRole
+from app.services import agent_journal
 from tests.conftest import register_second_user
 
 
@@ -94,6 +96,43 @@ async def test_run_is_owner_scoped(app, client, owner) -> None:
     second = await register_second_user(client)
     response = await client.get(f"/api/v1/agent-runs/{run_id}", headers=second["headers"])
     assert response.status_code == 404
+
+
+async def test_subagent_run_is_journaled(app, client, owner) -> None:
+    app.state.settings.agent_journal_enabled = True
+    chat = await _create_project_chat(client, owner["headers"])
+    async with app.state.db.session_factory() as session:
+        session.add(
+            Message(
+                conversation_id=uuid.UUID(chat["id"]),
+                sequence=1,
+                role=MessageRole.user,
+                content="Сделай подзадачу",
+            )
+        )
+        await session.commit()
+
+    response = await client.post(
+        f"/api/v1/conversations/{chat['id']}/subagents/stream",
+        json={"task": "Сделай подзадачу", "role": "curator"},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+
+    async with app.state.db.session_factory() as session:
+        run = await session.scalar(
+            select(AgentRun)
+            .where(
+                AgentRun.conversation_id == uuid.UUID(chat["id"]),
+                AgentRun.kind == "subagent",
+            )
+            .order_by(AgentRun.created_at.desc())
+        )
+        assert run is not None
+        assert run.status == "done"
+        assert run.branch_id is not None
+        events = await agent_journal.list_events(session, run.id)
+        assert any(event.type == "role" for event in events)
 
 
 async def test_event_stream_replays_and_closes(app, client, owner) -> None:
