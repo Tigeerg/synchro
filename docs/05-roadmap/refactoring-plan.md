@@ -172,8 +172,8 @@ desktop/
 - **Критерии приёмки.** Модельный `confirm: true` не исполняет действие; повторный
   resolve → 404; изменённые аргументы → 409; авторазрешение владельца работает; все
   прежние тесты зелёные; ограничения среды записаны.
-- **Результат проверок (1.56.0).** Backend: `1539 passed, 7 skipped` на SQLite (плюс
-  `86 passed` на PostgreSQL 16 в наборе `-m postgres`); frontend: `132 файла / 1020 тестов`,
+- **Результат проверок (1.57.0).** Backend: `1547 passed, 7 skipped` на SQLite (плюс
+  `100 passed` на PostgreSQL 16 в наборе `-m postgres`); frontend: `132 файла / 1020 тестов`,
   `typecheck` и `build` — 0; документы — ссылки 0, манифест 0, changelog in sync. Rust и
   процент покрытия в этом заходе не запускались (см. ограничения в §2.4).
 
@@ -222,7 +222,7 @@ desktop/
 > **Статус: реализован в 1.56.0.** Тестовая БД через `SYNCHRO_TEST_DATABASE_URL`,
 > guard `app/core/test_database.py`, маркер `postgres`, миграционный round-trip,
 > `docker-compose.test.yml`, advisory-job в CI. Локальный прогон на PostgreSQL 16:
-> `86 passed` (без обязательного `--timeout`, который даёт только `.[dev]`).
+> `100 passed` (без обязательного `--timeout`, который даёт только `.[dev]`).
 
 - **Цель.** Проверять на настоящем PostgreSQL то, что SQLite маскирует: миграции,
   `JSON/JSONB`, `DISTINCT`/`LIKE`, блокировки строк, `RETURNING`, транзакции и

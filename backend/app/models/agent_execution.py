@@ -14,6 +14,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -172,4 +173,52 @@ class AgentToolCall(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "branch_id",
             "created_at",
         ),
+    )
+
+
+QUEUE_STATUSES = ("queued", "claimed", "running", "done", "failed", "cancelled")
+
+
+class AgentQueueItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A durable incoming message: accepted now, executed independent of HTTP.
+
+    Idempotent intake: ``(user_id, idempotency_key)`` is unique, so a repeated
+    send (lost response, retried request) never creates a second task. The
+    executor claims a row with a compare-and-set, so two workers cannot run the
+    same item.
+    """
+
+    __tablename__ = "agent_message_queue"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    branch_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("conversation_branches.id", ondelete="CASCADE"), nullable=True
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_runs.id", ondelete="SET NULL"), nullable=True
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    attachment_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    # enqueue = start a new task; refine = adjust the running one on a safe edge.
+    mode: Mapped[str] = mapped_column(String(12), nullable=False, default="enqueue")
+    idempotency_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    claimed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key", name="uq_agent_queue_idempotency"),
+        Index("ix_agent_queue_conversation_status", "conversation_id", "status", "created_at"),
+        Index("ix_agent_queue_status_created", "status", "created_at"),
     )

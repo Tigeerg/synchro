@@ -1,7 +1,9 @@
 from app.models.agent import AgentTask
 from app.models.agent_execution import (
+    QUEUE_STATUSES,
     RUN_STATUSES,
     TOOL_CALL_STATUSES,
+    AgentQueueItem,
     AgentRun,
     AgentStep,
     AgentToolCall,
@@ -56,7 +58,9 @@ __all__ = [
     "CONVERSATION_MODE_STANDARD",
     "RUN_STATUSES",
     "TOOL_CALL_STATUSES",
+    "QUEUE_STATUSES",
     "AgentRun",
+    "AgentQueueItem",
     "AgentStep",
     "AgentTask",
     "AgentToolCall",

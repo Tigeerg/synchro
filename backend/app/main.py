@@ -85,6 +85,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 },
             )
 
+        # Durable turn executor (Stage 2.1). Off by default; requires the journal
+        # so a run can be observed. Stale claims from a dead process are requeued
+        # on startup before the loop begins.
+        queue_task: asyncio.Task | None = None
+        if app_settings.agent_message_queue_enabled:
+            from app.services import agent_queue
+
+            async with database.session_factory() as session:
+                requeued = await agent_queue.reconcile_stale_queue(session, app_settings)
+            if requeued:
+                logger.warning("agent_queue_stale_requeued", extra={"count": requeued})
+            queue_task = asyncio.create_task(
+                agent_queue.run_loop(database, app_settings, provider),
+                name="agent_queue",
+            )
+            logger.info("agent_queue_started")
+
         # One best-effort reconciliation pass on startup for files stuck in
         # "pending" (BUG-019): a lost BackgroundTasks job or a crashed summary
         # must not leave files stuck forever. Never crashes startup.
@@ -111,6 +128,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             flow_cleanup_task.cancel()
             try:
                 await flow_cleanup_task
+            except asyncio.CancelledError:
+                pass
+        if queue_task is not None:
+            queue_task.cancel()
+            try:
+                await queue_task
             except asyncio.CancelledError:
                 pass
         await database.dispose()

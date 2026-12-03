@@ -100,6 +100,106 @@ async def test_journal_records_run_step_and_tool_call(app, client, owner) -> Non
         assert time_call.args_digest
         assert time_call.result_preview
         assert time_call.finished_at is not None
+        # Exactly one journal row per invocation, and intention precedes result.
+        assert sum(1 for call in calls if call.skill_key == "get_current_time") == 1
+        assert time_call.started_at is not None
+        assert time_call.started_at <= time_call.finished_at
+
+
+async def test_run_is_unknown_when_the_stream_is_closed_early(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    conversation_id = uuid.UUID(chat["id"])
+
+    from app.services.chat import PreparedChat, stream_reply
+
+    async with app.state.db.session_factory() as session:
+        conversation = await session.get(Conversation, conversation_id)
+        assert conversation is not None
+        prepared = PreparedChat(
+            conversation_id=str(conversation_id),
+            user_message_id="00000000-0000-0000-0000-000000000000",
+            model="test-model",
+            title="T",
+            context=[],
+        )
+        generator = stream_reply(
+            session,
+            app.state.provider,
+            conversation,
+            prepared,
+            settings=app.state.settings,
+            database=app.state.db,
+        )
+        first = await generator.__anext__()
+        assert first.kind == "meta"
+        await generator.aclose()
+
+    async with app.state.db.session_factory() as session:
+        run = await session.scalar(
+            select(AgentRun)
+            .where(AgentRun.conversation_id == conversation_id)
+            .order_by(AgentRun.created_at.desc())
+        )
+        assert run is not None
+        assert run.status == "unknown"
+
+
+async def test_pending_rejection_closes_the_journal_call(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_project_chat(client, owner["headers"])
+    conversation_id = uuid.UUID(chat["id"])
+    user_id = uuid.UUID(owner["user"]["id"])
+
+    from app.models.pending_tool import PendingTool
+
+    async with app.state.db.session_factory() as session:
+        run = AgentRun(
+            user_id=user_id,
+            conversation_id=conversation_id,
+            kind="chat",
+            status="awaiting_confirmation",
+            model="test-model",
+            attempts=1,
+            max_attempts=1,
+        )
+        session.add(run)
+        await session.flush()
+        pending = PendingTool(
+            conversation_id=conversation_id,
+            user_id=user_id,
+            skill_key="git_commit",
+            arguments={},
+            summary="git_commit: commit",
+        )
+        session.add(pending)
+        await session.flush()
+        call = AgentToolCall(
+            run_id=run.id,
+            conversation_id=conversation_id,
+            call_index=0,
+            skill_key="git_commit",
+            arguments={},
+            args_digest="d",
+            status="awaiting_confirmation",
+            pending_tool_id=pending.id,
+        )
+        session.add(call)
+        await session.commit()
+        pending_id, call_id = pending.id, call.id
+
+    response = await client.post(
+        f"/api/v1/conversations/{chat['id']}/pending-tools/{pending_id}/resolve",
+        json={"approve": False},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+
+    async with app.state.db.session_factory() as session:
+        closed = await session.get(AgentToolCall, call_id)
+        assert closed is not None
+        assert closed.status == "rejected"
+        assert closed.finished_at is not None
 
 
 async def test_prepare_chat_uses_journal_history(app, client, owner) -> None:

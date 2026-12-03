@@ -284,6 +284,14 @@ class Settings(BaseSettings):
     agent_journal_preview_chars: int = Field(default=2000, ge=200, le=20000)
     # Tool output longer than this is stored in agent_tool_results by reference.
     agent_journal_result_chars: int = Field(default=6000, ge=500, le=200_000)
+    # Durable incoming queue (Stage 2.1). Off by default; requires the journal so
+    # runs can be observed. When on, `POST /conversations/{id}/turns` accepts a
+    # message and a background executor runs it independent of the HTTP request.
+    agent_message_queue_enabled: bool = False
+    agent_queue_poll_seconds: float = Field(default=1.0, ge=0.1, le=60.0)
+    # A claimed item older than this belongs to a dead executor and is requeued.
+    agent_queue_stale_seconds: int = Field(default=900, ge=30)
+    agent_queue_max_attempts: int = Field(default=2, ge=1, le=10)
     # Optional model routing: when a chat's model is the literal "auto" (and
     # routing is enabled), pick the strong model for research/long requests and
     # the cheap one otherwise. Off by default; explicit chat models never change.

@@ -1153,6 +1153,24 @@ async def stream_reply(
         else ("flow" if conversation.mode == CONVERSATION_MODE_FLOW else "chat")
     )
     journal_factory = _journal_session_factory(session, database)
+    if journal_factory is None:
+        # No independent session is available (a direct caller without a
+        # Database and without a bound engine): run without the journal rather
+        # than fail the reply.
+        logger.warning("agent journal skipped: no session factory available")
+        async for event in _stream_reply_impl(
+            session,
+            provider,
+            conversation,
+            prepared,
+            user,
+            branch,
+            settings,
+            database,
+            connections,
+        ):
+            yield event
+        return
     completed = False
     failed = False
     done_data: dict[str, Any] = {}
@@ -1200,7 +1218,15 @@ async def stream_reply(
                         output_tokens=int(usage.get("output_tokens") or 0),
                         cost_rub=float(usage.get("cost_rub") or 0.0),
                         assistant_message_id=uuid.UUID(message_id) if message_id else None,
-                        error=None if status == "done" else agent_journal.UNKNOWN_RUN_RESULT,
+                        error=(
+                            None
+                            if status == "done"
+                            else (
+                                "провайдер или выполнение завершились ошибкой"
+                                if status == "failed"
+                                else agent_journal.UNKNOWN_RUN_RESULT
+                            )
+                        ),
                     )
                 except Exception:  # pragma: no cover - journal must not break the stream
                     logger.exception("agent journal finish_run failed run=%s", run_id)
@@ -1214,9 +1240,12 @@ def _journal_session_factory(session: AsyncSession, database: Any):
     """
     if database is not None:
         return database.session_factory
+    bind = session.bind
+    if bind is None:
+        return None
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    return async_sessionmaker(bind=session.bind, expire_on_commit=False)
+    return async_sessionmaker(bind=bind, expire_on_commit=False)
 
 
 # Skill keys for managing the current chat (Step 2.2 §2.1). They are always

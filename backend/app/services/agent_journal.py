@@ -203,6 +203,37 @@ async def mark_call_pending(
     await session.commit()
 
 
+async def mark_call_from_pending(
+    session: AsyncSession,
+    pending_tool_id: uuid.UUID | None,
+    *,
+    status: str,
+    result: str | None = None,
+    error: str | None = None,
+    detail: str | None = None,
+) -> None:
+    """Close the journal row when a pending action is approved or rejected.
+
+    Does not commit: the caller owns the transaction (the resolve route already
+    commits the decision).
+    """
+    if pending_tool_id is None:
+        return
+    row = await session.scalar(
+        select(AgentToolCall).where(AgentToolCall.pending_tool_id == pending_tool_id)
+    )
+    if row is None:
+        return
+    row.status = status
+    if result is not None:
+        row.result_preview = _bound(result, 4000)
+    if error is not None:
+        row.error = _bound(error, 4000)
+    if detail is not None:
+        row.detail = _bound(detail, 8000)
+    row.finished_at = _now()
+
+
 async def record_call_result(
     session: AsyncSession,
     call_row_id: uuid.UUID | None,

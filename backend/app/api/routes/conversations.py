@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
@@ -32,10 +32,14 @@ from app.schemas.chat import (
     ConversationUpdate,
     MessageList,
     MovePreview,
+    QueueItemRead,
     SubagentRequest,
     SummaryUpdate,
+    TurnAccepted,
+    TurnRequest,
     UsageRead,
 )
+from app.services import agent_journal, agent_queue
 from app.services.ai.base import ChatProvider, ToolCall
 from app.services.chat import _execute_tool_call, _resolve_skills, prepare_chat, stream_reply
 from app.services.context_compaction import compact_conversation, should_compact
@@ -358,6 +362,96 @@ async def stream_message(
     )
 
 
+@router.post("/{conversation_id}/turns", response_model=TurnAccepted, status_code=202)
+async def accept_turn(
+    conversation_id: uuid.UUID,
+    payload: TurnRequest,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> TurnAccepted:
+    """Accept a message for durable execution (Stage 2.1, opt-in).
+
+    Returns immediately with a queue item; a background executor runs it even if
+    the browser closes. The same ``Idempotency-Key`` never creates a second task.
+    """
+    if not agent_queue.enabled(settings):
+        raise NotFoundError("durable turns are disabled")
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    if conversation.mode == CONVERSATION_MODE_FLOW:
+        raise ValidationError("flow chats do not use the durable queue")
+    item, _created = await agent_queue.enqueue_turn(
+        session,
+        user,
+        conversation,
+        content=payload.content,
+        model=payload.model,
+        attachment_ids=payload.attachment_ids,
+        idempotency_key=(idempotency_key or None),
+    )
+    position = await agent_queue.queue_position(session, item)
+    return TurnAccepted(
+        queue_item_id=item.id,
+        run_id=item.run_id,
+        status=item.status,
+        queue_position=position,
+    )
+
+
+@router.get("/{conversation_id}/turns", response_model=list[QueueItemRead])
+async def list_turns(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> list[QueueItemRead]:
+    if not agent_queue.enabled(settings):
+        raise NotFoundError("durable turns are disabled")
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    items = await agent_queue.list_items(session, user, conversation)
+    return [
+        QueueItemRead(
+            id=item.id,
+            conversation_id=item.conversation_id,
+            status=item.status,
+            mode=item.mode,
+            content_preview=item.content[:200],
+            run_id=item.run_id,
+            attempts=item.attempts,
+            error=item.error,
+            created_at=item.created_at,
+            started_at=item.started_at,
+            finished_at=item.finished_at,
+        )
+        for item in items
+    ]
+
+
+@router.post("/{conversation_id}/turns/{item_id}/cancel", response_model=TurnAccepted)
+async def cancel_turn(
+    conversation_id: uuid.UUID,
+    item_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> TurnAccepted:
+    if not agent_queue.enabled(settings):
+        raise NotFoundError("durable turns are disabled")
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    cancelled = await agent_queue.cancel_item(session, user, conversation, item_id)
+    if not cancelled:
+        raise NotFoundError("turn not found or already finished")
+    item = await session.get(agent_queue.AgentQueueItem, item_id)
+    assert item is not None
+    return TurnAccepted(
+        queue_item_id=item.id,
+        run_id=item.run_id,
+        status=item.status,
+        queue_position=0,
+    )
+
+
 @router.post("/{conversation_id}/classify-message", response_model=ClassifyMessageRead)
 async def classify_message(
     conversation_id: uuid.UUID,
@@ -579,6 +673,10 @@ async def resolve_pending_tool(
         row = await session.get(PendingTool, pending.id)
         if row is None:
             raise NotFoundError("pending tool not found")
+        await agent_journal.mark_call_from_pending(
+            session, pending.id, status="rejected", error=REJECTED_RESULT
+        )
+        await session.commit()
         return action_payload(row)
 
     # Claim the row atomically: a double click, retry or concurrent request
@@ -626,6 +724,12 @@ async def resolve_pending_tool(
         pending.status = "failed"
         pending.result = "Внутренняя ошибка при выполнении действия; результат проверьте вручную."
         pending.resolved_at = datetime.now(UTC)
+        await agent_journal.mark_call_from_pending(
+            session,
+            pending.id,
+            status="error",
+            error="внутренняя ошибка при выполнении действия",
+        )
         await session.commit()
         await _append_assistant_message(session, conversation, pending.result)
         await session.commit()
@@ -635,6 +739,14 @@ async def resolve_pending_tool(
     pending.result = (outcome.summary or "")[:2000]
     pending.detail = (outcome.detail or "")[:4000] or None
     pending.resolved_at = datetime.now(UTC)
+    await agent_journal.mark_call_from_pending(
+        session,
+        pending.id,
+        status="ok" if outcome.status == "ok" else "error",
+        result=outcome.summary,
+        detail=outcome.detail,
+        error=None if outcome.status == "ok" else (outcome.summary or "ошибка инструмента"),
+    )
     # Persist the decision before the chat note: a note failure must not leave
     # the row stuck in `executing` after the action already ran.
     await session.commit()

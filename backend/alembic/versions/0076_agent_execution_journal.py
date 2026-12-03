@@ -61,9 +61,7 @@ def upgrade() -> None:
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["conversation_id"], ["conversations.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(
-            ["branch_id"], ["conversation_branches.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["branch_id"], ["conversation_branches.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["parent_run_id"], ["agent_runs.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -119,19 +117,13 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["run_id"], ["agent_runs.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["step_id"], ["agent_steps.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["conversation_id"], ["conversations.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(
-            ["branch_id"], ["conversation_branches.id"], ondelete="CASCADE"
-        ),
-        sa.ForeignKeyConstraint(
-            ["pending_tool_id"], ["pending_tools.id"], ondelete="SET NULL"
-        ),
+        sa.ForeignKeyConstraint(["branch_id"], ["conversation_branches.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["pending_tool_id"], ["pending_tools.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_agent_tool_calls_run_id", "agent_tool_calls", ["run_id"])
     op.create_index("ix_agent_tool_calls_conversation_id", "agent_tool_calls", ["conversation_id"])
-    op.create_index(
-        "ix_agent_tool_calls_run_index", "agent_tool_calls", ["run_id", "call_index"]
-    )
+    op.create_index("ix_agent_tool_calls_run_index", "agent_tool_calls", ["run_id", "call_index"])
     op.create_index(
         "ix_agent_tool_calls_conversation_branch",
         "agent_tool_calls",

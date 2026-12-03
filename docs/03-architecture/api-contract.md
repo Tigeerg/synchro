@@ -327,6 +327,9 @@ type Conversation = {
 | GET | `/conversations/{id}/usage` | — | `UsageRead` |
 | PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?, hidden?, chat_files?, chat_file_map?}` | `Conversation` |
 | GET | `/conversations/{id}/move-preview` | `project_id` | `MovePreview` |
+| POST | `/conversations/{id}/turns` | `{content, model?, attachment_ids?}` + header `Idempotency-Key?` | `202 {queue_item_id, run_id, status, queue_position}` |
+| GET | `/conversations/{id}/turns` | - | `QueueItemRead[]` |
+| POST | `/conversations/{id}/turns/{item_id}/cancel` | - | `{queue_item_id, run_id, status, queue_position}` |
 | DELETE | `/conversations/{id}` | — | `204` |
 | PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
 | PUT | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
@@ -377,6 +380,16 @@ dialog knows whether it must ask about files. `chat_files` lists only the files 
 would really move (the chat's attachments in the hidden "Вложения" project); a chat that
 already belongs to a project returns an empty list. The endpoint is owner-scoped and rejects
 the hidden system project with `422`.
+
+`POST /conversations/{id}/turns` is the durable counterpart of the streaming endpoint
+(Stage 2.1, disabled unless `SYNCHRO_AGENT_MESSAGE_QUEUE_ENABLED` is on and the execution
+journal is enabled): it accepts `{content, model?, attachment_ids?}` and returns `202` with
+`{queue_item_id, run_id, status, queue_position}` immediately. A repeated request with the
+same `Idempotency-Key` header returns the same queue item instead of creating a second task;
+a background executor runs the turn independent of the HTTP connection. `GET
+/conversations/{id}/turns` lists the queue (owner-scoped, `QueueItemRead[]`), and `POST
+/conversations/{id}/turns/{item_id}/cancel` cancels durably. Flow chats and attachments are
+rejected with `422`; with the flag off both new routes return `404`.
 
 `provider_profile_id` selects the API provider of a standalone chat. It is only valid
 without `project_id`: a project chat always takes the project provider and the combination

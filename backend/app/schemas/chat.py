@@ -149,6 +149,45 @@ class ConversationUpdate(BaseModel):
         return stripped
 
 
+class TurnRequest(BaseModel):
+    """A message accepted for durable execution (Stage 2.1)."""
+
+    content: str = Field(min_length=1, max_length=100_000)
+    model: str | None = Field(default=None, max_length=120)
+    attachment_ids: list[uuid.UUID] = Field(default_factory=list)
+
+    @field_validator("content")
+    @classmethod
+    def strip_turn_content(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("content is empty")
+        return stripped
+
+
+class TurnAccepted(BaseModel):
+    """What the client gets back immediately; execution happens elsewhere."""
+
+    queue_item_id: uuid.UUID
+    run_id: uuid.UUID | None = None
+    status: str
+    queue_position: int
+
+
+class QueueItemRead(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    status: str
+    mode: str
+    content_preview: str
+    run_id: uuid.UUID | None = None
+    attempts: int
+    error: str | None = None
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class MovePreview(BaseModel):
     """What a project attach would do with this chat's files (B1-UI)."""
 
