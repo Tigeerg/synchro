@@ -1936,6 +1936,78 @@ async def sandbox_import(context: SkillContext, arguments: dict[str, Any]) -> Sk
     )
 
 
+async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Write a sandbox file back into the chat's project (E5.1, reverse direction).
+
+    Creates a new project file, or updates the existing one at the same path. The
+    content comes only from the chat's sandbox; ``target`` (a project path) may
+    differ from the sandbox path. Requires confirmation because it writes to the
+    project.
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    from app.services.code_sandbox import read_workspace_file
+    from app.services.workspace import create_file, resolve_file_path
+
+    if context.settings is None:
+        raise SkillError("настройки недоступны")
+    data = _as_object(arguments)
+    path = _string_arg(data, "path", required=True)
+    if path is None:
+        raise SkillError("path is required")
+    target = _string_arg(data, "target") or path
+    runner_url = context.settings.sandbox_url or ""
+    read = await asyncio.to_thread(
+        read_workspace_file, _sandbox_workspace(context), path, runner_url=runner_url
+    )
+    if read.get("status") != "ok":
+        raise SkillError(read.get("error") or "файл не найден в песочнице")
+    if read.get("truncated"):
+        raise SkillError("файл в песочнице слишком большой для экспорта")
+    content = read.get("content", "")
+    payload = content.encode("utf-8")
+    if len(payload) > 200_000:
+        raise SkillError("файл слишком большой для проекта (лимит 200000 байт)")
+
+    project, row = await _find_chat_file(context, target)
+    if row is not None:
+        disk = resolve_file_path(context.settings, row)
+
+        def _write() -> None:
+            disk.write_bytes(payload)
+
+        await run_in_threadpool(_write)
+        row.size_bytes = len(payload)
+        row.sha256 = hashlib.sha256(payload).hexdigest()
+        row.extracted_text = content
+        row.anonymized_text = None
+        row.extract_status = "ready"
+        await context.session.commit()
+        action = "обновлён"
+    else:
+        segments = [part for part in target.replace("\\", "/").split("/") if part]
+        if not segments:
+            raise SkillError("нужен путь к файлу")
+        name = segments[-1]
+        folder = "/".join(segments[:-1]) or None
+        row = await create_file(
+            context.session,
+            context.user,
+            project,
+            context.settings,
+            _BytesStream(payload),
+            name,
+            "text/plain",
+            folder,
+        )
+        action = "создан"
+    prefix = _chat_prefix(context)
+    return SkillResult(
+        summary=f"Файл проекта {action}: {_strip_prefix(row.path, prefix)}",
+        payload={"path": _strip_prefix(row.path, prefix), "sha256": row.sha256, "action": action},
+    )
+
+
 # --- image generation (generate_image, Idea 1.3) ------------------------------
 #
 # The assistant asks the chat's provider profile for an image via the OpenAI-
@@ -4618,6 +4690,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "write_file": write_file,
     "read_file": read_file,
     "sandbox_import": sandbox_import,
+    "sandbox_export": sandbox_export,
     "send_file": send_file,
     "list_user_presets": list_user_presets,
     "get_user_preset": get_user_preset,

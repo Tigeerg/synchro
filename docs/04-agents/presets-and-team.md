@@ -95,8 +95,8 @@ SSH-управление своими серверами (`ssh_list`, `ssh_run`,
 поиск по шаблону, `search_files` — по содержимому, `read_lines` — диапазон строк,
 `edit_file` — точная правка с проверкой ожидаемого содержимого),
 чекпоинты и git, песочница
-(`run_python`, `write_file`, `read_file`, `sandbox_import` — копирование проекта в
-песочницу для прогона тестов/сборки), бизнес-инструменты (`unit_economics`,
+(`run_python`, `write_file`, `read_file`, `sandbox_import`/`sandbox_export` — обмен
+проекта и песочницы для прогона тестов/сборки), бизнес-инструменты (`unit_economics`,
 `reconcile_lists`, `doc_diff`, `positioning_statement`, `competency_matrix`). Изменяющие
 скилы имеют `danger: confirm` и выполняются только после подтверждения пользователя;
 исключение — `move_chat_to_project`: перенос не удаляет данные, проверяет цель до

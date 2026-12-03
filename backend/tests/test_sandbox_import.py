@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import uuid
 
+from sqlalchemy import select
+
 from app.models.chat import Conversation
 from app.models.project import Project
 from app.models.user import User
-from app.services.code_sandbox import cleanup_workspace, read_workspace_file
-from app.services.workspace import create_file
-from app.skills.handlers import SkillContext, sandbox_import
+from app.models.workspace import WorkspaceFile
+from app.services.code_sandbox import cleanup_workspace, read_workspace_file, write_workspace_file
+from app.services.workspace import create_file, resolve_file_path
+from app.skills.handlers import SkillContext, sandbox_export, sandbox_import
 
 
 class _Stream:
@@ -105,3 +108,61 @@ async def test_sandbox_import_requires_a_project(app, owner) -> None:
             assert "проект" in str(exc)
         else:  # pragma: no cover - must raise
             raise AssertionError("expected a SkillError for a chat without a project")
+
+
+async def test_sandbox_export_updates_and_creates_project_files(app, owner) -> None:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        project = Project(user_id=user.id, name="Export")
+        session.add(project)
+        await session.flush()
+        existing = await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _Stream(b"old content\n"),
+            "main.py",
+            "text/plain",
+            "src",
+        )
+        conversation = Conversation(
+            user_id=user.id, project_id=project.id, title="Code", model="test-model"
+        )
+        session.add(conversation)
+        await session.commit()
+        workspace = str(conversation.id)
+        context = SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+
+        write_workspace_file(workspace, "src/main.py", "new content\n")
+        updated = await sandbox_export(context, {"path": "src/main.py"})
+        assert updated.payload is not None
+        assert updated.payload["action"] == "обновлён"
+        refreshed = await session.get(WorkspaceFile, existing.id)
+        assert refreshed is not None
+        assert resolve_file_path(app.state.settings, refreshed).read_text(encoding="utf-8") == (
+            "new content\n"
+        )
+
+        write_workspace_file(workspace, "docs/readme.md", "# hello\n")
+        created = await sandbox_export(context, {"path": "docs/readme.md"})
+        assert created.payload is not None
+        assert created.payload["action"] == "создан"
+        found = await session.scalar(
+            select(WorkspaceFile).where(
+                WorkspaceFile.project_id == project.id,
+                WorkspaceFile.path == "docs/readme.md",
+            )
+        )
+        assert found is not None
+        assert resolve_file_path(app.state.settings, found).read_text(encoding="utf-8") == (
+            "# hello\n"
+        )
+
+    cleanup_workspace(workspace)
