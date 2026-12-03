@@ -8,7 +8,7 @@ import httpx
 from sqlalchemy import select
 
 from app.models.agent_execution import AgentQueueItem, AgentRun, AgentToolCall
-from app.models.chat import Conversation
+from app.models.chat import Conversation, Message, MessageRole
 from app.models.pending_tool import PendingTool
 from app.models.user import User
 from app.services.ai.base import ProviderChunk, ToolCall
@@ -108,7 +108,7 @@ async def test_real_confirmation_pauses_stream_and_resumes(app, client, owner) -
 
 
 async def _seed(
-    app, owner, skill_key: str, arguments: dict, *, status: str = "pending"
+    app, owner, skill_key: str, arguments: dict, *, status: str = "pending", branch_id=None
 ) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID]:
     async with app.state.db.session_factory() as session:
         user = await session.get(User, uuid.UUID(owner["user"]["id"]))
@@ -124,6 +124,7 @@ async def _seed(
             model="test-model",
             attempts=1,
             max_attempts=1,
+            branch_id=branch_id,
         )
         session.add(run)
         await session.flush()
@@ -175,6 +176,56 @@ async def test_approved_confirmation_resumes_with_a_continuation(app, client, ow
         )
         assert continuation is not None
         assert continuation.conversation_id == conversation_id
+
+
+async def test_resume_keeps_the_branch_context(app, client, owner) -> None:
+    app.state.settings.agent_journal_enabled = True
+    app.state.settings.agent_message_queue_enabled = True
+    from app.models.chat import ConversationBranch
+
+    conversation_id, _run_id, pending_id, _call_id = await _seed(
+        app, owner, "create_project", {"name": "InBranch"}
+    )
+    async with app.state.db.session_factory() as session:
+        message = Message(
+            conversation_id=conversation_id,
+            sequence=1,
+            role=MessageRole.user,
+            content="ветка",
+        )
+        session.add(message)
+        await session.flush()
+        branch = ConversationBranch(
+            conversation_id=conversation_id,
+            parent_message_id=message.id,
+            user_id=uuid.UUID(owner["user"]["id"]),
+            title="B",
+        )
+        session.add(branch)
+        await session.commit()
+        branch_id = branch.id
+        pending = await session.get(PendingTool, pending_id)
+        assert pending is not None
+        run = await session.scalar(
+            select(AgentRun).where(AgentRun.conversation_id == conversation_id)
+        )
+        assert run is not None
+        run.branch_id = branch_id
+        await session.commit()
+
+    response = await client.post(
+        f"/api/v1/conversations/{conversation_id}/pending-tools/{pending_id}/resolve",
+        json={"approve": True},
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+
+    async with app.state.db.session_factory() as session:
+        continuation = await session.scalar(
+            select(AgentQueueItem).where(AgentQueueItem.idempotency_key == f"resume-{pending_id}")
+        )
+        assert continuation is not None
+        assert continuation.branch_id == branch_id
 
 
 async def test_rejected_confirmation_fails_the_run(app, client, owner) -> None:

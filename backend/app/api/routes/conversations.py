@@ -827,6 +827,7 @@ async def resolve_pending_tool(
                     "Продолжи выполнение оставшихся шагов и дай итог."
                 ),
                 idempotency_key=f"resume-{pending.id}",
+                branch_id=waiting.branch_id,
             )
     return action_payload(pending)
 

@@ -184,7 +184,11 @@ function MessageListImpl({
       ) : null}
 
       <div className="space-y-5">
-        {messages.map((message) => {
+        {messages
+          .filter(
+            (message) => !(message.role === 'user' && message.content.startsWith('[система]')),
+          )
+          .map((message) => {
           const childBranches = byParent.get(message.id) ?? []
           const branchCards = readOnly || childBranches.length === 0 ? null : (
             <div className="space-y-2 pl-10 sm:pl-12">

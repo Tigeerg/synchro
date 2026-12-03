@@ -81,7 +81,7 @@
 | Единая политика allow/ask/deny | `agent_permissions.evaluate` | `test_agent_permissions.py` | проверено исполнителем | жёсткий гейт на `files` |
 | Проектные разрешения с отзывом | `project_tool_permissions`, 0080, API+UI | `test_agent_permissions.py` | проверено исполнителем | — |
 | `confirm: true` — не согласие | `tool_approval.action_arguments` | `test_agent_permissions.py` | проверено исполнителем | — |
-| Продолжение после подтверждения | стоп на pending + `resume-*` | `test_real_confirmation_pauses_stream_and_resumes` | проверено исполнителем | — |
+| Продолжение после подтверждения | стоп на pending + `resume-*`, сохраняет ветку | `test_real_confirmation_pauses_stream_and_resumes`, `test_resume_keeps_the_branch_context` | проверено исполнителем | — |
 | Единое рабочее пространство: поиск/чтение | `find_files`/`search_files`/`read_lines` | `test_file_search.py` | проверено исполнителем | — |
 | Точная правка с проверкой содержимого | `edit_file` + `expected_sha256` | `test_file_search.py` | проверено исполнителем | цикл git/тестов, показ diff |
 | Защита symlink | `_resolve_inside` | `test_resolve_inside_refuses_symlink_escape` (skip на Windows) | проверено исполнителем | прогон на Linux/PG |

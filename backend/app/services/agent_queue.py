@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models.agent_execution import AgentQueueItem, AgentRun, AgentToolCall
-from app.models.chat import Conversation
+from app.models.chat import Conversation, ConversationBranch
 from app.models.user import User
 from app.schemas.chat import ChatRequest
 from app.services import agent_journal
@@ -340,6 +340,11 @@ async def process_item(
             resolved = await resolve_conversation_provider(
                 session, settings, conversation, provider
             )
+            branch = (
+                await session.get(ConversationBranch, item.branch_id)
+                if item.branch_id is not None
+                else None
+            )
             prepared = await prepare_chat(
                 session,
                 settings,
@@ -347,6 +352,7 @@ async def process_item(
                 ChatRequest(content=item.content, model=item.model),
                 allowed_models=resolved.allowed_models,
                 default_model=resolved.default_model,
+                branch=branch,
             )
         except Exception:
             logger.exception("agent queue prepare failed item=%s", item_id)
@@ -383,7 +389,7 @@ async def process_item(
                     conversation,
                     prepared,
                     user,
-                    None,
+                    branch,
                     settings,
                     database,
                     connections,
