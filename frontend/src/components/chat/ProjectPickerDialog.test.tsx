@@ -1,21 +1,18 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { attachmentsApi, conversationsApi, workspaceApi } from '../../api/endpoints'
-import type { AttachmentRead, Conversation, Project } from '../../api/types'
+import { conversationsApi } from '../../api/endpoints'
+import type { Conversation, MovePreview, Project } from '../../api/types'
 import i18n from '../../i18n'
 import { ProjectPickerDialog } from './ProjectPickerDialog'
 
 vi.mock('../../api/endpoints', () => ({
-  conversationsApi: { update: vi.fn() },
-  workspaceApi: { list: vi.fn() },
-  attachmentsApi: { list: vi.fn() },
+  conversationsApi: { update: vi.fn(), movePreview: vi.fn() },
 }))
 vi.mock('react-router-dom', () => ({ Link: () => null }))
 
 const updateMock = vi.mocked(conversationsApi.update)
-const workspaceListMock = vi.mocked(workspaceApi.list)
-const attachmentsListMock = vi.mocked(attachmentsApi.list)
+const previewMock = vi.mocked(conversationsApi.movePreview)
 
 const project: Project = {
   id: 'p1',
@@ -57,30 +54,15 @@ function conversation(projectId: string | null = null): Conversation {
   }
 }
 
-function attachment(path: string, name: string): AttachmentRead {
+function preview(
+  chatFiles: string[],
+  projectHasFiles: boolean,
+  folders: string[],
+): MovePreview {
   return {
-    id: `a-${name}`,
-    file_id: `f-${name}`,
-    name,
-    path,
-    mime: 'text/plain',
-    size_bytes: 4,
-    extract_status: 'none',
-    created_at: '',
-  }
-}
-
-function workspace(total: number, folders: string[]) {
-  return {
-    items: [],
-    total,
-    used_bytes: 0,
-    limits: {
-      max_file_bytes: 1,
-      max_project_bytes: 1,
-      max_files: 1,
-    },
-    folders,
+    chat_files: chatFiles,
+    project_has_files: projectHasFiles,
+    project_folders: folders,
   }
 }
 
@@ -109,11 +91,10 @@ describe('ProjectPickerDialog files policy', () => {
     await i18n.changeLanguage('en')
     vi.clearAllMocks()
     updateMock.mockResolvedValue(conversation(project.id) as never)
-    attachmentsListMock.mockResolvedValue({ items: [attachment('doc.txt', 'doc.txt')] } as never)
+    previewMock.mockResolvedValue(preview(['doc.txt'], true, ['Docs']) as never)
   })
 
   it('asks how to handle files and sends the chosen strategy', async () => {
-    workspaceListMock.mockResolvedValue(workspace(1, ['Docs']) as never)
     renderDialog()
 
     await pickProject()
@@ -129,7 +110,7 @@ describe('ProjectPickerDialog files policy', () => {
   })
 
   it('sends a per-file mapping when sorting into folders', async () => {
-    workspaceListMock.mockResolvedValue(workspace(1, ['Docs', 'Docs/2026']) as never)
+    previewMock.mockResolvedValue(preview(['doc.txt'], true, ['Docs', 'Docs/2026']) as never)
     renderDialog()
 
     await pickProject()
@@ -149,7 +130,6 @@ describe('ProjectPickerDialog files policy', () => {
   })
 
   it('requires an explicit files choice before saving', async () => {
-    workspaceListMock.mockResolvedValue(workspace(1, ['Docs']) as never)
     renderDialog()
 
     await pickProject()
@@ -161,11 +141,11 @@ describe('ProjectPickerDialog files policy', () => {
   })
 
   it('does not ask when the target project has no files', async () => {
-    workspaceListMock.mockResolvedValue(workspace(0, []) as never)
+    previewMock.mockResolvedValue(preview(['doc.txt'], false, []) as never)
     renderDialog()
 
     fireEvent.change(screen.getByLabelText('Project'), { target: { value: project.id } })
-    await waitFor(() => expect(workspaceListMock).toHaveBeenCalled())
+    await waitFor(() => expect(previewMock).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {
@@ -173,13 +153,12 @@ describe('ProjectPickerDialog files policy', () => {
     })
   })
 
-  it('does not ask when the chat has no attachments', async () => {
-    workspaceListMock.mockResolvedValue(workspace(1, ['Docs']) as never)
-    attachmentsListMock.mockResolvedValue({ items: [] } as never)
+  it('does not ask when the chat has no files to move', async () => {
+    previewMock.mockResolvedValue(preview([], true, ['Docs']) as never)
     renderDialog()
 
     fireEvent.change(screen.getByLabelText('Project'), { target: { value: project.id } })
-    await waitFor(() => expect(attachmentsListMock).toHaveBeenCalled())
+    await waitFor(() => expect(previewMock).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {
@@ -188,7 +167,6 @@ describe('ProjectPickerDialog files policy', () => {
   })
 
   it('does not ask when the chat already belongs to a project', async () => {
-    workspaceListMock.mockResolvedValue(workspace(1, ['Docs']) as never)
     renderDialog(conversation('p0'))
 
     fireEvent.change(screen.getByLabelText('Project'), { target: { value: project.id } })
@@ -198,6 +176,18 @@ describe('ProjectPickerDialog files policy', () => {
     await waitFor(() => {
       expect(updateMock).toHaveBeenCalledWith('c1', { project_id: 'p1' })
     })
-    expect(attachmentsListMock).not.toHaveBeenCalled()
+    expect(previewMock).not.toHaveBeenCalled()
+  })
+
+  it('blocks saving when the file check fails', async () => {
+    previewMock.mockRejectedValue(new Error('boom'))
+    renderDialog()
+
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: project.id } })
+    await waitFor(() => expect(previewMock).toHaveBeenCalled())
+
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+    await waitFor(() => expect(save.disabled).toBe(true))
+    expect(screen.getByRole('alert')).toBeTruthy()
   })
 })

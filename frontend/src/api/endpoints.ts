@@ -49,6 +49,7 @@ import type {
   LoginRequest,
   Message,
   MessageList,
+  MovePreview,
   ModelDiscoveryRequest,
   ModelDiscoveryResult,
   ModelList,
@@ -484,6 +485,14 @@ export const conversationsApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     })
+  },
+
+  /** Files the server would move when attaching this chat to a project (B1-UI). */
+  movePreview(id: string, projectId: string, signal?: AbortSignal): Promise<MovePreview> {
+    return request<MovePreview>(
+      `/conversations/${encodeURIComponent(id)}/move-preview?project_id=${encodeURIComponent(projectId)}`,
+      signalInit(signal),
+    )
   },
 
   remove(id: string): Promise<void> {

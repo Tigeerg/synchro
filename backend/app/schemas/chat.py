@@ -149,6 +149,18 @@ class ConversationUpdate(BaseModel):
         return stripped
 
 
+class MovePreview(BaseModel):
+    """What a project attach would do with this chat's files (B1-UI)."""
+
+    # Relative paths the server would move: only files in the hidden "Вложения"
+    # project. Empty for a chat that already belongs to a project.
+    chat_files: list[str]
+    # Whether the target project already has files or folders.
+    project_has_files: bool
+    # Every folder path in the target project (all ancestors).
+    project_folders: list[str]
+
+
 class SummaryUpdate(BaseModel):
     summary: str | None = Field(default=None, max_length=20_000)
 

@@ -710,7 +710,11 @@ async def _migrate_chat_files_to_project(
     from starlette.concurrency import run_in_threadpool
 
     from app.models.workspace import WorkspaceFile
-    from app.services.workspace import MAX_PATH_LENGTH, _file_path  # noqa: PLC2701
+    from app.services.workspace import (  # noqa: PLC2701 - internal path helper
+        MAX_PATH_LENGTH,
+        _file_path,
+        normalize_folder_value,
+    )
 
     if strategy not in ("root", "chat_folder", "sort"):
         raise ValidationError(f"unknown chat files strategy: {strategy}")
@@ -731,6 +735,24 @@ async def _migrate_chat_files_to_project(
         top_level = {path.split("/", 1)[0] for path in taken}
         folder_name = _unique_folder_name(folder_name, top_level)
     folders = mapping or {}
+    if strategy == "sort":
+        if not folders:
+            raise ValidationError("chat_file_map is required for sort")
+        folders = {key: normalize_folder_value(value) for key, value in folders.items()}
+        rels = [_chat_rel_path(conversation, row.path, row.name) for row, _ in system_files]
+        missing = [
+            rel for rel in rels if rel not in folders and rel.rsplit("/", 1)[-1] not in folders
+        ]
+        if missing:
+            raise ValidationError("chat_file_map does not cover every chat file")
+        available = {
+            "/".join(path.split("/")[:index])
+            for path in taken
+            for index in range(1, len(path.split("/")))
+        }
+        unknown = sorted({value for value in folders.values() if value and value not in available})
+        if unknown:
+            raise ValidationError(f"unknown project folder: {', '.join(unknown)}")
 
     # Plan every target before moving any file: a path error must not leave the
     # project half-migrated.

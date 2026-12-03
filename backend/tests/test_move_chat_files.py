@@ -414,6 +414,127 @@ async def test_api_patch_rejects_unknown_chat_files_strategy(owner, client) -> N
     assert response.status_code == 422
 
 
+async def test_api_move_preview_matches_what_the_move_would_do(app, owner, client) -> None:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        conversation = Conversation(user_id=user.id, title="Preview chat", model="test-model")
+        session.add(conversation)
+        await session.flush()
+        hidden = await get_or_create_attachments_project(session, app.state.settings, user)
+        row = await create_file(
+            session,
+            user,
+            hidden,
+            app.state.settings,
+            _BytesStream(b"chat"),
+            "doc.txt",
+            "text/plain",
+            f"chat-{conversation.id}",
+        )
+        await attach_file(session, user, conversation, row.id, app.state.settings)
+        project = Project(user_id=user.id, name="Target")
+        session.add(project)
+        await session.flush()
+        await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _BytesStream(b"project"),
+            "existing.txt",
+            "text/plain",
+            "Docs/2026",
+        )
+        await session.commit()
+        conversation_id = conversation.id
+        project_id = project.id
+
+    response = await client.get(
+        f"/api/v1/conversations/{conversation_id}/move-preview?project_id={project_id}",
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["chat_files"] == ["doc.txt"]
+    assert body["project_has_files"] is True
+    assert body["project_folders"] == ["Docs", "Docs/2026"]
+
+    moved = await client.patch(
+        f"/api/v1/conversations/{conversation_id}",
+        json={"project_id": str(project_id), "chat_files": "root"},
+        headers=owner["headers"],
+    )
+    assert moved.status_code == 200, moved.text
+
+    after = await client.get(
+        f"/api/v1/conversations/{conversation_id}/move-preview?project_id={project_id}",
+        headers=owner["headers"],
+    )
+    assert after.status_code == 200, after.text
+    assert after.json()["chat_files"] == []
+
+
+async def test_api_patch_validates_sort_mapping(app, owner, client) -> None:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        conversation = Conversation(user_id=user.id, title="Sort chat", model="test-model")
+        session.add(conversation)
+        await session.flush()
+        hidden = await get_or_create_attachments_project(session, app.state.settings, user)
+        for name in ("a.txt", "b.txt"):
+            row = await create_file(
+                session,
+                user,
+                hidden,
+                app.state.settings,
+                _BytesStream(b"chat"),
+                name,
+                "text/plain",
+                f"chat-{conversation.id}",
+            )
+            await attach_file(session, user, conversation, row.id, app.state.settings)
+        project = Project(user_id=user.id, name="Target")
+        session.add(project)
+        await session.flush()
+        await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _BytesStream(b"project"),
+            "existing.txt",
+            "text/plain",
+            "Docs",
+        )
+        await session.commit()
+        conversation_id = conversation.id
+        project_id = project.id
+
+    bad_maps = [
+        {"a.txt": "Docs"},  # incomplete
+        {"a.txt": "Missing", "b.txt": "Missing"},  # unknown folder
+        {"a.txt": "../evil", "b.txt": "Docs"},  # traversal
+    ]
+    for mapping in bad_maps:
+        response = await client.patch(
+            f"/api/v1/conversations/{conversation_id}",
+            json={
+                "project_id": str(project_id),
+                "chat_files": "sort",
+                "chat_file_map": mapping,
+            },
+            headers=owner["headers"],
+        )
+        assert response.status_code == 422, (mapping, response.text)
+
+    async with app.state.db.session_factory() as session:
+        chat = await session.get(Conversation, conversation_id)
+        assert chat is not None
+        assert chat.project_id is None
+
+
 async def test_empty_project_does_not_ask(ctx) -> None:
     project = await _project(ctx, "Empty")
     chat_row = await _chat_file(ctx)

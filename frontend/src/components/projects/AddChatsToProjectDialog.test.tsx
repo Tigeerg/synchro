@@ -1,21 +1,18 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { attachmentsApi, conversationsApi, workspaceApi } from '../../api/endpoints'
-import type { AttachmentRead, Conversation, Project } from '../../api/types'
+import { conversationsApi } from '../../api/endpoints'
+import type { Conversation, MovePreview, Project } from '../../api/types'
 import i18n from '../../i18n'
 import { AddChatsToProjectDialog } from './AddChatsToProjectDialog'
 
 vi.mock('../../api/endpoints', () => ({
-  conversationsApi: { list: vi.fn(), update: vi.fn() },
-  workspaceApi: { list: vi.fn() },
-  attachmentsApi: { list: vi.fn() },
+  conversationsApi: { list: vi.fn(), update: vi.fn(), movePreview: vi.fn() },
 }))
 
 const listMock = vi.mocked(conversationsApi.list)
 const updateMock = vi.mocked(conversationsApi.update)
-const workspaceListMock = vi.mocked(workspaceApi.list)
-const attachmentsListMock = vi.mocked(attachmentsApi.list)
+const previewMock = vi.mocked(conversationsApi.movePreview)
 
 const project: Project = {
   id: 'p1',
@@ -57,26 +54,15 @@ function conversation(id: string, title: string): Conversation {
   }
 }
 
-function attachment(path: string, name: string): AttachmentRead {
+function preview(
+  chatFiles: string[],
+  projectHasFiles: boolean,
+  folders: string[],
+): MovePreview {
   return {
-    id: `a-${name}`,
-    file_id: `f-${name}`,
-    name,
-    path,
-    mime: 'text/plain',
-    size_bytes: 4,
-    extract_status: 'none',
-    created_at: '',
-  }
-}
-
-function workspace(total: number, folders: string[]) {
-  return {
-    items: [],
-    total,
-    used_bytes: 0,
-    limits: { max_file_bytes: 1, max_project_bytes: 1, max_files: 1 },
-    folders,
+    chat_files: chatFiles,
+    project_has_files: projectHasFiles,
+    project_folders: folders,
   }
 }
 
@@ -114,15 +100,14 @@ describe('AddChatsToProjectDialog files policy', () => {
       total: 2,
     } as never)
     updateMock.mockResolvedValue(conversation('c1', 'Doc chat') as never)
-    attachmentsListMock.mockImplementation((id: string) =>
-      Promise.resolve({
-        items: id === 'c1' ? [attachment('doc.txt', 'doc.txt')] : [],
-      } as never),
+    previewMock.mockImplementation((id: string) =>
+      Promise.resolve(
+        (id === 'c1' ? preview(['doc.txt'], true, ['Docs']) : preview([], true, ['Docs'])) as never,
+      ),
     )
   })
 
   it('sends the chosen strategy only for chats that have files', async () => {
-    workspaceListMock.mockResolvedValue(workspace(1, ['Docs']) as never)
     renderDialog()
 
     await selectChat(0)
@@ -141,7 +126,6 @@ describe('AddChatsToProjectDialog files policy', () => {
   })
 
   it('sorts a single conflicting chat into a folder', async () => {
-    workspaceListMock.mockResolvedValue(workspace(1, ['Docs']) as never)
     renderDialog()
 
     await selectChat(0)
@@ -162,12 +146,10 @@ describe('AddChatsToProjectDialog files policy', () => {
   })
 
   it('disables per-file sorting when several chats are selected', async () => {
-    workspaceListMock.mockResolvedValue(workspace(1, ['Docs']) as never)
-    attachmentsListMock.mockImplementation((id: string) =>
-      Promise.resolve({
-        items:
-          id === 'c1' || id === 'c2' ? [attachment(`${id}.txt`, `${id}.txt`)] : [],
-      } as never),
+    previewMock.mockImplementation((id: string) =>
+      Promise.resolve(
+        (id === 'c1' ? preview(['doc.txt'], true, ['Docs']) : preview(['other.txt'], true, ['Docs'])) as never,
+      ),
     )
     renderDialog()
 
@@ -184,16 +166,28 @@ describe('AddChatsToProjectDialog files policy', () => {
   })
 
   it('does not ask when the project has no files', async () => {
-    workspaceListMock.mockResolvedValue(workspace(0, []) as never)
+    previewMock.mockResolvedValue(preview(['doc.txt'], false, []) as never)
     renderDialog()
 
     await selectChat(0)
-    await waitFor(() => expect(attachmentsListMock).toHaveBeenCalledWith('c1', expect.anything()))
+    await waitFor(() => expect(previewMock).toHaveBeenCalledWith('c1', 'p1', expect.anything()))
     expect(screen.queryByText('Chat files')).toBeNull()
     await clickSubmit(/Add \(1\)/)
 
     await waitFor(() => {
       expect(updateMock).toHaveBeenCalledWith('c1', { project_id: 'p1' })
     })
+  })
+
+  it('blocks submitting when a chat preview fails', async () => {
+    previewMock.mockRejectedValue(new Error('boom'))
+    renderDialog()
+
+    await selectChat(0)
+    await waitFor(() => expect(previewMock).toHaveBeenCalled())
+
+    const button = screen.getByRole('button', { name: /Add \(1\)/ }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(true))
+    expect(screen.getByText(/Could not check the project files/)).toBeTruthy()
   })
 })

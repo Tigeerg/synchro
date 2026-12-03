@@ -19,6 +19,7 @@ from app.core.config import Settings
 from app.models.chat import CONVERSATION_MODE_FLOW, Message, MessageRole
 from app.models.pending_tool import PendingTool
 from app.models.user import User
+from app.models.workspace import WorkspaceFile
 from app.schemas.chat import (
     ChainRequest,
     ChatRequest,
@@ -30,6 +31,7 @@ from app.schemas.chat import (
     ConversationRead,
     ConversationUpdate,
     MessageList,
+    MovePreview,
     SubagentRequest,
     SummaryUpdate,
     UsageRead,
@@ -46,6 +48,7 @@ from app.services.conversations import (
     detach_tag,
     get_owned_conversation,
     list_conversations,
+    pending_chat_files,
     read_conversation,
     set_summary,
     update_conversation,
@@ -62,6 +65,7 @@ from app.services.pending_tools import (
     list_actions,
     reconcile_stale,
 )
+from app.services.projects import get_owned_project
 from app.services.provider_resolution import resolve_conversation_provider
 from app.services.tool_approval import ToolApproval, action_arguments, arguments_digest
 from app.services.usage import conversation_usage
@@ -162,6 +166,38 @@ async def patch_conversation(
 ) -> ConversationRead:
     conversation = await get_owned_conversation(session, user, conversation_id)
     return await update_conversation(session, settings, user, conversation, payload)
+
+
+@router.get("/{conversation_id}/move-preview", response_model=MovePreview)
+async def preview_chat_move(
+    conversation_id: uuid.UUID,
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> MovePreview:
+    """Tell the move dialog whether it must ask about the chat's files."""
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    project = await get_owned_project(session, user, project_id)
+    if project.is_system:
+        raise ValidationError("нельзя перенести чат в служебный проект")
+    chat_files = await pending_chat_files(session, conversation)
+    paths = list(
+        (
+            await session.scalars(
+                select(WorkspaceFile.path).where(WorkspaceFile.project_id == project.id)
+            )
+        ).all()
+    )
+    folders: set[str] = set()
+    for path in paths:
+        parts = path.split("/")[:-1]
+        for index in range(1, len(parts) + 1):
+            folders.add("/".join(parts[:index]))
+    return MovePreview(
+        chat_files=chat_files,
+        project_has_files=bool(paths),
+        project_folders=sorted(folders),
+    )
 
 
 @router.delete("/{conversation_id}", status_code=204)

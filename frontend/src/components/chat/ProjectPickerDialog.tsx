@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { attachmentsApi, conversationsApi, workspaceApi } from '../../api/endpoints'
+import { conversationsApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import type {
-  AttachmentRead,
   ChatFilesStrategy,
   Conversation,
   Project,
   UpdateConversationRequest,
 } from '../../api/types'
-import { MoveFilesOptions } from '../projects/MoveFilesOptions'
+import { MoveFilesOptions, type MoveFilesFile } from '../projects/MoveFilesOptions'
 import { Button } from '../ui/Button'
 import { AlertIcon } from '../ui/Icons'
 import { controlClassName } from '../ui/Input'
@@ -37,7 +36,7 @@ export function ProjectPickerDialog({
   const [error, setError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
   const [checkError, setCheckError] = useState<string | null>(null)
-  const [files, setFiles] = useState<AttachmentRead[]>([])
+  const [files, setFiles] = useState<MoveFilesFile[]>([])
   const [folders, setFolders] = useState<string[]>([])
   const [projectHasFiles, setProjectHasFiles] = useState(false)
   const [strategy, setStrategy] = useState<ChatFilesStrategy | null>(null)
@@ -74,21 +73,21 @@ export function ProjectPickerDialog({
     let active = true
     setChecking(true)
     setCheckError(null)
-    Promise.all([
-      workspaceApi.list(projectId, controller.signal),
-      attachmentsApi.list(conversation.id, controller.signal),
-    ])
-      .then(([workspace, attachments]) => {
+    conversationsApi
+      .movePreview(conversation.id, projectId, controller.signal)
+      .then((preview) => {
         if (!active) {
           return
         }
-        const nextFolders = workspace.folders ?? []
-        setFolders(nextFolders)
-        setProjectHasFiles(workspace.total > 0 || nextFolders.length > 0)
-        setFiles(attachments.items)
-        setMapping(
-          Object.fromEntries(attachments.items.map((item) => [item.path, ''])),
+        setFolders(preview.project_folders)
+        setProjectHasFiles(preview.project_has_files)
+        setFiles(
+          preview.chat_files.map((path) => ({
+            path,
+            name: path.split('/').pop() ?? path,
+          })),
         )
+        setMapping(Object.fromEntries(preview.chat_files.map((path) => [path, ''])))
         setStrategy(null)
       })
       .catch((caught: unknown) => {
@@ -111,7 +110,6 @@ export function ProjectPickerDialog({
   }, [open, projectId, conversation.id, conversation.project_id])
 
   const needsChoice =
-    conversation.project_id === null &&
     projectId !== '' &&
     projectHasFiles &&
     files.length > 0

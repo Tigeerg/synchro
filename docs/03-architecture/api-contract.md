@@ -326,6 +326,7 @@ type Conversation = {
 | GET | `/conversations/{id}` | — | `Conversation` |
 | GET | `/conversations/{id}/usage` | — | `UsageRead` |
 | PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?, hidden?, chat_files?, chat_file_map?}` | `Conversation` |
+| GET | `/conversations/{id}/move-preview` | `project_id` | `MovePreview` |
 | DELETE | `/conversations/{id}` | — | `204` |
 | PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
 | PUT | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
@@ -365,9 +366,16 @@ moves into a project that already has files or folders: `root` (project root), `
 (a folder named after the chat) or `sort` with `chat_file_map` mapping each attachment path
 (or name) to an existing project folder (`""` = root). Without them the server uses `root`.
 The server validates the strategy, that the map covers every attachment and that every target
-folder exists; otherwise the move is rejected with `422` and nothing changes. The fields are
-ignored when `project_id` is absent. Ignored for a chat that already belongs to a project —
-its files stay in the previous project.
+folder exists in the project; otherwise the move is rejected with `422` and nothing changes.
+The fields are ignored when `project_id` is absent. Ignored for a chat that already belongs
+to a project — its files stay in the previous project.
+
+`GET /conversations/{id}/move-preview?project_id=…` returns `MovePreview`
+`{chat_files: string[], project_has_files: boolean, project_folders: string[]}` so the move
+dialog knows whether it must ask about files. `chat_files` lists only the files the server
+would really move (the chat's attachments in the hidden "Вложения" project); a chat that
+already belongs to a project returns an empty list. The endpoint is owner-scoped and rejects
+the hidden system project with `422`.
 
 `provider_profile_id` selects the API provider of a standalone chat. It is only valid
 without `project_id`: a project chat always takes the project provider and the combination

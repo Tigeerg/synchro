@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { attachmentsApi, conversationsApi, workspaceApi } from '../../api/endpoints'
+import { conversationsApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import type {
-  AttachmentRead,
   ChatFilesStrategy,
   Conversation,
+  MovePreview,
   Project,
   UpdateConversationRequest,
 } from '../../api/types'
@@ -39,13 +39,8 @@ export function AddChatsToProjectDialog({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
-  const [projectInfo, setProjectInfo] = useState<{ hasFiles: boolean; folders: string[] }>({
-    hasFiles: false,
-    folders: [],
-  })
-  const [projectCheckError, setProjectCheckError] = useState<string | null>(null)
-  const [attachments, setAttachments] = useState<Record<string, AttachmentRead[] | null>>({})
-  const [attachmentsError, setAttachmentsError] = useState<string | null>(null)
+  const [previews, setPreviews] = useState<Record<string, MovePreview | null>>({})
+  const [previewing, setPreviewing] = useState(false)
   const [strategy, setStrategy] = useState<ChatFilesStrategy | null>(null)
   const [mapping, setMapping] = useState<Record<string, string>>({})
 
@@ -61,8 +56,8 @@ export function AddChatsToProjectDialog({
     setSelected(new Set())
     setFilter('')
     setLoaded(false)
-    setAttachments({})
-    setAttachmentsError(null)
+    setPreviews({})
+    setPreviewing(false)
     setStrategy(null)
     setMapping({})
     conversationsApi
@@ -90,82 +85,6 @@ export function AddChatsToProjectDialog({
     }
   }, [open, project.id])
 
-  // The target project's structure decides whether files need a choice at all.
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-    const controller = new AbortController()
-    let active = true
-    setProjectInfo({ hasFiles: false, folders: [] })
-    setProjectCheckError(null)
-    workspaceApi
-      .list(project.id, controller.signal)
-      .then((workspace) => {
-        if (!active) {
-          return
-        }
-        const folders = workspace.folders ?? []
-        setProjectInfo({ hasFiles: workspace.total > 0 || folders.length > 0, folders })
-      })
-      .catch((caught: unknown) => {
-        if (active && !controller.signal.aborted) {
-          setProjectCheckError(toUserMessage(caught))
-        }
-      })
-    return () => {
-      active = false
-      controller.abort()
-    }
-  }, [open, project.id])
-
-  const selectedChats = useMemo(
-    () => chats.filter((chat) => selected.has(chat.id)),
-    [chats, selected],
-  )
-
-  // Attachments are fetched lazily for the selected projectless chats only:
-  // chats from another project keep their files where they are.
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-    const missing = selectedChats
-      .filter((chat) => chat.project_id === null && !(chat.id in attachments))
-      .map((chat) => chat.id)
-    if (missing.length === 0) {
-      return
-    }
-    const controller = new AbortController()
-    let active = true
-    Promise.all(
-      missing.map((id) =>
-        attachmentsApi
-          .list(id, controller.signal)
-          .then((data) => [id, data.items] as const)
-          .catch(() => [id, null] as const),
-      ),
-    ).then((entries) => {
-      if (!active) {
-        return
-      }
-      setAttachments((current) => {
-        const next = { ...current }
-        for (const [id, items] of entries) {
-          next[id] = items
-        }
-        return next
-      })
-      setAttachmentsError(
-        entries.some(([, items]) => items === null) ? t('project.moveFilesCheckError') : null,
-      )
-    })
-    return () => {
-      active = false
-      controller.abort()
-    }
-  }, [attachments, open, selectedChats, t])
-
   const filtered = useMemo(() => {
     const needle = filter.trim().toLowerCase()
     if (!needle) {
@@ -174,20 +93,72 @@ export function AddChatsToProjectDialog({
     return chats.filter((chat) => chat.title.toLowerCase().includes(needle))
   }, [chats, filter])
 
-  const conflicting = useMemo(
-    () =>
-      selectedChats.filter(
-        (chat) => chat.project_id === null && (attachments[chat.id]?.length ?? 0) > 0,
+  const selectedChats = useMemo(
+    () => chats.filter((chat) => selected.has(chat.id)),
+    [chats, selected],
+  )
+
+  // Only a projectless chat merges its files into the target project; ask the
+  // server what it would move instead of guessing on the client.
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    const missing = selectedChats
+      .filter((chat) => chat.project_id === null && !(chat.id in previews))
+      .map((chat) => chat.id)
+    if (missing.length === 0) {
+      setPreviewing(false)
+      return
+    }
+    const controller = new AbortController()
+    let active = true
+    setPreviewing(true)
+    Promise.all(
+      missing.map((id) =>
+        conversationsApi
+          .movePreview(id, project.id, controller.signal)
+          .then((preview) => [id, preview] as const)
+          .catch(() => [id, null] as const),
       ),
-    [attachments, selectedChats],
+    ).then((entries) => {
+      if (!active) {
+        return
+      }
+      setPreviews((current) => {
+        const next = { ...current }
+        for (const [id, preview] of entries) {
+          next[id] = preview
+        }
+        return next
+      })
+    })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [open, previews, project.id, selectedChats])
+
+  const projectlessSelected = selectedChats.filter((chat) => chat.project_id === null)
+  const pendingPreviews = projectlessSelected.some((chat) => !(chat.id in previews))
+  const failedPreviews = projectlessSelected.some((chat) => previews[chat.id] === null)
+  const firstPreview = projectlessSelected
+    .map((chat) => previews[chat.id])
+    .find((preview): preview is MovePreview => preview != null)
+  const projectHasFiles = firstPreview?.project_has_files ?? false
+  const folders = firstPreview?.project_folders ?? []
+  const conflicting = projectlessSelected.filter(
+    (chat) => (previews[chat.id]?.chat_files.length ?? 0) > 0,
   )
-  const needsChoice = projectInfo.hasFiles && conflicting.length > 0
+  const needsChoice = projectHasFiles && conflicting.length > 0
   const singleChatId = conflicting.length === 1 ? conflicting[0].id : null
-  const sortFiles = singleChatId ? (attachments[singleChatId] ?? []) : []
-  const allowSort = singleChatId !== null && projectInfo.folders.length > 0
-  const pendingAttachments = selectedChats.some(
-    (chat) => chat.project_id === null && !(chat.id in attachments),
-  )
+  const sortFiles = singleChatId
+    ? (previews[singleChatId]?.chat_files ?? []).map((path) => ({
+        path,
+        name: path.split('/').pop() ?? path,
+      }))
+    : []
+  const allowSort = singleChatId !== null && folders.length > 0
 
   useEffect(() => {
     if (strategy === 'sort' && !allowSort) {
@@ -216,8 +187,8 @@ export function AddChatsToProjectDialog({
     const results = await Promise.allSettled(
       Array.from(selected).map((id) => {
         const payload: UpdateConversationRequest = { project_id: project.id }
-        const chatFiles = attachments[id]
-        if (needsChoice && chatFiles && chatFiles.length > 0) {
+        const preview = previews[id]
+        if (needsChoice && preview && preview.chat_files.length > 0) {
           const next: ChatFilesStrategy =
             strategy === 'sort'
               ? allowSort && id === singleChatId
@@ -227,7 +198,7 @@ export function AddChatsToProjectDialog({
           payload.chat_files = next
           if (next === 'sort') {
             payload.chat_file_map = Object.fromEntries(
-              chatFiles.map((file) => [file.path, mapping[file.path] ?? '']),
+              preview.chat_files.map((path) => [path, mapping[path] ?? '']),
             )
           }
         }
@@ -266,9 +237,9 @@ export function AddChatsToProjectDialog({
             loading={submitting}
             disabled={
               selected.size === 0 ||
-              pendingAttachments ||
-              projectCheckError !== null ||
-              attachmentsError !== null ||
+              previewing ||
+              pendingPreviews ||
+              failedPreviews ||
               (needsChoice && strategy === null)
             }
           >
@@ -331,20 +302,20 @@ export function AddChatsToProjectDialog({
           </div>
         )}
 
-        {pendingAttachments ? (
+        {previewing || pendingPreviews ? (
           <p className="text-xs text-content-muted">{t('project.moveFilesChecking')}</p>
         ) : null}
-        {projectCheckError || attachmentsError ? (
+        {failedPreviews ? (
           <p role="alert" className="text-sm text-red-200">
-            {projectCheckError ?? attachmentsError}
+            {t('project.moveFilesCheckError')}
           </p>
         ) : null}
-        {needsChoice && !pendingAttachments ? (
+        {needsChoice && !pendingPreviews && !failedPreviews ? (
           <MoveFilesOptions
             strategy={strategy}
             onStrategyChange={setStrategy}
             files={sortFiles}
-            folders={projectInfo.folders}
+            folders={folders}
             mapping={mapping}
             onMappingChange={setMapping}
             allowSort={allowSort}

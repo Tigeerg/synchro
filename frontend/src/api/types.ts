@@ -959,6 +959,13 @@ export interface WorkspaceFileList {
   folders?: string[]
 }
 
+export interface MovePreview {
+  /** Relative paths the server would move on attach (empty in a project). */
+  chat_files: string[]
+  project_has_files: boolean
+  project_folders: string[]
+}
+
 export type AttachmentExtractStatus = 'none' | 'pending' | 'ready' | 'failed'
 
 /**
