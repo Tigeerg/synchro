@@ -203,8 +203,10 @@ async def test_reenabling_a_fired_prompt_moves_next_run_forward(app, client, own
         row = await session.get(ScheduledPrompt, prompt_id)
         assert row is not None
         assert row.next_run_at != fired_at
-        # Make it due again with the fresh instant: a second turn is enqueued.
-        row.next_run_at = datetime.now(UTC) - timedelta(seconds=1)
+        # Make it due again with an instant whose epoch differs from the fired one,
+        # so the idempotency key is guaranteed fresh (no same-second collision).
+        base = fired_at if fired_at.tzinfo is not None else fired_at.replace(tzinfo=UTC)
+        row.next_run_at = base - timedelta(seconds=1)
         await session.commit()
     assert await automations.run_due_once(app.state.db, app.state.settings, app.state.provider) == 1
     async with app.state.db.session_factory() as session:

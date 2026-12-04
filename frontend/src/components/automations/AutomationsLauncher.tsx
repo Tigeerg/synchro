@@ -7,9 +7,10 @@ import { ClockIcon } from '../ui/Icons'
 import { Modal } from '../ui/Modal'
 import { AutomationsPanel } from './AutomationsPanel'
 import {
-  automationsUnavailable,
+  automationsStatus,
   isAutomationsNotFound,
   markAutomationsUnavailable,
+  setAutomationsAvailable,
 } from './automationAvailability'
 
 interface AutomationsLauncherProps {
@@ -23,13 +24,21 @@ interface AutomationsLauncherProps {
  */
 export function AutomationsLauncher({ conversationId }: AutomationsLauncherProps): JSX.Element | null {
   const { t } = useTranslation()
-  const [available, setAvailable] = useState(() => !automationsUnavailable())
-  const [checked, setChecked] = useState(() => automationsUnavailable())
+  const [available, setAvailable] = useState(() => automationsStatus() === 'available')
+  const [checked, setChecked] = useState(() => automationsStatus() !== 'unknown')
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
-    if (automationsUnavailable()) {
+    // Probe at most once per session: a cached answer (available or disabled)
+    // skips the network entirely, so switching chats does not re-request.
+    const cached = automationsStatus()
+    if (cached === 'unavailable') {
       setAvailable(false)
+      setChecked(true)
+      return
+    }
+    if (cached === 'available') {
+      setAvailable(true)
       setChecked(true)
       return
     }
@@ -38,6 +47,7 @@ export function AutomationsLauncher({ conversationId }: AutomationsLauncherProps
     automationsApi
       .listForConversation(conversationId, controller.signal)
       .then(() => {
+        setAutomationsAvailable()
         if (alive) {
           setAvailable(true)
           setChecked(true)
