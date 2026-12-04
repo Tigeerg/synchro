@@ -276,6 +276,41 @@ async def test_sandbox_export_never_overwrites_a_binary_file(app, owner) -> None
     cleanup_workspace(workspace)
 
 
+async def test_sandbox_export_fails_closed_on_unknown_extensions(app, owner) -> None:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        project = Project(user_id=user.id, name="Formats")
+        session.add(project)
+        await session.flush()
+        conversation = Conversation(
+            user_id=user.id, project_id=project.id, title="Code", model="test-model"
+        )
+        session.add(conversation)
+        await session.commit()
+        workspace = str(conversation.id)
+        context = SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+        write_workspace_file(workspace, "out.md", "text\n")
+        # Macro-enabled OOXML and an unknown extension are both refused for a new
+        # file; a known text extension is accepted.
+        for bad in ("macro.xlsm", "secret.xyz"):
+            try:
+                await sandbox_export(context, {"path": "out.md", "target": bad})
+            except Exception:  # noqa: BLE001 - refusal is the contract
+                pass
+            else:  # pragma: no cover
+                raise AssertionError(f"expected sandbox_export to refuse {bad!r}")
+        created = await sandbox_export(context, {"path": "out.md", "target": "notes.md"})
+        assert created.payload is not None and created.payload["action"] == "создан"
+
+    cleanup_workspace(workspace)
+
+
 async def test_sandbox_export_requires_a_project(app, owner) -> None:
     async with app.state.db.session_factory() as session:
         user = await session.get(User, uuid.UUID(owner["user"]["id"]))

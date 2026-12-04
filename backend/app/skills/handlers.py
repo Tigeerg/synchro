@@ -1937,16 +1937,19 @@ async def sandbox_import(context: SkillContext, arguments: dict[str, Any]) -> Sk
 
 
 # `sandbox_export` writes plain UTF-8 text. These extensions are binary
-# containers, so a text body must never be written under them: creating one
-# produces an unreadable file, and overwriting an existing document corrupts it.
+# containers, so a text body must never be written under them (extra guard).
 _EXPORT_BINARY_EXTENSIONS = frozenset(
     {
         ".doc",
         ".docx",
+        ".docm",
         ".xls",
         ".xlsx",
+        ".xlsm",
+        ".xlsb",
         ".ppt",
         ".pptx",
+        ".pptm",
         ".pdf",
         ".odt",
         ".ods",
@@ -1957,6 +1960,9 @@ _EXPORT_BINARY_EXTENSIONS = frozenset(
         ".rar",
         ".7z",
         ".gz",
+        ".xz",
+        ".bz2",
+        ".zst",
         ".tar",
         ".png",
         ".jpg",
@@ -1966,6 +1972,10 @@ _EXPORT_BINARY_EXTENSIONS = frozenset(
         ".bmp",
         ".tiff",
         ".ico",
+        ".heic",
+        ".avif",
+        ".psd",
+        ".ai",
         ".mp3",
         ".mp4",
         ".wav",
@@ -1978,6 +1988,11 @@ _EXPORT_BINARY_EXTENSIONS = frozenset(
         ".otf",
         ".eot",
         ".exe",
+        ".msi",
+        ".dmg",
+        ".iso",
+        ".apk",
+        ".ipa",
         ".dll",
         ".so",
         ".dylib",
@@ -1985,6 +2000,125 @@ _EXPORT_BINARY_EXTENSIONS = frozenset(
         ".pyc",
         ".class",
         ".jar",
+        ".sqlite",
+        ".db",
+    }
+)
+
+# Extensions `sandbox_export` may create as plain text (fail-closed: anything not
+# listed here can only overwrite an existing file whose bytes decode as UTF-8).
+_EXPORT_TEXT_EXTENSIONS = frozenset(
+    {
+        # Markup / docs
+        ".txt",
+        ".text",
+        ".md",
+        ".markdown",
+        ".rst",
+        ".tex",
+        ".bib",
+        ".log",
+        ".srt",
+        ".vtt",
+        ".rtf",
+        # Data / config
+        ".csv",
+        ".tsv",
+        ".json",
+        ".jsonc",
+        ".jsonl",
+        ".ndjson",
+        ".ipynb",
+        ".yaml",
+        ".yml",
+        ".toml",
+        ".ini",
+        ".cfg",
+        ".conf",
+        ".env",
+        ".properties",
+        ".xml",
+        ".html",
+        ".htm",
+        ".xhtml",
+        ".css",
+        ".scss",
+        ".sass",
+        ".less",
+        ".svg",
+        ".graphql",
+        ".gql",
+        ".proto",
+        ".sql",
+        ".lock",
+        ".sum",
+        ".gitignore",
+        ".gitattributes",
+        ".dockerignore",
+        ".editorconfig",
+        ".npmrc",
+        ".nvmrc",
+        ".prettierrc",
+        ".eslintrc",
+        ".babelrc",
+        ".flake8",
+        # Source code
+        ".py",
+        ".pyi",
+        ".js",
+        ".jsx",
+        ".mjs",
+        ".cjs",
+        ".ts",
+        ".tsx",
+        ".vue",
+        ".svelte",
+        ".astro",
+        ".java",
+        ".kt",
+        ".kts",
+        ".scala",
+        ".groovy",
+        ".gradle",
+        ".c",
+        ".h",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".hpp",
+        ".hh",
+        ".cs",
+        ".go",
+        ".rs",
+        ".rb",
+        ".php",
+        ".swift",
+        ".dart",
+        ".lua",
+        ".pl",
+        ".r",
+        ".jl",
+        ".ex",
+        ".exs",
+        ".erl",
+        ".hs",
+        ".clj",
+        ".fs",
+        ".vb",
+        ".m",
+        ".mm",
+        ".asm",
+        ".sh",
+        ".bash",
+        ".zsh",
+        ".fish",
+        ".ps1",
+        ".bat",
+        ".cmd",
+        ".mk",
+        ".cmake",
+        ".make",
+        ".dockerfile",
     }
 )
 
@@ -1992,7 +2126,11 @@ _EXPORT_BINARY_EXTENSIONS = frozenset(
 def _export_extension(path: str) -> str:
     name = path.replace("\\", "/").rsplit("/", 1)[-1]
     dot = name.rfind(".")
-    return name[dot:].lower() if dot > 0 else ""
+    if dot == -1:
+        # A name without any dot (Makefile, LICENSE, Dockerfile) is text by
+        # convention; the binary guard below still refuses known bad names.
+        return ""
+    return name[dot:].lower()
 
 
 async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
@@ -2074,6 +2212,13 @@ async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> Sk
         await context.session.commit()
         action = "обновлён"
     else:
+        if extension not in _EXPORT_TEXT_EXTENSIONS and extension != "":
+            # Fail closed: an unknown extension for a NEW file could be a binary
+            # format we do not know, so require a recognised text extension.
+            raise SkillError(
+                f"не удалось определить текстовый формат «{extension}»: "
+                "сохраните под текстовым именем (например .md, .txt или .py)"
+            )
         segments = [part for part in target.replace("\\", "/").split("/") if part]
         if not segments:
             raise SkillError("нужен путь к файлу")
