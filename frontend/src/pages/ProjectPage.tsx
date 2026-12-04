@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { conversationsApi, projectsApi } from '../api/endpoints'
-import { toUserMessage } from '../api/errors'
+import { conversationsApi, projectsApi, projectWorkspaceApi } from '../api/endpoints'
+import { isAbortError, toUserMessage } from '../api/errors'
 import { useShell } from '../components/layout/ShellContext'
 import { ProjectConversationsSection } from '../components/projects/ProjectConversationsSection'
 import { ProjectFilesManager } from '../components/projects/ProjectFilesManager'
@@ -10,7 +10,11 @@ import { AddChatsToProjectDialog } from '../components/projects/AddChatsToProjec
 import { ProjectFormDialog } from '../components/projects/ProjectFormDialog'
 import { ProjectOverview } from '../components/projects/ProjectOverview'
 import { ProjectMapSection } from '../components/projects/ProjectMapSection'
+import { ProjectMaterialsSection } from '../components/projects/ProjectMaterialsSection'
 import { ProjectPermissionsSection } from '../components/projects/ProjectPermissionsSection'
+import { ProjectPlanSection } from '../components/projects/ProjectPlanSection'
+import { ProjectTeamSection } from '../components/projects/ProjectTeamSection'
+import { ProjectWorkspaceOverviewSection } from '../components/projects/ProjectWorkspaceOverview'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { AlertIcon, ChevronLeftIcon, MenuIcon, RefreshIcon, SettingsIcon } from '../components/ui/Icons'
@@ -20,8 +24,9 @@ import { EMPTY_FILTERS, useConversations } from '../hooks/useConversations'
 import { useProject } from '../hooks/useProject'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
-type ProjectTab = 'overview' | 'files'
-const TABS: ProjectTab[] = ['overview', 'files']
+type ProjectTab = 'overview' | 'plan' | 'materials' | 'team' | 'files'
+const BASE_TABS: ProjectTab[] = ['overview', 'files']
+const WORKSPACE_TABS: ProjectTab[] = ['overview', 'plan', 'materials', 'team', 'files']
 
 export function ProjectPage(): JSX.Element {
   const { t } = useTranslation()
@@ -42,6 +47,35 @@ export function ProjectPage(): JSX.Element {
   const [createError, setCreateError] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
   const [addChatsOpen, setAddChatsOpen] = useState(false)
+  const [workspaceEnabled, setWorkspaceEnabled] = useState(false)
+
+  // Whether the four-section workspace is on for this server. `GET /workspace`
+  // always answers 200; any failure keeps the previous (two-tab) screen.
+  useEffect(() => {
+    if (!projectId) {
+      setWorkspaceEnabled(false)
+      return
+    }
+    const controller = new AbortController()
+    projectWorkspaceApi
+      .config(projectId, controller.signal)
+      .then((config) => setWorkspaceEnabled(config.enabled))
+      .catch((caught) => {
+        if (!isAbortError(caught)) {
+          setWorkspaceEnabled(false)
+        }
+      })
+    return () => controller.abort()
+  }, [projectId])
+
+  const tabs = workspaceEnabled ? WORKSPACE_TABS : BASE_TABS
+
+  // A disabled workspace must not leave a hidden tab selected.
+  useEffect(() => {
+    if (!tabs.includes(tab)) {
+      setTab('overview')
+    }
+  }, [tabs, tab])
 
   async function handleCreateConversation(): Promise<void> {
     if (!project || creating) {
@@ -124,7 +158,7 @@ export function ProjectPage(): JSX.Element {
       <Tabs
         idBase="project"
         label={project.name}
-        tabs={TABS.map((id) => ({ id, label: t(`project.tabs.${id}`) }))}
+        tabs={tabs.map((id) => ({ id, label: t(`project.tabs.${id}`) }))}
         active={tab}
         onChange={(id) => setTab(id as ProjectTab)}
         className="shrink-0 px-3 sm:px-6"
@@ -138,6 +172,12 @@ export function ProjectPage(): JSX.Element {
             aria-labelledby={tabButtonId('project', 'overview')}
             className="mx-auto w-full max-w-4xl space-y-5 px-3 py-5 sm:px-6 sm:py-8"
           >
+            {workspaceEnabled ? (
+              <ProjectWorkspaceOverviewSection
+                projectId={project.id}
+                onOpenChat={() => setTab('overview')}
+              />
+            ) : null}
             <ProjectOverview project={project} onEdit={() => setEditOpen(true)} />
             <ProjectMapSection project={project} />
             <ProjectPermissionsSection projectId={project.id} />
@@ -148,6 +188,33 @@ export function ProjectPage(): JSX.Element {
               onCreate={() => void handleCreateConversation()}
               onAddExisting={() => setAddChatsOpen(true)}
             />
+          </div>
+        ) : tab === 'plan' ? (
+          <div
+            id={tabPanelId('project', 'plan')}
+            role="tabpanel"
+            aria-labelledby={tabButtonId('project', 'plan')}
+            className="mx-auto w-full max-w-4xl space-y-5 px-3 py-5 sm:px-6 sm:py-8"
+          >
+            <ProjectPlanSection projectId={project.id} onOpenChat={() => setTab('overview')} />
+          </div>
+        ) : tab === 'materials' ? (
+          <div
+            id={tabPanelId('project', 'materials')}
+            role="tabpanel"
+            aria-labelledby={tabButtonId('project', 'materials')}
+            className="mx-auto w-full max-w-4xl space-y-5 px-3 py-5 sm:px-6 sm:py-8"
+          >
+            <ProjectMaterialsSection projectId={project.id} onOpenChat={() => setTab('overview')} />
+          </div>
+        ) : tab === 'team' ? (
+          <div
+            id={tabPanelId('project', 'team')}
+            role="tabpanel"
+            aria-labelledby={tabButtonId('project', 'team')}
+            className="mx-auto w-full max-w-4xl space-y-5 px-3 py-5 sm:px-6 sm:py-8"
+          >
+            <ProjectTeamSection projectId={project.id} onOpenChat={() => setTab('overview')} />
           </div>
         ) : (
           <div

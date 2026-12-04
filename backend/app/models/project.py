@@ -20,6 +20,9 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Project workspace (A2): the project's goal on the overview screen. Kept
+    # separate from `description` (short) and `instructions` (rules for the model).
+    goal: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Project mode: files | code | rules. Descriptive on this Step; validated at
     # the API boundary to the frozen set.
     mode: Mapped[str] = mapped_column(

@@ -40,6 +40,21 @@ from app.models.pending_tool import PendingTool
 from app.models.platform_provider import PlatformProvider
 from app.models.project import Project
 from app.models.project_permission import PERMISSION_DECISIONS, ProjectToolPermission
+from app.models.project_work_item import (
+    ASSIGNEE_KINDS,
+    MATERIAL_KINDS,
+    MATERIAL_ROLES,
+    MEMBER_ROLES,
+    SUGGESTION_KINDS,
+    SUGGESTION_STATUSES,
+    WORK_ITEM_HOLDS,
+    WORK_ITEM_STATUSES,
+    ProjectMember,
+    ProjectSuggestion,
+    ProjectWorkItem,
+    ProjectWorkItemEvent,
+    ProjectWorkItemMaterial,
+)
 from app.models.provider_billing import ProviderBilling
 from app.models.provider_profile import ProviderProfile
 from app.models.server_connection import ServerConnection
@@ -94,6 +109,19 @@ __all__ = [
     "Project",
     "PERMISSION_DECISIONS",
     "ProjectToolPermission",
+    "ProjectMember",
+    "ProjectSuggestion",
+    "ProjectWorkItem",
+    "ProjectWorkItemEvent",
+    "ProjectWorkItemMaterial",
+    "ASSIGNEE_KINDS",
+    "MATERIAL_KINDS",
+    "MATERIAL_ROLES",
+    "MEMBER_ROLES",
+    "SUGGESTION_KINDS",
+    "SUGGESTION_STATUSES",
+    "WORK_ITEM_HOLDS",
+    "WORK_ITEM_STATUSES",
     "ProviderBilling",
     "ProviderProfile",
     "RefreshSession",

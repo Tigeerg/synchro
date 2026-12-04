@@ -74,8 +74,21 @@ import type {
   ProjectList,
   ProjectUpdate,
   PendingToolAction,
+  ProjectMaterialContext,
+  ProjectMaterials,
+  ProjectSuggestion,
+  ProjectTeam,
   ProjectUsage,
+  ProjectWorkspaceConfig,
+  ProjectWorkspaceOverview,
   PromoteRequest,
+  SuggestionAcceptInput,
+  SuggestionCreateInput,
+  WorkItem,
+  WorkItemChangesInput,
+  WorkItemCreateInput,
+  WorkItemDetail,
+  WorkItemUpdateInput,
   ProviderBillingList,
   ProviderBillingRefreshRequest,
   ProviderBillingSnapshot,
@@ -462,6 +475,154 @@ export const projectsApi = {
     }
     return request<void>(
       `/projects/${encodeURIComponent(projectId)}/permissions?${params.toString()}`,
+      { method: 'DELETE' },
+    )
+  },
+}
+
+/**
+ * Project workspace (Stage A2): plan, materials and team of one project.
+ * Gated by `project_workspace_enabled` on the server: while it is off the
+ * `/workspace`, `/work-items`, `/team`, `/materials` and `/inbox` routes
+ * answer `404`, so callers hide the sections and keep the previous screen.
+ */
+export const projectWorkspaceApi = {
+  /** Always `200`; `enabled` decides whether the workspace tabs are shown. */
+  config(projectId: string, signal?: AbortSignal): Promise<ProjectWorkspaceConfig> {
+    return request<ProjectWorkspaceConfig>(
+      `/projects/${encodeURIComponent(projectId)}/workspace`,
+      signalInit(signal),
+    )
+  },
+
+  overview(projectId: string, signal?: AbortSignal): Promise<ProjectWorkspaceOverview> {
+    return request<ProjectWorkspaceOverview>(
+      `/projects/${encodeURIComponent(projectId)}/workspace/overview`,
+      signalInit(signal),
+    )
+  },
+
+  listWorkItems(
+    projectId: string,
+    params: { status?: string; hold?: string } = {},
+    signal?: AbortSignal,
+  ): Promise<WorkItem[]> {
+    return request<WorkItem[]>(
+      `/projects/${encodeURIComponent(projectId)}/work-items${queryString(params)}`,
+      signalInit(signal),
+    )
+  },
+
+  createWorkItem(projectId: string, payload: WorkItemCreateInput): Promise<WorkItem> {
+    return request<WorkItem>(
+      `/projects/${encodeURIComponent(projectId)}/work-items`,
+      jsonBody(payload),
+    )
+  },
+
+  getWorkItem(projectId: string, itemId: string, signal?: AbortSignal): Promise<WorkItemDetail> {
+    return request<WorkItemDetail>(
+      `/projects/${encodeURIComponent(projectId)}/work-items/${encodeURIComponent(itemId)}`,
+      signalInit(signal),
+    )
+  },
+
+  updateWorkItem(
+    projectId: string,
+    itemId: string,
+    payload: WorkItemUpdateInput,
+  ): Promise<WorkItem> {
+    return request<WorkItem>(
+      `/projects/${encodeURIComponent(projectId)}/work-items/${encodeURIComponent(itemId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    )
+  },
+
+  deleteWorkItem(projectId: string, itemId: string): Promise<void> {
+    return request<void>(
+      `/projects/${encodeURIComponent(projectId)}/work-items/${encodeURIComponent(itemId)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  /** Owner accepts the result; only this reaches `accepted`. */
+  acceptWorkItem(projectId: string, itemId: string): Promise<WorkItem> {
+    return request<WorkItem>(
+      `/projects/${encodeURIComponent(projectId)}/work-items/${encodeURIComponent(itemId)}/accept`,
+      { method: 'POST' },
+    )
+  },
+
+  /** Return the item for rework with notes; the history keeps the remarks. */
+  requestChanges(
+    projectId: string,
+    itemId: string,
+    payload: WorkItemChangesInput,
+  ): Promise<WorkItem> {
+    return request<WorkItem>(
+      `/projects/${encodeURIComponent(projectId)}/work-items/${encodeURIComponent(itemId)}/request-changes`,
+      jsonBody(payload),
+    )
+  },
+
+  team(projectId: string, signal?: AbortSignal): Promise<ProjectTeam> {
+    return request<ProjectTeam>(
+      `/projects/${encodeURIComponent(projectId)}/team`,
+      signalInit(signal),
+    )
+  },
+
+  materials(projectId: string, signal?: AbortSignal): Promise<ProjectMaterials> {
+    return request<ProjectMaterials>(
+      `/projects/${encodeURIComponent(projectId)}/materials`,
+      signalInit(signal),
+    )
+  },
+
+  materialContext(
+    projectId: string,
+    fileId: string,
+    signal?: AbortSignal,
+  ): Promise<ProjectMaterialContext> {
+    return request<ProjectMaterialContext>(
+      `/projects/${encodeURIComponent(projectId)}/materials/${encodeURIComponent(fileId)}/context`,
+      signalInit(signal),
+    )
+  },
+
+  listInbox(
+    projectId: string,
+    status = 'open',
+    signal?: AbortSignal,
+  ): Promise<ProjectSuggestion[]> {
+    const suffix = status ? `?status=${encodeURIComponent(status)}` : ''
+    return request<ProjectSuggestion[]>(
+      `/projects/${encodeURIComponent(projectId)}/inbox${suffix}`,
+      signalInit(signal),
+    )
+  },
+
+  createSuggestion(projectId: string, payload: SuggestionCreateInput): Promise<ProjectSuggestion> {
+    return request<ProjectSuggestion>(
+      `/projects/${encodeURIComponent(projectId)}/inbox`,
+      jsonBody(payload),
+    )
+  },
+
+  acceptSuggestion(
+    projectId: string,
+    suggestionId: string,
+    payload: SuggestionAcceptInput = {},
+  ): Promise<ProjectSuggestion> {
+    return request<ProjectSuggestion>(
+      `/projects/${encodeURIComponent(projectId)}/inbox/${encodeURIComponent(suggestionId)}/accept`,
+      jsonBody(payload),
+    )
+  },
+
+  dismissSuggestion(projectId: string, suggestionId: string): Promise<void> {
+    return request<void>(
+      `/projects/${encodeURIComponent(projectId)}/inbox/${encodeURIComponent(suggestionId)}`,
       { method: 'DELETE' },
     )
   },

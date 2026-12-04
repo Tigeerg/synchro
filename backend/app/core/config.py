@@ -298,6 +298,9 @@ class Settings(BaseSettings):
     automation_enabled: bool = False
     automation_poll_seconds: float = Field(default=30.0, ge=5.0, le=3600.0)
     automation_batch_size: int = Field(default=20, ge=1, le=100)
+    # Project workspace (A2, docs/06-contracts/project-workspace-design.md): the
+    # four-section project page (overview/plan/materials/team). Off by default.
+    project_workspace_enabled: bool = False
     # Optional model routing: when a chat's model is the literal "auto" (and
     # routing is enabled), pick the strong model for research/long requests and
     # the cheap one otherwise. Off by default; explicit chat models never change.

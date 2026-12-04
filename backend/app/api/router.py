@@ -21,6 +21,7 @@ from app.api.routes import (
     models,
     news,
     oauth,
+    project_workspace,
     projects,
     provider_profiles,
     search,
@@ -54,6 +55,7 @@ api_router.include_router(conversations.router)
 api_router.include_router(flow.router)
 api_router.include_router(oauth.router)
 api_router.include_router(projects.router)
+api_router.include_router(project_workspace.router)
 api_router.include_router(provider_profiles.router)
 api_router.include_router(server_connections.router)
 api_router.include_router(tags.router)

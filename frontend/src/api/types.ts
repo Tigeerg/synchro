@@ -790,6 +790,192 @@ export interface ProjectUsage {
   by_conversation: ProjectUsageConversation[]
 }
 
+/**
+ * Project workspace (Stage A2): plan, materials and team of one project.
+ * The feature is gated server-side by `project_workspace_enabled`; every
+ * `/projects/{id}/...` workspace route answers `404` while it is off.
+ */
+export type WorkItemStatus = 'proposed' | 'ready' | 'in_progress' | 'review' | 'accepted'
+/** Orthogonal hold reason, independent of `status`. */
+export type WorkItemHold = 'none' | 'waiting_user' | 'blocked' | 'error' | 'cancelled'
+export type WorkItemAssigneeKind = 'agent' | 'human'
+/** How a work item uses a material. */
+export type WorkItemMaterialRole = 'source' | 'input' | 'output'
+/** Material classification shown as a group in the Materials tab. */
+export type MaterialKind = 'source' | 'working' | 'result' | 'archive'
+
+/** `GET /projects/{id}/workspace` — always 200, drives the tab visibility. */
+export interface ProjectWorkspaceConfig {
+  enabled: boolean
+}
+
+export interface WorkItemMaterial {
+  file_id: string
+  name: string
+  path: string
+  role: string
+  material_kind: string
+}
+
+export interface WorkItem {
+  id: string
+  project_id: string
+  title: string
+  goal: string | null
+  expected_result: string | null
+  status: string
+  hold: string
+  assignee_kind: string | null
+  assignee_ref: string | null
+  reviewer_kind: string | null
+  reviewer_ref: string | null
+  position: number
+  dependencies: string[]
+  result_summary: string | null
+  result_file_id: string | null
+  run_id: string | null
+  created_at: string
+  updated_at: string
+  materials: WorkItemMaterial[]
+}
+
+export interface WorkItemEvent {
+  id: string
+  kind: string
+  message: string | null
+  created_at: string
+}
+
+export interface WorkItemDetail extends WorkItem {
+  events: WorkItemEvent[]
+}
+
+export interface WorkItemMaterialInput {
+  file_id: string
+  role: WorkItemMaterialRole
+}
+
+export interface WorkItemCreateInput {
+  title: string
+  goal?: string | null
+  expected_result?: string | null
+  status?: WorkItemStatus
+  assignee_kind?: WorkItemAssigneeKind | null
+  assignee_ref?: string | null
+  reviewer_kind?: WorkItemAssigneeKind | null
+  reviewer_ref?: string | null
+  position?: number | null
+  dependencies?: string[]
+  materials?: WorkItemMaterialInput[]
+}
+
+export interface WorkItemUpdateInput {
+  title?: string
+  goal?: string | null
+  expected_result?: string | null
+  status?: WorkItemStatus
+  hold?: WorkItemHold
+  assignee_kind?: WorkItemAssigneeKind | null
+  assignee_ref?: string | null
+  reviewer_kind?: WorkItemAssigneeKind | null
+  reviewer_ref?: string | null
+  position?: number | null
+  dependencies?: string[]
+  result_summary?: string | null
+}
+
+/** Body of `POST .../request-changes`. */
+export interface WorkItemChangesInput {
+  notes: string
+  to_status?: 'ready' | 'in_progress'
+}
+
+/** A compact `{id,title,status}` reference used by overview and team. */
+export interface OverviewItem {
+  id: string
+  title: string
+  status: string
+}
+
+/** Computed project state (`GET /projects/{id}/workspace/overview`). */
+export interface ProjectWorkspaceOverview {
+  goal: string | null
+  description: string | null
+  now: OverviewItem[]
+  next: OverviewItem[]
+  needs_decision: OverviewItem[]
+  blocked: OverviewItem[]
+  stage: number
+  total: number
+  last_decisions: string[]
+  last_results: string[]
+}
+
+export interface TeamMember {
+  kind: WorkItemAssigneeKind
+  ref: string
+  name: string
+  responsibility: string | null
+  model: string | null
+  skills: string[]
+  hands_off_to: string | null
+  reviews: string | null
+  active_items: number
+  state: string
+}
+
+export interface ProjectTeam {
+  members: TeamMember[]
+  human_invites_available: boolean
+}
+
+export interface ProjectMaterial {
+  id: string
+  name: string
+  path: string
+  mime: string
+  size_bytes: number
+  material_kind: string
+  updated_at: string
+}
+
+export interface ProjectMaterials {
+  source: ProjectMaterial[]
+  working: ProjectMaterial[]
+  result: ProjectMaterial[]
+  archive: ProjectMaterial[]
+  toc: string[]
+}
+
+export interface ProjectMaterialContext {
+  file_id: string
+  used_in: OverviewItem[]
+  replaces: string[]
+  versions: number
+}
+
+export type SuggestionKind = 'idea' | 'task' | 'plan_change' | 'decision'
+
+/** A project inbox suggestion (Stage A2): the plan is not changed until it is accepted. */
+export interface ProjectSuggestion {
+  id: string
+  project_id: string
+  kind: string
+  content: string
+  status: string
+  created_at: string
+}
+
+export interface SuggestionCreateInput {
+  kind: SuggestionKind
+  content: string
+  conversation_id?: string
+}
+
+export interface SuggestionAcceptInput {
+  create_item?: boolean
+}
+
 /** An agent device ("home PC") with a long-lived key. */
 export interface DeviceKey {
   id: string

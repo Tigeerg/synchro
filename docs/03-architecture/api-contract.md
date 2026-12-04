@@ -258,6 +258,34 @@ type WorkspaceFileList = {
 | PATCH | `/projects/{id}/folders` | `{ old: string; new: string }` | `204` |
 | DELETE | `/projects/{id}/folders?folder=` | — | `204` |
 
+### Project workspace (A2, off unless `project_workspace_enabled`)
+
+`GET /projects/{id}/workspace` returns `{enabled}` (always `200`); the other routes return `404`
+while the flag is off. All are owner-scoped.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/projects/{id}/workspace/overview` | — | `{goal, description, now[], next[], needs_decision[], blocked[], stage, total, last_decisions[], last_results[]}` |
+| GET | `/projects/{id}/work-items` | `?status=&hold=` | `WorkItem[]` |
+| POST | `/projects/{id}/work-items` | `{title, goal?, expected_result?, status?, assignee_kind?, assignee_ref?, reviewer_kind?, reviewer_ref?, position?, dependencies?, materials?}` | `201 WorkItem` |
+| GET | `/projects/{id}/work-items/{item_id}` | — | `WorkItemDetail` (item + `events[]`) |
+| PATCH | `/projects/{id}/work-items/{item_id}` | partial `WorkItem` | `WorkItem` |
+| DELETE | `/projects/{id}/work-items/{item_id}` | — | `204` |
+| POST | `/projects/{id}/work-items/{item_id}/accept` | — | `WorkItem` (`accepted`) |
+| POST | `/projects/{id}/work-items/{item_id}/request-changes` | `{notes, to_status?}` | `WorkItem` |
+| GET | `/projects/{id}/team` | — | `{members[], human_invites_available}` |
+| GET | `/projects/{id}/materials` | — | `{source[], working[], result[], archive[], toc[]}` |
+| GET | `/projects/{id}/materials/{file_id}/context` | — | `{file_id, used_in[], replaces[], versions}` |
+| GET | `/projects/{id}/inbox` | `?status=open` | `Suggestion[]` |
+| POST | `/projects/{id}/inbox` | `{kind, content, conversation_id?}` | `201 Suggestion` |
+| POST | `/projects/{id}/inbox/{sid}/accept` | `{create_item?}` | `Suggestion` |
+| DELETE | `/projects/{id}/inbox/{sid}` | — | `204` |
+
+Work item statuses: `proposed → ready → in_progress → review → accepted`; `hold` is
+`none|waiting_user|blocked|error|cancelled`. Completion by the model never yields `accepted` —
+only the owner's `accept`. A new chat suggestion never changes the plan until it is accepted.
+`run`/`cancel` (agent execution) arrive in A3.
+
 All routes are owner-scoped; a foreign project or file is `404`. `path` is a normalised
 relative path with `/` separators, no leading slash, no `..`, no empty segments, at most 500
 characters. A duplicate path in one project is `409`. Uploading beyond the per-file or

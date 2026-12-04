@@ -61,6 +61,11 @@ class WorkspaceFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     diagram_model: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Manual display order within the chat/project (drag-and-drop reordering).
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # Project workspace (A2, docs/06-contracts/project-workspace-design.md): the
+    # materials section groups files into source | working | result | archive.
+    material_kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="source", server_default="source"
+    )
 
     __table_args__ = (
         Index("ux_workspace_files_project_path", "project_id", "path", unique=True),

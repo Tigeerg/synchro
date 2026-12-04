@@ -294,6 +294,11 @@ S3 РФ (Yandex Object Storage, VK Cloud, Selectel, Cloud.ru, Timeweb) для ma
 **Автоматизации по времени (Э7)** кладут наступившее поручение в ту же очередь
 (`scheduled_prompts` + `automation_enabled`), поэтому отложенный ход тоже не зависит от
 браузера.
+**Рабочее пространство проекта (A2, `project_workspace_enabled`)** добавляет четыре раздела
+страницы проекта: `project_work_items` (план задач), `project_work_item_events` (история),
+`project_work_item_materials` (связи материал↔задача), `project_members` (люди, задел),
+`project_suggestions` (входящие предложения из чата). Переиспользует роли, файлы/версии и
+агентное ядро.
 
 ## 8. Единый хаб чатов (Этап 1, реализован)
 

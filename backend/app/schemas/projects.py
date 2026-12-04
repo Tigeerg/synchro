@@ -61,6 +61,7 @@ class AgentList(BaseModel):
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=4_000)
+    goal: str | None = Field(default=None, max_length=4_000)
     color: str | None = Field(default=None, max_length=20)
     # A project is a folder of chats; the preset is optional. Without it the
     # project has no roles, so agent_keys/default_agent_key/agent_models are
@@ -95,6 +96,7 @@ class ProjectCreate(BaseModel):
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=4_000)
+    goal: str | None = Field(default=None, max_length=4_000)
     color: str | None = Field(default=None, max_length=20)
     preset_key: str | None = Field(default=None, min_length=1, max_length=64)
     agent_keys: list[str] | None = None
@@ -145,6 +147,7 @@ class ProjectRead(BaseModel):
     id: uuid.UUID
     name: str
     description: str | None
+    goal: str | None = None
     color: str | None = None
     is_system: bool = False
     preset_key: str | None

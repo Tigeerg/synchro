@@ -136,6 +136,7 @@ def project_to_read(project: Project, conversation_count: int) -> ProjectRead:
         id=project.id,
         name=project.name,
         description=project.description,
+        goal=project.goal,
         color=project.color,
         is_system=project.is_system,
         preset_key=project.preset_key,
@@ -237,6 +238,7 @@ async def create_project(
         user_id=user.id,
         name=payload.name.strip(),
         description=payload.description,
+        goal=payload.goal,
         color=payload.color,
         preset_key=payload.preset_key,
         default_agent_key=default,
@@ -290,6 +292,8 @@ async def update_project(
         project.name = data["name"].strip()
     if "description" in data:
         project.description = data["description"]
+    if "goal" in data:
+        project.goal = data["goal"]
     if "color" in data:
         project.color = data["color"]
     if "mode" in data:

@@ -1,0 +1,279 @@
+"""Project workspace: work items, overview, materials, team, inbox (A2)."""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import select
+
+from app.models.project import Project
+from app.models.project_work_item import ProjectWorkItem
+from app.models.user import User
+from app.services.workspace import create_file
+from tests.conftest import register_second_user
+
+
+class _Stream:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.offset = 0
+
+    async def read(self, size: int = -1) -> bytes:
+        if self.offset >= len(self.data):
+            return b""
+        if size is None or size < 0:
+            size = len(self.data)
+        chunk = self.data[self.offset : self.offset + size]
+        self.offset += len(chunk)
+        return chunk
+
+
+def _enable(app) -> None:
+    app.state.settings.project_workspace_enabled = True
+
+
+async def _project(app, owner, *, goal: str | None = None) -> uuid.UUID:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        project = Project(
+            user_id=user.id,
+            name="Документация",
+            goal=goal,
+            agent_keys=["curator", "documentalist", "reviewer"],
+            default_agent_key="curator",
+            agent_models={},
+        )
+        session.add(project)
+        await session.commit()
+        await session.refresh(project)
+        return project.id
+
+
+async def test_workspace_off_hides_endpoints(app, client, owner) -> None:
+    project_id = await _project(app, owner)
+    config = await client.get(f"/api/v1/projects/{project_id}/workspace", headers=owner["headers"])
+    assert config.status_code == 200
+    assert config.json() == {"enabled": False}
+    listed = await client.get(f"/api/v1/projects/{project_id}/work-items", headers=owner["headers"])
+    assert listed.status_code == 404
+
+
+async def test_work_item_lifecycle_and_accept(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    created = await client.post(
+        f"/api/v1/projects/{project_id}/work-items",
+        json={
+            "title": "Переработать §3",
+            "goal": "единый стиль",
+            "expected_result": "§3 + схема",
+            "assignee_kind": "agent",
+            "assignee_ref": "documentalist",
+            "reviewer_kind": "agent",
+            "reviewer_ref": "reviewer",
+        },
+        headers=owner["headers"],
+    )
+    assert created.status_code == 201, created.text
+    item_id = created.json()["id"]
+    assert created.json()["status"] == "proposed"
+
+    # Invalid jump is rejected.
+    bad = await client.patch(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}",
+        json={"status": "accepted"},
+        headers=owner["headers"],
+    )
+    assert bad.status_code == 422
+
+    for status in ("ready", "in_progress", "review"):
+        step = await client.patch(
+            f"/api/v1/projects/{project_id}/work-items/{item_id}",
+            json={"status": status},
+            headers=owner["headers"],
+        )
+        assert step.status_code == 200, step.text
+        assert step.json()["status"] == status
+
+    # Request changes preserves the note in history.
+    changes = await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}/request-changes",
+        json={"notes": "добавить оглавление"},
+        headers=owner["headers"],
+    )
+    assert changes.status_code == 200, changes.text
+    assert changes.json()["status"] == "ready"
+
+    await client.patch(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}",
+        json={"status": "in_progress"},
+        headers=owner["headers"],
+    )
+    await client.patch(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}",
+        json={"status": "review"},
+        headers=owner["headers"],
+    )
+    accepted = await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}/accept",
+        headers=owner["headers"],
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["status"] == "accepted"
+
+    detail = await client.get(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}", headers=owner["headers"]
+    )
+    kinds = [event["kind"] for event in detail.json()["events"]]
+    assert "changes_requested" in kinds and "accepted" in kinds
+
+
+async def test_overview_is_computed(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner, goal="одно руководство")
+    first = await client.post(
+        f"/api/v1/projects/{project_id}/work-items",
+        json={"title": "Инвентаризация", "status": "accepted"},
+        headers=owner["headers"],
+    )
+    await client.post(
+        f"/api/v1/projects/{project_id}/work-items",
+        json={"title": "Структура", "status": "proposed"},
+        headers=owner["headers"],
+    )
+    assert first.status_code == 201
+    overview = await client.get(
+        f"/api/v1/projects/{project_id}/workspace/overview", headers=owner["headers"]
+    )
+    assert overview.status_code == 200, overview.text
+    body = overview.json()
+    assert body["goal"] == "одно руководство"
+    assert body["total"] == 2
+    assert [i["title"] for i in body["needs_decision"]] == ["Структура"]
+
+
+async def test_team_lists_roles_and_owner(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    team = await client.get(f"/api/v1/projects/{project_id}/team", headers=owner["headers"])
+    assert team.status_code == 200, team.text
+    body = team.json()
+    refs = {m["ref"] for m in body["members"]}
+    assert {"curator", "documentalist", "reviewer"} <= refs
+    assert body["human_invites_available"] is False
+    assert any(m["kind"] == "human" for m in body["members"])
+
+
+async def test_materials_grouping_and_context(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        project = await session.get(Project, project_id)
+        assert user is not None and project is not None
+        src = await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _Stream(b"old\n"),
+            "§3.md",
+            "text/markdown",
+            None,
+        )
+        result = await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _Stream(b"new\n"),
+            "§3-new.md",
+            "text/markdown",
+            None,
+        )
+        result.material_kind = "result"
+        await session.commit()
+        src_id, result_id = src.id, result.id
+
+    grouped = await client.get(f"/api/v1/projects/{project_id}/materials", headers=owner["headers"])
+    assert grouped.status_code == 200, grouped.text
+    body = grouped.json()
+    assert any(m["name"] == "§3.md" for m in body["source"])
+    assert any(m["name"] == "§3-new.md" for m in body["result"])
+
+    # Link the result as output and the source as input of one item.
+    item = await client.post(
+        f"/api/v1/projects/{project_id}/work-items",
+        json={
+            "title": "§3",
+            "materials": [
+                {"file_id": str(src_id), "role": "source"},
+                {"file_id": str(result_id), "role": "output"},
+            ],
+        },
+        headers=owner["headers"],
+    )
+    assert item.status_code == 201, item.text
+
+    context = await client.get(
+        f"/api/v1/projects/{project_id}/materials/{result_id}/context",
+        headers=owner["headers"],
+    )
+    assert context.status_code == 200, context.text
+    assert "§3.md" in context.json()["replaces"]
+
+
+async def test_inbox_suggestion_does_not_change_plan_until_accepted(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    before = await client.get(f"/api/v1/projects/{project_id}/work-items", headers=owner["headers"])
+    assert before.json() == []
+
+    suggestion = await client.post(
+        f"/api/v1/projects/{project_id}/inbox",
+        json={"kind": "task", "content": "Добавить раздел про безопасность"},
+        headers=owner["headers"],
+    )
+    assert suggestion.status_code == 201, suggestion.text
+    suggestion_id = suggestion.json()["id"]
+
+    still = await client.get(f"/api/v1/projects/{project_id}/work-items", headers=owner["headers"])
+    assert still.json() == []
+
+    accepted = await client.post(
+        f"/api/v1/projects/{project_id}/inbox/{suggestion_id}/accept",
+        json={"create_item": True},
+        headers=owner["headers"],
+    )
+    assert accepted.status_code == 200, accepted.text
+    after = await client.get(f"/api/v1/projects/{project_id}/work-items", headers=owner["headers"])
+    assert [i["title"] for i in after.json()] == ["Добавить раздел про безопасность"]
+
+
+async def test_work_items_are_owner_scoped(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    other = await register_second_user(client)
+    response = await client.get(
+        f"/api/v1/projects/{project_id}/work-items", headers=other["headers"]
+    )
+    assert response.status_code == 404
+
+
+async def test_work_item_survives_reload(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    created = await client.post(
+        f"/api/v1/projects/{project_id}/work-items",
+        json={"title": "Переживает перезагрузку"},
+        headers=owner["headers"],
+    )
+    assert created.status_code == 201
+    again = await client.get(f"/api/v1/projects/{project_id}/work-items", headers=owner["headers"])
+    assert [i["title"] for i in again.json()] == ["Переживает перезагрузку"]
+    async with app.state.db.session_factory() as session:
+        stored = await session.scalar(
+            select(ProjectWorkItem).where(ProjectWorkItem.project_id == project_id)
+        )
+        assert stored is not None
