@@ -305,8 +305,9 @@ async def test_sandbox_export_fails_closed_on_unknown_extensions(app, owner) -> 
                 pass
             else:  # pragma: no cover
                 raise AssertionError(f"expected sandbox_export to refuse {bad!r}")
-        created = await sandbox_export(context, {"path": "out.md", "target": "notes.md"})
-        assert created.payload is not None and created.payload["action"] == "создан"
+        for good in ("notes.md", ".bashrc", ".env.local", "Makefile"):
+            created = await sandbox_export(context, {"path": "out.md", "target": good})
+            assert created.payload is not None and created.payload["action"] == "создан"
 
     cleanup_workspace(workspace)
 

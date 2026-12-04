@@ -2054,6 +2054,7 @@ _EXPORT_TEXT_EXTENSIONS = frozenset(
         ".sum",
         ".gitignore",
         ".gitattributes",
+        ".gitconfig",
         ".dockerignore",
         ".editorconfig",
         ".npmrc",
@@ -2062,6 +2063,18 @@ _EXPORT_TEXT_EXTENSIONS = frozenset(
         ".eslintrc",
         ".babelrc",
         ".flake8",
+        ".bashrc",
+        ".bash_profile",
+        ".bash_logout",
+        ".zshrc",
+        ".zprofile",
+        ".profile",
+        ".inputrc",
+        ".vimrc",
+        ".tmux.conf",
+        ".envrc",
+        ".condarc",
+        ".hgrc",
         # Source code
         ".py",
         ".pyi",
@@ -2131,6 +2144,19 @@ def _export_extension(path: str) -> str:
         # convention; the binary guard below still refuses known bad names.
         return ""
     return name[dot:].lower()
+
+
+def _export_is_text_name(path: str) -> bool:
+    """Whether a new file may be created as text under this name.
+
+    Fail-closed: only a known text extension, a dotless name, or an ``.env*``
+    file is accepted. Case variants and ``.env.local``-style names are covered.
+    """
+    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    if name.startswith(".env"):
+        return True
+    extension = _export_extension(path)
+    return extension == "" or extension in _EXPORT_TEXT_EXTENSIONS
 
 
 async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
@@ -2212,11 +2238,11 @@ async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> Sk
         await context.session.commit()
         action = "обновлён"
     else:
-        if extension not in _EXPORT_TEXT_EXTENSIONS and extension != "":
+        if not _export_is_text_name(target):
             # Fail closed: an unknown extension for a NEW file could be a binary
-            # format we do not know, so require a recognised text extension.
+            # format we do not know, so require a recognised text name.
             raise SkillError(
-                f"не удалось определить текстовый формат «{extension}»: "
+                f"не удалось определить текстовый формат «{_export_extension(target) or target}»: "
                 "сохраните под текстовым именем (например .md, .txt или .py)"
             )
         segments = [part for part in target.replace("\\", "/").split("/") if part]

@@ -172,6 +172,9 @@ desktop/
 - **Критерии приёмки.** Модельный `confirm: true` не исполняет действие; повторный
   resolve → 404; изменённые аргументы → 409; авторазрешение владельца работает; все
   прежние тесты зелёные; ограничения среды записаны.
+- **Результат проверок (1.76.0).** Backend: `1617 passed, 8 skipped` на SQLite (PostgreSQL —
+  без изменений схемы, ранее `143 passed`); ruff/format, ссылки/манифест/changelog — 0;
+  `roadmap.md` актуализирован.
 - **Результат проверок (1.75.0).** Backend: `1617 passed, 8 skipped` на SQLite (PostgreSQL —
   без изменений схемы, ранее `143 passed`); ruff/format, ссылки/манифест/changelog — 0.
 - **Результат проверок (1.74.0).** Backend: `1616 passed, 8 skipped` на SQLite (PostgreSQL —
