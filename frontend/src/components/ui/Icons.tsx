@@ -444,6 +444,16 @@ export function MoonIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** Clock glyph used by scheduled prompts / automations (Stage 7). */
+export function ClockIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </IconBase>
+  )
+}
+
 /** Plain document glyph used as the baseline file icon. */
 export function FileIcon(props: IconProps): JSX.Element {
   return (

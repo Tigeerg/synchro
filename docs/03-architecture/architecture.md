@@ -288,9 +288,12 @@ S3 РФ (Yandex Object Storage, VK Cloud, Selectel, Cloud.ru, Timeweb) для ma
 восстанавливаются; журнал — основа для серверной очереди и синхронизации (этапы Э2–Э3).
 Полный набор таблиц: `agent_runs` (в т.ч. `partial_text`/`usage_recorded`), `agent_steps`,
 `agent_tool_calls`, `agent_tool_results`, `agent_events`, `agent_message_queue`,
-`project_tool_permissions`. Серверная очередь (Э2.1) реализована за флагом
-`agent_message_queue_enabled`: сообщение принимается через `POST /conversations/{id}/turns`,
+`project_tool_permissions`, `scheduled_prompts`. Серверная очередь (Э2.1) реализована за
+флагом `agent_message_queue_enabled`: сообщение принимается через `POST /conversations/{id}/turns`,
 исполняется фоновым воркером в отдельной сессии и переживает закрытие браузера.
+**Автоматизации по времени (Э7)** кладут наступившее поручение в ту же очередь
+(`scheduled_prompts` + `automation_enabled`), поэтому отложенный ход тоже не зависит от
+браузера.
 
 ## 8. Единый хаб чатов (Этап 1, реализован)
 

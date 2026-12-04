@@ -147,6 +147,14 @@ async def update_prompt(
         row.enabled = enabled
     if run_at is not None:
         row.next_run_at = _validate_run_at(run_at)
+    elif enabled is True:
+        # Re-enabling a prompt whose next run is already in the past (e.g. a fired
+        # one-shot) must get a fresh instant: the idempotency key is derived from
+        # `next_run_at`, so keeping the old one would collide with the terminal
+        # queue item and silently fire nothing.
+        now = _now()
+        if _aware(row.next_run_at) <= now:
+            row.next_run_at = now + timedelta(seconds=1)
     if clear_interval:
         row.interval_seconds = None
     elif interval_seconds is not None:

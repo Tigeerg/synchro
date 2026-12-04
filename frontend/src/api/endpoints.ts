@@ -87,6 +87,9 @@ import type {
   QuotaRead,
   QuotaUpdate,
   RegisterRequest,
+  ScheduledPrompt,
+  ScheduledPromptCreate,
+  ScheduledPromptUpdate,
   SkillImportPayload,
   SkillList,
   SpeechSttCapabilities,
@@ -1389,6 +1392,47 @@ export const bugReportsApi = {
       }
       return await response.blob()
     },
+  },
+}
+
+/**
+ * Scheduled prompts / automations (Stage 7). Off by default: every endpoint
+ * answers `404` until the server enables `automation_enabled` + the durable
+ * queue, so callers must treat a `404` as «feature unavailable» and hide softly.
+ */
+export const automationsApi = {
+  /** Every automation of the current user, optionally filtered by chat. */
+  list(conversationId?: string, signal?: AbortSignal): Promise<ScheduledPrompt[]> {
+    const suffix = conversationId
+      ? `?conversation_id=${encodeURIComponent(conversationId)}`
+      : ''
+    return request<ScheduledPrompt[]>(`/automations${suffix}`, signalInit(signal))
+  },
+
+  /** Automations attached to one chat (404 when the feature is disabled). */
+  listForConversation(conversationId: string, signal?: AbortSignal): Promise<ScheduledPrompt[]> {
+    return request<ScheduledPrompt[]>(
+      `/conversations/${encodeURIComponent(conversationId)}/automations`,
+      signalInit(signal),
+    )
+  },
+
+  create(conversationId: string, payload: ScheduledPromptCreate): Promise<ScheduledPrompt> {
+    return request<ScheduledPrompt>(
+      `/conversations/${encodeURIComponent(conversationId)}/automations`,
+      jsonBody(payload),
+    )
+  },
+
+  update(id: string, payload: ScheduledPromptUpdate): Promise<ScheduledPrompt> {
+    return request<ScheduledPrompt>(`/automations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  remove(id: string): Promise<void> {
+    return request<void>(`/automations/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
 }
 

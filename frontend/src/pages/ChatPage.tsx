@@ -13,6 +13,7 @@ import { PlanPanel } from '../components/chat/PlanPanel'
 import { RoleChainDialog } from '../components/chat/RoleChainDialog'
 import { AttachmentViewer } from '../components/chat/AttachmentViewer'
 import { ChatFilesPanel } from '../components/chat/ChatFilesPanel'
+import { AutomationsLauncher } from '../components/automations/AutomationsLauncher'
 import { ToolConfirmDialog } from '../components/ui/ToolConfirmDialog'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
 import { SplitPane } from '../components/chat/SplitPane'
@@ -1047,6 +1048,7 @@ export function ChatPage(): JSX.Element {
           splitOpen={splitPane.open}
           filesOpen={filesPanel.open}
           onToggleFiles={filesPanel.toggle}
+          automations={<AutomationsLauncher conversationId={conversation.id} />}
         />
       )}
 

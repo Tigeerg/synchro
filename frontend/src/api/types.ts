@@ -1895,3 +1895,49 @@ export interface BugReportUpdate {
   status?: BugStatus
   severity?: BugSeverity
 }
+
+// --- Automations / scheduled prompts (Stage 7) -------------------------------
+
+/**
+ * A prompt the server runs on a schedule and whose answer is written back into
+ * the same conversation. Created from the chat header (Stage 7).
+ */
+export interface ScheduledPrompt {
+  id: string
+  conversation_id: string
+  /** Origin of the prompt: a user-created automation (`user`) or a system one. */
+  created_by: string
+  title: string
+  content: string
+  /** Model override; `null` means the conversation/server default. */
+  model: string | null
+  /** Repeat every N seconds (>= 60); `null` means a one-shot prompt. */
+  interval_seconds: number | null
+  next_run_at: string
+  last_run_at: string | null
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+/** Body of `POST /conversations/{id}/automations`. */
+export interface ScheduledPromptCreate {
+  title: string
+  content: string
+  /** ISO 8601 with an offset; the client sends UTC via `Date#toISOString()`. */
+  run_at: string
+  /** Repeat every N seconds (>= 60); omit/null for a one-shot prompt. */
+  interval_seconds?: number | null
+  model?: string | null
+}
+
+/** Body of `PATCH /automations/{id}`. Omitted fields stay unchanged. */
+export interface ScheduledPromptUpdate {
+  title?: string
+  content?: string
+  run_at?: string
+  interval_seconds?: number | null
+  /** Turn a repeating prompt back into a one-shot. */
+  clear_interval?: boolean
+  enabled?: boolean
+}

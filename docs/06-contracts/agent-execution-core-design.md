@@ -399,7 +399,7 @@ cancelled | unknown`. `unknown` для запуска означает: испо
 | Э4 | `services/tool_approval.py`, `services/pending_tools.py`, `services/chat.py`, `skills/{catalog.yaml,registry.py}`, `models/{pending_tool,project}.py`, `frontend/src/hooks/useToolConfirmations.ts` |
 | Э5 | `services/{workspace,code_sandbox,project_git,file_versions}.py`, `skills/handlers.py`, `sandbox/server.py`, `desktop/*` |
 | Э6 | `services/chat.py`, `services/{memory,context_window,context_compaction}.py`, `models_catalog.py`, `catalog/*.yaml` |
-| Э7 | `services/{agents,device_routing,role_chain}.py`, `desktop/*`, `capabilities/*` |
+| Э7 | `services/{agents,device_routing,role_chain,automations}.py`, `models/automation.py`, `api/routes/automations.py`, `desktop/*`, `capabilities/*` |
 
 Общие файлы, требующие сериализации: `services/chat.py`, `api/routes/conversations.py`,
 `models/chat.py`, `skills/catalog.yaml`, `core/config.py`, `frontend/src/pages/ChatPage.tsx`,

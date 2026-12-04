@@ -171,6 +171,51 @@ async def test_scheduler_repeats_advances_next_run(app, client, owner) -> None:
     assert await automations.run_due_once(app.state.db, app.state.settings, app.state.provider) == 0
 
 
+async def test_reenabling_a_fired_prompt_moves_next_run_forward(app, client, owner) -> None:
+    _enable(app)
+    chat = await _create_chat(client, owner["headers"])
+    created = await client.post(
+        f"/api/v1/conversations/{chat['id']}/automations",
+        json={
+            "title": "Повторно",
+            "content": "проверь ещё раз",
+            "run_at": datetime.now(UTC).isoformat(),
+        },
+        headers=owner["headers"],
+    )
+    assert created.status_code == 201, created.text
+    prompt_id = uuid.UUID(created.json()["id"])
+    assert await automations.run_due_once(app.state.db, app.state.settings, app.state.provider) == 1
+
+    async with app.state.db.session_factory() as session:
+        row = await session.get(ScheduledPrompt, prompt_id)
+        assert row is not None and row.enabled is False
+        fired_at = row.next_run_at
+
+    # Re-enabling without a new run_at must schedule a fresh instant, otherwise the
+    # idempotency key (derived from next_run_at) would collide with the fired item.
+    patched = await client.patch(
+        f"/api/v1/automations/{prompt_id}", json={"enabled": True}, headers=owner["headers"]
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["enabled"] is True
+    async with app.state.db.session_factory() as session:
+        row = await session.get(ScheduledPrompt, prompt_id)
+        assert row is not None
+        assert row.next_run_at != fired_at
+        # Make it due again with the fresh instant: a second turn is enqueued.
+        row.next_run_at = datetime.now(UTC) - timedelta(seconds=1)
+        await session.commit()
+    assert await automations.run_due_once(app.state.db, app.state.settings, app.state.provider) == 1
+    async with app.state.db.session_factory() as session:
+        queued = await session.scalar(
+            select(func.count(AgentQueueItem.id)).where(
+                AgentQueueItem.conversation_id == uuid.UUID(chat["id"])
+            )
+        )
+        assert queued == 2
+
+
 async def test_enabled_requires_the_queue(app) -> None:
     app.state.settings.automation_enabled = True
     app.state.settings.agent_message_queue_enabled = False

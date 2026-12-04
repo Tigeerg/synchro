@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   Conversation,
@@ -33,6 +34,11 @@ interface ChatHeaderProps {
   onToggleFiles?: () => void
   /** Whether the files panel is currently open, for aria-expanded. */
   filesOpen?: boolean
+  /**
+   * Optional slot rendered in the actions row (e.g. the scheduled-prompt
+   * launcher). Kept as a prop so the header stays free of feature wiring.
+   */
+  automations?: ReactNode
 }
 
 export function ChatHeader({
@@ -50,6 +56,7 @@ export function ChatHeader({
   splitOpen = false,
   onToggleFiles,
   filesOpen = false,
+  automations,
 }: ChatHeaderProps): JSX.Element {
   const { t } = useTranslation()
   const usageLabel = usage ? usageCompactLabel(usage) : null
@@ -102,6 +109,7 @@ export function ChatHeader({
             </Button>
           ) : null}
           {context ? <ContextUsageIndicator context={context} /> : null}
+          {automations}
           {usageLabel ? (
             <span
               title={usageDetail ?? undefined}

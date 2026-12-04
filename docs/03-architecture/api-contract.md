@@ -649,7 +649,13 @@ type PromoteRequest = { project_id: string; agent_key?: string };
 | DELETE | `/flow-notes/{id}` | — | `204` |
 | POST | `/conversations/{id}/promote` | `PromoteRequest` | `201 Conversation` |
 
-### Automations (Stage 7, off unless `automation_enabled` + durable queue)
+`Conversation.mode` is `standard` or `flow`. `/conversations` excludes flow chats by default;
+they remain available by direct id. Only the last 12 messages are kept; older messages are
+compressed into `flow_notes` and deleted after a successful extraction. `promote` copies a
+compact summary of the last meaningful exchange into a normal project conversation and leaves
+the flow chat untouched.
+
+## Automations (Stage 7, off unless `automation_enabled` + durable queue)
 
 | Method | Path | Body | Response |
 |---|---|---|---|
@@ -663,12 +669,6 @@ type PromoteRequest = { project_id: string; agent_key?: string };
 (`Idempotency-Key = auto-<id>-<epoch>`), so it runs even with no browser open; one-shot
 prompts disable themselves after firing, repeating ones advance `next_run_at`. All routes are
 owner-scoped and return `404` when automations are disabled.
-
-`Conversation.mode` is `standard` or `flow`. `/conversations` excludes flow chats by default;
-they remain available by direct id. Only the last 12 messages are kept; older messages are
-compressed into `flow_notes` and deleted after a successful extraction. `promote` copies a
-compact summary of the last meaningful exchange into a normal project conversation and leaves
-the flow chat untouched.
 
 ## Tags
 
