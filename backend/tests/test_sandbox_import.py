@@ -298,14 +298,22 @@ async def test_sandbox_export_fails_closed_on_unknown_extensions(app, owner) -> 
         write_workspace_file(workspace, "out.md", "text\n")
         # Macro-enabled OOXML and an unknown extension are both refused for a new
         # file; a known text extension is accepted.
-        for bad in ("macro.xlsm", "secret.xyz"):
+        for bad in ("macro.xlsm", "secret.xyz", "artwork.psd"):
             try:
                 await sandbox_export(context, {"path": "out.md", "target": bad})
             except Exception:  # noqa: BLE001 - refusal is the contract
                 pass
             else:  # pragma: no cover
                 raise AssertionError(f"expected sandbox_export to refuse {bad!r}")
-        for good in ("notes.md", ".bashrc", ".env.local", "Makefile"):
+        for good in (
+            "notes.md",
+            ".bashrc",
+            ".zshrc",
+            ".profile",
+            ".gitconfig",
+            ".env.local",
+            "Makefile",
+        ):
             created = await sandbox_export(context, {"path": "out.md", "target": good})
             assert created.payload is not None and created.payload["action"] == "создан"
 

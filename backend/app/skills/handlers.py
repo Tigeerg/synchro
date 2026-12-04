@@ -2154,6 +2154,8 @@ def _export_is_text_name(path: str) -> bool:
     """
     name = path.replace("\\", "/").rsplit("/", 1)[-1]
     if name.startswith(".env"):
+        # `.env`/`.env.local`/`.env.production` are text config by convention; the
+        # content is always UTF-8, so this cannot corrupt a binary file. Intentional.
         return True
     extension = _export_extension(path)
     return extension == "" or extension in _EXPORT_TEXT_EXTENSIONS
