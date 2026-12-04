@@ -201,6 +201,46 @@ describe('BranchCard', () => {
     expect(await screen.findByText('boom')).toBeDefined()
   })
 
+  it('shows an error when the accepted branch turn never produces a run', async () => {
+    vi.mocked(agentRunsApi.config).mockResolvedValue({
+      queue_enabled: true,
+      journal_enabled: true,
+    })
+    vi.mocked(branchesApi.enqueueTurn).mockResolvedValue({
+      queue_item_id: 'item-x',
+      run_id: null,
+      status: 'queued',
+      queue_position: 1,
+    })
+    vi.mocked(agentRunsApi.listTurns).mockResolvedValue([
+      {
+        id: 'item-x',
+        conversation_id: 'c-1',
+        status: 'failed',
+        mode: 'enqueue',
+        content_preview: 'hello',
+        run_id: null,
+        attempts: 1,
+        error: 'boom',
+        created_at: 'now',
+        started_at: null,
+        finished_at: 'now',
+      },
+    ])
+    const onChanged = vi.fn()
+    render(
+      <BranchCard branch={branch} conversationId="c-1" model="m" onChanged={onChanged} defaultOpen />,
+    )
+    await screen.findByText('Branch reply')
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'hello' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message to branch' }))
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+    expect(await screen.findByText('Could not finish the response. Try again.')).toBeDefined()
+    expect(streamBranchMessage).not.toHaveBeenCalled()
+  })
+
   it('falls back to the interactive stream when durable branch turns are unsupported', async () => {
     vi.mocked(agentRunsApi.config).mockResolvedValue({
       queue_enabled: true,

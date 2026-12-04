@@ -264,13 +264,21 @@ export function BranchCard({
 
       const runId =
         accepted.run_id ?? (await discoverBranchRunId(accepted.queue_item_id, signal))
-      if (signal.aborted || !runId) {
+      if (signal.aborted) {
+        return 'durable'
+      }
+      if (!runId) {
+        // The queue accepted the turn but no run appeared in time (or it failed
+        // before starting): do not stop silently, tell the user why.
+        setSendState((current) =>
+          current.error ? current : { ...current, error: t('stream.runFailed') },
+        )
         return 'durable'
       }
       await watchBranchRun(runId, signal)
       return 'durable'
     },
-    [branch.id, discoverBranchRunId, model, watchBranchRun],
+    [branch.id, discoverBranchRunId, model, t, watchBranchRun],
   )
 
   const handleSend = useCallback((): void => {

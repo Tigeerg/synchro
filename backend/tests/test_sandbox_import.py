@@ -139,6 +139,12 @@ async def test_sandbox_export_requires_a_project(app, owner) -> None:
                 "expected a SkillError when exporting into a chat without a project"
             )
 
+        # Nothing was written anywhere (the hidden "Вложения" project is untouched).
+        written = await session.scalar(
+            select(WorkspaceFile).where(WorkspaceFile.user_id == user.id)
+        )
+        assert written is None
+
     cleanup_workspace(workspace)
 
 
