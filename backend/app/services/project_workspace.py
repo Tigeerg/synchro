@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.loader import get_agent
 from app.core.config import Settings
-from app.models.agent_execution import AgentQueueItem
+from app.models.agent_execution import AgentQueueItem, AgentRun
 from app.models.chat import Conversation
 from app.models.file_version import WorkspaceFileVersion
 from app.models.project import Project
@@ -866,6 +866,10 @@ async def cancel_work_item_run(
     active.status = "cancelled"
     active.finished_at = _now()
     item.hold = "cancelled"
+    if item.run_id is not None:
+        run = await session.get(AgentRun, item.run_id)
+        if run is not None and run.cancel_requested_at is None:
+            run.cancel_requested_at = _now()
     await _add_event(session, item, user.id, "run_cancelled")
     await session.commit()
     return True
@@ -1002,12 +1006,20 @@ async def execute_work_item_queue_item(
                 accrue=False,
             )
 
+        # Close the narrow window: a cancel that landed during finish_run must
+        # still win; the queue item is the source of truth.
+        await session.refresh(queue_item)
+        if queue_item.status == "cancelled":
+            cancelled = True
+            async with database.session_factory() as journal:
+                await agent_journal.finish_run(journal, run_id, status="cancelled")
+
         queue_item.finished_at = _now()
         if cancelled:
+            # cancel_work_item_run already logged the `run_cancelled` event.
             queue_item.status = "cancelled"
             item.status = "ready"
             item.hold = "cancelled"
-            await _add_event(session, item, user.id, "run_cancelled")
         elif error:
             queue_item.status = "failed"
             queue_item.error = error

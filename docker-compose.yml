@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
     environment:
       SYNCHRO_ENVIRONMENT: production
-      SYNCHRO_VERSION: ${SYNCHRO_VERSION:-1.79.0}
+      SYNCHRO_VERSION: ${SYNCHRO_VERSION:-1.79.1}
       SYNCHRO_DATABASE_URL: postgresql+asyncpg://synchro:${POSTGRES_PASSWORD}@db:5432/synchro
       SYNCHRO_JWT_SECRET: ${SYNCHRO_JWT_SECRET:?set SYNCHRO_JWT_SECRET in .env}
       SYNCHRO_SECRETS_KEY: ${SYNCHRO_SECRETS_KEY:-}
@@ -58,6 +58,11 @@ services:
       SYNCHRO_MEMORY_RECENT_MESSAGES: "12"
       SYNCHRO_MEMORY_SUMMARIZE_AFTER: "8"
       SYNCHRO_MEMORY_AUTO_SUMMARY: "true"
+      # Agent execution core + project workspace (A2/A3). Off by default; a local
+      # stand turns them on through .env.
+      SYNCHRO_AGENT_JOURNAL_ENABLED: ${SYNCHRO_AGENT_JOURNAL_ENABLED:-false}
+      SYNCHRO_AGENT_MESSAGE_QUEUE_ENABLED: ${SYNCHRO_AGENT_MESSAGE_QUEUE_ENABLED:-false}
+      SYNCHRO_PROJECT_WORKSPACE_ENABLED: ${SYNCHRO_PROJECT_WORKSPACE_ENABLED:-false}
       SYNCHRO_WORKSPACE_DIR: /data/workspace
       SYNCHRO_DIAGNOSTICS_DIR: /data/diagnostics
       SYNCHRO_BUG_REPORTS_DIR: /data/bug_reports
