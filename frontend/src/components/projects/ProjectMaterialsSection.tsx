@@ -55,6 +55,8 @@ export function ProjectMaterialsSection({
   const [selected, setSelected] = useState<ProjectMaterial | null>(null)
   const [context, setContext] = useState<ProjectMaterialContext | null>(null)
   const [contextError, setContextError] = useState<string | null>(null)
+  /** File id whose group change is in flight, to disable its select. */
+  const [pendingKindId, setPendingKindId] = useState<string | null>(null)
 
   const load = useCallback(
     async (signal?: AbortSignal): Promise<void> => {
@@ -115,6 +117,28 @@ export function ProjectMaterialsSection({
     }
   }
 
+  /** Re-classify a material and refresh the groups so it moves to its new column. */
+  const changeKind = useCallback(
+    async (material: ProjectMaterial, kind: MaterialKind): Promise<void> => {
+      if (kind === material.material_kind) {
+        return
+      }
+      setPendingKindId(material.id)
+      setError(null)
+      try {
+        await projectWorkspaceApi.setMaterialKind(projectId, material.id, kind)
+        await load()
+      } catch (caught) {
+        if (!isAbortError(caught)) {
+          setError(toUserMessage(caught))
+        }
+      } finally {
+        setPendingKindId(null)
+      }
+    },
+    [projectId, load],
+  )
+
   return (
     <section aria-labelledby="project-materials-title" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -137,6 +161,16 @@ export function ProjectMaterialsSection({
           </Button>
         </div>
       </div>
+
+      {error && data ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-2xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
+        >
+          <AlertIcon className="h-4 w-4 shrink-0" />
+          <span className="min-w-0 flex-1">{t('project.workspace.loadError')}</span>
+        </div>
+      ) : null}
 
       {loading && !data ? (
         <div className="flex items-center justify-center gap-2 py-8 text-sm text-content-muted">
@@ -183,22 +217,40 @@ export function ProjectMaterialsSection({
                       {t('project.workspace.overview.none')}
                     </p>
                   ) : (
-                    <ul className="mt-2 space-y-1">
+                    <ul className="mt-2 space-y-1.5">
                       {items.map((material) => (
-                        <li key={material.id}>
+                        <li key={material.id} className="flex items-start gap-1.5">
                           <button
                             type="button"
                             onClick={() => void openMaterial(material)}
                             aria-label={t('project.workspace.materials.openAria', {
                               name: material.name,
                             })}
-                            className="w-full rounded-lg px-1.5 py-1 text-left text-sm text-content transition-colors hover:bg-elevated/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            className="min-w-0 flex-1 rounded-lg px-1.5 py-1 text-left text-sm text-content transition-colors hover:bg-elevated/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <span className="block truncate">{material.name}</span>
                             <span className="block truncate text-[11px] text-content-muted">
                               {formatFileSize(material.size_bytes)}
                             </span>
                           </button>
+                          <select
+                            value={material.material_kind}
+                            onChange={(event) =>
+                              void changeKind(material, event.target.value as MaterialKind)
+                            }
+                            disabled={pendingKindId === material.id}
+                            aria-label={t('project.workspace.materials.changeGroupAria', {
+                              name: material.name,
+                            })}
+                            title={t('project.workspace.materials.changeGroup')}
+                            className="mt-0.5 h-7 shrink-0 rounded-md border border-line bg-transparent px-1 text-[11px] text-content-muted transition-colors hover:bg-elevated/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+                          >
+                            {GROUP_KINDS.map((kind) => (
+                              <option key={kind} value={kind}>
+                                {t(`project.workspace.materials.kind.${kind}`)}
+                              </option>
+                            ))}
+                          </select>
                         </li>
                       ))}
                     </ul>

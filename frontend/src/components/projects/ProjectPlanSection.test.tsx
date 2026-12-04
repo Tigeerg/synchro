@@ -13,6 +13,9 @@ const updateMock = vi.fn()
 const getMock = vi.fn()
 const acceptMock = vi.fn()
 const requestChangesMock = vi.fn()
+const runMock = vi.fn()
+const cancelMock = vi.fn()
+const getRunMock = vi.fn()
 
 vi.mock('../../api/endpoints', () => ({
   projectWorkspaceApi: {
@@ -24,6 +27,11 @@ vi.mock('../../api/endpoints', () => ({
     getWorkItem: (...args: unknown[]) => getMock(...args),
     acceptWorkItem: (...args: unknown[]) => acceptMock(...args),
     requestChanges: (...args: unknown[]) => requestChangesMock(...args),
+    runWorkItem: (...args: unknown[]) => runMock(...args),
+    cancelWorkItem: (...args: unknown[]) => cancelMock(...args),
+  },
+  agentRunsApi: {
+    getRun: (...args: unknown[]) => getRunMock(...args),
   },
 }))
 
@@ -89,6 +97,9 @@ describe('ProjectPlanSection', () => {
     getMock.mockReset()
     acceptMock.mockReset()
     requestChangesMock.mockReset()
+    runMock.mockReset()
+    cancelMock.mockReset()
+    getRunMock.mockReset()
     teamMock.mockResolvedValue({ members: [member()], human_invites_available: false })
     materialsMock.mockResolvedValue(EMPTY_MATERIALS)
   })
@@ -173,5 +184,113 @@ describe('ProjectPlanSection', () => {
     const row = screen.getByText('Task two').closest('li') as HTMLElement
     expect(within(row).getByText(/Coordinator/)).toBeTruthy()
     expect(within(row).getByText(/Dependencies: 1/)).toBeTruthy()
+  })
+
+  it('runs a task with an AI assignee via runWorkItem', async () => {
+    listMock.mockResolvedValue([
+      workItem({
+        id: 'i1',
+        title: 'Task one',
+        status: 'ready',
+        assignee_kind: 'agent',
+        assignee_ref: 'curator',
+      }),
+    ])
+    getMock.mockResolvedValue(
+      detail({
+        id: 'i1',
+        title: 'Task one',
+        status: 'ready',
+        assignee_kind: 'agent',
+        assignee_ref: 'curator',
+      }),
+    )
+    runMock.mockResolvedValue({ queue_item_id: 'q1', run_id: null, status: 'queued' })
+
+    renderSection()
+    await screen.findByText('Task one')
+    fireEvent.click(screen.getByRole('button', { name: 'Open the card: Task one' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run' }))
+    await waitFor(() => expect(runMock).toHaveBeenCalledWith('p1', 'i1'))
+  })
+
+  it('disables Run when the task has no AI assignee', async () => {
+    listMock.mockResolvedValue([workItem({ id: 'i1', title: 'Task one', status: 'ready' })])
+    getMock.mockResolvedValue(detail({ id: 'i1', title: 'Task one', status: 'ready' }))
+
+    renderSection()
+    await screen.findByText('Task one')
+    fireEvent.click(screen.getByRole('button', { name: 'Open the card: Task one' }))
+
+    const runButton = (await screen.findByRole('button', { name: 'Run' })) as HTMLButtonElement
+    expect(runButton.disabled).toBe(true)
+    fireEvent.click(runButton)
+    expect(runMock).not.toHaveBeenCalled()
+  })
+
+  it('cancels an active run via cancelWorkItem', async () => {
+    const running = workItem({
+      id: 'i1',
+      title: 'Task one',
+      status: 'in_progress',
+      hold: 'none',
+      assignee_kind: 'agent',
+      assignee_ref: 'curator',
+    })
+    listMock.mockResolvedValue([running])
+    const runningDetail = detail({ ...running })
+    getMock.mockResolvedValue(runningDetail)
+    cancelMock.mockResolvedValue({ cancelled: true })
+
+    renderSection()
+    await screen.findByText('Task one')
+    fireEvent.click(screen.getByRole('button', { name: 'Open the card: Task one' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(cancelMock).toHaveBeenCalledWith('p1', 'i1'))
+  })
+
+  it('shows Review after a run completes (polls getWorkItem)', async () => {
+    listMock.mockResolvedValue([
+      workItem({
+        id: 'i1',
+        title: 'Task one',
+        status: 'ready',
+        assignee_kind: 'agent',
+        assignee_ref: 'curator',
+      }),
+    ])
+    getMock
+      .mockResolvedValueOnce(
+        detail({
+          id: 'i1',
+          title: 'Task one',
+          status: 'ready',
+          assignee_kind: 'agent',
+          assignee_ref: 'curator',
+        }),
+      )
+      .mockResolvedValue(
+        detail({
+          id: 'i1',
+          title: 'Task one',
+          status: 'review',
+          assignee_kind: 'agent',
+          assignee_ref: 'curator',
+        }),
+      )
+    runMock.mockResolvedValue({ queue_item_id: 'q1', run_id: null, status: 'queued' })
+
+    renderSection()
+    await screen.findByText('Task one')
+    fireEvent.click(screen.getByRole('button', { name: 'Open the card: Task one' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run' }))
+
+    await waitFor(() => {
+      const select = document.getElementById('work-item-card-status') as HTMLSelectElement | null
+      expect(select?.value).toBe('review')
+    })
   })
 })

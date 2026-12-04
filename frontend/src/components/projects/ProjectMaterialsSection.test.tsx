@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import type { ProjectMaterial } from '../../api/types'
@@ -7,11 +7,13 @@ import { ProjectMaterialsSection } from './ProjectMaterialsSection'
 
 const materialsMock = vi.fn()
 const contextMock = vi.fn()
+const setMaterialKindMock = vi.fn()
 
 vi.mock('../../api/endpoints', () => ({
   projectWorkspaceApi: {
     materials: (...args: unknown[]) => materialsMock(...args),
     materialContext: (...args: unknown[]) => contextMock(...args),
+    setMaterialKind: (...args: unknown[]) => setMaterialKindMock(...args),
   },
   workspaceApi: { download: vi.fn() },
   triggerBlobDownload: vi.fn(),
@@ -34,6 +36,7 @@ describe('ProjectMaterialsSection', () => {
     await i18n.changeLanguage('en')
     materialsMock.mockReset()
     contextMock.mockReset()
+    setMaterialKindMock.mockReset()
   })
 
   it('groups materials into sources, drafts, results and archive', async () => {
@@ -57,5 +60,38 @@ describe('ProjectMaterialsSection', () => {
     expect(within(result).getByText('Result A')).toBeTruthy()
     expect(within(archive).getByText('Archived A')).toBeTruthy()
     expect(screen.getByText('Manual › §1 › §1.1')).toBeTruthy()
+  })
+
+  it('changes a material group and reloads the materials', async () => {
+    materialsMock
+      .mockResolvedValueOnce({
+        source: [material('s1', 'Source A', 'source')],
+        working: [],
+        result: [],
+        archive: [],
+        toc: [],
+      })
+      .mockResolvedValueOnce({
+        source: [],
+        working: [material('s1', 'Source A', 'working')],
+        result: [],
+        archive: [],
+        toc: [],
+      })
+    setMaterialKindMock.mockResolvedValue(material('s1', 'Source A', 'working'))
+
+    render(<ProjectMaterialsSection projectId="p1" />)
+
+    await screen.findByText('Source A')
+    const select = screen.getByLabelText('Change group of “Source A”')
+    fireEvent.change(select, { target: { value: 'working' } })
+
+    await waitFor(() =>
+      expect(setMaterialKindMock).toHaveBeenCalledWith('p1', 's1', 'working'),
+    )
+    await waitFor(() => expect(materialsMock).toHaveBeenCalledTimes(2))
+
+    const working = await screen.findByRole('region', { name: 'Drafts' })
+    expect(within(working).getByText('Source A')).toBeTruthy()
   })
 })

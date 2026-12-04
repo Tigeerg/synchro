@@ -241,6 +241,14 @@ class AgentQueueItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     attachment_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     # enqueue = start a new task; refine = adjust the running one on a safe edge.
     mode: Mapped[str] = mapped_column(String(12), nullable=False, default="enqueue")
+    # chat = a normal user turn; work_item = run a project work item's role chain
+    # (Stage A3). `work_item_id` links the queue item to its project_work_item.
+    kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="chat", server_default="chat"
+    )
+    work_item_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("project_work_items.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     idempotency_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

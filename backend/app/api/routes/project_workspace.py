@@ -11,6 +11,8 @@ from app.core.config import Settings
 from app.models.user import User
 from app.schemas.project_workspace import (
     MaterialContextRead,
+    MaterialKindUpdate,
+    MaterialRead,
     MaterialsRead,
     OverviewRead,
     RequestChanges,
@@ -18,9 +20,11 @@ from app.schemas.project_workspace import (
     SuggestionCreate,
     SuggestionRead,
     TeamRead,
+    WorkItemCancelRead,
     WorkItemCreate,
     WorkItemDetail,
     WorkItemRead,
+    WorkItemRunRead,
     WorkItemUpdate,
     WorkspaceConfig,
 )
@@ -159,6 +163,45 @@ async def request_changes(
     )
 
 
+@router.post(
+    "/projects/{project_id}/work-items/{item_id}/run",
+    response_model=WorkItemRunRead,
+    status_code=202,
+)
+async def run_work_item(
+    project_id: uuid.UUID,
+    item_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> WorkItemRunRead:
+    _require_enabled(settings)
+    project = await get_owned_project(session, user, project_id)
+    item = await ws.get_owned_item(session, project, item_id)
+    queue_item = await ws.start_work_item_run(session, user, project, item, settings)
+    return WorkItemRunRead(
+        queue_item_id=queue_item.id, run_id=queue_item.run_id, status=queue_item.status
+    )
+
+
+@router.post(
+    "/projects/{project_id}/work-items/{item_id}/cancel",
+    response_model=WorkItemCancelRead,
+)
+async def cancel_work_item(
+    project_id: uuid.UUID,
+    item_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> WorkItemCancelRead:
+    _require_enabled(settings)
+    project = await get_owned_project(session, user, project_id)
+    item = await ws.get_owned_item(session, project, item_id)
+    cancelled = await ws.cancel_work_item_run(session, user, project, item)
+    return WorkItemCancelRead(cancelled=cancelled)
+
+
 @router.get("/projects/{project_id}/team", response_model=TeamRead)
 async def get_team(
     project_id: uuid.UUID,
@@ -197,6 +240,21 @@ async def get_material_context(
     _require_enabled(settings)
     project = await get_owned_project(session, user, project_id)
     return await ws.material_context(session, project, file_id)
+
+
+@router.patch("/projects/{project_id}/materials/{file_id}", response_model=MaterialRead)
+async def update_material_kind(
+    project_id: uuid.UUID,
+    file_id: uuid.UUID,
+    payload: MaterialKindUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> MaterialRead:
+    _require_enabled(settings)
+    project = await get_owned_project(session, user, project_id)
+    row = await ws.set_material_kind(session, project, file_id, payload.material_kind)
+    return MaterialRead.model_validate(row)
 
 
 @router.get("/projects/{project_id}/inbox", response_model=list[SuggestionRead])

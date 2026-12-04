@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { projectWorkspaceApi } from '../../api/endpoints'
+import { agentRunsApi, projectWorkspaceApi } from '../../api/endpoints'
 import { isAbortError, toUserMessage } from '../../api/errors'
 import type { WorkItem, WorkItemDetail, WorkItemStatus } from '../../api/types'
 import { formatDateTime } from '../../lib/format'
 import { Button } from '../ui/Button'
-import { AlertIcon, PencilIcon } from '../ui/Icons'
+import { AlertIcon, PencilIcon, PlayIcon, StopIcon } from '../ui/Icons'
 import { Textarea, controlClassName } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { Spinner } from '../ui/Spinner'
@@ -18,6 +18,33 @@ const TRANSITIONS: Record<string, WorkItemStatus[]> = {
   in_progress: ['review', 'ready', 'accepted'],
   review: ['accepted', 'ready', 'in_progress'],
   accepted: ['ready'],
+}
+
+/** A task can be run by an AI role from these statuses (Stage A3). */
+const RUNNABLE_STATUSES: WorkItemStatus[] = ['ready', 'in_progress']
+/** How often a work item run is polled for status and `partial_text`. */
+const RUN_POLL_MS = 2_500
+/** Stop following a run after this long; surface a reason instead of silently hanging. */
+const RUN_POLL_LIMIT_MS = 15 * 60 * 1000
+
+/** Abortable delay used between run polls. */
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(resolve, ms)
+    signal.addEventListener(
+      'abort',
+      () => {
+        window.clearTimeout(timer)
+        resolve()
+      },
+      { once: true },
+    )
+  })
+}
+
+/** True once a run has left the active state: review on success, or a non-`none` hold. */
+function runFinished(detail: WorkItemDetail): boolean {
+  return detail.status === 'review' || detail.status === 'accepted' || detail.hold !== 'none'
 }
 
 interface WorkItemCardProps {
@@ -53,6 +80,10 @@ export function WorkItemCard({
   const [notes, setNotes] = useState('')
   const [target, setTarget] = useState<'ready' | 'in_progress'>('ready')
   const [actionError, setActionError] = useState<string | null>(null)
+  const [polling, setPolling] = useState(false)
+  const [partialText, setPartialText] = useState<string | null>(null)
+  const [runError, setRunError] = useState<string | null>(null)
+  const pollRef = useRef<AbortController | null>(null)
 
   const load = useCallback(
     async (signal?: AbortSignal): Promise<void> => {
@@ -77,6 +108,82 @@ export function WorkItemCard({
     void load(controller.signal)
     return () => controller.abort()
   }, [load])
+
+  const stopPolling = useCallback((): void => {
+    pollRef.current?.abort()
+    pollRef.current = null
+    setPolling(false)
+  }, [])
+
+  /**
+   * Follow the active run: re-read the item until it leaves `in_progress` or gets
+   * a hold, surfacing `partial_text` from the run resource. Capped in time so a
+   * stuck run shows a reason instead of polling forever.
+   */
+  const startPolling = useCallback((): void => {
+    if (pollRef.current) {
+      return
+    }
+    const controller = new AbortController()
+    pollRef.current = controller
+    setPolling(true)
+    setRunError(null)
+    void (async () => {
+      const startedAt = Date.now()
+      while (!controller.signal.aborted) {
+        let updated: WorkItemDetail
+        try {
+          updated = await projectWorkspaceApi.getWorkItem(projectId, itemId, controller.signal)
+        } catch (caught) {
+          if (isAbortError(caught) || controller.signal.aborted) {
+            break
+          }
+          setRunError(toUserMessage(caught))
+          break
+        }
+        setDetail(updated)
+        if (updated.run_id) {
+          try {
+            const run = await agentRunsApi.getRun(updated.run_id, controller.signal)
+            if (run.partial_text) {
+              setPartialText(run.partial_text)
+            }
+            if (run.status === 'failed') {
+              setRunError(
+                (run.error && run.error.trim()) || t('project.workspace.plan.card.runError'),
+              )
+            }
+          } catch (caught) {
+            if (!isAbortError(caught) && !controller.signal.aborted) {
+              // Transient read error: keep polling, the item state is authoritative.
+            }
+          }
+        }
+        if (runFinished(updated)) {
+          onChanged(updated)
+          break
+        }
+        if (Date.now() - startedAt > RUN_POLL_LIMIT_MS) {
+          setRunError(t('project.workspace.plan.card.runTimeout'))
+          break
+        }
+        await wait(RUN_POLL_MS, controller.signal)
+      }
+      if (pollRef.current === controller) {
+        pollRef.current = null
+        setPolling(false)
+      }
+    })()
+  }, [itemId, onChanged, projectId, t])
+
+  // Resume following a run that is already active (e.g. after reopening the card).
+  useEffect(() => {
+    if (detail && detail.status === 'in_progress' && detail.hold === 'none') {
+      startPolling()
+    }
+  }, [detail, startPolling])
+
+  useEffect(() => () => stopPolling(), [stopPolling])
 
   async function changeStatus(status: WorkItemStatus): Promise<void> {
     if (busy || !detail || status === detail.status) {
@@ -145,6 +252,52 @@ export function WorkItemCard({
   const canAccept = detail
     ? detail.status === 'review' || detail.status === 'in_progress' || detail.status === 'ready'
     : false
+
+  const showRun = detail ? RUNNABLE_STATUSES.includes(detail.status as WorkItemStatus) : false
+  const runnable = Boolean(detail && detail.hold === 'none' && detail.assignee_kind === 'agent')
+  const active = polling || Boolean(detail && detail.status === 'in_progress' && detail.hold === 'none')
+  const runDisabledReason = !detail
+    ? null
+    : detail.hold !== 'none'
+      ? t('project.workspace.plan.card.runHold')
+      : detail.assignee_kind !== 'agent'
+        ? t('project.workspace.plan.card.runNoAgent')
+        : null
+
+  async function runTask(): Promise<void> {
+    if (busy || !runnable) {
+      return
+    }
+    setBusy(true)
+    setActionError(null)
+    setRunError(null)
+    setPartialText(null)
+    try {
+      await projectWorkspaceApi.runWorkItem(projectId, itemId)
+      startPolling()
+    } catch (caught) {
+      setActionError(toUserMessage(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function cancelRun(): Promise<void> {
+    if (busy) {
+      return
+    }
+    setBusy(true)
+    setActionError(null)
+    try {
+      await projectWorkspaceApi.cancelWorkItem(projectId, itemId)
+      stopPolling()
+      await load()
+    } catch (caught) {
+      setActionError(toUserMessage(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <Modal open onClose={onClose} title={detail?.title ?? ''} size="lg">
@@ -258,6 +411,36 @@ export function WorkItemCard({
             </div>
           ) : null}
 
+          {active || runError ? (
+            <div className="space-y-1.5 rounded-xl border border-line bg-elevated/[0.05] p-3">
+              <p className="text-xs font-medium text-content-muted">
+                {t('project.workspace.plan.card.runProgress')}
+              </p>
+              {active ? (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center gap-2 text-sm text-content"
+                >
+                  <Spinner size="sm" />
+                  {t('project.workspace.plan.card.runWaiting')}
+                  {' · '}
+                  {t(`project.workspace.plan.status.${detail.status}`)}
+                </p>
+              ) : null}
+              {partialText ? (
+                <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-app/60 p-2 text-xs text-content-muted">
+                  {partialText}
+                </pre>
+              ) : null}
+              {runError ? (
+                <p role="alert" className="text-sm text-red-200">
+                  {runError}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="space-y-1.5">
             <label htmlFor="work-item-card-status" className="block text-xs font-medium text-content-muted">
               {t('project.workspace.plan.statusLabel')}
@@ -338,6 +521,36 @@ export function WorkItemCard({
             >
               {t('project.workspace.plan.card.edit')}
             </Button>
+            {showRun ? (
+              active ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<StopIcon className="h-4 w-4" />}
+                  loading={busy}
+                  onClick={() => void cancelRun()}
+                >
+                  {t('project.workspace.plan.card.stop')}
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<PlayIcon className="h-4 w-4" />}
+                  disabled={!runnable || busy}
+                  aria-describedby={runDisabledReason ? 'work-item-run-hint' : undefined}
+                  title={runDisabledReason ?? undefined}
+                  onClick={() => void runTask()}
+                >
+                  {t('project.workspace.plan.card.run')}
+                </Button>
+              )
+            ) : null}
+            {runDisabledReason && showRun && !active ? (
+              <span id="work-item-run-hint" className="sr-only">
+                {runDisabledReason}
+              </span>
+            ) : null}
             {canAccept ? (
               <Button
                 variant="primary"

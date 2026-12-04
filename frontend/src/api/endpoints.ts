@@ -52,6 +52,7 @@ import type {
   InviteRead,
   InviteUpdate,
   LoginRequest,
+  MaterialKind,
   Message,
   MessageList,
   MovePreview,
@@ -74,6 +75,7 @@ import type {
   ProjectList,
   ProjectUpdate,
   PendingToolAction,
+  ProjectMaterial,
   ProjectMaterialContext,
   ProjectMaterials,
   ProjectSuggestion,
@@ -86,8 +88,10 @@ import type {
   SuggestionCreateInput,
   WorkItem,
   WorkItemChangesInput,
+  WorkItemCancelResult,
   WorkItemCreateInput,
   WorkItemDetail,
+  WorkItemRunResult,
   WorkItemUpdateInput,
   ProviderBillingList,
   ProviderBillingRefreshRequest,
@@ -565,6 +569,26 @@ export const projectWorkspaceApi = {
     )
   },
 
+  /**
+   * Queue a run for a work item (Stage A3, HTTP 202). Idempotent while a run is
+   * active; `422` when the item is not runnable (status/hold/assignee) or when
+   * another task already writes the same output material.
+   */
+  runWorkItem(projectId: string, itemId: string): Promise<WorkItemRunResult> {
+    return request<WorkItemRunResult>(
+      `/projects/${encodeURIComponent(projectId)}/work-items/${encodeURIComponent(itemId)}/run`,
+      { method: 'POST' },
+    )
+  },
+
+  /** Cancel the active run of a work item; `cancelled` is false when none was active. */
+  cancelWorkItem(projectId: string, itemId: string): Promise<WorkItemCancelResult> {
+    return request<WorkItemCancelResult>(
+      `/projects/${encodeURIComponent(projectId)}/work-items/${encodeURIComponent(itemId)}/cancel`,
+      { method: 'POST' },
+    )
+  },
+
   team(projectId: string, signal?: AbortSignal): Promise<ProjectTeam> {
     return request<ProjectTeam>(
       `/projects/${encodeURIComponent(projectId)}/team`,
@@ -576,6 +600,18 @@ export const projectWorkspaceApi = {
     return request<ProjectMaterials>(
       `/projects/${encodeURIComponent(projectId)}/materials`,
       signalInit(signal),
+    )
+  },
+
+  /** Re-classify a material into another group (source/working/result/archive). */
+  setMaterialKind(
+    projectId: string,
+    fileId: string,
+    kind: MaterialKind,
+  ): Promise<ProjectMaterial> {
+    return request<ProjectMaterial>(
+      `/projects/${encodeURIComponent(projectId)}/materials/${encodeURIComponent(fileId)}`,
+      { method: 'PATCH', body: JSON.stringify({ material_kind: kind }) },
     )
   },
 

@@ -130,8 +130,49 @@ describe('ProjectFormDialog color selection', () => {
     )
   })
 
-  it('builds the create payload with the typed project rules', async () => {
+  it('builds the create payload with the project goal', async () => {
     const view = renderForm()
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Finance' },
+    })
+    fireEvent.change(view.getByLabelText('Project goal'), {
+      target: { value: 'Ship a beta by spring.' },
+    })
+    fireEvent.click(view.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Finance', goal: 'Ship a beta by spring.' }),
+    )
+  })
+
+  it('stores null when the goal field is left empty', async () => {
+    const view = renderForm()
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Finance' },
+    })
+    fireEvent.click(view.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ goal: null }))
+  })
+
+  it('prefills the goal field and sends it on edit', async () => {
+    const editProject = { ...savedProject('#fbbf24'), goal: 'Launch the beta.' }
+    const view = renderForm(editProject)
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Edited' },
+    })
+    fireEvent.click(view.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect(updateMock).toHaveBeenCalledWith(
+      'p1',
+      expect.objectContaining({ goal: 'Launch the beta.' }),
+    )
+  })
+
+  it('builds the create payload with the typed project rules', async () => {    const view = renderForm()
     fireEvent.change(view.getByPlaceholderText(/For example/), {
       target: { value: 'Finance' },
     })

@@ -473,6 +473,8 @@ export interface Project {
   id: string
   name: string
   description: string | null
+  /** Project goal shown to the roles (up to 4000 chars). Null when unset. */
+  goal?: string | null
   /** Project accent color (`#rrggbb`) used to tell projects apart in the UI. */
   color: string | null
   /** Project mode: what the project works with (files / code / rules). Defaults to `files`. */
@@ -504,6 +506,8 @@ export interface ProjectList {
 export interface ProjectCreate {
   name: string
   description?: string | null
+  /** Project goal sent to the roles (up to 4000 chars). Empty string is stored as null. */
+  goal?: string | null
   /** Free-form project rules sent to the model. Empty string is stored as null. */
   instructions?: string | null
   /** Project accent color (`#rrggbb`) or null to use the neutral default. */
@@ -888,6 +892,19 @@ export interface WorkItemUpdateInput {
 export interface WorkItemChangesInput {
   notes: string
   to_status?: 'ready' | 'in_progress'
+}
+
+/** Result of `POST /projects/{id}/work-items/{item_id}/run` (Stage A3, HTTP 202). */
+export interface WorkItemRunResult {
+  queue_item_id: string
+  /** Null while the queued run has not been claimed by a worker yet. */
+  run_id: string | null
+  status: string
+}
+
+/** Result of `POST /projects/{id}/work-items/{item_id}/cancel` (Stage A3). */
+export interface WorkItemCancelResult {
+  cancelled: boolean
 }
 
 /** A compact `{id,title,status}` reference used by overview and team. */

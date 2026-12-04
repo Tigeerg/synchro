@@ -57,6 +57,8 @@ async def enqueue_turn(
     idempotency_key: str | None = None,
     branch_id: uuid.UUID | None = None,
     mode: str = "enqueue",
+    kind: str = "chat",
+    work_item_id: uuid.UUID | None = None,
 ) -> tuple[AgentQueueItem, bool]:
     """Accept a message durably. Returns ``(item, created)``.
 
@@ -87,6 +89,8 @@ async def enqueue_turn(
         model=model,
         attachment_ids=[str(value) for value in (attachment_ids or [])],
         mode=mode,
+        kind=kind,
+        work_item_id=work_item_id,
         idempotency_key=idempotency_key,
         status="queued",
     )
@@ -330,6 +334,17 @@ async def process_item(
             item.error = "conversation or user missing"
             item.finished_at = _now()
             await session.commit()
+            return
+
+        if item.kind == "work_item" and item.work_item_id is not None:
+            # Reuse the single executor for project work items (A3): run the
+            # assignee role chain and update the work item. The helper owns its
+            # own transaction, so release this session's row first.
+            from app.services.project_workspace import execute_work_item_queue_item
+
+            queue_id = item.id
+            session.expunge(item)
+            await execute_work_item_queue_item(database, settings, provider, queue_id)
             return
 
         try:

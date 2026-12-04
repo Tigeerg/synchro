@@ -273,9 +273,12 @@ while the flag is off. All are owner-scoped.
 | DELETE | `/projects/{id}/work-items/{item_id}` | — | `204` |
 | POST | `/projects/{id}/work-items/{item_id}/accept` | — | `WorkItem` (`accepted`) |
 | POST | `/projects/{id}/work-items/{item_id}/request-changes` | `{notes, to_status?}` | `WorkItem` |
+| POST | `/projects/{id}/work-items/{item_id}/run` | — | `202 {queue_item_id, run_id, status}` |
+| POST | `/projects/{id}/work-items/{item_id}/cancel` | — | `{cancelled}` |
 | GET | `/projects/{id}/team` | — | `{members[], human_invites_available}` |
 | GET | `/projects/{id}/materials` | — | `{source[], working[], result[], archive[], toc[]}` |
 | GET | `/projects/{id}/materials/{file_id}/context` | — | `{file_id, used_in[], replaces[], versions}` |
+| PATCH | `/projects/{id}/materials/{file_id}` | `{material_kind: source\|working\|result\|archive}` | `Material` |
 | GET | `/projects/{id}/inbox` | `?status=open` | `Suggestion[]` |
 | POST | `/projects/{id}/inbox` | `{kind, content, conversation_id?}` | `201 Suggestion` |
 | POST | `/projects/{id}/inbox/{sid}/accept` | `{create_item?}` | `Suggestion` |
@@ -284,7 +287,10 @@ while the flag is off. All are owner-scoped.
 Work item statuses: `proposed → ready → in_progress → review → accepted`; `hold` is
 `none|waiting_user|blocked|error|cancelled`. Completion by the model never yields `accepted` —
 only the owner's `accept`. A new chat suggestion never changes the plan until it is accepted.
-`run`/`cancel` (agent execution) arrive in A3.
+`run` (A3) queues the assignee + independent reviewer role chain through the single durable
+executor: the queue item has `kind=work_item`, links `work_item_id`, and after it finishes the
+item moves to `review` (or `hold=error`). `cancel` stops the queued/running item. `run` is
+idempotent while a run is active and refuses a second item that would write the same material.
 
 All routes are owner-scoped; a foreign project or file is `404`. `path` is a normalised
 relative path with `/` separators, no leading slash, no `..`, no empty segments, at most 500

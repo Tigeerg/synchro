@@ -43,6 +43,7 @@ class WorkItemUpdate(BaseModel):
     reviewer_ref: str | None = Field(default=None, max_length=120)
     position: int | None = None
     dependencies: list[uuid.UUID] | None = None
+    materials: list[WorkItemMaterialInput] = Field(default_factory=list)
     result_summary: str | None = Field(default=None, max_length=8_000)
 
 
@@ -162,6 +163,10 @@ class MaterialContextRead(BaseModel):
     versions: int = 0
 
 
+class MaterialKindUpdate(BaseModel):
+    material_kind: Literal["source", "working", "result", "archive"]
+
+
 class SuggestionCreate(BaseModel):
     kind: Literal["idea", "task", "plan_change", "decision"] = "idea"
     content: str = Field(min_length=1, max_length=20_000)
@@ -186,3 +191,13 @@ class SuggestionAccept(BaseModel):
 
 class WorkspaceConfig(BaseModel):
     enabled: bool
+
+
+class WorkItemRunRead(BaseModel):
+    queue_item_id: uuid.UUID
+    run_id: uuid.UUID | None
+    status: str
+
+
+class WorkItemCancelRead(BaseModel):
+    cancelled: bool

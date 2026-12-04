@@ -51,6 +51,7 @@ export function ProjectFormDialog({
   const isEdit = project !== null
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [goal, setGoal] = useState('')
   const [instructions, setInstructions] = useState('')
   const [providerProfileId, setProviderProfileId] = useState('')
   const [color, setColor] = useState<string | null>(null)
@@ -68,12 +69,14 @@ export function ProjectFormDialog({
     if (project) {
       setName(project.name)
       setDescription(project.description ?? '')
+      setGoal(project.goal ?? '')
       setInstructions(project.instructions ?? '')
       setProviderProfileId(project.provider_profile_id ?? '')
       setColor(project.color ?? null)
     } else {
       setName('')
       setDescription('')
+      setGoal('')
       setInstructions('')
       setProviderProfileId('')
       setColor(null)
@@ -106,6 +109,7 @@ export function ProjectFormDialog({
     const payload: ProjectCreate = {
       name: trimmedName,
       description: description.trim() ? description.trim() : null,
+      goal: goal.trim() ? goal.trim() : null,
       instructions: instructions.trim() ? instructions.trim() : null,
       preset_key: null,
       provider_profile_id: providerProfileId || null,
@@ -200,6 +204,16 @@ export function ProjectFormDialog({
           placeholder={t('projects.create.descPlaceholder')}
           maxLength={4000}
           rows={3}
+        />
+
+        <Textarea
+          label={t('projects.create.goalLabel')}
+          value={goal}
+          onChange={(event) => setGoal(event.target.value)}
+          placeholder={t('projects.create.goalPlaceholder')}
+          maxLength={4000}
+          rows={3}
+          hint={t('projects.create.goalHint')}
         />
 
         <div>

@@ -127,6 +127,14 @@ export function StopIcon(props: IconProps): JSX.Element {
   )
 }
 
+export function PlayIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor" stroke="none" />
+    </IconBase>
+  )
+}
+
 export function SparklesIcon(props: IconProps): JSX.Element {
   return (
     <IconBase {...props}>

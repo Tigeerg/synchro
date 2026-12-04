@@ -7,6 +7,7 @@ of rebuilding them.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime
 
@@ -15,11 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.loader import get_agent
 from app.core.config import Settings
+from app.models.agent_execution import AgentQueueItem
 from app.models.chat import Conversation
 from app.models.file_version import WorkspaceFileVersion
 from app.models.project import Project
 from app.models.project_work_item import (
     ASSIGNEE_KINDS,
+    MATERIAL_KINDS,
     MEMBER_ROLES,
     SUGGESTION_KINDS,
     SUGGESTION_STATUSES,
@@ -46,11 +49,15 @@ from app.schemas.project_workspace import (
     WorkItemCreate,
     WorkItemDetail,
     WorkItemEventRead,
+    WorkItemMaterialInput,
     WorkItemMaterialRead,
     WorkItemRead,
     WorkItemUpdate,
 )
+from app.services import agent_queue
 from app.services.errors import NotFoundError, ValidationError
+
+logger = logging.getLogger(__name__)
 
 # Allowed status transitions (docs §2). Completion by the model never reaches
 # `accepted`: only the owner's explicit accept does (A3 wires the run hand-off).
@@ -266,10 +273,23 @@ async def update_work_item(
     payload: WorkItemUpdate,
 ) -> WorkItemRead:
     item = await get_owned_item(session, project, item_id)
+    # `exclude_unset` distinguishes "not sent" from an explicit null, so fields
+    # can be cleared (goal, expected_result, assignee, reviewer).
+    data = payload.model_dump(exclude_unset=True)
     _validate_choice(payload.status, WORK_ITEM_STATUSES, "status")
     _validate_choice(payload.hold, WORK_ITEM_HOLDS, "hold")
-    _validate_assignee(payload.assignee_kind, payload.assignee_ref, "assignee")
-    _validate_assignee(payload.reviewer_kind, payload.reviewer_ref, "reviewer")
+    if "assignee_kind" in data or "assignee_ref" in data:
+        _validate_assignee(
+            data.get("assignee_kind", item.assignee_kind),
+            data.get("assignee_ref", item.assignee_ref),
+            "assignee",
+        )
+    if "reviewer_kind" in data or "reviewer_ref" in data:
+        _validate_assignee(
+            data.get("reviewer_kind", item.reviewer_kind),
+            data.get("reviewer_ref", item.reviewer_ref),
+            "reviewer",
+        )
     if payload.status is not None and payload.status != item.status:
         if payload.status not in _TRANSITIONS.get(item.status, set()):
             raise ValidationError(f"cannot move from {item.status} to {payload.status}")
@@ -283,26 +303,41 @@ async def update_work_item(
         if payload.status == "accepted":
             await _add_event(session, item, user.id, "accepted")
         item.status = payload.status
-    if payload.title is not None:
-        item.title = payload.title
-    if payload.goal is not None:
-        item.goal = payload.goal
-    if payload.expected_result is not None:
-        item.expected_result = payload.expected_result
-    if payload.hold is not None:
-        item.hold = payload.hold
-    if payload.assignee_kind is not None or payload.assignee_ref is not None:
-        item.assignee_kind = payload.assignee_kind
-        item.assignee_ref = payload.assignee_ref
-    if payload.reviewer_kind is not None or payload.reviewer_ref is not None:
-        item.reviewer_kind = payload.reviewer_kind
-        item.reviewer_ref = payload.reviewer_ref
-    if payload.position is not None:
-        item.position = payload.position
-    if payload.dependencies is not None:
-        item.dependencies = [str(dep) for dep in payload.dependencies]
-    if payload.result_summary is not None:
-        item.result_summary = payload.result_summary
+    if "title" in data and data["title"] is not None:
+        item.title = data["title"]
+    if "goal" in data:
+        item.goal = data["goal"]
+    if "expected_result" in data:
+        item.expected_result = data["expected_result"]
+    if "hold" in data and data["hold"] is not None:
+        item.hold = data["hold"]
+    if "assignee_kind" in data:
+        item.assignee_kind = data["assignee_kind"]
+    if "assignee_ref" in data:
+        item.assignee_ref = data["assignee_ref"]
+    if "reviewer_kind" in data:
+        item.reviewer_kind = data["reviewer_kind"]
+    if "reviewer_ref" in data:
+        item.reviewer_ref = data["reviewer_ref"]
+    if "position" in data and data["position"] is not None:
+        item.position = data["position"]
+    if "dependencies" in data and data["dependencies"] is not None:
+        item.dependencies = [str(dep) for dep in data["dependencies"]]
+    if "result_summary" in data:
+        item.result_summary = data["result_summary"]
+    if "materials" in data and data["materials"] is not None:
+        # Replace the item's material links with the provided set.
+        existing = list(
+            await session.scalars(
+                select(ProjectWorkItemMaterial).where(ProjectWorkItemMaterial.item_id == item.id)
+            )
+        )
+        for link in existing:
+            await session.delete(link)
+        await session.flush()
+        await _link_materials(
+            session, project, item, [WorkItemMaterialInput(**entry) for entry in data["materials"]]
+        )
     await session.commit()
     await session.refresh(item)
     return await _to_read(session, item)
@@ -429,6 +464,10 @@ async def overview(session: AsyncSession, project: Project) -> OverviewRead:
 
 
 async def team(session: AsyncSession, project: Project) -> TeamRead:
+    # Keep the owner's membership row in sync (project_members is the seam for
+    # future human participants; the owner is always a member).
+    await ensure_owner_member(session, project)
+    await session.commit()
     cards: list[TeamCardRead] = []
     items = list(
         await session.scalars(
@@ -557,6 +596,25 @@ async def material_context(
     )
 
 
+async def set_material_kind(
+    session: AsyncSession, project: Project, file_id: uuid.UUID, kind: str
+) -> WorkspaceFile:
+    _validate_choice(kind, MATERIAL_KINDS, "material_kind")
+    row = await session.scalar(
+        select(WorkspaceFile).where(
+            WorkspaceFile.id == file_id,
+            WorkspaceFile.project_id == project.id,
+            WorkspaceFile.user_id == project.user_id,
+        )
+    )
+    if row is None:
+        raise NotFoundError("file not found")
+    row.material_kind = kind
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
 # --- chat suggestions (inbox) -------------------------------------------------
 
 
@@ -609,7 +667,7 @@ async def accept_suggestion(
         select(ProjectSuggestion).where(
             ProjectSuggestion.id == suggestion_id,
             ProjectSuggestion.project_id == project.id,
-            ProjectSuggestion.user_id == user.id,
+            ProjectSuggestion.user_id == project.user_id,
         )
     )
     if row is None:
@@ -635,7 +693,7 @@ async def dismiss_suggestion(
         select(ProjectSuggestion).where(
             ProjectSuggestion.id == suggestion_id,
             ProjectSuggestion.project_id == project.id,
-            ProjectSuggestion.user_id == user.id,
+            ProjectSuggestion.user_id == project.user_id,
         )
     )
     if row is None:
@@ -665,3 +723,263 @@ async def ensure_owner_member(session: AsyncSession, project: Project) -> Projec
 
 def valid_member_role(role: str) -> bool:
     return role in MEMBER_ROLES
+
+
+# --- work item execution (A3) -------------------------------------------------
+
+
+def _task_prompt(item: ProjectWorkItem) -> str:
+    lines = [f"Поручение проекта: {item.title}"]
+    if item.goal:
+        lines.append(f"Цель: {item.goal}")
+    if item.expected_result:
+        lines.append(f"Ожидаемый результат: {item.expected_result}")
+    lines.append(
+        "Выполни поручение по существу. Если результат — документ или схема, "
+        "сохрани его файлом в проекте. Ответь коротко: результат, что изменилось, "
+        "следующий шаг, нужно ли решение владельца."
+    )
+    return "\n".join(lines)
+
+
+async def _ensure_task_conversation(
+    session: AsyncSession,
+    user: User,
+    project: Project,
+    item: ProjectWorkItem,
+    settings: Settings,
+) -> Conversation:
+    if item.conversation_id is not None:
+        existing = await session.get(Conversation, item.conversation_id)
+        if existing is not None and existing.project_id == project.id:
+            return existing
+    model = (project.agent_models or {}).get(item.assignee_ref or "", "") or settings.default_model
+    conversation = Conversation(
+        user_id=user.id,
+        project_id=project.id,
+        agent_key=item.assignee_ref,
+        title=(item.title or "Задача проекта")[:80],
+        model=model or "",
+    )
+    session.add(conversation)
+    await session.commit()
+    await session.refresh(conversation)
+    return conversation
+
+
+async def _assert_no_output_conflict(
+    session: AsyncSession, project: Project, item: ProjectWorkItem
+) -> None:
+    outputs = list(
+        await session.scalars(
+            select(ProjectWorkItemMaterial.file_id).where(
+                ProjectWorkItemMaterial.item_id == item.id,
+                ProjectWorkItemMaterial.role == "output",
+            )
+        )
+    )
+    if not outputs:
+        return
+    other = await session.scalar(
+        select(ProjectWorkItemMaterial.item_id)
+        .join(ProjectWorkItem, ProjectWorkItem.id == ProjectWorkItemMaterial.item_id)
+        .where(
+            ProjectWorkItemMaterial.file_id.in_(outputs),
+            ProjectWorkItemMaterial.role == "output",
+            ProjectWorkItem.project_id == project.id,
+            ProjectWorkItem.id != item.id,
+            ProjectWorkItem.status.in_(("in_progress", "review")),
+        )
+        .limit(1)
+    )
+    if other is not None:
+        raise ValidationError(
+            "another active work item already writes this material; "
+            "wait for it to finish or pick another output"
+        )
+
+
+async def _active_queue_item(session: AsyncSession, item: ProjectWorkItem) -> AgentQueueItem | None:
+    return await session.scalar(
+        select(AgentQueueItem)
+        .where(
+            AgentQueueItem.work_item_id == item.id,
+            AgentQueueItem.status.in_(("queued", "claimed", "running")),
+        )
+        .order_by(AgentQueueItem.created_at.desc())
+        .limit(1)
+    )
+
+
+async def start_work_item_run(
+    session: AsyncSession,
+    user: User,
+    project: Project,
+    item: ProjectWorkItem,
+    settings: Settings,
+) -> AgentQueueItem:
+    """Queue a run for a work item (A3). Idempotent while one is active."""
+    if item.status not in ("ready", "in_progress"):
+        raise ValidationError("work item must be ready to run")
+    if item.hold not in ("none",):
+        raise ValidationError("clear the hold before running")
+    if item.assignee_kind != "agent" or not item.assignee_ref:
+        raise ValidationError("a work item needs an agent assignee to run")
+    active = await _active_queue_item(session, item)
+    if active is not None:
+        return active
+    await _assert_no_output_conflict(session, project, item)
+    conversation = await _ensure_task_conversation(session, user, project, item, settings)
+    attempt = int(
+        await session.scalar(
+            select(func.count(AgentQueueItem.id)).where(AgentQueueItem.work_item_id == item.id)
+        )
+        or 0
+    )
+    queue_item, _ = await agent_queue.enqueue_turn(
+        session,
+        user,
+        conversation,
+        content=_task_prompt(item),
+        idempotency_key=f"wi-{item.id}-{attempt}",
+        kind="work_item",
+        work_item_id=item.id,
+    )
+    item.conversation_id = conversation.id
+    item.status = "in_progress"
+    item.hold = "none"
+    await _add_event(session, item, user.id, "run_queued")
+    await session.commit()
+    await session.refresh(queue_item)
+    return queue_item
+
+
+async def cancel_work_item_run(
+    session: AsyncSession, user: User, project: Project, item: ProjectWorkItem
+) -> bool:
+    active = await _active_queue_item(session, item)
+    if active is None:
+        return False
+    active.status = "cancelled"
+    active.finished_at = _now()
+    item.hold = "cancelled"
+    await _add_event(session, item, user.id, "run_cancelled")
+    await session.commit()
+    return True
+
+
+async def execute_work_item_queue_item(
+    database, settings: Settings, provider, queue_item_id: uuid.UUID
+) -> None:
+    """Run one work item's role chain (executor + independent reviewer).
+
+    Called by the durable queue executor (`agent_queue.process_item`) so the work
+    item reuses the single executor, journal and quota machinery.
+    """
+    from app.services import agent_journal
+    from app.services.role_chain import run_role_chain
+
+    async with database.session_factory() as session:
+        queue_item = await session.get(AgentQueueItem, queue_item_id)
+        if queue_item is None or queue_item.status not in ("claimed", "running"):
+            return
+        item = (
+            await session.get(ProjectWorkItem, queue_item.work_item_id)
+            if queue_item.work_item_id is not None
+            else None
+        )
+        user = await session.get(User, queue_item.user_id)
+        conversation = await session.get(Conversation, queue_item.conversation_id)
+        if item is None or user is None or conversation is None:
+            queue_item.status = "failed"
+            queue_item.error = "work item or conversation missing"
+            queue_item.finished_at = _now()
+            await session.commit()
+            return
+        project = await session.get(Project, item.project_id)
+        if project is None:
+            queue_item.status = "failed"
+            queue_item.error = "project missing"
+            queue_item.finished_at = _now()
+            await session.commit()
+            return
+
+        async with database.session_factory() as journal:
+            run_id = await agent_journal.start_run(
+                journal,
+                conversation,
+                user=user,
+                kind="subagent",
+                model=conversation.model,
+            )
+        queue_item.status = "running"
+        queue_item.run_id = run_id
+        queue_item.started_at = _now()
+        item.status = "in_progress"
+        item.run_id = run_id
+        await _add_event(session, item, user.id, "run_started")
+        await session.commit()
+
+        from app.services.quotas import check_quota
+
+        try:
+            await check_quota(session, user.id, settings)
+        except Exception as exc:  # noqa: BLE001 - quota/limit stops the run cleanly
+            error = str(exc) or "лимит расхода исчерпан"
+            async with database.session_factory() as journal:
+                await agent_journal.finish_run(journal, run_id, status="failed")
+            queue_item.status = "failed"
+            queue_item.error = error
+            queue_item.finished_at = _now()
+            item.hold = "error"
+            await _add_event(session, item, user.id, "run_failed", message=error)
+            await session.commit()
+            return
+
+        roles = [item.assignee_ref] if item.assignee_ref else []
+        if (
+            item.reviewer_kind == "agent"
+            and item.reviewer_ref
+            and item.reviewer_ref != item.assignee_ref
+        ):
+            roles.append(item.reviewer_ref)
+
+        final_text = ""
+        error: str | None = None
+        try:
+            async for event in run_role_chain(
+                session,
+                provider,
+                settings,
+                user,
+                conversation,
+                _task_prompt(item),
+                roles=roles,
+                persist=True,
+            ):
+                if event.kind == "error":
+                    error = event.error or "ошибка цепочки ролей"
+                if event.kind == "done":
+                    final_text = event.text or ""
+        except Exception:  # noqa: BLE001 - record the failure, never crash the loop
+            logger.exception("work item run failed item=%s", item.id)
+            error = "исполнение не удалось"
+
+        async with database.session_factory() as journal:
+            await agent_journal.finish_run(journal, run_id, status="failed" if error else "done")
+
+        queue_item.finished_at = _now()
+        if error:
+            queue_item.status = "failed"
+            queue_item.error = error
+            item.hold = "error"
+            await _add_event(session, item, user.id, "run_failed", message=error)
+        else:
+            queue_item.status = "done"
+            item.status = "review"
+            item.hold = "none"
+            item.result_summary = (final_text or "")[:8_000]
+            await _add_event(
+                session, item, user.id, "run_finished", message=(final_text or "")[:2_000]
+            )
+        await session.commit()

@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.models.project import Project
 from app.models.project_work_item import ProjectWorkItem
 from app.models.user import User
+from app.services import agent_queue
 from app.services.workspace import create_file
 from tests.conftest import register_second_user
 
@@ -277,3 +278,261 @@ async def test_work_item_survives_reload(app, client, owner) -> None:
             select(ProjectWorkItem).where(ProjectWorkItem.project_id == project_id)
         )
         assert stored is not None
+
+
+def _enable_run(app) -> None:
+    _enable(app)
+    app.state.settings.agent_journal_enabled = True
+    app.state.settings.agent_message_queue_enabled = True
+
+
+async def _ready_item(client, owner, project_id, **extra) -> str:
+    payload = {
+        "title": "Переработать §3",
+        "goal": "единый стиль",
+        "expected_result": "§3 + схема",
+        "assignee_kind": "agent",
+        "assignee_ref": "curator",
+        "reviewer_kind": "agent",
+        "reviewer_ref": "reviewer",
+        **extra,
+    }
+    created = await client.post(
+        f"/api/v1/projects/{project_id}/work-items", json=payload, headers=owner["headers"]
+    )
+    assert created.status_code == 201, created.text
+    item_id = created.json()["id"]
+    ready = await client.patch(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}",
+        json={"status": "ready"},
+        headers=owner["headers"],
+    )
+    assert ready.status_code == 200, ready.text
+    return item_id
+
+
+async def test_update_can_clear_fields(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    item_id = await _ready_item(client, owner, project_id)
+    cleared = await client.patch(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}",
+        json={"goal": None, "assignee_kind": None, "assignee_ref": None},
+        headers=owner["headers"],
+    )
+    assert cleared.status_code == 200, cleared.text
+    body = cleared.json()
+    assert body["goal"] is None
+    assert body["assignee_kind"] is None and body["assignee_ref"] is None
+
+
+async def test_update_replaces_materials(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        project = await session.get(Project, project_id)
+        assert user is not None and project is not None
+        file_row = await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _Stream(b"x\n"),
+            "§3.md",
+            "text/markdown",
+            None,
+        )
+        await session.commit()
+        file_id = file_row.id
+    created = await client.post(
+        f"/api/v1/projects/{project_id}/work-items",
+        json={"title": "С материалом"},
+        headers=owner["headers"],
+    )
+    item_id = created.json()["id"]
+    updated = await client.patch(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}",
+        json={"materials": [{"file_id": str(file_id), "role": "output"}]},
+        headers=owner["headers"],
+    )
+    assert updated.status_code == 200, updated.text
+    assert [m["role"] for m in updated.json()["materials"]] == ["output"]
+    # Replacing with an empty list clears the links.
+    emptied = await client.patch(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}",
+        json={"materials": []},
+        headers=owner["headers"],
+    )
+    assert emptied.json()["materials"] == []
+
+
+async def test_material_kind_can_be_set(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        project = await session.get(Project, project_id)
+        assert user is not None and project is not None
+        file_row = await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _Stream(b"x\n"),
+            "§3.md",
+            "text/markdown",
+            None,
+        )
+        await session.commit()
+        file_id = file_row.id
+    patched = await client.patch(
+        f"/api/v1/projects/{project_id}/materials/{file_id}",
+        json={"material_kind": "result"},
+        headers=owner["headers"],
+    )
+    assert patched.status_code == 200, patched.text
+    grouped = await client.get(f"/api/v1/projects/{project_id}/materials", headers=owner["headers"])
+    assert any(m["id"] == str(file_id) for m in grouped.json()["result"])
+    assert not any(m["id"] == str(file_id) for m in grouped.json()["source"])
+
+
+async def test_foreign_item_and_context_are_404(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    item_id = await _ready_item(client, owner, project_id)
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        project = await session.get(Project, project_id)
+        assert user is not None and project is not None
+        file_row = await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _Stream(b"x\n"),
+            "§3.md",
+            "text/markdown",
+            None,
+        )
+        await session.commit()
+        file_id = file_row.id
+    other = await register_second_user(client)
+    assert (
+        await client.get(
+            f"/api/v1/projects/{project_id}/work-items/{item_id}", headers=other["headers"]
+        )
+    ).status_code == 404
+    assert (
+        await client.get(
+            f"/api/v1/projects/{project_id}/materials/{file_id}/context",
+            headers=other["headers"],
+        )
+    ).status_code == 404
+
+
+async def test_run_requires_agent_assignee(app, client, owner) -> None:
+    _enable_run(app)
+    project_id = await _project(app, owner)
+    created = await client.post(
+        f"/api/v1/projects/{project_id}/work-items",
+        json={"title": "Без исполнителя", "status": "ready"},
+        headers=owner["headers"],
+    )
+    item_id = created.json()["id"]
+    response = await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}/run", headers=owner["headers"]
+    )
+    assert response.status_code == 422
+
+
+async def test_run_executes_chain_and_moves_to_review(app, client, owner) -> None:
+    _enable_run(app)
+    project_id = await _project(app, owner)
+    item_id = await _ready_item(client, owner, project_id)
+
+    started = await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}/run", headers=owner["headers"]
+    )
+    assert started.status_code == 202, started.text
+    assert started.json()["status"] == "queued"
+
+    # The single durable executor runs the assignee + reviewer chain.
+    assert (
+        await agent_queue.process_next(app.state.db, app.state.settings, app.state.provider) is True
+    )
+    detail = await client.get(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}", headers=owner["headers"]
+    )
+    body = detail.json()
+    assert body["status"] == "review"
+    assert body["run_id"] is not None
+    assert "run_finished" in [e["kind"] for e in body["events"]]
+
+    # The model finishing is not acceptance: the owner accepts explicitly.
+    accepted = await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}/accept",
+        headers=owner["headers"],
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["status"] == "accepted"
+
+
+async def test_run_is_idempotent_while_active(app, client, owner) -> None:
+    _enable_run(app)
+    project_id = await _project(app, owner)
+    item_id = await _ready_item(client, owner, project_id)
+    first = await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}/run", headers=owner["headers"]
+    )
+    second = await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}/run", headers=owner["headers"]
+    )
+    assert first.status_code == 202 and second.status_code == 202
+    assert first.json()["queue_item_id"] == second.json()["queue_item_id"]
+
+
+async def test_run_refuses_shared_output_material(app, client, owner) -> None:
+    _enable_run(app)
+    project_id = await _project(app, owner)
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        project = await session.get(Project, project_id)
+        assert user is not None and project is not None
+        file_row = await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _Stream(b"x\n"),
+            "§3.md",
+            "text/markdown",
+            None,
+        )
+        await session.commit()
+        file_id = file_row.id
+
+    first_id = await _ready_item(
+        client,
+        owner,
+        project_id,
+        title="Писатель A",
+        materials=[{"file_id": str(file_id), "role": "output"}],
+    )
+    second_id = await _ready_item(
+        client,
+        owner,
+        project_id,
+        title="Писатель B",
+        materials=[{"file_id": str(file_id), "role": "output"}],
+    )
+    # A is running and owns the output material.
+    started = await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{first_id}/run", headers=owner["headers"]
+    )
+    assert started.status_code == 202, started.text
+    conflict = await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{second_id}/run", headers=owner["headers"]
+    )
+    assert conflict.status_code == 422, conflict.text
+    assert "material" in conflict.text
