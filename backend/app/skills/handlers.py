@@ -1951,6 +1951,10 @@ async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> Sk
 
     if context.settings is None:
         raise SkillError("настройки недоступны")
+    if context.conversation.project_id is None:
+        # Projectless chats share the hidden "Вложения" project across the user's
+        # chats; writing there would break chat isolation. Mirrors sandbox_import.
+        raise SkillError("у чата нет проекта: некуда сохранять из песочницы")
     data = _as_object(arguments)
     path = _string_arg(data, "path", required=True)
     if path is None:
@@ -1982,6 +1986,7 @@ async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> Sk
         row.extracted_text = content
         row.anonymized_text = None
         row.extract_status = "ready"
+        row.extract_error = None
         await context.session.commit()
         action = "обновлён"
     else:

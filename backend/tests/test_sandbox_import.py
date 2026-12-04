@@ -59,6 +59,30 @@ async def test_sandbox_import_copies_text_files_and_skips_binary(app, owner) -> 
             "application/octet-stream",
             None,
         )
+        # A folder marker and an oversized file must both be skipped.
+        session.add(
+            WorkspaceFile(
+                user_id=user.id,
+                project_id=project.id,
+                path="folder/.keep",
+                name=".keep",
+                mime="text/plain",
+                size_bytes=0,
+                sha256="0" * 64,
+                storage_key="x",
+                extract_status="ready",
+            )
+        )
+        await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _Stream(b"A" * 210_000),
+            "big.txt",
+            "text/plain",
+            None,
+        )
         conversation = Conversation(
             user_id=user.id, project_id=project.id, title="Code", model="test-model"
         )
@@ -78,6 +102,8 @@ async def test_sandbox_import_copies_text_files_and_skips_binary(app, owner) -> 
         assert result.payload is not None
         assert result.payload["imported"] == 1
         assert "data.bin" in result.payload["skipped"]
+        assert "big.txt" in result.payload["skipped"]
+        assert not any(".keep" in item for item in result.payload["skipped"])
 
         read = read_workspace_file(workspace, "src/main.py")
         assert read["status"] == "ok"
@@ -87,6 +113,33 @@ async def test_sandbox_import_copies_text_files_and_skips_binary(app, owner) -> 
         assert skipped["status"] != "ok"
     finally:
         cleanup_workspace(workspace)
+
+
+async def test_sandbox_export_requires_a_project(app, owner) -> None:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        conversation = Conversation(user_id=user.id, title="No project", model="test-model")
+        session.add(conversation)
+        await session.commit()
+        workspace = str(conversation.id)
+        write_workspace_file(workspace, "x.txt", "hi")
+        context = SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+        try:
+            await sandbox_export(context, {"path": "x.txt"})
+        except Exception as exc:  # noqa: BLE001 - the message is the contract
+            assert "проект" in str(exc)
+        else:  # pragma: no cover - must raise
+            raise AssertionError(
+                "expected a SkillError when exporting into a chat without a project"
+            )
+
+    cleanup_workspace(workspace)
 
 
 async def test_sandbox_import_requires_a_project(app, owner) -> None:

@@ -231,6 +231,11 @@ export function BranchCard({
       }
       await wait(BRANCH_RUN_POLL_MS)
     }
+    // The cap was reached without a terminal status: surface a reason instead of
+    // silently stopping the poll.
+    setSendState((current) =>
+      current.error ? current : { ...current, error: t('stream.runFailed') },
+    )
   }, [t])
 
   /**
