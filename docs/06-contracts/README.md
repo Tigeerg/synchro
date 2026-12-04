@@ -23,14 +23,18 @@
 | Контракт | Статус |
 |---|---|
 | `admin-panel-design.md` | черновик |
+| `agent-execution-core-design.md` | черновик |
+| `agent-project-behavior-design.md` | реализовано |
 | `package-business-documents-design.md` | черновик |
 | `project-canvas-design.md` | черновик |
+| `project-workspace-design.md` | черновик |
 | `step-1.1-design.md` | заморожен |
 | `step-2.1.1-design.md` | заморожен |
 | `step-2.10-quotas-design.md` | заморожен |
 | `step-2.10.1-invite-design.md` | черновик |
 | `step-2.10.2-managed-keys-design.md` | черновик |
 | `step-2.11-design.md` | заморожен |
+| `step-2.11.1-bug-reports-design.md` | черновик |
 | `step-2.12-design.md` | черновик |
 | `step-2.12-e0-runbook.md` | — |
 | `step-2.13-design.md` | черновик |
@@ -51,6 +55,7 @@
 | `step-2.7-design.md` | заморожен |
 | `step-2.7.2-design.md` | заморожен |
 | `step-2.7.3-design.md` | заморожен |
+| `step-2.7.3.1-deidentification-design.md` | черновик |
 | `step-2.7.4-large-context-design.md` | черновик |
 | `step-2.7.5-image-proxy-design.md` | черновик |
 | `step-2.8-design.md` | заморожен |
@@ -60,8 +65,18 @@
 | `step-3.1-mcp-tools-design.md` | черновик |
 | `step-3.1-voice-design.md` | заморожен |
 | `step-3.2-agent-mode-design.md` | черновик |
+| `step-3.2.1-sandbox-isolation-design.md` | — |
+| `step-3.3-mid-turn-branch-design.md` | реализовано |
+| `step-3.4-code-mode-design.md` | реализовано |
+| `step-3.5.1-tables-design.md` | черновик |
+| `step-3.6-orchestration-design.md` | реализовано |
+| `step-3.7-ssh-design.md` | черновик |
+| `step-4.5-secretary-design.md` | черновик |
 | `step-4.5.1-design.md` | черновик |
+| `step-4.5.2-tasks-and-notes-design.md` | черновик |
+| `step-4.5.3-reminders-design.md` | черновик |
 | `task-aitunnel-billing.md` | — |
+| `tool-confirmation-lifecycle-design.md` | реализовано |
 <!-- AUTO-GENERATED:contracts END -->
 
 > Реализованные контракты (`step-2`, `step-2.2`, `step-2.4`, `step-2.6`, `viewer-load-plan`)
