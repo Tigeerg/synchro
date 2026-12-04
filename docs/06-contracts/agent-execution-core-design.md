@@ -96,8 +96,8 @@
 | Профили возможностей моделей | `/catalog-models` (`vision`/`inputs`/`outputs`), `models.dev` лимиты, `ModelCapabilities` | `test_catalog_models.py`, `ModelDiscovery.test.tsx` | проверено исполнителем | reasoning/tools-флаги |
 | Краткий каталог скилов | ToolSpec (имя+описание+схема) + `list_skills`; инструкции — в коде, не в контексте | `test_skills.py` | реализовано для платформенных скилов | прогрессивные инструкции пользовательских скиллов |
 | Субагенты: журнал и события родителю | `AgentRun(kind=subagent)` | `test_subagent_run_is_journaled` | реализовано, не проверено ревью | продолжаемые сессии, бюджет, отмена |
+| Automations по времени | `scheduled_prompts`, 0081, `automations.run_scheduler_loop` (enqueue в durable-очередь) | `test_automations.py` | проверено исполнителем | события-триггеры, живой прогон |
 | MCP-клиент | — | — | запланировано | реализовать |
-| Автоматизации по времени/событиям | — | — | запланировано | реализовать |
 | Браузер, карта репозитория, LSP | — | — | запланировано | реализовать |
 | PostgreSQL-проверки (Э0) | guard, маркер, CI-job | `-m postgres` | принято независимым ревью | CI-job advisory |
 
@@ -206,6 +206,7 @@
 | `agent_events` | Упорядоченный журнал для клиентов | `id`, `run_id`, `seq`, `type`, `payload`, `created_at`, UNIQUE(`run_id`,`seq`) |
 | `agent_message_queue` | Сохраняемая очередь входящих | `id`, `user_id`, `conversation_id`, `run_id?`, `content`, `attachment_ids`, `mode` (enqueue/refine), `idempotency_key`, `status`, `attempts`, `claimed_at`, `claimed_by`, времена |
 | `project_tool_permissions` | Разрешения проекта с отзывом | `id`, `project_id`, `user_id`, `skill_key`/`action`, `resource_pattern`, `decision` (allow/ask/deny), `created_at`, `revoked_at?`, UNIQUE(`project_id`,`skill_key`,`resource_pattern`) |
+| `scheduled_prompts` | Отложенные/повторяющиеся поручения (Э7) | `id`, `user_id`, `conversation_id`, `created_by` (user/assistant), `title`, `content`, `model?`, `interval_seconds?` (NULL = одноразово), `next_run_at`, `last_run_at?`, `enabled`, времена |
 
 Повторно используются: `pending_tools` (единственная точка решения по подтверждению),
 `agent_tasks` (устройства), `ConversationBranch.run_status` (дочерние сессии),
@@ -376,11 +377,12 @@ cancelled | unknown`. `unknown` для запуска означает: испо
   права; сжатие не удаляет старую историю.
 
 ### Э7. Расширения и фон
-Последовательные отдельные поставки. **Частично:** запуск субагента журналируется как
+Последовательные отдельные поставки. **Реализовано:** запуск субагента журналируется как
 `AgentRun(kind=subagent)` с потоком событий `role`, поэтому родитель/второй клиент видит
-его результат без ручного опроса. Дальше: MCP-клиент (обнаружение, авторизация, изменения
-каталога, разрешения); продолжаемые сессии субагентов с бюджетом и отменой; перевод цепочек
-ролей на общий исполнитель; автоматизации по времени/событиям на том же движке;
+его результат без ручного опроса; **автоматизации по времени** (`scheduled_prompts` +
+планировщик на durable-очереди) — флаги `automation_enabled` + очередь. Дальше: MCP-клиент
+(обнаружение, авторизация, изменения каталога, разрешения); продолжаемые сессии субагентов
+с бюджетом и отменой; перевод цепочек ролей на общий исполнитель; триггеры по событиям;
 программное соединение инструментов; браузер, карта репозитория, LSP. Каждая — с проверкой
 пользовательского сценария, а не наличия схемы/кнопки.
 

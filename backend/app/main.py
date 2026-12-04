@@ -113,6 +113,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             logger.info("agent_queue_started")
 
+        # Scheduled / repeating prompts (Stage 7). Only useful with the durable
+        # queue, which executes the enqueued turn.
+        automation_task: asyncio.Task | None = None
+        if app_settings.automation_enabled and app_settings.agent_message_queue_enabled:
+            from app.services.automations import run_scheduler_loop
+
+            automation_task = asyncio.create_task(
+                run_scheduler_loop(database, app_settings, provider),
+                name="automations",
+            )
+            logger.info("automation_scheduler_started")
+
         # One best-effort reconciliation pass on startup for files stuck in
         # "pending" (BUG-019): a lost BackgroundTasks job or a crashed summary
         # must not leave files stuck forever. Never crashes startup.
@@ -145,6 +157,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             queue_task.cancel()
             try:
                 await queue_task
+            except asyncio.CancelledError:
+                pass
+        if automation_task is not None:
+            automation_task.cancel()
+            try:
+                await automation_task
             except asyncio.CancelledError:
                 pass
         await database.dispose()

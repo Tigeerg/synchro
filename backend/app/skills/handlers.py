@@ -4646,6 +4646,103 @@ async def ssh_daemon(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     return SkillResult(summary=summary, payload=payload)
 
 
+# --- automations (Stage 7) ----------------------------------------------------
+#
+# The secretary can schedule a prompt to run later (one-shot or repeating). The
+# server enqueues it as a normal durable turn, so it fires even with no browser
+# open. Creating and cancelling require confirmation; listing is safe.
+
+
+def _automation_summary(row) -> dict[str, Any]:
+    return {
+        "id": str(row.id),
+        "title": row.title,
+        "next_run_at": row.next_run_at.isoformat(),
+        "interval_seconds": row.interval_seconds,
+        "enabled": row.enabled,
+    }
+
+
+async def schedule_prompt(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import automations
+    from app.services.errors import ValidationError as _ValidationError
+
+    if context.settings is None or not automations.enabled(context.settings):
+        raise SkillError("автоматизации выключены на сервере")
+    data = await _confirm_gate(context, _as_object(arguments), "schedule_prompt")
+    content = _string_arg(data, "content") or _string_arg(data, "prompt")
+    if not content:
+        raise SkillError("нужен content — текст поручения, которое выполнить по расписанию")
+    run_at = _parse_dt(_string_arg(data, "run_at"))
+    if run_at is None:
+        raise SkillError(
+            "нужен run_at — дата/время запуска в ISO 8601 (например 2026-12-05T09:00:00+03:00)"
+        )
+    interval: int | None = None
+    if data.get("interval_seconds") is not None:
+        interval = _int_arg(data, "interval_seconds", default=0, minimum=60, maximum=7 * 24 * 3600)
+    title = _string_arg(data, "title") or content[:60]
+    model = _string_arg(data, "model")
+    try:
+        row = await automations.create_prompt(
+            context.session,
+            context.user,
+            context.conversation,
+            title=title,
+            content=content,
+            run_at=run_at,
+            interval_seconds=interval,
+            model=model,
+            created_by="assistant",
+        )
+    except _ValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    repeat = f", повтор каждые {row.interval_seconds} с" if row.interval_seconds else ""
+    return SkillResult(
+        summary=f"Запланировано «{row.title}» на {row.next_run_at.isoformat()}{repeat}",
+        payload={"automation": _automation_summary(row)},
+    )
+
+
+async def list_automations(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import automations
+
+    if context.settings is None or not automations.enabled(context.settings):
+        raise SkillError("автоматизации выключены на сервере")
+    rows = await automations.list_prompts(
+        context.session, context.user, conversation_id=context.conversation.id
+    )
+    items = [_automation_summary(row) for row in rows]
+    return SkillResult(
+        summary=f"Запланированных поручений: {len(items)}",
+        payload={"items": items},
+    )
+
+
+async def cancel_automation(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.services import automations
+
+    if context.settings is None or not automations.enabled(context.settings):
+        raise SkillError("автоматизации выключены на сервере")
+    data = await _confirm_gate(context, _as_object(arguments), "cancel_automation")
+    prompt_id = _uuid_arg(data, "id")
+    if prompt_id is None:
+        title = _string_arg(data, "title")
+        if not title:
+            raise SkillError("нужен id или title запланированного поручения")
+        rows = await automations.list_prompts(
+            context.session, context.user, conversation_id=context.conversation.id
+        )
+        matches = [row for row in rows if row.title == title]
+        if not matches:
+            raise SkillError(f"поручение «{title}» не найдено")
+        if len(matches) > 1:
+            raise SkillError("несколько поручений с таким названием — уточните id")
+        prompt_id = matches[0].id
+    await automations.delete_prompt(context.session, context.user, prompt_id)
+    return SkillResult(summary="Запланированное поручение отменено", payload={"id": str(prompt_id)})
+
+
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
     "list_project_chats": list_project_chats,
@@ -4706,6 +4803,9 @@ HANDLERS: dict[str, SkillHandler] = {
     "set_preset_overrides": set_preset_overrides,
     "apply_preset_to_chat": apply_preset_to_chat,
     "run_role_chain": run_role_chain,
+    "schedule_prompt": schedule_prompt,
+    "list_automations": list_automations,
+    "cancel_automation": cancel_automation,
     "create_project": create_project,
     "list_projects": list_projects,
     "move_chat_to_project": move_chat_to_project,

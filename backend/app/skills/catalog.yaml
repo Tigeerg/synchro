@@ -1135,6 +1135,70 @@
     required: [task]
     additionalProperties: false
 
+# --- Автоматизации: отложенные и повторяющиеся поручения (Этап 7) -------------
+
+- key: schedule_prompt
+  name: "Запланировать поручение"
+  description: "Запланировать поручение, которое сервер выполнит позже (даже если браузер закрыт) и запишет ответ в этот чат. run_at — дата/время запуска в ISO 8601 с часовым поясом; interval_seconds — повтор каждые N секунд (>= 60), иначе одноразово. Примеры: «напомни завтра в 9:00 проверить почту», «каждый понедельник в 10:00 сделай сводку». Требует подтверждения; тратит квоту при каждом запуске."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      content:
+        type: string
+        minLength: 1
+        maxLength: 20000
+        description: "Текст поручения, которое нужно выполнить по расписанию"
+      run_at:
+        type: string
+        minLength: 4
+        maxLength: 64
+        description: "Дата/время первого запуска в ISO 8601, например 2026-12-05T09:00:00+03:00"
+      interval_seconds:
+        type: integer
+        minimum: 60
+        maximum: 604800
+        description: "Повтор каждые N секунд (>= 60); пропустите для одноразового запуска"
+      title:
+        type: string
+        maxLength: 200
+        description: "Короткое название поручения; по умолчанию — начало content"
+      model:
+        type: string
+        maxLength: 120
+        description: "Необязательная модель для запуска"
+    required: [content, run_at]
+    additionalProperties: false
+
+- key: list_automations
+  name: "Список запланированных поручений"
+  description: "Показать запланированные в этом чате поручения: id, название, время следующего запуска, повтор и активность. Используй перед отменой или чтобы ответить пользователю о расписании."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties: {}
+    additionalProperties: false
+
+- key: cancel_automation
+  name: "Отменить запланированное поручение"
+  description: "Удалить запланированное поручение этого чата по id (получи через list_automations) или по точному названию. Не удаляет историю чата. Требует подтверждения."
+  danger: confirm
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      id:
+        type: string
+        format: uuid
+        description: "ID поручения (предпочтительно)"
+      title:
+        type: string
+        maxLength: 200
+        description: "Точное название, если id неизвестен"
+    additionalProperties: false
+
 # --- Личный ассистент: дела, планы, события, заметки (Шаг 4.5.1) -------------
 
 - key: create_task

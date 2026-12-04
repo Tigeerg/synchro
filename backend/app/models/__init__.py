@@ -12,6 +12,7 @@ from app.models.agent_execution import (
 )
 from app.models.attachment import ConversationAttachment
 from app.models.audit_log import AuditLog
+from app.models.automation import AUTOMATION_CREATED_BY, ScheduledPrompt
 from app.models.base import Base
 from app.models.bug_report import BugReport, BugReportFile
 from app.models.chat import (
@@ -69,6 +70,7 @@ __all__ = [
     "AgentToolCall",
     "AgentToolResult",
     "AuditLog",
+    "AUTOMATION_CREATED_BY",
     "Base",
     "BugReport",
     "BugReportFile",
@@ -97,6 +99,7 @@ __all__ = [
     "RefreshSession",
     "ServerConnection",
     "ServerSetting",
+    "ScheduledPrompt",
     "SttTask",
     "STTUsage",
     "Tag",

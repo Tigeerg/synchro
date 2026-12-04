@@ -85,6 +85,7 @@ POSTGRES_TEST_FILES = frozenset(
         "test_pending_tools.py",
         "test_tool_approval.py",
         "test_branches.py",
+        "test_automations.py",
         "test_analytics.py",
         "test_quotas.py",
     }

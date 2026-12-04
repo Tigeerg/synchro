@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 91
-    assert len({skill.key for skill in skills}) == 91
+    assert len(skills) == 94
+    assert len({skill.key for skill in skills}) == 94
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -97,6 +97,9 @@ def test_catalog_loads_valid_skills() -> None:
         "set_preset_overrides",
         "apply_preset_to_chat",
         "run_role_chain",
+        "schedule_prompt",
+        "list_automations",
+        "cancel_automation",
         "create_project",
         "list_projects",
         "move_chat_to_project",
@@ -169,6 +172,8 @@ def test_catalog_loads_valid_skills() -> None:
         "set_preset_overrides",
         "apply_preset_to_chat",
         "run_role_chain",
+        "schedule_prompt",
+        "cancel_automation",
         "create_project",
         "run_python",
         "write_file",
@@ -217,7 +222,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "91"
+    assert result.stdout.strip() == "94"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -338,6 +343,9 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "set_preset_overrides",
         "apply_preset_to_chat",
         "run_role_chain",
+        "schedule_prompt",
+        "list_automations",
+        "cancel_automation",
         "create_project",
         "list_projects",
         "move_chat_to_project",

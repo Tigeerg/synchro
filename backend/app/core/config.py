@@ -292,6 +292,12 @@ class Settings(BaseSettings):
     # A claimed item older than this belongs to a dead executor and is requeued.
     agent_queue_stale_seconds: int = Field(default=900, ge=30)
     agent_queue_max_attempts: int = Field(default=2, ge=1, le=10)
+    # Scheduled / repeating prompts (Stage 7, automations). Off by default and
+    # requires the durable queue: a due prompt is enqueued as a normal turn so it
+    # runs even with no browser open. `created_by` records who made it.
+    automation_enabled: bool = False
+    automation_poll_seconds: float = Field(default=30.0, ge=5.0, le=3600.0)
+    automation_batch_size: int = Field(default=20, ge=1, le=100)
     # Optional model routing: when a chat's model is the literal "auto" (and
     # routing is enabled), pick the strong model for research/long requests and
     # the cheap one otherwise. Off by default; explicit chat models never change.
