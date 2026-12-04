@@ -304,6 +304,7 @@ async def finish_run(
     cost_rub: float = 0.0,
     assistant_message_id: uuid.UUID | None = None,
     error: str | None = None,
+    accrue: bool = True,
 ) -> None:
     if run_id is None:
         return
@@ -319,9 +320,8 @@ async def finish_run(
     # Record usage exactly once, atomically with the run totals and the user's
     # lifetime counters: a crash before this commit loses both together instead
     # of marking usage recorded without accruing it (Stage 2.2 review).
-    # Record usage exactly once, atomically: only the transaction that flips
-    # `usage_recorded` accrues, so two concurrent finishers cannot double count
-    # and a crash before this commit loses both together (Stage 2.2 review).
+    # `accrue=False` records the totals on the run row only, for callers that
+    # already charged the user (e.g. a role chain charges per role).
     claimed = await session.execute(
         update(AgentRun)
         .where(AgentRun.id == run_id, AgentRun.usage_recorded.is_(False))
@@ -330,7 +330,7 @@ async def finish_run(
     )
     if claimed.rowcount == 1:
         row.usage_recorded = True
-        if input_tokens or output_tokens or cost_rub:
+        if accrue and (input_tokens or output_tokens or cost_rub):
             user = await session.get(User, row.user_id)
             if user is not None:
                 accrue_user_totals(user, input_tokens, output_tokens, cost_rub)

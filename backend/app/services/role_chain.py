@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -53,13 +53,18 @@ _ROLE_ISOLATION_NOTE = (
 class ChainEvent:
     """One step of a role chain (mapped to an SSE event by the route)."""
 
-    kind: str  # role_start | delta | role_done | error | done
+    kind: str  # role_start | delta | role_done | error | done | cancelled
     role: str = ""
     index: int = 0
     total: int = 0
     text: str = ""
     error: str = ""
     message_id: str = ""
+    # Totals across all roles, set on the final `done`/`cancelled` event so a
+    # caller (e.g. a project work-item run) can record them on its journal row.
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_rub: float = 0.0
 
 
 def _role_skills(role: str) -> dict[str, Skill]:
@@ -167,6 +172,7 @@ async def run_role_chain(
     *,
     persist: bool = True,
     branch_id: uuid.UUID | None = None,
+    should_stop: Callable[[], Awaitable[bool]] | None = None,
 ) -> AsyncIterator[ChainEvent]:
     """Run a task through a chain of roles, each with an isolated context.
 
@@ -223,6 +229,19 @@ async def run_role_chain(
     cost_rub = 0.0
     last_model = conversation.model
     for index, role in enumerate(resolved, start=1):
+        if should_stop is not None and await should_stop():
+            # The caller asked to stop (e.g. a cancelled work-item run): end the
+            # chain at the next safe boundary without writing a final result.
+            yield ChainEvent(
+                kind="cancelled",
+                role=role,
+                index=index,
+                total=total,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cost_rub=cost_rub,
+            )
+            return
         agent = get_agent(role)
         if agent is None:  # pragma: no cover - filtered above
             continue
@@ -292,4 +311,12 @@ async def run_role_chain(
         await session.refresh(assistant)
         message_id = str(assistant.id)
 
-    yield ChainEvent(kind="done", text=final_text, total=total, message_id=message_id)
+    yield ChainEvent(
+        kind="done",
+        text=final_text,
+        total=total,
+        message_id=message_id,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cost_rub=cost_rub,
+    )

@@ -218,3 +218,38 @@ async def test_chain_stream_endpoint(client: httpx.AsyncClient, owner: dict) -> 
     )
     assert response.status_code == 200
     assert "event:" in response.text
+
+
+async def test_role_chain_stops_between_roles(app, owner: dict) -> None:
+    conversation = _conversation(owner["user"]["id"])
+    provider = FakeProvider()
+    async with app.state.db.session_factory() as session:
+        session.add(conversation)
+        await session.commit()
+        await session.refresh(conversation)
+        calls = {"n": 0}
+
+        async def should_stop() -> bool:
+            calls["n"] += 1
+            return calls["n"] > 1  # run the first role, stop before the second
+
+        events = [
+            event
+            async for event in run_role_chain(
+                session,
+                provider,
+                app.state.settings,
+                None,  # type: ignore[arg-type]
+                conversation,
+                "Собери отчёт",
+                ["curator", "reviewer"],
+                persist=False,
+                should_stop=should_stop,
+            )
+        ]
+
+    kinds = [event.kind for event in events]
+    assert "cancelled" in kinds
+    assert "done" not in kinds
+    # Only the first role actually ran.
+    assert len(provider.calls) == 1

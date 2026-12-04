@@ -27,7 +27,7 @@
 | `agent-project-behavior-design.md` | реализовано |
 | `package-business-documents-design.md` | черновик |
 | `project-canvas-design.md` | черновик |
-| `project-workspace-design.md` | черновик |
+| `project-workspace-design.md` | заморожен |
 | `step-1.1-design.md` | заморожен |
 | `step-2.1.1-design.md` | заморожен |
 | `step-2.10-quotas-design.md` | заморожен |

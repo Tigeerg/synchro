@@ -825,6 +825,9 @@ async def start_work_item_run(
         raise ValidationError("clear the hold before running")
     if item.assignee_kind != "agent" or not item.assignee_ref:
         raise ValidationError("a work item needs an agent assignee to run")
+    if not agent_queue.enabled(settings):
+        # Without the durable queue there is no executor to run the item.
+        raise ValidationError("the durable queue is disabled; enable it to run work items")
     active = await _active_queue_item(session, item)
     if active is not None:
         return active
@@ -946,6 +949,17 @@ async def execute_work_item_queue_item(
 
         final_text = ""
         error: str | None = None
+        cancelled = False
+        in_tokens = 0
+        out_tokens = 0
+        cost_rub = 0.0
+
+        async def _should_stop() -> bool:
+            # A concurrent cancel (different session) flips the queue item to
+            # cancelled; stop at the next role boundary.
+            await session.refresh(queue_item)
+            return queue_item.status == "cancelled"
+
         try:
             async for event in run_role_chain(
                 session,
@@ -956,20 +970,45 @@ async def execute_work_item_queue_item(
                 _task_prompt(item),
                 roles=roles,
                 persist=True,
+                should_stop=_should_stop,
             ):
+                if event.kind == "cancelled":
+                    cancelled = True
                 if event.kind == "error":
                     error = event.error or "ошибка цепочки ролей"
+                if event.kind in ("done", "cancelled"):
+                    in_tokens = event.input_tokens
+                    out_tokens = event.output_tokens
+                    cost_rub = event.cost_rub
                 if event.kind == "done":
                     final_text = event.text or ""
         except Exception:  # noqa: BLE001 - record the failure, never crash the loop
             logger.exception("work item run failed item=%s", item.id)
             error = "исполнение не удалось"
 
+        await session.refresh(queue_item)
+        cancelled = cancelled or queue_item.status == "cancelled"
+        run_status = "cancelled" if cancelled else ("failed" if error else "done")
         async with database.session_factory() as journal:
-            await agent_journal.finish_run(journal, run_id, status="failed" if error else "done")
+            # The role chain already charged the user per role; only record the
+            # totals on the run row here (accrue=False).
+            await agent_journal.finish_run(
+                journal,
+                run_id,
+                status=run_status,
+                input_tokens=in_tokens,
+                output_tokens=out_tokens,
+                cost_rub=cost_rub,
+                accrue=False,
+            )
 
         queue_item.finished_at = _now()
-        if error:
+        if cancelled:
+            queue_item.status = "cancelled"
+            item.status = "ready"
+            item.hold = "cancelled"
+            await _add_event(session, item, user.id, "run_cancelled")
+        elif error:
             queue_item.status = "failed"
             queue_item.error = error
             item.hold = "error"

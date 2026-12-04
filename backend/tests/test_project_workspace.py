@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.models.project import Project
-from app.models.project_work_item import ProjectWorkItem
+from app.models.project_work_item import ProjectMember, ProjectWorkItem
 from app.models.user import User
 from app.services import agent_queue
 from app.services.workspace import create_file
@@ -492,6 +492,30 @@ async def test_run_is_idempotent_while_active(app, client, owner) -> None:
     assert first.json()["queue_item_id"] == second.json()["queue_item_id"]
 
 
+async def test_cancel_queued_run(app, client, owner) -> None:
+    _enable_run(app)
+    project_id = await _project(app, owner)
+    item_id = await _ready_item(client, owner, project_id)
+    await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}/run", headers=owner["headers"]
+    )
+    cancelled = await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}/cancel",
+        headers=owner["headers"],
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["cancelled"] is True
+    detail = await client.get(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}", headers=owner["headers"]
+    )
+    assert detail.json()["hold"] == "cancelled"
+    # The cancelled item is not claimed by the executor.
+    assert (
+        await agent_queue.process_next(app.state.db, app.state.settings, app.state.provider)
+        is False
+    )
+
+
 async def test_run_refuses_shared_output_material(app, client, owner) -> None:
     _enable_run(app)
     project_id = await _project(app, owner)
@@ -536,3 +560,97 @@ async def test_run_refuses_shared_output_material(app, client, owner) -> None:
     )
     assert conflict.status_code == 422, conflict.text
     assert "material" in conflict.text
+
+
+async def test_seed_is_idempotent(app, owner) -> None:
+    from app.services.project_workspace_seed import SEED_STEPS, ensure_test_project
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        first = await ensure_test_project(session, email=user.email)
+        second = await ensure_test_project(session, email=user.email)
+        assert first.id == second.id
+        count = await session.scalar(
+            select(func.count(ProjectWorkItem.id)).where(ProjectWorkItem.project_id == first.id)
+        )
+        assert count == len(SEED_STEPS)
+        member = await session.scalar(
+            select(ProjectMember).where(ProjectMember.project_id == first.id)
+        )
+        assert member is not None and member.role == "owner"
+
+
+async def test_run_fails_when_quota_exceeded(app, client, owner) -> None:
+    _enable_run(app)
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        user.monthly_token_limit = 0
+        await session.commit()
+    project_id = await _project(app, owner)
+    item_id = await _ready_item(client, owner, project_id)
+    await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}/run", headers=owner["headers"]
+    )
+    assert (
+        await agent_queue.process_next(app.state.db, app.state.settings, app.state.provider) is True
+    )
+    detail = await client.get(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}", headers=owner["headers"]
+    )
+    assert detail.json()["hold"] == "error"
+    assert "run_failed" in [e["kind"] for e in detail.json()["events"]]
+
+
+async def test_run_records_provider_error(app, client, owner) -> None:
+    from app.services.ai.base import ProviderError
+    from app.services.project_workspace import execute_work_item_queue_item
+
+    class _FailingProvider:
+        name = "failing"
+
+        async def complete(self, messages, model, tools=()):  # noqa: ANN001
+            raise ProviderError("boom")
+
+        async def stream(self, messages, model, tools=()):  # noqa: ANN001
+            raise ProviderError("boom")
+            yield  # pragma: no cover
+
+    _enable_run(app)
+    project_id = await _project(app, owner)
+    item_id = await _ready_item(client, owner, project_id)
+    await client.post(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}/run", headers=owner["headers"]
+    )
+    async with app.state.db.session_factory() as session:
+        claimed = await agent_queue.claim_next(session, executor_id="test")
+        assert claimed is not None
+        queue_id = claimed.id
+    await execute_work_item_queue_item(
+        app.state.db, app.state.settings, _FailingProvider(), queue_id
+    )
+    detail = await client.get(
+        f"/api/v1/projects/{project_id}/work-items/{item_id}", headers=owner["headers"]
+    )
+    assert detail.json()["hold"] == "error"
+    assert "run_failed" in [e["kind"] for e in detail.json()["events"]]
+
+
+async def test_run_requires_the_queue(app, client, owner) -> None:
+    from app.services.project_workspace import start_work_item_run
+
+    _enable(app)  # workspace on, queue off
+    project_id = await _project(app, owner)
+    item_id = await _ready_item(client, owner, project_id)
+    async with app.state.db.session_factory() as session:
+        item = await session.get(ProjectWorkItem, uuid.UUID(item_id))
+        project = await session.get(Project, project_id)
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert item is not None and project is not None and user is not None
+        try:
+            await start_work_item_run(session, user, project, item, app.state.settings)
+        except Exception as exc:  # noqa: BLE001 - the message is the contract
+            assert "queue" in str(exc)
+        else:  # pragma: no cover - must raise
+            raise AssertionError("expected a ValidationError when the queue is disabled")
