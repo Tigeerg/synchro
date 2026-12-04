@@ -115,6 +115,167 @@ async def test_sandbox_import_copies_text_files_and_skips_binary(app, owner) -> 
         cleanup_workspace(workspace)
 
 
+async def test_sandbox_export_refuses_to_retype_a_document(app, owner) -> None:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        project = Project(user_id=user.id, name="Docs")
+        session.add(project)
+        await session.flush()
+        # A binary document (a real .docx is a ZIP, i.e. not valid UTF-8).
+        docx_bytes = b"PK\x03\x04\xff\xfe\x00\x01document"
+        row = await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _Stream(docx_bytes),
+            "report.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            None,
+        )
+        conversation = Conversation(
+            user_id=user.id, project_id=project.id, title="Code", model="test-model"
+        )
+        session.add(conversation)
+        await session.commit()
+        workspace = str(conversation.id)
+        context = SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+        write_workspace_file(workspace, "draft.md", "# Revised\n")
+        try:
+            await sandbox_export(context, {"path": "draft.md", "target": "report.docx"})
+        except Exception as exc:  # noqa: BLE001 - the message is the contract
+            assert "docx" in str(exc) or "бинарн" in str(exc) or "текст" in str(exc)
+        else:  # pragma: no cover - must raise
+            raise AssertionError("expected sandbox_export to refuse a .docx destination")
+
+        # The document is untouched.
+        assert resolve_file_path(app.state.settings, row).read_bytes() == docx_bytes
+
+    cleanup_workspace(workspace)
+
+
+async def test_sandbox_export_refuses_plain_text_in_binary_extension(app, owner) -> None:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        project = Project(user_id=user.id, name="Docs2")
+        session.add(project)
+        await session.flush()
+        conversation = Conversation(
+            user_id=user.id, project_id=project.id, title="Code", model="test-model"
+        )
+        session.add(conversation)
+        await session.commit()
+        workspace = str(conversation.id)
+        context = SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+        write_workspace_file(workspace, "out.md", "text\n")
+        try:
+            # A brand-new .pdf must not be created from plain text either.
+            await sandbox_export(context, {"path": "out.md", "target": "new.pdf"})
+        except Exception as exc:  # noqa: BLE001
+            assert "pdf" in str(exc)
+        else:  # pragma: no cover
+            raise AssertionError("expected sandbox_export to refuse a .pdf destination")
+
+    cleanup_workspace(workspace)
+
+
+async def test_sandbox_export_requires_overwrite_for_existing_text(app, owner) -> None:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        project = Project(user_id=user.id, name="Text")
+        session.add(project)
+        await session.flush()
+        row = await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _Stream(b"old\n"),
+            "notes.txt",
+            "text/plain",
+            None,
+        )
+        conversation = Conversation(
+            user_id=user.id, project_id=project.id, title="Code", model="test-model"
+        )
+        session.add(conversation)
+        await session.commit()
+        workspace = str(conversation.id)
+        context = SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+        write_workspace_file(workspace, "notes.txt", "new\n")
+        try:
+            await sandbox_export(context, {"path": "notes.txt"})
+        except Exception as exc:  # noqa: BLE001
+            assert "overwrite" in str(exc)
+        else:  # pragma: no cover
+            raise AssertionError("expected sandbox_export to require overwrite=true")
+        assert resolve_file_path(app.state.settings, row).read_text(encoding="utf-8") == "old\n"
+
+    cleanup_workspace(workspace)
+
+
+async def test_sandbox_export_never_overwrites_a_binary_file(app, owner) -> None:
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        project = Project(user_id=user.id, name="Binary")
+        session.add(project)
+        await session.flush()
+        # A text-looking name but binary bytes: the content, not the name, decides.
+        row = await create_file(
+            session,
+            user,
+            project,
+            app.state.settings,
+            _Stream(b"\xff\xfe\x00\x01data"),
+            "blob.txt",
+            "text/plain",
+            None,
+        )
+        conversation = Conversation(
+            user_id=user.id, project_id=project.id, title="Code", model="test-model"
+        )
+        session.add(conversation)
+        await session.commit()
+        workspace = str(conversation.id)
+        context = SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+        write_workspace_file(workspace, "next.txt", "text\n")
+        try:
+            await sandbox_export(
+                context, {"path": "next.txt", "target": "blob.txt", "overwrite": True}
+            )
+        except Exception as exc:  # noqa: BLE001
+            assert "бинарн" in str(exc)
+        else:  # pragma: no cover
+            raise AssertionError("expected sandbox_export to refuse a binary file")
+        assert resolve_file_path(app.state.settings, row).read_bytes() == b"\xff\xfe\x00\x01data"
+
+    cleanup_workspace(workspace)
+
+
 async def test_sandbox_export_requires_a_project(app, owner) -> None:
     async with app.state.db.session_factory() as session:
         user = await session.get(User, uuid.UUID(owner["user"]["id"]))
@@ -200,7 +361,8 @@ async def test_sandbox_export_updates_and_creates_project_files(app, owner) -> N
         )
 
         write_workspace_file(workspace, "src/main.py", "new content\n")
-        updated = await sandbox_export(context, {"path": "src/main.py"})
+        # Overwriting an existing text file requires the explicit opt-in.
+        updated = await sandbox_export(context, {"path": "src/main.py", "overwrite": True})
         assert updated.payload is not None
         assert updated.payload["action"] == "обновлён"
         refreshed = await session.get(WorkspaceFile, existing.id)

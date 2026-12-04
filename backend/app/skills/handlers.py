@@ -1936,13 +1936,74 @@ async def sandbox_import(context: SkillContext, arguments: dict[str, Any]) -> Sk
     )
 
 
+# `sandbox_export` writes plain UTF-8 text. These extensions are binary
+# containers, so a text body must never be written under them: creating one
+# produces an unreadable file, and overwriting an existing document corrupts it.
+_EXPORT_BINARY_EXTENSIONS = frozenset(
+    {
+        ".doc",
+        ".docx",
+        ".xls",
+        ".xlsx",
+        ".ppt",
+        ".pptx",
+        ".pdf",
+        ".odt",
+        ".ods",
+        ".odp",
+        ".epub",
+        ".rtf",
+        ".zip",
+        ".rar",
+        ".7z",
+        ".gz",
+        ".tar",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".bmp",
+        ".tiff",
+        ".ico",
+        ".mp3",
+        ".mp4",
+        ".wav",
+        ".ogg",
+        ".webm",
+        ".mov",
+        ".woff",
+        ".woff2",
+        ".ttf",
+        ".otf",
+        ".eot",
+        ".exe",
+        ".dll",
+        ".so",
+        ".dylib",
+        ".bin",
+        ".pyc",
+        ".class",
+        ".jar",
+    }
+)
+
+
+def _export_extension(path: str) -> str:
+    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    dot = name.rfind(".")
+    return name[dot:].lower() if dot > 0 else ""
+
+
 async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Write a sandbox file back into the chat's project (E5.1, reverse direction).
 
-    Creates a new project file, or updates the existing one at the same path. The
-    content comes only from the chat's sandbox; ``target`` (a project path) may
-    differ from the sandbox path. Requires confirmation because it writes to the
-    project.
+    The content is plain UTF-8 text, so the destination must be a text file:
+    binary/document extensions (``.docx``, ``.pdf``, images, archives, …) are
+    refused, an existing non-text file is never overwritten, and an existing text
+    file is only replaced when ``overwrite=true`` is passed (the model should
+    prefer a new name). ``target`` (a project path) may differ from the sandbox
+    path. Requires confirmation because it writes to the project.
     """
     from starlette.concurrency import run_in_threadpool
 
@@ -1960,6 +2021,15 @@ async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> Sk
     if path is None:
         raise SkillError("path is required")
     target = _string_arg(data, "target") or path
+    overwrite = bool(_bool_arg(data, "overwrite"))
+    extension = _export_extension(target)
+    if extension in _EXPORT_BINARY_EXTENSIONS:
+        # `sandbox_export` writes plain text; naming it `.docx`/`.pdf`/… would
+        # produce an unreadable file and, on an existing document, corrupt it.
+        raise SkillError(
+            f"нельзя записать текстовый результат под расширением «{extension}»: "
+            "сохраните под текстовым именем (например .md, .txt или исходный .py)"
+        )
     runner_url = context.settings.sandbox_url or ""
     read = await asyncio.to_thread(
         read_workspace_file, _sandbox_workspace(context), path, runner_url=runner_url
@@ -1976,6 +2046,20 @@ async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> Sk
     project, row = await _find_chat_file(context, target)
     if row is not None:
         disk = resolve_file_path(context.settings, row)
+        existing = disk.read_bytes() if disk.is_file() else b""
+        try:
+            existing.decode("utf-8")
+        except UnicodeDecodeError:
+            # A binary file (document, image, archive): never replace it with text.
+            raise SkillError(
+                "нельзя перезаписать бинарный файл текстом: "
+                "сохраните результат под новым текстовым именем"
+            ) from None
+        if not overwrite:
+            raise SkillError(
+                "файл с таким именем уже существует: передайте overwrite=true "
+                "или сохраните результат под новым именем"
+            )
 
         def _write() -> None:
             disk.write_bytes(payload)
