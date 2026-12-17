@@ -750,7 +750,7 @@ export const en: TranslationCatalog = {
     autoScrollHint: 'Automatically scroll to each new answer',
     researchModeEnabled: 'Researcher mode',
     researchModeHint:
-      'Multi-step web search: several queries, source comparison, a report with links',
+      'Deep web research: multiple queries, page reading, source comparison and a report with links',
     researchModeToggle: 'Enable researcher mode',
     flowStyleTitle: 'Response style',
     flowStylePromptTitle: 'Custom style and behaviour',

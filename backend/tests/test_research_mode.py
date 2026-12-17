@@ -91,8 +91,24 @@ async def test_research_instruction_injected_into_context_when_enabled(
     on_system = await _system_context(client, owner, app, conversation["id"])
     research_blocks = [t for t in on_system if RESEARCH_CONTEXT_HEADER in t]
     assert research_blocks
-    assert "web_search" in research_blocks[0]
-    assert "отчёт" in research_blocks[0]
+    instruction = research_blocks[0]
+    for marker in (
+        "research",
+        "web_search",
+        "fetch_url",
+        "offset/next_offset",
+        "дату и автора",
+        "расхождения",
+        "не подтверждено",
+        "ссылки",
+        "отчёт",
+        "краткий вывод",
+        "разбор по подвопросам",
+        "список источников",
+        "URL",
+        "на языке диалога",
+    ):
+        assert marker in instruction, marker
 
 
 def test_effective_tool_rounds_selection() -> None:
@@ -102,6 +118,8 @@ def test_effective_tool_rounds_selection() -> None:
     assert effective_tool_rounds(settings, False) == settings.max_tool_rounds
     assert effective_tool_rounds(settings, True) == DEFAULT_RESEARCH_MAX_TOOL_ROUNDS
     assert effective_tool_rounds(settings, True) == settings.research_max_tool_rounds
+    assert DEFAULT_RESEARCH_MAX_TOOL_ROUNDS == 12
+    assert settings.research_max_tool_rounds == 12
     # Fallbacks when no Settings is supplied.
     assert effective_tool_rounds(None, False) == DEFAULT_MAX_TOOL_ROUNDS
     assert effective_tool_rounds(None, True) == DEFAULT_RESEARCH_MAX_TOOL_ROUNDS
