@@ -80,12 +80,14 @@ import type {
   ProjectMaterials,
   ProjectSuggestion,
   ProjectTeam,
+  ProjectTeamMemberUpdate,
   ProjectUsage,
   ProjectWorkspaceConfig,
   ProjectWorkspaceOverview,
   PromoteRequest,
   SuggestionAcceptInput,
   SuggestionCreateInput,
+  TeamMember,
   WorkItem,
   WorkItemChangesInput,
   WorkItemCancelResult,
@@ -593,6 +595,13 @@ export const projectWorkspaceApi = {
     return request<ProjectTeam>(
       `/projects/${encodeURIComponent(projectId)}/team`,
       signalInit(signal),
+    )
+  },
+
+  updateTeamMember(projectId: string, agentRef: string, payload: ProjectTeamMemberUpdate): Promise<TeamMember> {
+    return request<TeamMember>(
+      `/projects/${encodeURIComponent(projectId)}/workspace/team/${encodeURIComponent(agentRef)}`,
+      { method: 'PUT', body: JSON.stringify(payload) },
     )
   },
 

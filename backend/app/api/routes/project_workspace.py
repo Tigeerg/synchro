@@ -19,6 +19,8 @@ from app.schemas.project_workspace import (
     SuggestionAccept,
     SuggestionCreate,
     SuggestionRead,
+    TeamCardRead,
+    TeamCardUpdate,
     TeamRead,
     WorkItemCancelRead,
     WorkItemCreate,
@@ -212,6 +214,20 @@ async def get_team(
     _require_enabled(settings)
     project = await get_owned_project(session, user, project_id)
     return await ws.team(session, project)
+
+
+@router.put("/projects/{project_id}/workspace/team/{agent_ref}", response_model=TeamCardRead)
+async def update_team_card(
+    project_id: uuid.UUID,
+    agent_ref: str,
+    payload: TeamCardUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> TeamCardRead:
+    _require_enabled(settings)
+    project = await get_owned_project(session, user, project_id)
+    return await ws.update_team_card(session, project, agent_ref, payload)
 
 
 @router.get("/projects/{project_id}/materials", response_model=MaterialsRead)

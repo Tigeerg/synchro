@@ -45,6 +45,10 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Role -> model id overrides. Keys must be in agent_keys; values must be one
     # of the project provider's models (or the global list when no provider).
     agent_models: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)
+    # Descriptive team configuration only; never used to grant tool permissions.
+    workspace_team_config: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict, server_default="{}"
+    )
     provider_profile_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("provider_profiles.id", ondelete="SET NULL"),
         index=True,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import { agentRunsApi, projectWorkspaceApi } from '../../api/endpoints'
 import { isAbortError, toUserMessage } from '../../api/errors'
 import type { WorkItem, WorkItemDetail, WorkItemStatus } from '../../api/types'
@@ -55,6 +56,8 @@ interface WorkItemCardProps {
   onEdit: (item: WorkItemDetail) => void
   onChanged: (item: WorkItem) => void
   onClose: () => void
+  onOpenItem?: (id: string) => void
+  onAddFollowing?: (id: string) => void
 }
 
 /**
@@ -70,6 +73,8 @@ export function WorkItemCard({
   onEdit,
   onChanged,
   onClose,
+  onOpenItem,
+  onAddFollowing,
 }: WorkItemCardProps): JSX.Element {
   const { t } = useTranslation()
   const [detail, setDetail] = useState<WorkItemDetail | null>(null)
@@ -245,9 +250,6 @@ export function WorkItemCard({
     }
   }
 
-  const dependencyTitles = (ids: string[]): string[] =>
-    ids.map((id) => items.find((candidate) => candidate.id === id)?.title ?? id)
-
   const allowed = detail ? TRANSITIONS[detail.status] ?? [] : []
   const canAccept = detail
     ? detail.status === 'review' || detail.status === 'in_progress' || detail.status === 'ready'
@@ -322,14 +324,18 @@ export function WorkItemCard({
           <div className="flex flex-wrap items-center gap-2">
             <WorkItemStatusBadge status={detail.status} />
             <WorkItemHoldBadge hold={detail.hold} />
+            <span className="text-xs text-content-muted">
+              {t('project.workspace.redesign.priority')}: {t(`project.workspace.redesign.priority_${detail.priority ?? 'normal'}`)}
+            </span>
           </div>
+          {detail.conversation_id ? <Link to={`/c/${detail.conversation_id}`} className="inline-flex rounded-lg border border-line px-3 py-2 text-sm text-accent hover:border-accent">{t('project.workspace.redesign.openTaskDiscussion')}</Link> : null}
 
-          {actionError ? (
+          {actionError || error ? (
             <p
               role="alert"
               className="rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
             >
-              {actionError}
+              {actionError || error}
             </p>
           ) : null}
 
@@ -377,7 +383,7 @@ export function WorkItemCard({
               </p>
               <ul className="mt-1 space-y-0.5">
                 {detail.materials.map((material) => (
-                  <li key={material.file_id} className="text-sm text-content">
+                  <li key={`${material.file_id}:${material.role}`} className="text-sm text-content">
                     {material.name}
                   </li>
                 ))}
@@ -391,9 +397,13 @@ export function WorkItemCard({
                 {t('project.workspace.plan.card.dependencies')}
               </p>
               <ul className="mt-1 space-y-0.5">
-                {dependencyTitles(detail.dependencies).map((title, index) => (
-                  <li key={`${index}-${title}`} className="text-sm text-content">
-                    {title}
+                {detail.dependencies.map((id) => (
+                  <li key={id} className="text-sm text-content">
+                    <button type="button" disabled={!onOpenItem || !items.some((item) => item.id === id)}
+                      onClick={() => onOpenItem?.(id)}
+                      className="rounded px-1 py-1 text-left text-accent-soft underline decoration-accent/30 underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:text-content-muted">
+                      {items.find((candidate) => candidate.id === id)?.title ?? t('project.workspace.redesign.missingDependency')}
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -521,6 +531,11 @@ export function WorkItemCard({
             >
               {t('project.workspace.plan.card.edit')}
             </Button>
+            {onAddFollowing ? (
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => onAddFollowing(itemId)}>
+                {t('project.workspace.redesign.addFollowing')}
+              </Button>
+            ) : null}
             {showRun ? (
               active ? (
                 <Button
@@ -547,7 +562,7 @@ export function WorkItemCard({
               )
             ) : null}
             {runDisabledReason && showRun && !active ? (
-              <span id="work-item-run-hint" className="sr-only">
+              <span id="work-item-run-hint" className="text-xs text-content-muted">
                 {runDisabledReason}
               </span>
             ) : null}

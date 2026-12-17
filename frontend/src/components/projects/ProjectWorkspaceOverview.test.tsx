@@ -1,48 +1,60 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
+import type { WorkItem } from '../../api/types'
 import { ProjectWorkspaceOverviewSection } from './ProjectWorkspaceOverview'
 
-const overviewMock = vi.fn()
+const { overview, listWorkItems } = vi.hoisted(() => ({ overview: vi.fn(), listWorkItems: vi.fn() }))
+vi.mock('../../api/endpoints', () => ({ projectWorkspaceApi: { overview, listWorkItems } }))
 
-vi.mock('../../api/endpoints', () => ({
-  projectWorkspaceApi: {
-    overview: (...args: unknown[]) => overviewMock(...args),
-  },
-}))
+function task(id: string, status = 'proposed', dependencies: string[] = []): WorkItem {
+  return { id, project_id: 'p1', title: id, goal: null, expected_result: null, status, hold: 'none',
+    assignee_kind: 'agent', assignee_ref: 'editor', reviewer_kind: null, reviewer_ref: null,
+    position: 0, dependencies, materials: [], result_summary: null, result_file_id: null,
+    run_id: null, created_at: '', updated_at: '' }
+}
 
-describe('ProjectWorkspaceOverviewSection', () => {
+describe('project dashboard actions', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en')
-    overviewMock.mockReset()
+    overview.mockResolvedValue({ goal: 'One clear manual', now: [], next: [], needs_decision: [], blocked: [], stage: 1, total: 8, last_decisions: [], last_results: [] })
+    listWorkItems.mockReset()
   })
-
-  it('renders the computed sections from the overview payload', async () => {
-    overviewMock.mockResolvedValue({
-      goal: 'One clear manual',
-      description: 'Bring the docs to one structure',
-      now: [{ id: 'i1', title: 'Review §3.2', status: 'review' }],
-      next: [{ id: 'i2', title: 'Agree on the structure', status: 'ready' }],
-      needs_decision: [{ id: 'i3', title: 'Approve the structure', status: 'proposed' }],
-      blocked: [{ id: 'i4', title: 'Schemas for §3', status: 'proposed' }],
-      stage: 3,
-      total: 8,
-      last_decisions: ['A1: structure agreed'],
-      last_results: ['§3.1 reworked and accepted'],
-    })
-
+  it('opens the recommended proposal instead of pretending it is a current stage', async () => {
+    listWorkItems.mockResolvedValue([task('Inventory'), task('Rewrite', 'proposed', ['Inventory'])])
+    const open = vi.fn()
+    const plan = vi.fn()
+    render(<ProjectWorkspaceOverviewSection projectId="p1" onOpenTask={open} onOpenPlan={plan} />)
+    await screen.findByText('Start here')
+    fireEvent.click(screen.getByRole('button', { name: 'Inventory' }))
+    expect(open).toHaveBeenCalledWith('Inventory')
+    expect(screen.queryByText(/Current stage/)).toBeNull()
+    expect(screen.getByText('Accepted tasks: 0 of 2')).toBeTruthy()
+    const dashboard = screen.getByRole('progressbar', { name: 'Accepted tasks' }).parentElement as HTMLElement
+    fireEvent.click(within(dashboard).getByRole('button', { name: 'Open full plan' }))
+    expect(plan).toHaveBeenCalledOnce()
+  })
+  it('shows disjoint actionable lanes and does not call proposals decisions', async () => {
+    listWorkItems.mockResolvedValue([task('Done', 'accepted'), task('Running', 'in_progress'), task('Ready', 'ready', ['Done']), task('Review', 'review'), task('Proposal'), task('Blocked', 'ready', ['Running'])])
+    const chat = vi.fn()
+    render(<ProjectWorkspaceOverviewSection projectId="p1" onOpenChat={chat} />)
+    const heading = await screen.findByRole('heading', { name: /Needs your decision/ })
+    const lane = heading.closest('section') as HTMLElement
+    expect(within(lane).getByRole('button', { name: /Review.*Open task/ })).toBeTruthy()
+    expect(within(lane).queryByText('Proposal')).toBeNull()
+    expect(screen.getAllByText('Running')).toHaveLength(1)
+    expect(screen.getByText('Ready')).toBeTruthy()
+    expect(screen.getByText('Tasks waiting for prerequisite results: 1')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Discussions' }))
+    expect(chat).toHaveBeenCalledOnce()
+  })
+  it('keeps failed tasks visible and never recommends a held proposal', async () => {
+    listWorkItems.mockResolvedValue([{ ...task('Failed', 'in_progress'), hold: 'error' }, { ...task('Held'), hold: 'blocked' }])
     render(<ProjectWorkspaceOverviewSection projectId="p1" />)
-
-    await screen.findByText('Project overview')
-    expect(screen.getByText(/One clear manual/)).toBeTruthy()
-    expect(screen.getByText('Review §3.2')).toBeTruthy()
-    expect(screen.getByText('Agree on the structure')).toBeTruthy()
-    expect(screen.getByText('Approve the structure')).toBeTruthy()
-    expect(screen.getByText('Schemas for §3')).toBeTruthy()
-    expect(screen.getByText(/Current stage: 3 of 8/)).toBeTruthy()
-    expect(screen.getByText('A1: structure agreed')).toBeTruthy()
-    expect(screen.getByText('§3.1 reworked and accepted')).toBeTruthy()
-    expect(overviewMock).toHaveBeenCalledWith('p1', expect.anything())
+    expect(await screen.findByText('Blockers and errors: 2')).toBeTruthy()
+    expect(screen.getByText('Failed')).toBeTruthy()
+    expect(screen.getByText('Error')).toBeTruthy()
+    expect(screen.queryByText('Start here')).toBeNull()
   })
 })

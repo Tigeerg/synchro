@@ -34,7 +34,6 @@ export function ProjectPermissionsSection({
   const { t } = useTranslation()
   const { skills } = useWorkspace()
   const formId = useId()
-  const skillsListId = `${formId}-skills`
 
   const [items, setItems] = useState<ToolPermission[]>([])
   const [loading, setLoading] = useState(true)
@@ -52,7 +51,7 @@ export function ProjectPermissionsSection({
 
   // Suggestions for the skill field: the catalog tool keys, sorted once.
   const skillSuggestions = useMemo(
-    () => [...skills].sort((a, b) => a.key.localeCompare(b.key)),
+    () => [...skills].sort((a, b) => a.name.localeCompare(b.name)),
     [skills],
   )
 
@@ -150,20 +149,15 @@ export function ProjectPermissionsSection({
         onSubmit={(event) => void handleAdd(event)}
       >
         <div className="grid gap-3 sm:grid-cols-2">
-          <Input
-            label={t('project.permissions.skillLabel')}
-            value={skillKey}
-            list={skillsListId}
-            onChange={(event) => {
-              setSkillKey(event.target.value)
-              setSkillError(false)
-            }}
-            placeholder={t('project.permissions.skillPlaceholder')}
-            maxLength={64}
-            autoComplete="off"
-            spellCheck={false}
-            error={skillError ? t('project.permissions.skillRequired') : null}
-          />
+          <label className="block space-y-1.5 text-sm font-medium text-content">
+            <span>{t('project.permissions.skillLabel')}</span>
+            <select className={controlClassName} value={skillKey} onChange={(event) => { setSkillKey(event.target.value); setSkillError(false) }}>
+              <option value="">{t('project.permissions.skillPlaceholder')}</option>
+              {skillSuggestions.map((skill) => <option key={skill.key} value={skill.key}>{skill.name}</option>)}
+            </select>
+            {skillError ? <span className="block text-sm text-danger">{t('project.permissions.skillRequired')}</span> : null}
+            {skills.find((skill) => skill.key === skillKey)?.description ? <span className="block text-xs font-normal leading-5 text-content-muted">{skills.find((skill) => skill.key === skillKey)?.description}</span> : null}
+          </label>
           <Input
             label={t('project.permissions.resourceLabel')}
             value={resourcePattern}
@@ -175,13 +169,6 @@ export function ProjectPermissionsSection({
             hint={t('project.permissions.resourceHint')}
           />
         </div>
-        <datalist id={skillsListId}>
-          {skillSuggestions.map((skill) => (
-            <option key={skill.key} value={skill.key}>
-              {skill.name}
-            </option>
-          ))}
-        </datalist>
 
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1.5">
@@ -255,8 +242,8 @@ export function ProjectPermissionsSection({
                 className="flex flex-wrap items-center gap-2 py-2.5 sm:gap-3"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-mono text-sm text-content">
-                    {permission.skill_key}
+                  <p className="text-sm font-medium text-content">
+                    {skills.find((skill) => skill.key === permission.skill_key)?.name || t('project.workspace.redesign.unavailableAction')}
                   </p>
                   <p className="truncate text-xs text-content-muted">
                     {permission.resource_pattern || t('project.permissions.anyResource')}
@@ -275,7 +262,7 @@ export function ProjectPermissionsSection({
                   size="sm"
                   className="shrink-0 text-content-muted hover:text-rose-200"
                   aria-label={t('project.permissions.revokeAria', {
-                    skill: permission.skill_key,
+                    skill: skills.find((skill) => skill.key === permission.skill_key)?.name || t('project.workspace.redesign.unavailableAction'),
                   })}
                   loading={revokingId === permission.id}
                   disabled={revokingId !== null}

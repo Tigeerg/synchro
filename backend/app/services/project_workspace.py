@@ -45,6 +45,7 @@ from app.schemas.project_workspace import (
     SuggestionAccept,
     SuggestionCreate,
     TeamCardRead,
+    TeamCardUpdate,
     TeamRead,
     WorkItemCreate,
     WorkItemDetail,
@@ -56,6 +57,7 @@ from app.schemas.project_workspace import (
 )
 from app.services import agent_queue
 from app.services.errors import NotFoundError, ValidationError
+from app.skills.registry import get_skill
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +133,18 @@ async def _materials(session: AsyncSession, item_id: uuid.UUID) -> list[WorkItem
 
 async def _to_read(session: AsyncSession, item: ProjectWorkItem) -> WorkItemRead:
     data = WorkItemRead.model_validate(item)
+    data.conversation_id = None
+    if item.run_id is not None:
+        data.conversation_id = await session.scalar(
+            select(AgentRun.conversation_id)
+            .join(Conversation, Conversation.id == AgentRun.conversation_id)
+            .where(
+                AgentRun.id == item.run_id,
+                AgentRun.user_id == item.user_id,
+                Conversation.user_id == item.user_id,
+                Conversation.project_id == item.project_id,
+            )
+        )
     data.materials = await _materials(session, item.id)
     return data
 
@@ -232,12 +246,14 @@ async def create_work_item(
     _validate_choice(payload.status, WORK_ITEM_STATUSES, "status")
     _validate_assignee(payload.assignee_kind, payload.assignee_ref, "assignee")
     _validate_assignee(payload.reviewer_kind, payload.reviewer_ref, "reviewer")
+    await _validate_dependencies(session, project, payload.dependencies)
     position = payload.position
     if position is None:
         position = (
             await session.scalar(
                 select(func.coalesce(func.max(ProjectWorkItem.position), -1)).where(
-                    ProjectWorkItem.project_id == project.id
+                    ProjectWorkItem.project_id == project.id,
+                    ProjectWorkItem.user_id == project.user_id,
                 )
             )
         ) + 1
@@ -249,6 +265,7 @@ async def create_work_item(
         goal=payload.goal,
         expected_result=payload.expected_result,
         status=payload.status,
+        priority=payload.priority,
         assignee_kind=payload.assignee_kind,
         assignee_ref=payload.assignee_ref,
         reviewer_kind=payload.reviewer_kind,
@@ -265,6 +282,39 @@ async def create_work_item(
     return await _to_read(session, item)
 
 
+async def _validate_dependencies(
+    session: AsyncSession,
+    project: Project,
+    dependencies: list[uuid.UUID],
+    item_id: uuid.UUID | None = None,
+) -> None:
+    rows = list(
+        await session.scalars(
+            select(ProjectWorkItem).where(
+                ProjectWorkItem.project_id == project.id,
+                ProjectWorkItem.user_id == project.user_id,
+            )
+        )
+    )
+    graph = {str(row.id): list(row.dependencies or []) for row in rows}
+    deps = [str(dep) for dep in dependencies]
+    if any(dep not in graph for dep in deps):
+        raise ValidationError("dependencies must belong to this project")
+    if item_id is None:
+        return
+    target = str(item_id)
+    graph[target] = deps
+    pending = list(deps)
+    visited: set[str] = set()
+    while pending:
+        node = pending.pop()
+        if node == target:
+            raise ValidationError("dependencies must not contain self references or cycles")
+        if node not in visited:
+            visited.add(node)
+            pending.extend(graph.get(node, []))
+
+
 async def update_work_item(
     session: AsyncSession,
     user: User,
@@ -276,6 +326,8 @@ async def update_work_item(
     # `exclude_unset` distinguishes "not sent" from an explicit null, so fields
     # can be cleared (goal, expected_result, assignee, reviewer).
     data = payload.model_dump(exclude_unset=True)
+    if payload.dependencies is not None:
+        await _validate_dependencies(session, project, payload.dependencies, item.id)
     _validate_choice(payload.status, WORK_ITEM_STATUSES, "status")
     _validate_choice(payload.hold, WORK_ITEM_HOLDS, "hold")
     if "assignee_kind" in data or "assignee_ref" in data:
@@ -321,6 +373,8 @@ async def update_work_item(
         item.reviewer_ref = data["reviewer_ref"]
     if "position" in data and data["position"] is not None:
         item.position = data["position"]
+    if payload.priority is not None:
+        item.priority = payload.priority
     if "dependencies" in data and data["dependencies"] is not None:
         item.dependencies = [str(dep) for dep in data["dependencies"]]
     if "result_summary" in data:
@@ -347,6 +401,18 @@ async def delete_work_item(session: AsyncSession, project: Project, item_id: uui
     item = await get_owned_item(session, project, item_id)
     if item.status not in ("proposed", "accepted") and item.hold != "cancelled":
         raise ValidationError("only proposed/accepted/cancelled items can be deleted")
+    dependencies = await session.scalars(
+        select(ProjectWorkItem.dependencies).where(
+            ProjectWorkItem.project_id == project.id,
+            ProjectWorkItem.user_id == project.user_id,
+            ProjectWorkItem.id != item.id,
+        )
+    )
+    if any(str(item.id) in (refs or []) for refs in dependencies):
+        raise ValidationError(
+            "cannot delete a work item referenced in dependencies; "
+            "update the dependent work items first"
+        )
     await session.delete(item)
     await session.commit()
 
@@ -402,7 +468,10 @@ async def overview(session: AsyncSession, project: Project) -> OverviewRead:
     items = list(
         await session.scalars(
             select(ProjectWorkItem)
-            .where(ProjectWorkItem.project_id == project.id)
+            .where(
+                ProjectWorkItem.project_id == project.id,
+                ProjectWorkItem.user_id == project.user_id,
+            )
             .order_by(ProjectWorkItem.position.asc(), ProjectWorkItem.created_at.asc())
         )
     )
@@ -414,7 +483,7 @@ async def overview(session: AsyncSession, project: Project) -> OverviewRead:
             (uuid.UUID(str(dep)) in accepted_ids) for dep in (item.dependencies or []) if str(dep)
         )
 
-    now = [_overview_now(i) for i in items if i.status in _ACTIVE_STATUSES]
+    now = [_overview_now(i) for i in items if i.status in _ACTIVE_STATUSES and i.hold == "none"]
     next_items = [
         _overview_now(i) for i in items if i.status == "ready" and i.hold == "none" and deps_done(i)
     ]
@@ -423,7 +492,12 @@ async def overview(session: AsyncSession, project: Project) -> OverviewRead:
         for i in items
         if i.hold == "waiting_user" or (i.status == "proposed" and i.hold == "none")
     ]
-    blocked = [_overview_now(i) for i in items if i.hold == "blocked"]
+    blocked = [
+        _overview_now(i)
+        for i in items
+        if i.hold in ("blocked", "error")
+        or (i.status == "ready" and i.hold == "none" and not deps_done(i))
+    ]
 
     accepted_count = len(accepted_ids)
     total = len(items)
@@ -471,11 +545,15 @@ async def team(session: AsyncSession, project: Project) -> TeamRead:
     cards: list[TeamCardRead] = []
     items = list(
         await session.scalars(
-            select(ProjectWorkItem).where(ProjectWorkItem.project_id == project.id)
+            select(ProjectWorkItem).where(
+                ProjectWorkItem.project_id == project.id,
+                ProjectWorkItem.user_id == project.user_id,
+            )
         )
     )
     keys = list(project.agent_keys or [])
-    for index, key in enumerate(keys):
+    config = project.workspace_team_config or {}
+    for key in keys:
         profile = get_agent(key)
         if profile is None:
             continue
@@ -485,8 +563,24 @@ async def team(session: AsyncSession, project: Project) -> TeamRead:
             if i.assignee_ref == key
             and (i.status in _ACTIVE_STATUSES or i.hold in ("waiting_user", "blocked"))
         )
+        configured = config.get(key, {})
+        assigned = [i for i in items if i.assignee_kind == "agent" and i.assignee_ref == key]
         reviews = next(
-            (i.title for i in items if i.reviewer_ref == key and i.status == "review"),
+            (
+                "owner" if i.assignee_kind == "human" else i.assignee_ref
+                for i in items
+                if i.reviewer_kind == "agent"
+                and i.reviewer_ref == key
+                and (i.assignee_ref in keys or i.assignee_kind == "human")
+            ),
+            None,
+        )
+        handoff = next(
+            (
+                "owner" if i.reviewer_kind == "human" else i.reviewer_ref
+                for i in assigned
+                if i.reviewer_ref in keys or i.reviewer_kind == "human"
+            ),
             None,
         )
         cards.append(
@@ -494,11 +588,15 @@ async def team(session: AsyncSession, project: Project) -> TeamRead:
                 kind="agent",
                 ref=key,
                 name=profile.name,
-                responsibility=profile.description,
+                project_title=configured.get("project_title"),
+                reports_to=configured.get("reports_to"),
+                project_skills=configured.get("project_skills", []),
+                responsibility=configured.get("responsibility")
+                or ("; ".join(i.title for i in assigned[:3]) if assigned else profile.description),
                 model=(project.agent_models or {}).get(key),
                 skills=list(profile.skills),
-                hands_off_to=(keys[index + 1] if index + 1 < len(keys) else None),
-                reviews=reviews,
+                hands_off_to=configured.get("hands_off_to", handoff),
+                reviews=configured.get("reviews", reviews),
                 active_items=active,
                 state="working" if active else "idle",
             )
@@ -520,6 +618,41 @@ async def team(session: AsyncSession, project: Project) -> TeamRead:
             )
         )
     return TeamRead(members=cards, human_invites_available=False)
+
+
+async def update_team_card(
+    session: AsyncSession,
+    project: Project,
+    agent_ref: str,
+    payload: TeamCardUpdate,
+) -> TeamCardRead:
+    profile = get_agent(agent_ref)
+    if agent_ref not in (project.agent_keys or []) or profile is None:
+        raise NotFoundError("project agent not found")
+    data = payload.model_dump(exclude_unset=True)
+    members = set(project.agent_keys or []) | {"owner"}
+    for field in ("reports_to", "hands_off_to", "reviews"):
+        ref = data.get(field)
+        if ref is not None and (ref not in members or ref == agent_ref):
+            raise ValidationError(f"invalid {field} project member reference")
+    if any(
+        key not in profile.skills or get_skill(key) is None
+        for key in data.get("project_skills", [])
+    ):
+        raise ValidationError("project skills must be permitted catalog skills of this role")
+    config = dict(project.workspace_team_config or {})
+    config[agent_ref] = {**config.get(agent_ref, {}), **data}
+    for key in project.agent_keys or []:
+        visited: set[str] = set()
+        current: str | None = key
+        while current is not None and current != "owner":
+            if current in visited:
+                raise ValidationError("reports_to must not contain cycles")
+            visited.add(current)
+            current = config.get(current, {}).get("reports_to")
+    project.workspace_team_config = config
+    await session.commit()
+    return next(card for card in (await team(session, project)).members if card.ref == agent_ref)
 
 
 async def materials(session: AsyncSession, project: Project) -> MaterialsRead:
@@ -831,6 +964,21 @@ async def start_work_item_run(
     active = await _active_queue_item(session, item)
     if active is not None:
         return active
+    dependencies = [uuid.UUID(str(dep)) for dep in (item.dependencies or [])]
+    await _validate_dependencies(session, project, dependencies, item.id)
+    if dependencies:
+        accepted = set(
+            await session.scalars(
+                select(ProjectWorkItem.id).where(
+                    ProjectWorkItem.project_id == project.id,
+                    ProjectWorkItem.user_id == project.user_id,
+                    ProjectWorkItem.id.in_(dependencies),
+                    ProjectWorkItem.status == "accepted",
+                )
+            )
+        )
+        if accepted != set(dependencies):
+            raise ValidationError("all dependencies must be accepted before running")
     await _assert_no_output_conflict(session, project, item)
     conversation = await _ensure_task_conversation(session, user, project, item, settings)
     attempt = int(

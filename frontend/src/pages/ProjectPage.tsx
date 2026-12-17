@@ -5,11 +5,11 @@ import { conversationsApi, projectsApi, projectWorkspaceApi } from '../api/endpo
 import { isAbortError, toUserMessage } from '../api/errors'
 import { useShell } from '../components/layout/ShellContext'
 import { ProjectConversationsSection } from '../components/projects/ProjectConversationsSection'
+import { ProjectDiscussionsSection } from '../components/projects/ProjectDiscussionsSection'
 import { ProjectFilesManager } from '../components/projects/ProjectFilesManager'
 import { AddChatsToProjectDialog } from '../components/projects/AddChatsToProjectDialog'
 import { ProjectFormDialog } from '../components/projects/ProjectFormDialog'
 import { ProjectOverview } from '../components/projects/ProjectOverview'
-import { ProjectMapSection } from '../components/projects/ProjectMapSection'
 import { ProjectMaterialsSection } from '../components/projects/ProjectMaterialsSection'
 import { ProjectPermissionsSection } from '../components/projects/ProjectPermissionsSection'
 import { ProjectPlanSection } from '../components/projects/ProjectPlanSection'
@@ -24,9 +24,9 @@ import { EMPTY_FILTERS, useConversations } from '../hooks/useConversations'
 import { useProject } from '../hooks/useProject'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
-type ProjectTab = 'overview' | 'plan' | 'materials' | 'team' | 'files'
+type ProjectTab = 'overview' | 'plan' | 'materials' | 'team' | 'files' | 'discussions'
 const BASE_TABS: ProjectTab[] = ['overview', 'files']
-const WORKSPACE_TABS: ProjectTab[] = ['overview', 'plan', 'materials', 'team', 'files']
+const WORKSPACE_TABS: ProjectTab[] = ['overview', 'plan', 'materials', 'team', 'discussions', 'files']
 
 export function ProjectPage(): JSX.Element {
   const { t } = useTranslation()
@@ -48,6 +48,12 @@ export function ProjectPage(): JSX.Element {
   const [editOpen, setEditOpen] = useState(false)
   const [addChatsOpen, setAddChatsOpen] = useState(false)
   const [workspaceEnabled, setWorkspaceEnabled] = useState(false)
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
+
+  function openTask(id: string): void {
+    setSelectedItemId(id)
+    setTab('plan')
+  }
 
   // Whether the four-section workspace is on for this server. `GET /workspace`
   // always answers 200; any failure keeps the previous (two-tab) screen.
@@ -88,6 +94,7 @@ export function ProjectPage(): JSX.Element {
       const created = await conversationsApi.create({
         ...(model ? { model } : {}),
         project_id: project.id,
+        ...(project.default_agent_key ? { agent_key: project.default_agent_key } : {}),
       })
       await Promise.allSettled([conversations.refresh(), refreshConversations()])
       setCreating(false)
@@ -158,7 +165,7 @@ export function ProjectPage(): JSX.Element {
       <Tabs
         idBase="project"
         label={project.name}
-        tabs={tabs.map((id) => ({ id, label: t(`project.tabs.${id}`) }))}
+        tabs={tabs.map((id) => ({ id, label: id === 'discussions' ? t('project.workspace.redesign.discussions') : t(`project.tabs.${id}`) }))}
         active={tab}
         onChange={(id) => setTab(id as ProjectTab)}
         className="shrink-0 px-3 sm:px-6"
@@ -170,51 +177,61 @@ export function ProjectPage(): JSX.Element {
             id={tabPanelId('project', 'overview')}
             role="tabpanel"
             aria-labelledby={tabButtonId('project', 'overview')}
-            className="mx-auto w-full max-w-4xl space-y-5 px-3 py-5 sm:px-6 sm:py-8"
+            className="w-full space-y-6 px-3 py-5 sm:px-6 sm:py-6"
           >
-            {workspaceEnabled ? (
-              <ProjectWorkspaceOverviewSection
-                projectId={project.id}
-                onOpenChat={() => setTab('overview')}
-              />
-            ) : null}
-            <ProjectOverview project={project} onEdit={() => setEditOpen(true)} />
-            <ProjectMapSection project={project} />
-            <ProjectPermissionsSection projectId={project.id} />
-            <ProjectConversationsSection
+            {workspaceEnabled ? <>
+              <div>
+                <h1 className="text-2xl font-semibold text-content">{project.name}</h1>
+                {project.description ? <p className="mt-2 text-sm leading-6 text-content-muted">{project.description}</p> : null}
+              </div>
+              <ProjectWorkspaceOverviewSection projectId={project.id} onOpenChat={() => setTab('discussions')} onOpenTask={openTask} onOpenPlan={() => setTab('plan')} />
+            </> : <>
+              <ProjectOverview project={project} onEdit={() => setEditOpen(true)} />
+              <ProjectConversationsSection
               conversations={conversations}
               creating={creating}
               createError={createError}
               onCreate={() => void handleCreateConversation()}
               onAddExisting={() => setAddChatsOpen(true)}
-            />
+              />
+            </>}
           </div>
         ) : tab === 'plan' ? (
           <div
             id={tabPanelId('project', 'plan')}
             role="tabpanel"
             aria-labelledby={tabButtonId('project', 'plan')}
-            className="mx-auto w-full max-w-4xl space-y-5 px-3 py-5 sm:px-6 sm:py-8"
+            className="w-full space-y-5 px-3 py-5 sm:px-6 sm:py-6"
           >
-            <ProjectPlanSection projectId={project.id} onOpenChat={() => setTab('overview')} />
+            <ProjectPlanSection projectId={project.id} initialItemId={selectedItemId} onOpenChat={() => setTab('discussions')} />
           </div>
         ) : tab === 'materials' ? (
           <div
             id={tabPanelId('project', 'materials')}
             role="tabpanel"
             aria-labelledby={tabButtonId('project', 'materials')}
-            className="mx-auto w-full max-w-4xl space-y-5 px-3 py-5 sm:px-6 sm:py-8"
+            className="w-full space-y-5 px-3 py-5 sm:px-6 sm:py-6"
           >
-            <ProjectMaterialsSection projectId={project.id} onOpenChat={() => setTab('overview')} />
+            <ProjectMaterialsSection projectId={project.id} onOpenChat={() => setTab('discussions')} onOpenTask={openTask} onOpenFiles={() => setTab('files')} />
           </div>
         ) : tab === 'team' ? (
           <div
             id={tabPanelId('project', 'team')}
             role="tabpanel"
             aria-labelledby={tabButtonId('project', 'team')}
-            className="mx-auto w-full max-w-4xl space-y-5 px-3 py-5 sm:px-6 sm:py-8"
+            className="w-full space-y-5 px-3 py-5 sm:px-6 sm:py-6"
           >
-            <ProjectTeamSection projectId={project.id} onOpenChat={() => setTab('overview')} />
+            <ProjectTeamSection projectId={project.id} onOpenChat={() => setTab('discussions')} onOpenTask={openTask} />
+            <details className="rounded-2xl border border-line bg-surface p-5">
+              <summary className="cursor-pointer text-sm font-medium text-content">{t('project.workspace.redesign.accessTitle')}</summary>
+              <p className="my-3 text-sm leading-6 text-content-muted">{t('project.workspace.redesign.accessHint')}</p>
+              <ProjectPermissionsSection projectId={project.id} />
+            </details>
+          </div>
+        ) : tab === 'discussions' ? (
+          <div id={tabPanelId('project', 'discussions')} role="tabpanel" aria-labelledby={tabButtonId('project', 'discussions')} className="w-full space-y-5 px-3 py-5 sm:px-6">
+            <h1 className="text-xl font-semibold text-content">{t('project.workspace.redesign.discussions')}</h1>
+            <ProjectDiscussionsSection projectId={project.id} conversations={conversations} creating={creating} createError={createError} onCreate={() => void handleCreateConversation()} onAddExisting={() => setAddChatsOpen(true)} />
           </div>
         ) : (
           <div

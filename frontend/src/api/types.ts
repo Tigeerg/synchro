@@ -800,6 +800,7 @@ export interface ProjectUsage {
  * `/projects/{id}/...` workspace route answers `404` while it is off.
  */
 export type WorkItemStatus = 'proposed' | 'ready' | 'in_progress' | 'review' | 'accepted'
+export type WorkItemPriority = 'low' | 'normal' | 'high' | 'urgent'
 /** Orthogonal hold reason, independent of `status`. */
 export type WorkItemHold = 'none' | 'waiting_user' | 'blocked' | 'error' | 'cancelled'
 export type WorkItemAssigneeKind = 'agent' | 'human'
@@ -834,10 +835,12 @@ export interface WorkItem {
   reviewer_kind: string | null
   reviewer_ref: string | null
   position: number
+  priority?: WorkItemPriority
   dependencies: string[]
   result_summary: string | null
   result_file_id: string | null
   run_id: string | null
+  conversation_id?: string | null
   created_at: string
   updated_at: string
   materials: WorkItemMaterial[]
@@ -869,6 +872,7 @@ export interface WorkItemCreateInput {
   reviewer_kind?: WorkItemAssigneeKind | null
   reviewer_ref?: string | null
   position?: number | null
+  priority?: WorkItemPriority
   dependencies?: string[]
   materials?: WorkItemMaterialInput[]
 }
@@ -884,7 +888,9 @@ export interface WorkItemUpdateInput {
   reviewer_kind?: WorkItemAssigneeKind | null
   reviewer_ref?: string | null
   position?: number | null
+  priority?: WorkItemPriority
   dependencies?: string[]
+  materials?: WorkItemMaterialInput[]
   result_summary?: string | null
 }
 
@@ -939,6 +945,18 @@ export interface TeamMember {
   reviews: string | null
   active_items: number
   state: string
+  project_title?: string | null
+  reports_to?: string | null
+  project_skills?: string[]
+}
+
+export interface ProjectTeamMemberUpdate {
+  project_title?: string | null
+  responsibility?: string | null
+  reports_to?: string | null
+  hands_off_to?: string | null
+  reviews?: string | null
+  project_skills?: string[]
 }
 
 export interface ProjectTeam {

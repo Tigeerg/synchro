@@ -2,46 +2,26 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { projectWorkspaceApi } from '../../api/endpoints'
 import { isAbortError, toUserMessage } from '../../api/errors'
-import type {
-  ProjectMaterial,
-  TeamMember,
-  WorkItem,
-  WorkItemDetail,
-  WorkItemStatus,
-} from '../../api/types'
+import type { ProjectMaterial, TeamMember, WorkItem, WorkItemDetail } from '../../api/types'
 import { Button } from '../ui/Button'
-import { AlertIcon, PlusIcon, RefreshIcon } from '../ui/Icons'
-import { controlClassName } from '../ui/Input'
+import { Input, controlClassName } from '../ui/Input'
 import { Spinner } from '../ui/Spinner'
 import { WorkItemCard } from './WorkItemCard'
 import { WorkItemFormDialog } from './WorkItemFormDialog'
-import { WorkItemHoldBadge, WorkItemStatusBadge } from './WorkItemStatusBadge'
+import { dependencyLayers } from './ProjectPlanGraph'
+import { ProjectPlanTaskRow } from './ProjectPlanTaskRow'
 
 interface ProjectPlanSectionProps {
   projectId: string
   onOpenChat?: () => void
+  initialItemId?: string | null
 }
 
-/** Allowed status transitions, mirrors the server (docs §2). */
-const TRANSITIONS: Record<string, WorkItemStatus[]> = {
-  proposed: ['ready'],
-  ready: ['in_progress', 'proposed'],
-  in_progress: ['review', 'ready', 'accepted'],
-  review: ['accepted', 'ready', 'in_progress'],
-  accepted: ['ready'],
-}
+const PRIORITIES = { low: 0, normal: 1, high: 2, urgent: 3 }
+const STATUSES = ['proposed', 'ready', 'in_progress', 'review', 'accepted']
+const byPosition = (a: WorkItem, b: WorkItem): number => a.position - b.position || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)
 
-function byPosition(left: WorkItem, right: WorkItem): number {
-  return left.position - right.position || left.created_at.localeCompare(right.created_at)
-}
-
-/**
- * «План» of the project workspace (Stage A2): the task list is the main view.
- * Create/edit in a modal, a card with goal, expected result, assignee,
- * reviewer, materials, dependencies, result and history, and the owner
- * accept / return-for-rework actions.
- */
-export function ProjectPlanSection({ projectId, onOpenChat }: ProjectPlanSectionProps): JSX.Element {
+export function ProjectPlanSection({ projectId, onOpenChat, initialItemId }: ProjectPlanSectionProps): JSX.Element {
   const { t } = useTranslation()
   const [items, setItems] = useState<WorkItem[]>([])
   const [members, setMembers] = useState<TeamMember[]>([])
@@ -50,244 +30,159 @@ export function ProjectPlanSection({ projectId, onOpenChat }: ProjectPlanSection
   const [error, setError] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<WorkItem | null>(null)
+  const [initialDependencies, setInitialDependencies] = useState<string[]>([])
   const [cardItemId, setCardItemId] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
+  const [assignee, setAssignee] = useState('')
+  const [sort, setSort] = useState('position')
+  const [view, setView] = useState<'list' | 'dependencies'>('list')
 
-  const load = useCallback(
-    async (signal?: AbortSignal): Promise<void> => {
-      setLoading(true)
-      setError(null)
-      try {
-        const [list, team, materialGroups] = await Promise.all([
-          projectWorkspaceApi.listWorkItems(projectId, {}, signal),
-          projectWorkspaceApi.team(projectId, signal),
-          projectWorkspaceApi.materials(projectId, signal),
-        ])
-        setItems(list)
-        setMembers(team.members)
-        setMaterials([
-          ...materialGroups.source,
-          ...materialGroups.working,
-          ...materialGroups.result,
-          ...materialGroups.archive,
-        ])
-      } catch (caught) {
-        if (isAbortError(caught)) {
-          return
-        }
-        setError(toUserMessage(caught))
-      } finally {
-        setLoading(false)
-      }
-    },
-    [projectId],
-  )
+  const load = useCallback(async (signal?: AbortSignal): Promise<void> => {
+    setLoading(true)
+    setError(null)
+    try {
+      const [list, team, groups] = await Promise.all([
+        projectWorkspaceApi.listWorkItems(projectId, {}, signal),
+        projectWorkspaceApi.team(projectId, signal),
+        projectWorkspaceApi.materials(projectId, signal),
+      ])
+      if (signal?.aborted) return
+      setItems(list)
+      setMembers(team.members)
+      setMaterials([...groups.source, ...groups.working, ...groups.result, ...groups.archive])
+    } catch (caught) {
+      if (!isAbortError(caught)) setError(toUserMessage(caught))
+    } finally {
+      if (!signal?.aborted) setLoading(false)
+    }
+  }, [projectId])
 
   useEffect(() => {
     const controller = new AbortController()
     void load(controller.signal)
     return () => controller.abort()
   }, [load])
+  useEffect(() => { if (initialItemId) setCardItemId(initialItemId) }, [initialItemId])
 
-  const memberLabel = useCallback(
-    (kind: string | null, ref: string | null): string => {
-      if (!kind || !ref) {
-        return ''
-      }
-      return members.find((member) => member.kind === kind && member.ref === ref)?.name ?? ref
-    },
-    [members],
-  )
+  const memberLabel = useCallback((kind: string | null, ref: string | null): string => {
+    const member = members.find((candidate) => candidate.kind === kind && candidate.ref === ref)
+    return member?.project_title || member?.name || ref || ''
+  }, [members])
+  const ordered = useMemo(() => [...items].sort(byPosition), [items])
+  const visible = useMemo(() => ordered.filter((item) =>
+    (!status || item.status === status) &&
+    (!assignee || (assignee === 'unassigned' ? !item.assignee_ref : `${item.assignee_kind}:${item.assignee_ref}` === assignee)) &&
+    `${item.title} ${item.goal ?? ''} ${item.expected_result ?? ''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
+    .sort(sort === 'priority' ? (a, b) => PRIORITIES[b.priority ?? 'normal'] - PRIORITIES[a.priority ?? 'normal'] || byPosition(a, b) : byPosition),
+  [ordered, search, status, assignee, sort])
+  // Build from the whole plan, so filtering never invents independence or changes depth.
+  const graph = useMemo(() => dependencyLayers(sort === 'priority'
+    ? [...ordered].sort((a, b) => PRIORITIES[b.priority ?? 'normal'] - PRIORITIES[a.priority ?? 'normal'] || byPosition(a, b))
+    : ordered), [ordered, sort])
+  const visibleIds = new Set(visible.map((item) => item.id))
+  const upsert = useCallback((saved: WorkItem): void => {
+    setItems((current) => current.some((item) => item.id === saved.id)
+      ? current.map((item) => item.id === saved.id ? saved : item) : [...current, saved])
+  }, [])
 
-  const sorted = useMemo(() => [...items].sort(byPosition), [items])
-
-  function upsert(saved: WorkItem): void {
-    setItems((current) => {
-      const index = current.findIndex((item) => item.id === saved.id)
-      if (index === -1) {
-        return [...current, saved]
-      }
-      const copy = [...current]
-      copy[index] = saved
-      return copy
-    })
-  }
-
-  async function changeStatus(item: WorkItem, status: WorkItemStatus): Promise<void> {
-    if (status === item.status) {
-      return
-    }
-    setActionError(null)
-    try {
-      upsert(await projectWorkspaceApi.updateWorkItem(projectId, item.id, { status }))
-    } catch (caught) {
-      setActionError(toUserMessage(caught))
-    }
-  }
-
-  function openCreate(): void {
+  function create(dependency?: string): void {
+    setCardItemId(null)
     setEditing(null)
+    setInitialDependencies(dependency ? [dependency] : [])
     setFormOpen(true)
   }
-
-  function openEdit(detail: WorkItemDetail): void {
+  function edit(detail: WorkItemDetail): void {
     setEditing(detail)
     setCardItemId(null)
     setFormOpen(true)
   }
+  async function move(item: WorkItem, direction: -1 | 1): Promise<void> {
+    if (busy) return
+    const neighbor = ordered[ordered.findIndex((candidate) => candidate.id === item.id) + direction]
+    if (!neighbor) return
+    setBusy(true)
+    setError(null)
+    try {
+      // Two separate writes, not a transaction. Reload after a partial failure.
+      const next = neighbor.position === item.position ? item.position + direction : neighbor.position
+      upsert(await projectWorkspaceApi.updateWorkItem(projectId, item.id, { position: next }))
+      upsert(await projectWorkspaceApi.updateWorkItem(projectId, neighbor.id, { position: item.position }))
+    } catch (caught) {
+      const message = toUserMessage(caught)
+      await load()
+      setError(message)
+    } finally { setBusy(false) }
+  }
+  const row = (item: WorkItem, reorder = false): JSX.Element => (
+    <ProjectPlanTaskRow item={item} items={items} assignee={memberLabel(item.assignee_kind, item.assignee_ref)}
+      onOpen={setCardItemId} onFollowing={create} busy={busy}
+      onMove={reorder ? (direction) => void move(item, direction) : undefined}
+      first={ordered[0]?.id === item.id} last={ordered[ordered.length - 1]?.id === item.id} />
+  )
 
   return (
-    <section aria-labelledby="project-plan-title" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="project-plan-title" className="text-sm font-semibold text-content">
-          {t('project.workspace.plan.title')}
-        </h2>
-        <div className="flex items-center gap-2">
-          {onOpenChat ? (
-            <Button variant="ghost" size="sm" onClick={onOpenChat}>
-              {t('project.workspace.openChat')}
-            </Button>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t('project.workspace.reload')}
-            onClick={() => void load()}
-          >
-            <RefreshIcon className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<PlusIcon className="h-4 w-4" />}
-            onClick={openCreate}
-          >
-            {t('project.workspace.plan.create')}
-          </Button>
+    <section aria-labelledby="project-plan-title" className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="project-plan-title" className="text-lg font-semibold text-content">{t('project.workspace.plan.title')}</h2>
+        <div className="flex flex-wrap gap-2">
+          {onOpenChat ? <Button variant="ghost" size="sm" onClick={onOpenChat}>{t('project.workspace.openChat')}</Button> : null}
+          <Button variant="ghost" size="sm" disabled={loading || busy} onClick={() => void load()}>{t('project.workspace.reload')}</Button>
+          <Button variant="primary" size="sm" onClick={() => create()}>{t('project.workspace.plan.create')}</Button>
         </div>
       </div>
-
-      {actionError ? (
-        <p
-          role="alert"
-          className="rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
-        >
-          {actionError}
-        </p>
-      ) : null}
-
-      {loading && items.length === 0 ? (
-        <div className="flex items-center justify-center gap-2 py-8 text-sm text-content-muted">
-          <Spinner size="sm" />
-          {t('project.workspace.loading')}
-        </div>
-      ) : error && items.length === 0 ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-2 rounded-2xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
-        >
-          <AlertIcon className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1">{t('project.workspace.loadError')}</span>
-          <Button variant="secondary" size="sm" onClick={() => void load()}>
-            {t('common.retry')}
-          </Button>
-        </div>
-      ) : sorted.length === 0 ? (
-        <div className="rounded-2xl border border-line bg-elevated/[0.05] p-6 text-center">
-          <p className="text-sm font-medium text-content">
-            {t('project.workspace.plan.emptyTitle')}
-          </p>
-          <p className="mt-1 text-xs text-content-muted">
-            {t('project.workspace.plan.emptyText')}
-          </p>
-        </div>
+      <div className="grid items-end gap-3 rounded-2xl border border-line bg-surface/40 p-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Input label={t('project.workspace.redesign.searchTasks')} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <label className="space-y-1.5 text-sm text-content"><span>{t('project.workspace.plan.statusLabel')}</span>
+          <select className={controlClassName} value={status} onChange={(event) => setStatus(event.target.value)}>
+            <option value="">{t('project.workspace.redesign.allStatuses')}</option>
+            {STATUSES.map((value) => <option key={value} value={value}>{t(`project.workspace.plan.status.${value}`)}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1.5 text-sm text-content"><span>{t('project.workspace.plan.assignee')}</span>
+          <select className={controlClassName} value={assignee} onChange={(event) => setAssignee(event.target.value)}>
+            <option value="">{t('project.workspace.redesign.allAssignees')}</option>
+            <option value="unassigned">{t('project.workspace.plan.unassigned')}</option>
+            {members.map((member) => <option key={`${member.kind}:${member.ref}`} value={`${member.kind}:${member.ref}`}>{member.project_title || member.name}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1.5 text-sm text-content"><span>{t('project.workspace.redesign.sortTasks')}</span>
+          <select className={controlClassName} value={sort} onChange={(event) => setSort(event.target.value)}>
+            <option value="position">{t('project.workspace.redesign.planOrder')}</option>
+            <option value="priority">{t('project.workspace.redesign.priority')}</option>
+          </select>
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t('project.workspace.redesign.planView')}>
+        {(['list', 'dependencies'] as const).map((value) => <Button key={value} size="sm" variant={view === value ? 'secondary' : 'ghost'}
+          aria-pressed={view === value} onClick={() => setView(value)}>{t(`project.workspace.redesign.view_${value}`)}</Button>)}
+      </div>
+      {error ? <p role="alert" className="rounded-xl border border-red-500/30 p-3 text-sm text-content">{error}</p> : null}
+      {loading ? <div role="status" className="flex items-center gap-2 text-content-muted"><Spinner size="sm" />{t('project.workspace.loading')}</div> : null}
+      {!loading && items.length === 0 ? <div className="rounded-2xl border border-dashed border-line p-8 text-center">
+        <p className="text-content">{t('project.workspace.plan.emptyTitle')}</p>
+        <p className="mt-2 text-sm text-content-muted">{t('project.workspace.plan.emptyText')}</p>
+      </div> : items.length > 0 && visible.length === 0 ? <p className="p-6 text-content-muted">{t('project.workspace.redesign.noMatchingTasks')}</p> : view === 'list' ? (
+        <ul className="space-y-3">{visible.map((item) => <li key={item.id}>{row(item, sort === 'position' && !search && !status && !assignee)}</li>)}</ul>
       ) : (
-        <ul className="space-y-2">
-          {sorted.map((item) => {
-            const allowed = TRANSITIONS[item.status] ?? []
-            return (
-              <li
-                key={item.id}
-                className="rounded-2xl border border-line bg-elevated/[0.05] p-3"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCardItemId(item.id)}
-                    aria-label={t('project.workspace.plan.openCard', { title: item.title })}
-                    className="min-w-0 flex-1 truncate text-left text-sm font-medium text-content hover:text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    {item.title}
-                  </button>
-                  <WorkItemStatusBadge status={item.status} />
-                  <WorkItemHoldBadge hold={item.hold} />
-                </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-content-muted">
-                  <span>
-                    {t('project.workspace.plan.assignee')}:{' '}
-                    {memberLabel(item.assignee_kind, item.assignee_ref) ||
-                      t('project.workspace.plan.unassigned')}
-                  </span>
-                  {item.dependencies.length > 0 ? (
-                    <span>
-                      {t('project.workspace.plan.dependencies', {
-                        count: item.dependencies.length,
-                      })}
-                    </span>
-                  ) : null}
-                  {allowed.length > 0 ? (
-                    <label className="ml-auto flex items-center gap-1.5">
-                      <span className="sr-only">
-                        {t('project.workspace.plan.statusLabel')}: {item.title}
-                      </span>
-                      <select
-                        aria-label={`${t('project.workspace.plan.statusLabel')}: ${item.title}`}
-                        value={item.status}
-                        onChange={(event) =>
-                          void changeStatus(item, event.target.value as WorkItemStatus)
-                        }
-                        className={`${controlClassName} h-8 w-auto px-2 py-0 text-xs`}
-                      >
-                        <option value={item.status}>
-                          {t(`project.workspace.plan.status.${item.status}`)}
-                        </option>
-                        {allowed.map((status) => (
-                          <option key={status} value={status}>
-                            {t(`project.workspace.plan.status.${status}`)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : null}
-                </div>
-              </li>
-            )
-          })}
-        </ul>
+        <div className="space-y-3">
+          <p className="rounded-xl border border-line p-3 text-sm text-content-muted">{t('project.workspace.redesign.parallelHint')}</p>
+          <div className="flex min-w-0 gap-4 overflow-x-auto pb-3">
+            {graph.layers.map((layer, index) => <section key={index} className="w-80 shrink-0 space-y-3" aria-label={t('project.workspace.redesign.dependencyLayer', { number: index + 1 })}>
+              <h3 className="text-sm font-semibold text-content">{t('project.workspace.redesign.dependencyLayer', { number: index + 1 })}</h3>
+              {layer.filter((item) => visibleIds.has(item.id)).map((item) => <div key={item.id}>{row(item)}</div>)}
+            </section>)}
+          </div>
+          {graph.unresolved.length > 0 ? <section className="space-y-3"><h3 className="text-sm text-content-muted">{t('project.workspace.redesign.unresolvedDependencies')}</h3>
+            {graph.unresolved.filter((item) => visibleIds.has(item.id)).map((item) => <div key={item.id}>{row(item)}</div>)}
+          </section> : null}
+        </div>
       )}
-
-      <WorkItemFormDialog
-        open={formOpen}
-        projectId={projectId}
-        item={editing}
-        members={members}
-        materials={materials}
-        items={items}
-        onSaved={upsert}
-        onClose={() => setFormOpen(false)}
-      />
-
-      {cardItemId ? (
-        <WorkItemCard
-          projectId={projectId}
-          itemId={cardItemId}
-          items={items}
-          memberLabel={memberLabel}
-          onEdit={openEdit}
-          onChanged={upsert}
-          onClose={() => setCardItemId(null)}
-        />
-      ) : null}
+      <WorkItemFormDialog open={formOpen} projectId={projectId} item={editing} members={members} materials={materials}
+        items={items} initialDependencies={initialDependencies} onSaved={upsert} onClose={() => setFormOpen(false)} />
+      {cardItemId ? <WorkItemCard key={cardItemId} projectId={projectId} itemId={cardItemId} items={items} memberLabel={memberLabel}
+        onEdit={edit} onChanged={upsert} onClose={() => setCardItemId(null)} onOpenItem={setCardItemId} onAddFollowing={create} /> : null}
     </section>
   )
 }

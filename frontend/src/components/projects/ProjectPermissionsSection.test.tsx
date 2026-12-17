@@ -20,7 +20,10 @@ vi.mock('../../api/endpoints', () => ({
 // The section reads tool-key suggestions from the workspace; empty is enough
 // for the CRUD flow under test.
 vi.mock('../../workspace/WorkspaceContext', () => ({
-  useWorkspace: () => ({ skills: [] }),
+  useWorkspace: () => ({ skills: [
+    { key: 'run_python', name: 'Run calculations', description: 'Run code safely' },
+    { key: 'web_search', name: 'Search the web', description: 'Find sources' },
+  ] }),
 }))
 
 function permission(overrides: Partial<ToolPermission> = {}): ToolPermission {
@@ -53,9 +56,9 @@ describe('ProjectPermissionsSection', () => {
       permission({ id: 'perm-2', skill_key: 'web_search', resource_pattern: '', decision: 'ask' }),
     ])
     renderSection()
-    await screen.findByText('run_python')
+    await screen.findByText('Run calculations', { selector: 'p' })
     expect(permissionsMock).toHaveBeenCalledWith('p1', expect.anything())
-    expect(screen.getByText('web_search')).toBeTruthy()
+    expect(screen.getByText('Search the web', { selector: 'p' })).toBeTruthy()
     expect(screen.getByText('src')).toBeTruthy()
     expect(screen.getByText('All resources')).toBeTruthy()
     const list = screen.getByRole('list')
@@ -97,7 +100,7 @@ describe('ProjectPermissionsSection', () => {
       resource_pattern: 'src',
       decision: 'deny',
     })
-    await screen.findByText('run_python')
+    await screen.findByText('Run calculations', { selector: 'p' })
     expect(permissionsMock).toHaveBeenCalledTimes(2)
   })
 
@@ -114,10 +117,10 @@ describe('ProjectPermissionsSection', () => {
     permissionsMock.mockResolvedValueOnce([permission()]).mockResolvedValueOnce([])
     revokePermissionMock.mockResolvedValue(undefined)
     renderSection()
-    await screen.findByText('run_python')
+    await screen.findByText('Run calculations', { selector: 'p' })
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Revoke the permission for “run_python”' }),
+      screen.getByRole('button', { name: 'Revoke the permission for “Run calculations”' }),
     )
 
     await waitFor(() => expect(revokePermissionMock).toHaveBeenCalledTimes(1))

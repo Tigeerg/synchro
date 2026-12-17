@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 WorkItemStatus = Literal["proposed", "ready", "in_progress", "review", "accepted"]
 WorkItemHold = Literal["none", "waiting_user", "blocked", "error", "cancelled"]
+WorkItemPriority = Literal["low", "normal", "high", "urgent"]
 AssigneeKind = Literal["agent", "human"]
 MaterialRole = Literal["source", "input", "output"]
 
@@ -22,6 +23,7 @@ class WorkItemCreate(BaseModel):
     goal: str | None = Field(default=None, max_length=8_000)
     expected_result: str | None = Field(default=None, max_length=8_000)
     status: WorkItemStatus = "proposed"
+    priority: WorkItemPriority = "normal"
     assignee_kind: AssigneeKind | None = None
     assignee_ref: str | None = Field(default=None, max_length=120)
     reviewer_kind: AssigneeKind | None = None
@@ -36,6 +38,7 @@ class WorkItemUpdate(BaseModel):
     goal: str | None = Field(default=None, max_length=8_000)
     expected_result: str | None = Field(default=None, max_length=8_000)
     status: WorkItemStatus | None = None
+    priority: WorkItemPriority | None = None
     hold: WorkItemHold | None = None
     assignee_kind: AssigneeKind | None = None
     assignee_ref: str | None = Field(default=None, max_length=120)
@@ -74,6 +77,7 @@ class WorkItemRead(BaseModel):
     expected_result: str | None
     status: str
     hold: str
+    priority: WorkItemPriority = "normal"
     assignee_kind: str | None
     assignee_ref: str | None
     reviewer_kind: str | None
@@ -83,6 +87,7 @@ class WorkItemRead(BaseModel):
     result_summary: str | None
     result_file_id: uuid.UUID | None
     run_id: uuid.UUID | None
+    conversation_id: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime
     materials: list[WorkItemMaterialRead] = Field(default_factory=list)
@@ -121,6 +126,9 @@ class TeamCardRead(BaseModel):
     kind: Literal["agent", "human"]
     ref: str
     name: str
+    project_title: str | None = None
+    reports_to: str | None = None
+    project_skills: list[str] = Field(default_factory=list)
     responsibility: str | None
     model: str | None
     skills: list[str] = Field(default_factory=list)
@@ -128,6 +136,17 @@ class TeamCardRead(BaseModel):
     reviews: str | None
     active_items: int
     state: str
+
+
+class TeamCardUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_title: str | None = Field(default=None, max_length=200)
+    responsibility: str | None = Field(default=None, max_length=8_000)
+    reports_to: str | None = Field(default=None, max_length=120)
+    project_skills: list[str] = Field(default_factory=list, max_length=100)
+    hands_off_to: str | None = Field(default=None, max_length=120)
+    reviews: str | None = Field(default=None, max_length=120)
 
 
 class TeamRead(BaseModel):

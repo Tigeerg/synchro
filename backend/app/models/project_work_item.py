@@ -38,6 +38,9 @@ class ProjectWorkItem(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     expected_result: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="proposed")
     hold: Mapped[str] = mapped_column(String(16), nullable=False, default="none")
+    priority: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="normal", server_default="normal"
+    )
     assignee_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     # An agent key (catalog role) or a user id, depending on `assignee_kind`.
     assignee_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)

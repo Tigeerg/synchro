@@ -166,6 +166,167 @@ async def test_team_lists_roles_and_owner(app, client, owner) -> None:
     assert any(m["kind"] == "human" for m in body["members"])
 
 
+async def test_priority_roundtrip(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    base = f"/api/v1/projects/{project_id}/work-items"
+    created = await client.post(base, json={"title": "Priority"}, headers=owner["headers"])
+    assert created.json()["priority"] == "normal"
+    item_url = f"{base}/{created.json()['id']}"
+    updated = await client.patch(item_url, json={"priority": "urgent"}, headers=owner["headers"])
+    assert updated.json()["priority"] == "urgent"
+    assert (await client.get(item_url, headers=owner["headers"])).json()["priority"] == "urgent"
+    invalid = await client.patch(item_url, json={"priority": "critical"}, headers=owner["headers"])
+    assert invalid.status_code == 422
+
+
+async def test_dependencies_reject_foreign_self_and_cycles(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    other_project = await _project(app, owner)
+    base = f"/api/v1/projects/{project_id}/work-items"
+    foreign = await _ready_item(client, owner, other_project)
+    bad = await client.post(
+        base, json={"title": "Foreign", "dependencies": [foreign]}, headers=owner["headers"]
+    )
+    assert bad.status_code == 422
+    first = await _ready_item(client, owner, project_id)
+    second = await _ready_item(client, owner, project_id, dependencies=[first])
+    for deps in ([first], [second], [str(uuid.uuid4())], [foreign]):
+        response = await client.patch(
+            f"{base}/{first}", json={"dependencies": deps}, headers=owner["headers"]
+        )
+        assert response.status_code == 422
+    # Branches may share the same prerequisite.
+    await _ready_item(client, owner, project_id, dependencies=[first])
+
+
+async def test_run_requires_accepted_dependencies(app, client, owner) -> None:
+    _enable_run(app)
+    project_id = await _project(app, owner)
+    first = await _ready_item(client, owner, project_id)
+    second = await _ready_item(client, owner, project_id, dependencies=[first])
+    url = f"/api/v1/projects/{project_id}/work-items"
+    response = await client.post(f"{url}/{second}/run", headers=owner["headers"])
+    assert response.status_code == 422
+    await client.post(f"{url}/{first}/accept", headers=owner["headers"])
+    assert (await client.post(f"{url}/{second}/run", headers=owner["headers"])).status_code == 202
+
+
+async def test_cannot_delete_referenced_prerequisite(app, client, owner) -> None:
+    _enable_run(app)
+    project_id = await _project(app, owner)
+    first = await _ready_item(client, owner, project_id)
+    second = await _ready_item(client, owner, project_id, dependencies=[first])
+    base = f"/api/v1/projects/{project_id}/work-items"
+    accepted = await client.post(f"{base}/{first}/accept", headers=owner["headers"])
+    assert accepted.status_code == 200
+
+    deleted = await client.delete(f"{base}/{first}", headers=owner["headers"])
+    assert deleted.status_code == 422
+    assert "dependencies" in deleted.text
+    prerequisite = await client.get(f"{base}/{first}", headers=owner["headers"])
+    assert prerequisite.status_code == 200
+    assert prerequisite.json()["status"] == "accepted"
+    dependent = await client.get(f"{base}/{second}", headers=owner["headers"])
+    assert dependent.json()["dependencies"] == [first]
+    started = await client.post(f"{base}/{second}/run", headers=owner["headers"])
+    assert started.status_code == 202, started.text
+
+
+async def test_team_configuration_is_persisted_and_validated(app, client, owner) -> None:
+    from app.catalog.loader import get_agent
+
+    _enable(app)
+    project_id = await _project(app, owner)
+    base = f"/api/v1/projects/{project_id}"
+    original = (await client.get(f"{base}/team", headers=owner["headers"])).json()["members"]
+    assert all(m["hands_off_to"] is None for m in original)
+    role = get_agent("documentalist")
+    assert role is not None
+    payload = {
+        "project_title": "Technical writer",
+        "responsibility": "Prepare the manual",
+        "reports_to": "curator",
+        "hands_off_to": "reviewer",
+        "project_skills": list(role.skills[:1]),
+    }
+    url = f"{base}/workspace/team/documentalist"
+    configured = await client.put(url, json=payload, headers=owner["headers"])
+    assert configured.status_code == 200, configured.text
+    assert configured.json()["name"] != "Technical writer"
+    again = (await client.get(f"{base}/team", headers=owner["headers"])).json()["members"]
+    card = next(m for m in again if m["ref"] == "documentalist")
+    assert all(card[key] == value for key, value in payload.items())
+    cycle = await client.put(
+        f"{base}/workspace/team/curator",
+        json={"reports_to": "documentalist"},
+        headers=owner["headers"],
+    )
+    assert cycle.status_code == 422
+    for invalid in (
+        {"reports_to": "missing"},
+        {"reports_to": "documentalist"},
+        {"project_skills": ["nonexistent"]},
+    ):
+        assert (await client.put(url, json=invalid, headers=owner["headers"])).status_code == 422
+    other = await register_second_user(client)
+    assert (await client.put(url, json={}, headers=other["headers"])).status_code == 404
+    assert (
+        await client.put(f"{base}/workspace/team/unknown", json={}, headers=owner["headers"])
+    ).status_code == 404
+    cleared = await client.put(
+        url, json={"reports_to": "owner", "project_title": None}, headers=owner["headers"]
+    )
+    assert cleared.json()["reports_to"] == "owner"
+    assert cleared.json()["project_title"] is None
+
+
+async def test_team_relations_come_from_assignments_not_role_order(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    await _ready_item(
+        client,
+        owner,
+        project_id,
+        assignee_ref="documentalist",
+        reviewer_ref="curator",
+    )
+    cards = (
+        await client.get(f"/api/v1/projects/{project_id}/team", headers=owner["headers"])
+    ).json()["members"]
+    by_ref = {card["ref"]: card for card in cards}
+    assert by_ref["documentalist"]["hands_off_to"] == "curator"
+    assert by_ref["curator"]["reviews"] == "documentalist"
+    assert by_ref["reviewer"]["hands_off_to"] is None
+    assert "Переработать" in by_ref["documentalist"]["responsibility"]
+    # A different project does not inherit this configuration or these relations.
+    other_project = await _project(app, owner)
+    other_cards = (
+        await client.get(f"/api/v1/projects/{other_project}/team", headers=owner["headers"])
+    ).json()["members"]
+    assert all(card["hands_off_to"] is None for card in other_cards)
+
+
+async def test_overview_groups_do_not_overlap(app, client, owner) -> None:
+    _enable(app)
+    project_id = await _project(app, owner)
+    first = await _ready_item(client, owner, project_id)
+    await _ready_item(client, owner, project_id, dependencies=[first])
+    await client.patch(
+        f"/api/v1/projects/{project_id}/work-items/{first}",
+        json={"status": "in_progress", "hold": "waiting_user"},
+        headers=owner["headers"],
+    )
+    response = await client.get(
+        f"/api/v1/projects/{project_id}/workspace/overview", headers=owner["headers"]
+    )
+    body = response.json()
+    ids = [item["id"] for key in ("now", "next", "blocked", "needs_decision") for item in body[key]]
+    assert len(ids) == len(set(ids)) == 2
+    assert len(body["blocked"]) == len(body["needs_decision"]) == 1
+
+
 async def test_materials_grouping_and_context(app, client, owner) -> None:
     _enable(app)
     project_id = await _project(app, owner)
@@ -467,6 +628,14 @@ async def test_run_executes_chain_and_moves_to_review(app, client, owner) -> Non
     body = detail.json()
     assert body["status"] == "review"
     assert body["run_id"] is not None
+    assert body["conversation_id"] is not None
+    async with app.state.db.session_factory() as session:
+        from app.models.chat import Conversation
+
+        conversation = await session.get(Conversation, uuid.UUID(body["conversation_id"]))
+        assert conversation is not None
+        assert conversation.user_id == uuid.UUID(owner["user"]["id"])
+        assert conversation.project_id == project_id
     assert "run_finished" in [e["kind"] for e in body["events"]]
 
     # The model finishing is not acceptance: the owner accepts explicitly.
@@ -476,6 +645,24 @@ async def test_run_executes_chain_and_moves_to_review(app, client, owner) -> Non
     )
     assert accepted.status_code == 200
     assert accepted.json()["status"] == "accepted"
+
+    # Corrupt links must not expose another project's or owner's conversation.
+    other_owner = await register_second_user(client)
+    for account in (owner, other_owner):
+        unrelated_project = await _project(app, account)
+        unrelated_item = await _ready_item(client, account, unrelated_project)
+        async with app.state.db.session_factory() as session:
+            row = await session.get(ProjectWorkItem, uuid.UUID(unrelated_item))
+            assert row is not None
+            row.run_id = uuid.UUID(body["run_id"])
+            row.conversation_id = uuid.UUID(body["conversation_id"])
+            await session.commit()
+        unrelated = await client.get(
+            f"/api/v1/projects/{unrelated_project}/work-items/{unrelated_item}",
+            headers=account["headers"],
+        )
+        assert unrelated.status_code == 200
+        assert unrelated.json()["conversation_id"] is None
 
 
 async def test_run_is_idempotent_while_active(app, client, owner) -> None:

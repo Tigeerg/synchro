@@ -1,363 +1,169 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { projectWorkspaceApi, triggerBlobDownload, workspaceApi } from '../../api/endpoints'
-import { isAbortError, toUserMessage } from '../../api/errors'
-import type {
-  MaterialKind,
-  ProjectMaterial,
-  ProjectMaterialContext,
-  ProjectMaterials,
-  WorkspaceFile,
-} from '../../api/types'
-import { formatFileSize } from '../../lib/workspaceFiles'
+import { isAbortError } from '../../api/errors'
+import type { MaterialKind, ProjectMaterial, ProjectMaterialContext, ProjectMaterials, WorkItem, WorkItemMaterialInput, WorkItemMaterialRole, WorkspaceFile } from '../../api/types'
 import { Button } from '../ui/Button'
-import { AlertIcon, DownloadIcon, RefreshIcon } from '../ui/Icons'
-import { Spinner } from '../ui/Spinner'
 import { WorkspaceFilePreviewer } from './WorkspaceFilePreviewer'
+import { ProjectMaterialLibrary } from './ProjectMaterialLibrary'
+import { ProjectMaterialPicker } from './ProjectMaterialPicker'
+import { ProjectMaterialTasks } from './ProjectMaterialTasks'
 
 interface ProjectMaterialsSectionProps {
   projectId: string
   onOpenChat?: () => void
+  onOpenTask?: (id: string) => void
+  onOpenFiles?: () => void
 }
 
-const GROUP_KINDS: MaterialKind[] = ['source', 'working', 'result', 'archive']
-
-/** Adapt a material to the shared viewer's `WorkspaceFile` shape. */
-function asWorkspaceFile(material: ProjectMaterial): WorkspaceFile {
-  return {
-    id: material.id,
-    path: material.path,
-    name: material.name,
-    mime: material.mime,
-    size_bytes: material.size_bytes,
-    created_at: material.updated_at,
-    updated_at: material.updated_at,
-    extract_status: 'ready',
-    extract_error: null,
-    extracted_at: null,
-  }
+function asWorkspaceFile(file: ProjectMaterial): WorkspaceFile {
+  return { ...file, created_at: file.updated_at, extract_status: 'ready', extract_error: null, extracted_at: null }
 }
 
-/**
- * «Материалы» of the project workspace (Stage A2): the project files grouped
- * into sources / drafts / results / archive, the table of contents, a preview
- * in the shared document viewer and the «связи» block (which tasks used the
- * file, what it replaces, how many versions it has).
- */
-export function ProjectMaterialsSection({
-  projectId,
-  onOpenChat,
-}: ProjectMaterialsSectionProps): JSX.Element {
+export function ProjectMaterialsSection({ projectId, onOpenChat, onOpenTask, onOpenFiles }: ProjectMaterialsSectionProps): JSX.Element {
   const { t } = useTranslation()
   const [data, setData] = useState<ProjectMaterials | null>(null)
+  const [tasks, setTasks] = useState<WorkItem[]>([])
+  const [view, setView] = useState<'byTask' | 'documentLibrary' | 'deliverables'>('byTask')
+  const [kind, setKind] = useState<MaterialKind>('result')
+  const [error, setError] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<ProjectMaterial | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
   const [context, setContext] = useState<ProjectMaterialContext | null>(null)
-  const [contextError, setContextError] = useState<string | null>(null)
-  /** File id whose group change is in flight, to disable its select. */
-  const [pendingKindId, setPendingKindId] = useState<string | null>(null)
+  const [contextError, setContextError] = useState(false)
+  const [picker, setPicker] = useState<WorkItem | null>(null)
+  const [pending, setPending] = useState(false)
+  const [attachError, setAttachError] = useState(false)
+  const generation = useRef(0)
+  const contextGeneration = useRef(0)
+  const request = useRef(0)
 
-  const load = useCallback(
-    async (signal?: AbortSignal): Promise<void> => {
-      setLoading(true)
-      setError(null)
-      try {
-        setData(await projectWorkspaceApi.materials(projectId, signal))
-      } catch (caught) {
-        if (isAbortError(caught)) {
-          return
-        }
-        setError(toUserMessage(caught))
-      } finally {
-        setLoading(false)
-      }
-    },
-    [projectId],
-  )
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const current = ++request.current
+    const scope = generation.current
+    setLoading(true)
+    setError(false)
+    try {
+      const [materials, items] = await Promise.all([
+        projectWorkspaceApi.materials(projectId, signal),
+        projectWorkspaceApi.listWorkItems(projectId, {}, signal),
+      ])
+      if (signal?.aborted || current !== request.current || scope !== generation.current) return
+      setData(materials)
+      setTasks(items)
+    } catch (caught) {
+      if (!isAbortError(caught) && scope === generation.current && current === request.current) setError(true)
+    } finally {
+      if (!signal?.aborted && scope === generation.current && current === request.current) setLoading(false)
+    }
+  }, [projectId])
 
   useEffect(() => {
     const controller = new AbortController()
+    generation.current += 1
+    setData(null); setTasks([]); setSelected(null); setPreviewOpen(false); setPicker(null); setPending(false)
+    setView('byTask')
     void load(controller.signal)
-    return () => controller.abort()
+    return () => { generation.current += 1; contextGeneration.current += 1; controller.abort() }
   }, [load])
 
-  const allMaterials = useMemo(() => {
-    if (!data) {
-      return []
-    }
-    return [...data.source, ...data.working, ...data.result, ...data.archive]
-  }, [data])
+  const all = useMemo(() => data ? [...data.source, ...data.working, ...data.result, ...data.archive] : [], [data])
+  const previewFiles = useMemo(() => all.map(asWorkspaceFile), [all])
+  const open = useCallback((file: ProjectMaterial) => {
+    setSelected(file)
+    setPreviewOpen(true)
+    setContext(null)
+    setContextError(false)
+    const current = ++contextGeneration.current
+    void projectWorkspaceApi.materialContext(projectId, file.id).then((value) => {
+      if (current === contextGeneration.current) setContext(value)
+    }).catch((caught: unknown) => {
+      if (!isAbortError(caught) && current === contextGeneration.current) setContextError(true)
+    })
+  }, [projectId])
 
-  const previewFiles = useMemo(() => allMaterials.map(asWorkspaceFile), [allMaterials])
-
-  const openMaterial = useCallback(
-    async (material: ProjectMaterial): Promise<void> => {
-      setSelected(material)
-      setContext(null)
-      setContextError(null)
-      try {
-        setContext(await projectWorkspaceApi.materialContext(projectId, material.id))
-      } catch (caught) {
-        if (isAbortError(caught)) {
-          return
-        }
-        setContextError(toUserMessage(caught))
-      }
-    },
-    [projectId],
-  )
-
-  async function download(material: ProjectMaterial): Promise<void> {
+  async function download(file: WorkspaceFile): Promise<void> {
+    const scope = generation.current
     try {
-      const blob = await workspaceApi.download(projectId, material.id)
-      triggerBlobDownload(blob, material.name)
-    } catch {
-      setError(toUserMessage(new Error('download')))
-    }
+      const blob = await workspaceApi.download(projectId, file.id)
+      if (scope === generation.current) triggerBlobDownload(blob, file.name)
+    } catch { if (scope === generation.current) setError(true) }
   }
 
-  /** Re-classify a material and refresh the groups so it moves to its new column. */
-  const changeKind = useCallback(
-    async (material: ProjectMaterial, kind: MaterialKind): Promise<void> => {
-      if (kind === material.material_kind) {
-        return
-      }
-      setPendingKindId(material.id)
-      setError(null)
-      try {
-        await projectWorkspaceApi.setMaterialKind(projectId, material.id, kind)
-        await load()
-      } catch (caught) {
-        if (!isAbortError(caught)) {
-          setError(toUserMessage(caught))
-        }
-      } finally {
-        setPendingKindId(null)
-      }
-    },
-    [projectId, load],
-  )
+  async function attach(ids: string[], role: WorkItemMaterialRole): Promise<void> {
+    if (!picker || pending) return
+    const scope = generation.current
+    setPending(true); setAttachError(false)
+    try {
+      // Fetch the latest links before replacing the relation, not the stale card snapshot.
+      const latest = await projectWorkspaceApi.getWorkItem(projectId, picker.id)
+      if (scope !== generation.current) return
+      const links: WorkItemMaterialInput[] = latest.materials.map((link) => {
+        if (link.role !== 'source' && link.role !== 'input' && link.role !== 'output') throw new Error('Unsupported material role')
+        return { file_id: link.file_id, role: link.role }
+      })
+      const existing = new Set(links.map((link) => link.file_id))
+      const updated = await projectWorkspaceApi.updateWorkItem(projectId, picker.id, {
+        materials: [...links, ...ids.filter((id) => !existing.has(id)).map((file_id) => ({ file_id, role }))],
+      })
+      if (scope !== generation.current) return
+      setTasks((items) => items.map((item) => item.id === updated.id ? updated : item))
+      setPicker(null)
+    } catch { if (scope === generation.current) setAttachError(true) }
+    finally { if (scope === generation.current) setPending(false) }
+  }
 
-  return (
-    <section aria-labelledby="project-materials-title" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="project-materials-title" className="text-sm font-semibold text-content">
-          {t('project.workspace.materials.title')}
-        </h2>
-        <div className="flex items-center gap-2">
-          {onOpenChat ? (
-            <Button variant="ghost" size="sm" onClick={onOpenChat}>
-              {t('project.workspace.openChat')}
-            </Button>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t('project.workspace.reload')}
-            onClick={() => void load()}
-          >
-            <RefreshIcon className="h-4 w-4" />
-          </Button>
-        </div>
+  async function classify(value: MaterialKind): Promise<void> {
+    if (!selected || pending) return
+    const scope = generation.current
+    setPending(true)
+    try {
+      const updated = await projectWorkspaceApi.setMaterialKind(projectId, selected.id, value)
+      if (scope !== generation.current) return
+      setSelected(updated)
+      await load()
+    } catch { if (scope === generation.current) setError(true) }
+    finally { if (scope === generation.current) setPending(false) }
+  }
+
+  return <section aria-label={t('project.workspace.materials.title')} className="min-w-0 space-y-4">
+    <header className="flex flex-wrap items-start justify-between gap-3">
+      <div><h2 className="text-lg font-semibold text-content">{t('project.workspace.materials.title')}</h2><p className="mt-1 text-sm text-content-muted">{t('project.workspace.redesign.materialsHint')}</p></div>
+      <div className="flex flex-wrap gap-2">
+        {onOpenFiles && <Button variant="secondary" size="sm" onClick={onOpenFiles}>{t('project.workspace.redesign.allProjectFiles')}</Button>}
+        {onOpenChat && <Button variant="ghost" size="sm" onClick={onOpenChat}>{t('project.workspace.openChat')}</Button>}
+        <Button variant="ghost" size="sm" disabled={loading} onClick={() => void load()}>{t('project.workspace.reload')}</Button>
       </div>
-
-      {error && data ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-2 rounded-2xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
-        >
-          <AlertIcon className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1">{t('project.workspace.loadError')}</span>
-        </div>
-      ) : null}
-
-      {loading && !data ? (
-        <div className="flex items-center justify-center gap-2 py-8 text-sm text-content-muted">
-          <Spinner size="sm" />
-          {t('project.workspace.loading')}
-        </div>
-      ) : error && !data ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-2 rounded-2xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200"
-        >
-          <AlertIcon className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1">{t('project.workspace.loadError')}</span>
-          <Button variant="secondary" size="sm" onClick={() => void load()}>
-            {t('common.retry')}
-          </Button>
-        </div>
-      ) : !data || allMaterials.length === 0 ? (
-        <div className="rounded-2xl border border-line bg-elevated/[0.05] p-6 text-center">
-          <p className="text-sm font-medium text-content">
-            {t('project.workspace.materials.emptyTitle')}
-          </p>
-          <p className="mt-1 text-xs text-content-muted">
-            {t('project.workspace.materials.emptyText')}
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {GROUP_KINDS.map((kind) => {
-              const items = data[kind]
-              return (
-                <section
-                  key={kind}
-                  aria-label={t(`project.workspace.materials.group.${kind}`)}
-                  className="rounded-2xl border border-line bg-elevated/[0.05] p-4"
-                >
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-                    {t(`project.workspace.materials.group.${kind}`)}{' '}
-                    <span className="tabular-nums">({items.length})</span>
-                  </h3>
-                  {items.length === 0 ? (
-                    <p className="mt-2 text-sm text-content-muted">
-                      {t('project.workspace.overview.none')}
-                    </p>
-                  ) : (
-                    <ul className="mt-2 space-y-1.5">
-                      {items.map((material) => (
-                        <li key={material.id} className="flex items-start gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => void openMaterial(material)}
-                            aria-label={t('project.workspace.materials.openAria', {
-                              name: material.name,
-                            })}
-                            className="min-w-0 flex-1 rounded-lg px-1.5 py-1 text-left text-sm text-content transition-colors hover:bg-elevated/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                          >
-                            <span className="block truncate">{material.name}</span>
-                            <span className="block truncate text-[11px] text-content-muted">
-                              {formatFileSize(material.size_bytes)}
-                            </span>
-                          </button>
-                          <select
-                            value={material.material_kind}
-                            onChange={(event) =>
-                              void changeKind(material, event.target.value as MaterialKind)
-                            }
-                            disabled={pendingKindId === material.id}
-                            aria-label={t('project.workspace.materials.changeGroupAria', {
-                              name: material.name,
-                            })}
-                            title={t('project.workspace.materials.changeGroup')}
-                            className="mt-0.5 h-7 shrink-0 rounded-md border border-line bg-transparent px-1 text-[11px] text-content-muted transition-colors hover:bg-elevated/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
-                          >
-                            {GROUP_KINDS.map((kind) => (
-                              <option key={kind} value={kind}>
-                                {t(`project.workspace.materials.kind.${kind}`)}
-                              </option>
-                            ))}
-                          </select>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              )
-            })}
-          </div>
-
-          <section
-            aria-label={t('project.workspace.materials.toc')}
-            className="rounded-2xl border border-line bg-elevated/[0.05] p-4"
-          >
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-              {t('project.workspace.materials.toc')}
-            </h3>
-            {data.toc.length === 0 ? (
-              <p className="mt-2 text-sm text-content-muted">
-                {t('project.workspace.materials.noToc')}
-              </p>
-            ) : (
-              <ul className="mt-2 space-y-1">
-                {data.toc.map((entry, index) => (
-                  <li key={`${index}-${entry}`} className="text-sm text-content-muted">
-                    {entry}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          {selected ? (
-            <section
-              aria-label={t('project.workspace.materials.context.title')}
-              className="rounded-2xl border border-line bg-elevated/[0.05] p-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
-                  {t('project.workspace.materials.context.title')}
-                </h3>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<DownloadIcon className="h-4 w-4" />}
-                  onClick={() => void download(selected)}
-                >
-                  {t('project.workspace.materials.download')}
-                </Button>
-              </div>
-              <p className="mt-2 text-sm text-content">{selected.name}</p>
-              {contextError ? (
-                <p className="mt-2 text-xs text-content-muted">
-                  {t('project.workspace.loadError')}
-                </p>
-              ) : !context ? (
-                <div className="mt-2 flex items-center gap-2 text-xs text-content-muted">
-                  <Spinner size="sm" />
-                  {t('project.workspace.loading')}
-                </div>
-              ) : context.used_in.length === 0 &&
-                context.replaces.length === 0 &&
-                context.versions === 0 ? (
-                <p className="mt-2 text-sm text-content-muted">
-                  {t('project.workspace.materials.context.none')}
-                </p>
-              ) : (
-                <dl className="mt-2 space-y-1 text-xs text-content-muted">
-                  {context.used_in.length > 0 ? (
-                    <div>
-                      <dt className="inline font-medium">
-                        {t('project.workspace.materials.context.usedIn')}:{' '}
-                      </dt>
-                      <dd className="inline">
-                        {context.used_in.map((item) => item.title).join(', ')}
-                      </dd>
-                    </div>
-                  ) : null}
-                  {context.replaces.length > 0 ? (
-                    <div>
-                      <dt className="inline font-medium">
-                        {t('project.workspace.materials.context.replaces')}:{' '}
-                      </dt>
-                      <dd className="inline">{context.replaces.join(', ')}</dd>
-                    </div>
-                  ) : null}
-                  {context.versions > 0 ? (
-                    <p>{t('project.workspace.materials.context.versions', { count: context.versions })}</p>
-                  ) : null}
-                </dl>
-              )}
-            </section>
-          ) : null}
-        </>
-      )}
-
-      <WorkspaceFilePreviewer
-        projectId={projectId}
-        files={previewFiles}
-        file={selected ? asWorkspaceFile(selected) : null}
-        onClose={() => setSelected(null)}
-        onDownload={(file) => {
-          const material = allMaterials.find((item) => item.id === file.id)
-          if (material) {
-            void download(material)
-          }
-        }}
-      />
-    </section>
-  )
+    </header>
+    <div role="group" aria-label={t('project.workspace.redesign.materialViews')} className="flex flex-wrap gap-2">
+      {(['byTask', 'documentLibrary', 'deliverables'] as const).map((value) => <Button key={value} variant={view === value ? 'secondary' : 'ghost'} size="sm" aria-pressed={view === value} onClick={() => setView(value)}>{t(`project.workspace.redesign.${value}`)}</Button>)}
+    </div>
+    {error && <p role="alert" className="text-sm text-content">{t('project.workspace.loadError')}</p>}
+    {loading && !data ? <p role="status" className="text-sm text-content-muted">{t('project.workspace.loading')}</p> : data && <>
+      {view === 'byTask' ? <ProjectMaterialTasks tasks={tasks} materials={all} onOpen={open} onOpenTask={onOpenTask} onAttach={(task) => { setPicker(task); setAttachError(false) }} /> : <>
+        {view === 'deliverables' && <div role="group" aria-label={t('project.workspace.redesign.deliverables')} className="flex flex-wrap gap-2">{(['working', 'result', 'archive'] as const).map((value) => <Button key={value} size="sm" variant={kind === value ? 'secondary' : 'ghost'} aria-pressed={kind === value} onClick={() => setKind(value)}>{t(`project.workspace.materials.group.${value}`)}</Button>)}</div>}
+        <ProjectMaterialLibrary key={`${view}-${kind}`} materials={view === 'deliverables' ? data[kind] : all} onOpen={open} />
+      </>}
+    </>}
+    {selected && <section aria-label={t('project.workspace.materials.context.title')} className="space-y-3 rounded-2xl border border-line p-4 text-sm text-content">
+      <h3 className="break-all font-medium">{selected.path}</h3>
+      <p className="text-xs text-content-muted">{t('project.workspace.redesign.provenanceHint')}</p>
+      <label className="flex flex-wrap items-center gap-2">{t('project.workspace.materials.changeGroup')}
+        <select value={selected.material_kind} disabled={pending} onChange={(event) => void classify(event.target.value as MaterialKind)} className="rounded-lg border border-line bg-surface p-2 focus-visible:ring-2 focus-visible:ring-accent">
+          {(['source', 'working', 'result', 'archive'] as const).map((value) => <option key={value} value={value}>{t(`project.workspace.materials.group.${value}`)}</option>)}
+        </select>
+      </label>
+      {contextError ? <p role="alert">{t('project.workspace.loadError')}</p> : !context ? <p role="status">{t('project.workspace.loading')}</p> : <>
+        <h4>{t('project.workspace.materials.context.usedIn')}</h4>
+        <ul className="space-y-1">{context.used_in.map((item) => <li key={item.id}>{onOpenTask ? <button type="button" className="rounded text-accent hover:underline focus-visible:ring-2 focus-visible:ring-accent" onClick={() => onOpenTask(item.id)}>{item.title}</button> : item.title}</li>)}</ul>
+        {context.versions > 0 && <p>{t('project.workspace.materials.context.versions', { count: context.versions })}</p>}
+        {context.replaces.length > 0 && <p className="break-all">{t('project.workspace.redesign.relatedMaterialIds')}: {context.replaces.join(', ')}</p>}
+      </>}
+    </section>}
+    {picker && <ProjectMaterialPicker key={picker.id} materials={all} linkedIds={picker.materials.map((link) => link.file_id)} pending={pending} error={attachError} onClose={() => setPicker(null)} onSave={(ids, role) => void attach(ids, role)} />}
+    <WorkspaceFilePreviewer projectId={projectId} file={selected && previewOpen ? asWorkspaceFile(selected) : null} files={previewFiles}
+      onOpenFile={(file) => { const target = all.find((item) => item.id === file.id); if (target) open(target) }}
+      onClose={() => setPreviewOpen(false)} onDownload={(file) => void download(file)} />
+  </section>
 }

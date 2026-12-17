@@ -470,6 +470,17 @@ groups:
     status: archive
     owner: lead
 
+  - id: project-workspace
+    path: docs/06-contracts/project-workspace-design.md
+    title: Рабочее пространство проекта
+    audience: [owner, agent, developer]
+    canonical_for: [project-workspace]
+    status: active
+    owner: lead
+    sources: [backend/app/services/project_workspace.py, frontend/src/pages/ProjectPage.tsx]
+    depends_on: [api-contract, design-system]
+    updated: 2026-12-04
+
 # Маршрутизация: что менять при изменении кода (используется агентом и CI).
 routing:
   - sources: [backend/app/api, backend/app/schemas]

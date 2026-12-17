@@ -284,6 +284,18 @@ while the flag is off. All are owner-scoped.
 | POST | `/projects/{id}/inbox/{sid}/accept` | `{create_item?}` | `Suggestion` |
 | DELETE | `/projects/{id}/inbox/{sid}` | — | `204` |
 
+В 1.80.0 `WorkItem` дополнен `priority: low|normal|high|urgent` (по умолчанию
+`normal`, поддерживается POST/PATCH) и `conversation_id: UUID|null` (только чтение,
+связанный чат запуска). Зависимости должны принадлежать этому проекту и не образовывать
+циклы. DELETE используемой предпосылки возвращает 422.
+
+`PUT /projects/{id}/workspace/team/{agent_ref}` принимает частичные
+`{project_title?, responsibility?, reports_to?, project_skills?, hands_off_to?, reviews?}`
+и возвращает `TeamCardRead`. Участник — ИИ-роль текущего проекта; ссылки — ключ его роли
+либо `owner`. Подчинённость ациклична. `GET /projects/{id}/team` возвращает дополнительные
+`project_title`, `reports_to`, `project_skills`. Выбор возможностей описательный и не
+изменяет доступ к инструментам; чужой проект/участник недоступен.
+
 Work item statuses: `proposed → ready → in_progress → review → accepted`; `hold` is
 `none|waiting_user|blocked|error|cancelled`. Completion by the model never yields `accepted` —
 only the owner's `accept`. A new chat suggestion never changes the plan until it is accepted.
