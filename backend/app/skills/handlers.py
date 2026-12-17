@@ -1406,6 +1406,96 @@ async def search_files(context: SkillContext, arguments: dict[str, Any]) -> Skil
     return SkillResult(summary=f"Совпадений: {len(results)}", payload={"items": results})
 
 
+async def search_documents(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Lexically search document chunks within the chat/project or all user files."""
+    from sqlalchemy import select
+
+    from app.models.workspace import WorkspaceFile
+    from app.services.doc_search import extract_terms, search_chunks
+
+    data = _as_object(arguments)
+    query = _string_arg(data, "query", required=True, max_length=500) or ""
+    file_filter = _string_arg(data, "file", max_length=300)
+    scope = _string_arg(data, "scope") or "current"
+    if scope not in ("current", "all"):
+        raise SkillError("scope должен быть current или all")
+    limit = _int_arg(data, "limit", default=5, minimum=1, maximum=10)
+    terms = extract_terms(query)
+    prefix = _chat_prefix(context)
+    needle = file_filter.lower() if file_filter else None
+    results: list[dict[str, Any]] = []
+    if terms:
+        if scope == "current":
+            _project, rows = await _chat_files(context)
+            if needle:
+                selected = [
+                    row
+                    for row in rows
+                    if needle in row.name.lower()
+                    or needle in _strip_prefix(row.path, prefix).lower()
+                ]
+            else:
+                selected = list(rows)
+            file_ids = [row.id for row in selected]
+            if file_ids:
+                results = await search_chunks(
+                    context.session,
+                    context.user,
+                    query,
+                    file_ids=file_ids,
+                    limit=limit,
+                )
+        else:
+            if needle:
+                rows_all = (
+                    await context.session.scalars(
+                        select(WorkspaceFile).where(WorkspaceFile.user_id == context.user.id)
+                    )
+                ).all()
+                matched = [
+                    row
+                    for row in rows_all
+                    if needle in row.name.lower() or needle in row.path.lower()
+                ]
+                if matched:
+                    results = await search_chunks(
+                        context.session,
+                        context.user,
+                        query,
+                        file_ids=[row.id for row in matched],
+                        limit=limit,
+                    )
+            else:
+                results = await search_chunks(
+                    context.session,
+                    context.user,
+                    query,
+                    file_ids=None,
+                    limit=limit,
+                )
+    items = [
+        {
+            "path": _strip_prefix(item["path"], prefix),
+            "name": item["name"],
+            "start_line": item["start_line"],
+            "end_line": item["end_line"],
+            "text": item["text"],
+            "score": item["score"],
+        }
+        for item in results
+    ]
+    return SkillResult(
+        summary=f"Найдено фрагментов: {len(items)}",
+        payload={
+            "query": query,
+            "terms": terms,
+            "scope": scope,
+            "items": items,
+            "total": len(items),
+        },
+    )
+
+
 async def read_lines(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Read a line range with line numbers (Stage 5.2)."""
     data = _as_object(arguments)
@@ -5469,6 +5559,7 @@ async def cancel_automation(context: SkillContext, arguments: dict[str, Any]) ->
 
 HANDLERS: dict[str, SkillHandler] = {
     "search_history": search_history,
+    "search_documents": search_documents,
     "list_project_chats": list_project_chats,
     "get_current_time": get_current_time,
     "web_search": web_search,

@@ -1370,6 +1370,7 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "list_files",
     "find_files",
     "search_files",
+    "search_documents",
     "read_lines",
     "edit_file",
     # Spreadsheet viewer/editor skills (Step 3.5.1 T2): reading is safe, editing
