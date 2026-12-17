@@ -25,6 +25,7 @@
 | `admin-panel-design.md` | черновик |
 | `agent-execution-core-design.md` | черновик |
 | `agent-project-behavior-design.md` | реализовано |
+| `cloud-hardening-design.md` | черновик |
 | `package-business-documents-design.md` | черновик |
 | `project-canvas-design.md` | черновик |
 | `project-workspace-design.md` | заморожен |

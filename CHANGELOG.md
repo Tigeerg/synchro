@@ -3,6 +3,15 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [Unreleased]
+
+### Документация
+
+- Запланирован этап H «Облачная устойчивость» (после функциональных этапов 4–13, до деплоя):
+  черновик `docs/06-contracts/cloud-hardening-design.md`, задачи H1–H4 в `TODO.md` и
+  `docs/05-roadmap/roadmap.md` (семафор/лимиты воркеров, parser-контейнер без секретов,
+  SSRF DNS pinning, наблюдаемость). Версия не повышается: изменены только документы.
+
 ## [1.84.0] - 2026-12-17
 
 ### Добавлено
