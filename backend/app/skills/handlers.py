@@ -4224,20 +4224,34 @@ async def create_chart(context: SkillContext, arguments: dict[str, Any]) -> Skil
 
 
 async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
-    """Fetch a public http(s) URL as text (OpenCode-style webfetch, SSRF-safe)."""
-    from app.services.url_fetch import fetch_text
+    """Fetch a public http(s) URL as readable text (SSRF-safe, with charset/paging)."""
+    from app.services.errors import ValidationError
+    from app.services.url_fetch import fetch_url as fetch_public_url
 
     data = _as_object(arguments)
-    url = _string_arg(data, "url", required=True).strip()
-    raw_max = data.get("max_chars")
-    max_chars = 3500
-    if isinstance(raw_max, int) and not isinstance(raw_max, bool):
-        max_chars = max(500, min(raw_max, 6000))
-    text, truncated = await fetch_text(url, max_chars=max_chars)
-    suffix = " (обрезано)" if truncated else ""
+    url = _string_arg(data, "url", required=True)
+    max_chars = _int_arg(data, "max_chars", default=6000, minimum=500, maximum=20_000)
+    offset = _int_arg(data, "offset", default=0, minimum=0, maximum=10_000_000)
+    try:
+        result = await fetch_public_url(url or "", max_chars=max_chars, offset=offset)
+    except ValidationError as exc:
+        raise SkillError(str(exc)) from exc
+    text = str(result.get("text") or "")
+    next_offset = result.get("next_offset")
+    suffix = ""
+    if next_offset is not None:
+        suffix = f" (продолжение: offset={next_offset})"
     return SkillResult(
         summary=f"Загружено {len(text)} символов{suffix}",
-        payload={"url": url, "content": text, "truncated": truncated},
+        payload={
+            "url": result.get("url") or url,
+            "title": result.get("title") or "",
+            "content_type": result.get("content_type") or "text/plain",
+            "content": text,
+            "offset": result.get("offset", offset),
+            "truncated": bool(result.get("truncated")),
+            "next_offset": next_offset,
+        },
     )
 
 

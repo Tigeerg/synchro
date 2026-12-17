@@ -545,3 +545,9 @@ React-компонентом `SheetViewer` с fallback на прежний кл�
 поддерживается. Скиллы `doc_read` (safe) и `doc_edit` (confirm, новый `.docx`/`.pdf`
 вложением чата, исходник не меняется) доступны в любом чате; XLSX делегируется табличным
 скиллам. Подробности — `docs/06-contracts/step-2.2.1-doc-generate-design.md`.
+
+Веб-загрузка (4.1, 1.83.0): `services/url_fetch.py` сохраняет SSRF-защиту (только
+http/https, публичные IP, редиректы ≤3, таймаут 15 с, лимит ~3 МБ), декодирует ответ по
+`Content-Type`/`<meta charset>` (UTF-8, windows-1251, koi8-r), извлекает читаемый текст
+HTML (заголовок + article/main, без script/style/навигации) и поддерживает пагинацию
+`offset`/`next_offset`.

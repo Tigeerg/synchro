@@ -1797,7 +1797,7 @@
 
 - key: fetch_url
   name: "Загрузить URL"
-  description: "Загрузить публичный http(s) URL как текст (JSON/XML/HTML/plain) с защитой от SSRF и лимитом размера. Аналог webfetch: используй, чтобы получить данные из API (например World Bank) или страницу. Не для приватных адресов; без авторизации и cookies."
+  description: "Загрузить публичный http(s) URL и вернуть читаемый текст для ответа или исследования: для HTML — заголовок и основной текст страницы (без script/style/navigation/подвала, с приоритетом article/main; кодировки UTF-8/windows-1251/koi8-r), для JSON/XML/plain — сырой текст. Можно листать длинный текст через offset и next_offset (max_chars 500–20000, по умолчанию 6000); возвращает url (после редиректов), title, content_type, content, offset, truncated, next_offset. НЕ используй для приватных/локальных адресов (защита SSRF); без авторизации и cookies; бинарные ответы — ошибка."
   danger: safe
   tier: base
   input_schema:
@@ -1811,8 +1811,14 @@
       max_chars:
         type: integer
         minimum: 500
-        maximum: 6000
-        description: "Сколько символов вернуть (по умолчанию 3500)"
+        maximum: 20000
+        default: 6000
+        description: "Сколько символов вернуть за вызов (500–20000, по умолчанию 6000)"
+      offset:
+        type: integer
+        minimum: 0
+        default: 0
+        description: "Позиция продолжения (offset из next_offset; по умолчанию 0)"
     required: [url]
     additionalProperties: false
 
