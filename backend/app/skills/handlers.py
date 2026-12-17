@@ -1608,6 +1608,205 @@ async def delete_file(context: SkillContext, arguments: dict[str, Any]) -> Skill
     return SkillResult(summary=f"Файл удалён: {old_path}", payload={"path": old_path})
 
 
+# --- spreadsheets (Step 3.5.1 T1/T2) -------------------------------------------
+
+_SHEET_XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_SHEET_FALLBACK_NAME = "таблица"
+
+
+def _sheet_result_filename(name: str | None) -> str:
+    """Collapse a supplied name to one safe ``.xlsx`` segment.
+
+    Macro/legacy extensions are rejected; any other extension is replaced with
+    ``.xlsx`` so the stored content type always matches the bytes.
+    """
+    base = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    base = base.replace("/", "").replace("\\", "")
+    base = "".join(ch for ch in base if ord(ch) >= 32)
+    if not base or base in {".", ".."}:
+        base = _SHEET_FALLBACK_NAME
+    lowered = base.lower()
+    if lowered.endswith((".xlsm", ".xlsb")):
+        raise SkillError("макросы не поддерживаем: результат сохраняется только в .xlsx")
+    if lowered.endswith(".xls"):
+        raise SkillError("формат .xls не поддерживается — результат сохраняется как .xlsx")
+    stem = base.rsplit(".", 1)[0] if "." in base else base
+    if not stem:
+        stem = _SHEET_FALLBACK_NAME
+    return stem[:196].rstrip(" .") + ".xlsx"
+
+
+async def spreadsheet_read(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Read a sheet/range of an XLSX/CSV file by A1 coordinates (safe, no confirm)."""
+    from starlette.concurrency import run_in_threadpool
+
+    from app.services.spreadsheet import (
+        SHEET_MACRO_EXTENSIONS,
+        SHEET_MAX_COLS,
+        SHEET_MAX_ROWS,
+        SHEET_MAX_SHEETS,
+        SHEET_READ_MAX_CELLS,
+        SHEET_VIEWER_EXTENSIONS,
+        SpreadsheetError,
+        SpreadsheetTooLargeError,
+        sheet_extension,
+    )
+    from app.services.spreadsheet_runner import (
+        SpreadsheetProcessError,
+        run_parse_sheet,
+    )
+    from app.services.workspace import resolve_file_path
+
+    data = _as_object(arguments)
+    target = _string_arg(data, "file") or _string_arg(data, "path") or _string_arg(data, "name")
+    if not target:
+        raise SkillError("нужен file — имя или путь таблицы")
+    sheet_name = _string_arg(data, "sheet")
+    cell_range = _string_arg(data, "range")
+    _project, row = await _find_chat_file(context, target)
+    if row is None:
+        raise SkillError("файл не найден")
+    ext = sheet_extension(row.name)
+    if ext in SHEET_MACRO_EXTENSIONS:
+        if ext in {".xlsm", ".xlsb"}:
+            raise SkillError("макросы не поддерживаем: файл с макросами не читается")
+        raise SkillError("формат .xls не поддерживается — сохраните файл как .xlsx")
+    if ext not in SHEET_VIEWER_EXTENSIONS:
+        raise SkillError("поддерживаются только таблицы .xlsx и .csv")
+    settings = context.settings or get_settings()
+    disk_path = resolve_file_path(settings, row)
+    if not disk_path.is_file():
+        raise SkillError("файл не найден")
+    try:
+        parsed = await run_in_threadpool(
+            run_parse_sheet,
+            disk_path,
+            row.name,
+            settings,
+            sheet=sheet_name,
+            cell_range=cell_range,
+            max_sheets=SHEET_MAX_SHEETS,
+            max_rows=SHEET_MAX_ROWS,
+            max_cols=SHEET_MAX_COLS,
+            max_cells=SHEET_READ_MAX_CELLS,
+        )
+    except SpreadsheetTooLargeError as exc:
+        raise SkillError(str(exc)) from exc
+    except (SpreadsheetError, SpreadsheetProcessError) as exc:
+        raise SkillError(str(exc)) from exc
+
+    sheets = parsed.get("sheets") or []
+    selected = sheets[0] if sheets else None
+    prefix = _chat_prefix(context)
+    payload: dict[str, Any] = {
+        "file": _strip_prefix(row.path, prefix),
+        "sha256": parsed.get("sha256"),
+        "format": parsed.get("format"),
+        "sheets": parsed.get("sheet_names") or [item["name"] for item in sheets],
+        "sheet": selected["name"] if selected else None,
+        "range": cell_range,
+        "truncated": bool(parsed.get("truncated")),
+    }
+    if selected is not None:
+        payload.update(
+            {
+                "rows": selected.get("rows", 0),
+                "cols": selected.get("cols", 0),
+                "sheet_truncated": bool(selected.get("truncated")),
+                "cells": selected.get("cells") or [],
+                "merged": selected.get("merged_ranges") or [],
+                "comments": selected.get("comments") or [],
+            }
+        )
+    if selected is None:
+        summary = f"Таблица «{row.name}»: листов нет"
+    else:
+        truncated_note = (
+            " (обрезано)" if payload.get("truncated") or selected.get("truncated") else ""
+        )
+        summary = (
+            f"Таблица «{row.name}», лист «{selected['name']}»: "
+            f"{len(payload.get('cells') or [])} ячеек{truncated_note}"
+        )
+    return SkillResult(summary=summary, payload=payload)
+
+
+async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Create or edit an XLSX workbook with values/formulas/styles (confirm-gated).
+
+    Always produces a NEW .xlsx attachment; the source file is never modified.
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    from app.services.spreadsheet import (
+        SHEET_EDIT_MAX_OPS,
+        SpreadsheetError,
+        SpreadsheetTooLargeError,
+        sheet_extension,
+    )
+    from app.services.spreadsheet_runner import (
+        SpreadsheetProcessError,
+        run_edit_sheet,
+    )
+    from app.services.workspace import resolve_file_path
+
+    data = await _confirm_gate(context, _as_object(arguments), "spreadsheet_edit")
+    ops = data.get("ops")
+    if not isinstance(ops, list) or not ops:
+        raise SkillError("ops должен быть непустым массивом операций (1–50)")
+    if len(ops) > SHEET_EDIT_MAX_OPS:
+        raise SkillError(f"не более {SHEET_EDIT_MAX_OPS} операций за вызов")
+    source_target = _string_arg(data, "source")
+    source_row = None
+    if source_target:
+        _project, source_row = await _find_chat_file(context, source_target)
+        if source_row is None:
+            raise SkillError("исходный файл не найден")
+        ext = sheet_extension(source_row.name)
+        if ext in {".xlsm", ".xlsb"}:
+            raise SkillError("макросы не поддерживаем: правка файлов с макросами запрещена")
+        if ext != ".xlsx":
+            raise SkillError("правка поддерживается только для .xlsx")
+    filename_arg = _string_arg(data, "filename")
+    folder = _string_arg(data, "folder")
+    result_name = _sheet_result_filename(
+        filename_arg or (source_row.name if source_row is not None else None)
+    )
+    settings = context.settings or get_settings()
+    source_path = resolve_file_path(settings, source_row) if source_row is not None else None
+    if source_path is not None and not source_path.is_file():
+        raise SkillError("исходный файл не найден")
+    try:
+        payload_bytes, summary_data = await run_in_threadpool(
+            run_edit_sheet,
+            source_path,
+            source_row.name if source_row is not None else None,
+            ops,
+            settings,
+        )
+    except (SpreadsheetError, SpreadsheetTooLargeError) as exc:
+        raise SkillError(str(exc)) from exc
+    except SpreadsheetProcessError as exc:
+        raise SkillError(str(exc)) from exc
+
+    attachment = await _store_generated_attachment(
+        context, payload_bytes, result_name, _SHEET_XLSX_MIME, folder
+    )
+    sheets_summary = summary_data.get("sheets") or []
+    verb = "Таблица обновлена" if source_row is not None else "Создана таблица"
+    return SkillResult(
+        summary=f"{verb}: {result_name} (листов: {len(sheets_summary)})",
+        payload={
+            "attachment_id": str(attachment.id),
+            "filename": result_name,
+            "source": source_row.name if source_row is not None else None,
+            "sheets": sheets_summary,
+            "operations": summary_data.get("operations", len(ops)),
+            "size_bytes": summary_data.get("size_bytes", len(payload_bytes)),
+        },
+    )
+
+
 async def apply_diff(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Replace an exact fragment of a sandbox file and report a compact diff.
 
@@ -5025,6 +5224,8 @@ HANDLERS: dict[str, SkillHandler] = {
     "search_files": search_files,
     "read_lines": read_lines,
     "edit_file": edit_file,
+    "spreadsheet_read": spreadsheet_read,
+    "spreadsheet_edit": spreadsheet_edit,
     "create_folder": create_folder,
     "move_file": move_file,
     "read_chat_file": read_chat_file,

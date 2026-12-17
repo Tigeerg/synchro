@@ -527,3 +527,13 @@ Git проектов (хаб): логическое дерево файлов п
 Лимиты контекста неизвестных моделей — из каталога models.dev (кэш 24 ч, фолбэк на
 `default_context_window`). Маршрутизация моделей — опционально (`SYNCHRO_AUTO_ROUTING`,
 модель `auto`).
+
+Таблицы (3.5.1 T1–T2, 1.81.0): сервис `services/spreadsheet.py` (чистые функции разбора
+XLSX/CSV и применения операций openpyxl + CLI) и раннер `services/spreadsheet_runner.py`
+выполняют разбор и правку в отдельном подпроцессе с таймаутом и rlimits, без сети
+(`keep_vba=False`, `keep_links=False`, проверка ZIP и `vbaProject.bin`). Вьювер отдаёт
+JSON `/sheet` для вложений и файлов проекта (`schemas/sheet.py`), фронтенд рендерит его
+React-компонентом `SheetViewer` с fallback на прежний клиентский просмотр. Скиллы
+`spreadsheet_read` (safe) и `spreadsheet_edit` (confirm, результат — новый `.xlsx`
+вложением чата) доступны в любом чате. Подробности —
+`docs/06-contracts/step-3.5.1-tables-design.md`.

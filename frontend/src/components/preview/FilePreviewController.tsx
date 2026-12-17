@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ExtractedText } from '../../api/types'
+import type { ExtractedText, SheetViewerData } from '../../api/types'
 import {
   buildDocumentPreview,
   compressDrawioCloud,
@@ -14,8 +14,10 @@ import {
 } from '../../lib/documentPreview'
 import {
   getCachedBytes,
+  getCachedSheet,
   getCachedText,
   setCachedBytes,
+  setCachedSheet,
   setCachedText,
 } from '../../lib/previewCache'
 import { AttachmentViewerDialog, type ViewerFileInfo } from '../chat/AttachmentViewerDialog'
@@ -73,6 +75,12 @@ function isDiagramFile(name: string): boolean {
   return ext === 'drawio' || ext === 'dio' || ext === 'svg'
 }
 
+/** Server table viewer covers XLSX and CSV; ODS/XLS stay on the client fallback. */
+function isServerSheetFile(name: string): boolean {
+  const ext = name.split('.').pop()?.toLowerCase() ?? ''
+  return ext === 'xlsx' || ext === 'csv'
+}
+
 function baseExportName(name: string): string {
   return name.replace(/\.[^.]+$/, '')
 }
@@ -91,6 +99,8 @@ interface FilePreviewControllerProps {
   openLink?: (href: string) => boolean
   /** When set, shows the Edit/Export toolbar for diagram attachments (D5). */
   diagram?: DiagramEditSource
+  /** Server table view (XLSX/CSV); on failure the client preview is the fallback. */
+  loadSheet?: () => Promise<SheetViewerData>
 }
 
 /**
@@ -109,11 +119,13 @@ export function FilePreviewController({
   resolveImage,
   openLink,
   diagram,
+  loadSheet,
 }: FilePreviewControllerProps): JSX.Element {
   const { t } = useTranslation()
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
   const isLegacyDoc = ext === 'doc'
   const isDiagram = Boolean(diagram) && isDiagramFile(file.name)
+  const isSheet = isServerSheetFile(file.name)
 
   // Keep the latest loaders in refs so effect dependencies stay stable.
   const loadBytesRef = useRef(loadBytes)
@@ -122,6 +134,8 @@ export function FilePreviewController({
   loadTextRef.current = loadText
   const diagramRef = useRef(diagram)
   diagramRef.current = diagram
+  const loadSheetRef = useRef(loadSheet)
+  loadSheetRef.current = loadSheet
 
   const [preview, setPreview] = useState<DocumentPreview | null>(null)
   const [previewLoading, setPreviewLoading] = useState(true)
@@ -166,6 +180,19 @@ export function FilePreviewController({
     const load = async (): Promise<DocumentPreview> => {
       if (isLegacyDoc) {
         return { kind: 'none' }
+      }
+      if (isSheet && loadSheetRef.current) {
+        const cachedSheet = getCachedSheet(cacheKey)
+        if (cachedSheet) {
+          return { kind: 'sheet', data: cachedSheet }
+        }
+        try {
+          const sheet = await loadSheetRef.current()
+          setCachedSheet(cacheKey, sheet)
+          return { kind: 'sheet', data: sheet }
+        } catch {
+          // Server table view unavailable → keep the existing client preview.
+        }
       }
       const source = diagramRef.current
       if (source && isDiagram) {
@@ -217,7 +244,7 @@ export function FilePreviewController({
         revokePreview(made)
       }
     }
-  }, [cacheKey, file.name, isLegacyDoc, isDiagram])
+  }, [cacheKey, file.name, isLegacyDoc, isDiagram, isSheet])
 
   const ensureText = useCallback(() => {
     if (textRequestedRef.current) {

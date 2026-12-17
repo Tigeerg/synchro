@@ -37,6 +37,7 @@ export function AttachmentViewer({
       loadText={(offset, limit) =>
         attachmentsApi.text(conversationId, attachment.id, { offset, limit })
       }
+      loadSheet={() => attachmentsApi.sheet(conversationId, attachment.id)}
       diagram={{
         hasModel: () =>
           diagramApi

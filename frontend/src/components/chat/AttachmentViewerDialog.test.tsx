@@ -185,6 +185,65 @@ describe('AttachmentViewerDialog image sheet', () => {
   })
 })
 
+describe('AttachmentViewerDialog sheet viewer (T1)', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('renders the spreadsheet viewer for preview kind "sheet" and keeps download', () => {
+    const onDownload = vi.fn()
+    render(
+      <AttachmentViewerDialog
+        open
+        file={{ name: 'report.xlsx', size_bytes: 120 }}
+        text={null}
+        loading={false}
+        preview={{
+          kind: 'sheet',
+          data: {
+            filename: 'report.xlsx',
+            format: 'xlsx',
+            truncated: false,
+            sheets: [
+              {
+                name: 'Данные',
+                rows: 1,
+                cols: 1,
+                column_widths: {},
+                merged_ranges: [],
+                comments: [],
+                truncated: false,
+                cells: [
+                  {
+                    address: 'A1',
+                    row: 1,
+                    col: 1,
+                    value: 'Итог',
+                    formula: null,
+                    type: 'string',
+                    bold: true,
+                    italic: false,
+                    align: null,
+                    number_format: null,
+                  },
+                ],
+              },
+            ],
+          },
+        }}
+        previewLoading={false}
+        error={null}
+        onClose={() => {}}
+        onDownload={onDownload}
+      />,
+    )
+    expect(screen.getByTestId('sheet-viewer')).toBeTruthy()
+    expect(screen.getByText('Итог')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Download original' }))
+    expect(onDownload).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('AttachmentViewerDialog markdown (BUG-036)', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en')

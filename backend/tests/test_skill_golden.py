@@ -151,7 +151,14 @@ async def test_render_svg_golden_verbatim_and_reject() -> None:
 
 
 def test_curated_pool_is_registered_with_handler_and_trust() -> None:
-    for key in ("create_diagram", "create_drawio", "doc_generate", "render_svg"):
+    for key in (
+        "create_diagram",
+        "create_drawio",
+        "doc_generate",
+        "render_svg",
+        "spreadsheet_read",
+        "spreadsheet_edit",
+    ):
         skill = next(s for s in load_skills() if s.key == key)
         assert skill.trust == "platform"
         assert skill.review_status == "reviewed"

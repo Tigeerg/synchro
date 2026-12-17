@@ -108,6 +108,7 @@ import type {
   RegisterRequest,
   ScheduledPrompt,
   ScheduledPromptCreate,
+  SheetViewerData,
   ScheduledPromptUpdate,
   SkillImportPayload,
   SkillList,
@@ -995,6 +996,18 @@ export const attachmentsApi = {
     )
   },
 
+  /** Structured spreadsheet view for XLSX/CSV (Step 3.5.1 T1). */
+  sheet(
+    conversationId: string,
+    attachmentId: string,
+    signal?: AbortSignal,
+  ): Promise<SheetViewerData> {
+    return request<SheetViewerData>(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/sheet`,
+      signalInit(signal),
+    )
+  },
+
   /** Rename a chat/project file (keeps it in its folder). */
   renameFile(
     conversationId: string,
@@ -1402,6 +1415,14 @@ export const workspaceApi = {
   ): Promise<ExtractedText> {
     return request<ExtractedText>(
       `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/text${textPageQuery(params)}`,
+      signalInit(signal),
+    )
+  },
+
+  /** Structured spreadsheet view for XLSX/CSV project files (Step 3.5.1 T1). */
+  sheet(projectId: string, fileId: string, signal?: AbortSignal): Promise<SheetViewerData> {
+    return request<SheetViewerData>(
+      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/sheet`,
       signalInit(signal),
     )
   },

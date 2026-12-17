@@ -68,7 +68,7 @@
 | `step-3.2.1-sandbox-isolation-design.md` | — |
 | `step-3.3-mid-turn-branch-design.md` | реализовано |
 | `step-3.4-code-mode-design.md` | реализовано |
-| `step-3.5.1-tables-design.md` | черновик |
+| `step-3.5.1-tables-design.md` | реализовано |
 | `step-3.6-orchestration-design.md` | реализовано |
 | `step-3.7-ssh-design.md` | черновик |
 | `step-4.5-secretary-design.md` | черновик |

@@ -1365,6 +1365,10 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "search_files",
     "read_lines",
     "edit_file",
+    # Spreadsheet viewer/editor skills (Step 3.5.1 T2): reading is safe, editing
+    # is confirm-gated and always writes a new .xlsx attachment.
+    "spreadsheet_read",
+    "spreadsheet_edit",
     "create_folder",
     "move_file",
     "read_chat_file",

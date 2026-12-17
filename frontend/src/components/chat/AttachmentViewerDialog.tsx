@@ -18,6 +18,7 @@ import {
 } from '../ui/Icons'
 import { FileTypeIcon } from '../ui/FileTypeIcon'
 import { CodeSheet } from '../preview/CodeSheet'
+import { SheetViewer } from '../preview/SheetViewer'
 import { Markdown } from './Markdown'
 
 /** Minimal file identity the preview dialog needs (attachment or workspace file). */
@@ -483,6 +484,8 @@ export function AttachmentViewerDialog({
                 />
               </div>
             </div>
+          ) : preview.kind === 'sheet' ? (
+            <SheetViewer data={preview.data} />
           ) : preview.kind === 'code' ? (
             <div className="mx-auto flex w-full max-w-[1100px] flex-col items-center gap-2">
               {rawTextNotice ? (

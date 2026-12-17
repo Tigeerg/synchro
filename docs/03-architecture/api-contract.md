@@ -252,6 +252,7 @@ type WorkspaceFileList = {
 | GET | `/projects/{id}/files` | — | `WorkspaceFileList` |
 | POST | `/projects/{id}/files` | multipart `file`, optional `path` | `201 WorkspaceFile` |
 | GET | `/projects/{id}/files/{file_id}` | — | binary attachment |
+| GET | `/projects/{id}/files/{file_id}/sheet` | — | `SheetViewerResponse` (XLSX/CSV, 3.5.1 T1) |
 | PATCH | `/projects/{id}/files/{file_id}` | `{ folder?: string \| null; name?: string }` | `WorkspaceFile` |
 | DELETE | `/projects/{id}/files/{file_id}` | — | `204` |
 | POST | `/projects/{id}/folders` | `{ folder: string }` | `201 { folder }` |
@@ -604,6 +605,18 @@ Git-зеркало проекта материализуется из логич
 | GET | `/conversations/{id}/attachments/versions` | — | `{items: FileVersion[]}` |
 | POST | `/conversations/{id}/attachments/versions/{vid}/restore` | — | `201 AttachmentRead` |
 | GET | `/conversations/{id}/attachments/{aid}/export` | `format=png\|pdf`, `scale` | attachment (PNG/PDF) |
+| GET | `/conversations/{id}/attachments/{aid}/sheet` | — | `SheetViewerResponse` (XLSX/CSV, 3.5.1 T1) |
+
+`.../sheet` (Step 3.5.1 T1) — структурированный read-only просмотр таблицы для `.xlsx`
+(openpyxl) и `.csv`. Ответ: `{filename, format, truncated, sheets: [{name, rows, cols,
+column_widths, merged_ranges, comments, cells: [{address, row, col, value, formula, type,
+bold, italic, align, number_format}], truncated}]}`; формулы отдаются текстом и не
+вычисляются; лимиты — файл 10 МБ, 20 листов, 500 строк, 100 колонок, 20 000 ячеек
+(`truncated: true` при превышении). Ошибки: `404` (чужое вложение/файл), `422`
+(не таблица / `.xlsm`/`.xlsb` / ошибка разбора), `413` (файл больше лимита); rate limit
+как у `/text`. Разбор идёт в изолированном подпроцессе без сети. Аналогичный эндпоинт
+для файлов проекта — `GET /projects/{id}/files/{file_id}/sheet`. Подробности —
+`docs/06-contracts/step-3.5.1-tables-design.md`.
 
 `.../export` (Step 2.6.9 / BUG-022) — серверный рендер SVG-схемы владения
 (просмотрщик) в PNG/PDF. Источник — каноническая модель диаграммы, если она

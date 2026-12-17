@@ -42,6 +42,7 @@ from app.schemas.attachment import (
     FileVersionList,
     FileVersionRead,
 )
+from app.schemas.sheet import SheetViewerResponse
 from app.schemas.workspace import ExtractedText, WorkspaceFileList, WorkspaceLimits
 from app.services.attachments import (
     attach_file,
@@ -53,6 +54,11 @@ from app.services.conversations import get_owned_conversation
 from app.services.document_extract import is_extractable
 from app.services.errors import ConflictError, NotFoundError, ValidationError
 from app.services.projects import get_owned_project
+from app.services.spreadsheet import SpreadsheetError, SpreadsheetTooLargeError
+from app.services.spreadsheet_runner import (
+    SpreadsheetProcessError,
+    build_sheet_view,
+)
 from app.services.svg_export import SvgExportUnavailable, render_svg_to_file
 from app.services.workspace import (
     create_file,
@@ -301,6 +307,33 @@ async def get_attachment_text(
         return Response(status_code=304, headers=cache_headers)
     response.headers.update(cache_headers)
     return page_extracted_text(data, offset, limit)
+
+
+@router.get(
+    "/{conversation_id}/attachments/{attachment_id}/sheet",
+    response_model=SheetViewerResponse,
+)
+async def get_attachment_sheet(
+    conversation_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    limiter: InMemoryRateLimiter = Depends(get_doc_rate_limiter),
+) -> SheetViewerResponse:
+    """Structured spreadsheet view (XLSX/CSV) for the table viewer (T1)."""
+    enforce(limiter, f"{rate_limit_key(SCOPE_DOCUMENTS, client_ip(request))}:{user.id}")
+    file_row = await _get_diagram_file(session, user, conversation_id, attachment_id)
+    try:
+        payload = await build_sheet_view(file_row, settings)
+    except SpreadsheetTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except (SpreadsheetError, SpreadsheetProcessError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise NotFoundError("file not found") from exc
+    return SheetViewerResponse(**payload)
 
 
 # --- canonical diagram model (D2/D3) --------------------------------------------

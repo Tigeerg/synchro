@@ -1286,6 +1286,44 @@ export interface ExtractedText {
   error: string | null
 }
 
+/** One cell from the server-side table viewer (XLSX/CSV, Step 3.5.1 T1). */
+export interface SheetCell {
+  address: string
+  row: number
+  col: number
+  value: string | number | boolean | null
+  /** Formula text (e.g. `=SUM(B2:D2)`); never evaluated on the server. */
+  formula: string | null
+  type: 'empty' | 'string' | 'number' | 'boolean' | 'date' | 'formula' | 'error'
+  bold: boolean
+  italic: boolean
+  align: 'left' | 'center' | 'right' | 'justify' | null
+  number_format: string | null
+}
+
+export interface SheetComment {
+  address: string
+  text: string
+}
+
+export interface SheetData {
+  name: string
+  rows: number
+  cols: number
+  column_widths: Record<string, number>
+  merged_ranges: string[]
+  comments: SheetComment[]
+  cells: SheetCell[]
+  truncated: boolean
+}
+
+export interface SheetViewerData {
+  filename: string
+  format: string
+  sheets: SheetData[]
+  truncated: boolean
+}
+
 export interface WorkspaceFileLimits {
   max_file_bytes: number
   max_project_bytes: number

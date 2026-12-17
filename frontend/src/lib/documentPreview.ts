@@ -2,6 +2,8 @@ import DOMPurify from 'dompurify'
 import { deflateRaw, inflateRaw } from 'pako'
 import * as XLSX from 'xlsx'
 
+import type { SheetViewerData } from '../api/types'
+
 /** What the in-window document tab can render for a file. */
 export type DocumentPreview =
   | { kind: 'pdf'; url: string }
@@ -10,6 +12,7 @@ export type DocumentPreview =
   | { kind: 'docx'; data: ArrayBuffer }
   | { kind: 'markdown'; text: string }
   | { kind: 'code'; text: string; language: string | null }
+  | { kind: 'sheet'; data: SheetViewerData }
   | { kind: 'none' }
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'])

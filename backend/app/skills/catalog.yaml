@@ -2133,6 +2133,125 @@
     required: [name]
     additionalProperties: false
 
+- key: spreadsheet_read
+  name: "Прочитать таблицу"
+  description: "Прочитать лист таблицы Excel (.xlsx) или CSV по адресам A1: вернуть список листов, ячейки выбранного листа/диапазона со значениями и формулами текстом, объединённые диапазоны, примечания и sha256 файла. Используй для существующих таблиц чата/проекта, когда нужно понять структуру, найти строку/ячейку или подготовить правку; до 2000 ячеек за вызов (лишнее отбрасывается с truncated=true). НЕ используй для маленьких таблиц, которые пользователь просто просит показать в ответе — их лучше вывести Markdown-таблицей; НЕ читает .xls/.xlsm/.xlsb и не вычисляет формулы."
+  danger: safe
+  tier: base
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
+  input_schema:
+    type: object
+    properties:
+      file:
+        type: string
+        minLength: 1
+        maxLength: 500
+        description: "Имя или путь таблицы (.xlsx/.csv) среди файлов чата или проекта"
+      sheet:
+        type: string
+        maxLength: 31
+        description: "Имя листа (необязательно; по умолчанию первый лист)"
+      range:
+        type: string
+        maxLength: 32
+        description: "Диапазон A1 (например A1:D20) или одна ячейка (B2); необязательно"
+    required: [file]
+    additionalProperties: false
+
+- key: spreadsheet_edit
+  name: "Создать/изменить таблицу Excel"
+  description: "Создать новую книгу .xlsx или изменить существующую таблицу чата/проекта по адресам A1: значения (число/строка/булево/null), формулы строками (=SUM(B2:D2), не вычисляются), объединения, базовые стили (bold/italic/fill/font_color/number_format/align), листы и ширину колонок; 1–50 операций за вызов. Результат — НОВЫЙ .xlsx во вложениях чата, исходный файл не меняется; формулы посчитает Excel при открытии. Используй, когда нужно создать или изменить таблицу/смету/бюджет с формулами в файле; для показа маленькой таблицы в ответе лучше Markdown. Макросы/VBA не поддерживаются (.xlsm/.xlsb отклоняются). Ограничение openpyxl: при правке существующего файла диаграммы, сводные таблицы и картинки могут не сохраниться — не обещай их сохранность. Требует подтверждения."
+  danger: confirm
+  tier: base
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
+  input_schema:
+    type: object
+    properties:
+      source:
+        type: string
+        maxLength: 500
+        description: "Имя или путь существующего .xlsx среди файлов чата/проекта; без source создаётся новая книга"
+      filename:
+        type: string
+        maxLength: 200
+        description: "Имя результата (по умолчанию имя источника или таблица.xlsx; расширение .xlsx)"
+      folder:
+        type: string
+        maxLength: 200
+        description: "Необязательная подпапка для результата (например «отчёты»)"
+      ops:
+        type: array
+        minItems: 1
+        maxItems: 50
+        description: "Операции. Форматы: {op:set_cell, sheet?, cell:A1, value:число|строка|булево|null}; {op:set_formula, sheet?, cell, formula:'=SUM(B2:D2)'}; {op:merge_cells, sheet?, range:'A1:B2'}; {op:set_style, sheet?, cell или range, bold?, italic?, fill?:'RRGGBB', font_color?:'RRGGBB', number_format?, align?:left|center|right|justify}; {op:add_sheet, name}; {op:rename_sheet, sheet, name}; {op:set_column_width, sheet?, column:'B', width:число}."
+        items:
+          type: object
+          properties:
+            op:
+              type: string
+              enum: [set_cell, set_formula, merge_cells, set_style, add_sheet, rename_sheet, set_column_width]
+              description: "Тип операции"
+            sheet:
+              type: string
+              maxLength: 31
+              description: "Лист (по умолчанию активный; для rename_sheet — старое имя)"
+            cell:
+              type: string
+              maxLength: 12
+              description: "Адрес ячейки A1"
+            value:
+              description: "Значение для set_cell: число, строка, boolean или null"
+            formula:
+              type: string
+              maxLength: 8192
+              description: "Формула для set_formula, начинается с ="
+            range:
+              type: string
+              maxLength: 32
+              description: "Диапазон A1:B2 для merge_cells или set_style"
+            name:
+              type: string
+              maxLength: 31
+              description: "Имя листа для add_sheet/rename_sheet"
+            column:
+              type: string
+              maxLength: 3
+              description: "Буква столбца для set_column_width"
+            width:
+              type: number
+              minimum: 1
+              maximum: 255
+              description: "Ширина столбца для set_column_width"
+            bold:
+              type: boolean
+              description: "Жирный шрифт (set_style)"
+            italic:
+              type: boolean
+              description: "Курсив (set_style)"
+            fill:
+              type: string
+              maxLength: 7
+              description: "Цвет заливки RRGGBB или #RRGGBB (set_style)"
+            font_color:
+              type: string
+              maxLength: 7
+              description: "Цвет текста RRGGBB или #RRGGBB (set_style)"
+            number_format:
+              type: string
+              maxLength: 100
+              description: "Формат числа Excel (set_style)"
+            align:
+              type: string
+              enum: [left, center, right, justify]
+              description: "Горизонтальное выравнивание (set_style)"
+          required: [op]
+    required: [ops]
+    additionalProperties: false
+
 # Продуктовые скиллы для бизнес-ролей (счёт, сверка, тексты, позиционирование,
 # оценка кандидатов). Детерминированные расчёты без БД, файлов и сети.
 

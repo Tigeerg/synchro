@@ -1,0 +1,204 @@
+"""Run spreadsheet parsing/editing in an isolated child interpreter.
+
+Mirrors ``workspace_extract``: the API process never parses untrusted XLSX zips
+itself. The child gets a timeout, POSIX resource limits and a request/result
+JSON handshake; temporary files are created by the parent and cleaned up.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from anyio import to_thread
+
+from app.core.config import Settings
+from app.services.spreadsheet import (
+    SHEET_MACRO_EXTENSIONS,
+    SHEET_MAX_CELLS,
+    SHEET_MAX_COLS,
+    SHEET_MAX_FILE_BYTES,
+    SHEET_MAX_OUTPUT_BYTES,
+    SHEET_MAX_ROWS,
+    SHEET_MAX_SHEETS,
+    SHEET_VIEWER_EXTENSIONS,
+    SpreadsheetError,
+    SpreadsheetTooLargeError,
+    sheet_extension,
+)
+from app.services.workspace import resolve_file_path
+from app.services.workspace_extract import _extractor_backend_dir, _posix_preexec
+
+logger = logging.getLogger(__name__)
+
+
+class SpreadsheetProcessError(RuntimeError):
+    """The worker crashed, timed out or returned an unreadable result."""
+
+
+def _write_temp_json(payload: dict[str, Any]) -> Path:
+    descriptor, raw_path = tempfile.mkstemp(prefix="synchro-sheet-", suffix=".json")
+    os.close(descriptor)
+    path = Path(raw_path)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def _unlink(path: Path | None) -> None:
+    if path is None:
+        return
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def _run_worker(request: dict[str, Any], settings: Settings) -> dict[str, Any]:
+    request_path = _write_temp_json(request)
+    result_descriptor, raw_result_path = tempfile.mkstemp(
+        prefix="synchro-sheet-out-", suffix=".json"
+    )
+    os.close(result_descriptor)
+    result_path = Path(raw_result_path)
+    try:
+        env = os.environ.copy()
+        backend_dir = _extractor_backend_dir()
+        if backend_dir is not None:
+            existing = env.get("PYTHONPATH")
+            env["PYTHONPATH"] = (
+                str(backend_dir) if not existing else f"{backend_dir}{os.pathsep}{existing}"
+            )
+        preexec = _posix_preexec(settings) if os.name != "nt" else None
+        worker_script = Path(__file__).with_name("spreadsheet.py")
+        try:
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(worker_script),
+                    str(request_path),
+                    str(result_path),
+                ],
+                capture_output=True,
+                timeout=settings.extract_timeout,
+                preexec_fn=preexec,
+                cwd=str(backend_dir) if backend_dir is not None else None,
+                env=env,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise SpreadsheetProcessError("обработка таблицы превысила таймаут") from exc
+        except OSError as exc:
+            raise SpreadsheetProcessError("не удалось запустить обработку таблицы") from exc
+        if completed.returncode != 0:
+            logger.warning("spreadsheet_worker_exit", extra={"returncode": completed.returncode})
+            raise SpreadsheetProcessError("обработка таблицы завершилась ошибкой")
+        try:
+            result = json.loads(result_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SpreadsheetProcessError("не удалось прочитать результат обработки") from exc
+        if not isinstance(result, dict):
+            raise SpreadsheetProcessError("некорректный результат обработки")
+        if result.get("status") != "ok":
+            message = str(result.get("error") or "не удалось обработать таблицу")
+            kind = result.get("kind")
+            if kind == "too_large":
+                raise SpreadsheetTooLargeError(message)
+            if kind == "invalid":
+                raise SpreadsheetError(message)
+            raise SpreadsheetProcessError(message)
+        data = result.get("data")
+        if not isinstance(data, dict):
+            raise SpreadsheetProcessError("некорректный результат обработки")
+        return data
+    finally:
+        _unlink(request_path)
+        _unlink(result_path)
+
+
+def run_parse_sheet(
+    disk_path: Path,
+    filename: str,
+    settings: Settings,
+    *,
+    sheet: str | None = None,
+    cell_range: str | None = None,
+    max_sheets: int = SHEET_MAX_SHEETS,
+    max_rows: int = SHEET_MAX_ROWS,
+    max_cols: int = SHEET_MAX_COLS,
+    max_cells: int = SHEET_MAX_CELLS,
+) -> dict[str, Any]:
+    """Parse a workbook via the isolated worker and return its JSON structure."""
+    request: dict[str, Any] = {
+        "mode": "read",
+        "input_path": str(disk_path),
+        "filename": filename,
+        "sheet": sheet,
+        "range": cell_range,
+        "max_sheets": max_sheets,
+        "max_rows": max_rows,
+        "max_cols": max_cols,
+        "max_cells": max_cells,
+    }
+    return _run_worker(request, settings)
+
+
+def run_edit_sheet(
+    source_path: Path | None,
+    source_filename: str | None,
+    ops: Any,
+    settings: Settings,
+) -> tuple[bytes, dict[str, Any]]:
+    """Apply ops in the worker; returns (xlsx bytes, summary)."""
+    descriptor, raw_output = tempfile.mkstemp(prefix="synchro-sheet-out-", suffix=".xlsx")
+    os.close(descriptor)
+    output_path = Path(raw_output)
+    request: dict[str, Any] = {
+        "mode": "edit",
+        "input_path": str(source_path) if source_path is not None else None,
+        "source_filename": source_filename,
+        "ops": ops,
+        "output_path": str(output_path),
+    }
+    try:
+        summary = _run_worker(request, settings)
+        if not output_path.is_file():
+            raise SpreadsheetProcessError("результат правки не записан")
+        data = output_path.read_bytes()
+        if len(data) > SHEET_MAX_OUTPUT_BYTES:
+            raise SpreadsheetTooLargeError("результат таблицы превышает лимит размера")
+        return data, summary
+    finally:
+        _unlink(output_path)
+
+
+async def build_sheet_view(file_row: Any, settings: Settings) -> dict[str, Any]:
+    """Build the viewer payload for a workspace/attachment file row."""
+    filename = str(file_row.name or "")
+    ext = sheet_extension(filename)
+    if ext in SHEET_MACRO_EXTENSIONS:
+        if ext in {".xlsm", ".xlsb"}:
+            raise SpreadsheetError("макросы не поддерживаем")
+        raise SpreadsheetError("формат .xls не поддерживается вьювером таблиц")
+    if ext not in SHEET_VIEWER_EXTENSIONS:
+        raise SpreadsheetError("этот формат не поддерживается вьювером таблиц")
+    disk_path = resolve_file_path(settings, file_row)
+    if not disk_path.is_file():
+        raise FileNotFoundError("file not found")
+    if disk_path.stat().st_size > SHEET_MAX_FILE_BYTES:
+        raise SpreadsheetTooLargeError(
+            f"файл слишком большой для просмотра таблицы "
+            f"(лимит {SHEET_MAX_FILE_BYTES // (1024 * 1024)} МБ)"
+        )
+    parsed = await to_thread.run_sync(run_parse_sheet, disk_path, filename, settings)
+    return {
+        "filename": filename,
+        "format": parsed.get("format") or ext.lstrip("."),
+        "sheets": parsed.get("sheets") or [],
+        "truncated": bool(parsed.get("truncated")),
+    }

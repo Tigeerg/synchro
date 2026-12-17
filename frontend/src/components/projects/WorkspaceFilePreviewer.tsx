@@ -105,6 +105,7 @@ export function WorkspaceFilePreviewer({
       cacheKey={`ws:${projectId}:${file.id}`}
       loadBytes={() => workspaceApi.download(projectId, file.id).then((b) => b.arrayBuffer())}
       loadText={(offset, limit) => workspaceApi.extractedText(projectId, file.id, { offset, limit })}
+      loadSheet={() => workspaceApi.sheet(projectId, file.id)}
       resolveImage={resolveImage}
       openLink={openLink}
       onClose={onClose}
