@@ -4255,6 +4255,56 @@ async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     )
 
 
+async def research(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Search the web with several queries and return sources with page excerpts."""
+    from app.services.research import ResearchError, run_research
+    from app.services.web_search import WebSearchError, run_web_search
+
+    data = _as_object(arguments)
+    query = _string_arg(data, "query", required=True, max_length=400)
+    raw_queries = data.get("queries")
+    extra_queries: list[str] = []
+    if raw_queries is not None:
+        if not isinstance(raw_queries, list):
+            raise SkillError("queries должен быть массивом строк")
+        if len(raw_queries) > 3:
+            raise SkillError("queries: не более 3 дополнительных запросов")
+        for item in raw_queries:
+            if not isinstance(item, str) or not item.strip():
+                raise SkillError("каждый запрос в queries должен быть непустой строкой")
+            cleaned = item.strip()
+            if len(cleaned) > 400:
+                raise SkillError("запрос в queries длиннее 400 символов")
+            extra_queries.append(cleaned)
+    max_sources = _int_arg(data, "max_sources", default=3, minimum=1, maximum=5)
+    settings = context.settings or get_settings()
+    if not settings.web_search_ready:
+        raise SkillError("веб-поиск не настроен")
+
+    async def search_fn(search_query: str, limit: int) -> list[dict[str, Any]]:
+        return await run_web_search(settings, search_query, limit)
+
+    try:
+        result = await run_research(
+            query or "",
+            extra_queries,
+            max_sources=max_sources,
+            search_fn=search_fn,
+        )
+    except ResearchError as exc:
+        raise SkillError(str(exc)) from exc
+    except WebSearchError as exc:
+        message = str(exc)
+        if "not configured" in message.lower():
+            message = "веб-поиск не настроен"
+        raise SkillError(message) from exc
+    sources = result.get("sources") or []
+    return SkillResult(
+        summary=f"источников {len(sources)}, страниц {result.get('pages_fetched', 0)}",
+        payload=result,
+    )
+
+
 async def update_plan(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Replace the chat's persistent plan (Focus Chain)."""
     conversation = context.conversation
@@ -5414,6 +5464,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "list_project_chats": list_project_chats,
     "get_current_time": get_current_time,
     "web_search": web_search,
+    "research": research,
     "get_chat_settings": get_chat_settings,
     "rename_chat": rename_chat,
     "set_chat_preset": set_chat_preset,

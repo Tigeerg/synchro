@@ -66,6 +66,39 @@
 # added in addition to the role's skills and exist in every chat (standard,
 # project and flow), including chats without an agent role.
 
+- key: research
+  name: "Исследование по запросу"
+  description: "Провести веб-исследование по основному запросу и 0–3 дополнительным формулировкам: выполнить несколько поисков, объединить и дедуплицировать источники (до 12), загрузить читаемый текст первых max_sources страниц (до 2500 символов с каждой, суммарно до 12000) и вернуть queries, sources [{title, url, snippet, fetched, excerpt, truncated, error}], pages_fetched, total_chars. Используй, когда нужен обзор источников со ссылками или сравнение («найди и сравни», «собери источники для отчёта»): дальше сам напиши структурированный отчёт с цитатами-ссылками на эти источники. НЕ используй для простых фактов — достаточно web_search; не для приватных/локальных URL (защита SSRF); ошибка одной страницы не ломает результат."
+  danger: safe
+  tier: base
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
+  input_schema:
+    type: object
+    properties:
+      query:
+        type: string
+        minLength: 1
+        maxLength: 400
+        description: "Основной поисковый запрос"
+      queries:
+        type: array
+        maxItems: 3
+        items:
+          type: string
+          minLength: 1
+          maxLength: 400
+        description: "0–3 дополнительных формулировки для более полного поиска"
+      max_sources:
+        type: integer
+        minimum: 1
+        maximum: 5
+        default: 3
+        description: "Сколько первых источников загрузить (1–5, по умолчанию 3)"
+    required: [query]
+    additionalProperties: false
+
 - key: get_chat_settings
   name: "Настройки чата"
   description: "Прочитать заголовок, модель, пресет, роль, проект и статус закрепления/архива текущего чата."

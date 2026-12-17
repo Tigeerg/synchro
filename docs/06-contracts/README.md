@@ -41,7 +41,7 @@
 | `step-2.14-design.md` | заморожен |
 | `step-2.2.1-doc-generate-design.md` | реализовано |
 | `step-2.2.2-image-generate-design.md` | заморожен |
-| `step-2.2.3-research-mode-design.md` | заморожен |
+| `step-2.2.3-research-mode-design.md` | реализовано |
 | `step-2.3-user-presets-design.md` | черновик |
 | `step-2.3.1-agent-customization-design.md` | черновик |
 | `step-2.5-design.md` | заморожен |

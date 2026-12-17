@@ -1414,10 +1414,13 @@ def _resolve_skills(
         role_skills = ()
     catalog = {skill.key: skill for skill in load_skills()}
     always = [catalog[key] for key in CHAT_MANAGEMENT_SKILL_KEYS if key in catalog]
-    # Web search is offered in every chat (including Flow) once configured. It is
-    # billed per request by Yandex Cloud, so it only appears when ready.
-    if settings is not None and settings.web_search_ready and "web_search" in catalog:
-        always.append(catalog["web_search"])
+    # Web search (and the multi-query research skill) is offered in every chat
+    # (including Flow) once configured. It is billed per request by Yandex Cloud,
+    # so it only appears when ready.
+    if settings is not None and settings.web_search_ready:
+        for key in ("web_search", "research"):
+            if key in catalog:
+                always.append(catalog[key])
     resolved = role_skills + tuple(always)
     if settings is not None:
         resolved = filter_skills_by_tier(resolved, settings.allowed_skill_tiers)

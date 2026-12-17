@@ -61,13 +61,14 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 98
-    assert len({skill.key for skill in skills}) == 98
+    assert len(skills) == 99
+    assert len({skill.key for skill in skills}) == 99
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
         "get_current_time",
         "web_search",
+        "research",
         "get_chat_settings",
         "rename_chat",
         "set_chat_preset",
@@ -228,7 +229,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "98"
+    assert result.stdout.strip() == "99"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -320,6 +321,7 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "list_project_chats",
         "get_current_time",
         "web_search",
+        "research",
         "get_chat_settings",
         "rename_chat",
         "set_chat_preset",
