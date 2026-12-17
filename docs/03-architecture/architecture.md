@@ -537,3 +537,11 @@ React-компонентом `SheetViewer` с fallback на прежний кл�
 `spreadsheet_read` (safe) и `spreadsheet_edit` (confirm, результат — новый `.xlsx`
 вложением чата) доступны в любом чате. Подробности —
 `docs/06-contracts/step-3.5.1-tables-design.md`.
+
+Документы (2.2.1, 1.82.0): сервис `services/document_tools.py` (чистые функции чтения и
+правки DOCX/PDF + CLI) и раннер `services/document_runner.py` выполняют разбор/правку в
+отдельном подпроцессе с таймаутом и rlimits, без сети; для DOCX проверяется ZIP
+(размер/ratio/vbaProject.bin), зашифрованные PDF отклоняются, правка текста в PDF не
+поддерживается. Скиллы `doc_read` (safe) и `doc_edit` (confirm, новый `.docx`/`.pdf`
+вложением чата, исходник не меняется) доступны в любом чате; XLSX делегируется табличным
+скиллам. Подробности — `docs/06-contracts/step-2.2.1-doc-generate-design.md`.

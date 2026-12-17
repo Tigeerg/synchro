@@ -158,6 +158,8 @@ def test_curated_pool_is_registered_with_handler_and_trust() -> None:
         "render_svg",
         "spreadsheet_read",
         "spreadsheet_edit",
+        "doc_read",
+        "doc_edit",
     ):
         skill = next(s for s in load_skills() if s.key == key)
         assert skill.trust == "platform"

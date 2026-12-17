@@ -1369,6 +1369,10 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     # is confirm-gated and always writes a new .xlsx attachment.
     "spreadsheet_read",
     "spreadsheet_edit",
+    # Documents (2.2.1 doc_read/doc_edit): structured DOCX/PDF reading (safe)
+    # and copy-editing with confirmation (doc_edit always stores a new file).
+    "doc_read",
+    "doc_edit",
     "create_folder",
     "move_file",
     "read_chat_file",

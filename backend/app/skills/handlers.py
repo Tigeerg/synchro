@@ -1807,6 +1807,202 @@ async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> 
     )
 
 
+# --- documents: doc_read / doc_edit (step 2.2.1 extension, 1.82.0) -------------
+
+_DOC_MIME = {
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pdf": "application/pdf",
+}
+_DOC_FALLBACK_NAME = "документ"
+
+
+def _doc_result_filename(name: str | None, ext: str) -> str:
+    """Collapse a supplied name to one safe segment with the source format extension."""
+    base = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    base = base.replace("/", "").replace("\\", "")
+    base = "".join(ch for ch in base if ord(ch) >= 32)
+    if not base or base in {".", ".."}:
+        base = _DOC_FALLBACK_NAME
+    lowered = base.lower()
+    if lowered.endswith((".docm", ".dotm", ".xlsm", ".xlsb")):
+        raise SkillError("макросы не поддерживаем: результат сохраняется только в .docx/.pdf")
+    if lowered.endswith((".doc", ".odt", ".rtf")):
+        raise SkillError("формат не поддерживается — сохраните документ как .docx")
+    stem = base.rsplit(".", 1)[0] if "." in base else base
+    if not stem:
+        stem = _DOC_FALLBACK_NAME
+    return stem[: (255 - len(ext))].rstrip(" .") + ext
+
+
+async def doc_read(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Read structured DOCX paragraphs/tables or PDF pages from a chat/project file."""
+    from app.services.document_runner import (
+        DocumentProcessError,
+        run_read_document_async,
+    )
+    from app.services.document_tools import (
+        DOC_MAX_PARAGRAPHS,
+        DOC_READ_DEFAULT_LIMIT,
+        DOC_READ_MAX_LIMIT,
+        DocumentTooLargeError,
+        DocumentToolError,
+        validate_document_extension,
+    )
+    from app.services.workspace import resolve_file_path
+
+    data = _as_object(arguments)
+    target = _string_arg(data, "file") or _string_arg(data, "path") or _string_arg(data, "name")
+    if not target:
+        raise SkillError("нужен file — имя или путь документа")
+    start = _int_arg(data, "start", default=0, minimum=0, maximum=DOC_MAX_PARAGRAPHS)
+    limit = _int_arg(
+        data, "limit", default=DOC_READ_DEFAULT_LIMIT, minimum=1, maximum=DOC_READ_MAX_LIMIT
+    )
+    page = _optional_int(data, "page", minimum=1, maximum=1_000_000)
+    _project, row = await _find_chat_file(context, target)
+    if row is None:
+        raise SkillError("файл не найден")
+    try:
+        validate_document_extension(row.name)
+    except DocumentToolError as exc:
+        raise SkillError(str(exc)) from exc
+    settings = context.settings or get_settings()
+    disk_path = resolve_file_path(settings, row)
+    if not disk_path.is_file():
+        raise SkillError("файл не найден")
+    try:
+        parsed = await run_read_document_async(
+            disk_path,
+            row.name,
+            settings,
+            start=start,
+            limit=limit,
+            page=page,
+        )
+    except (DocumentTooLargeError, DocumentToolError, DocumentProcessError) as exc:
+        raise SkillError(str(exc)) from exc
+    prefix = _chat_prefix(context)
+    payload: dict[str, Any] = {
+        "file": _strip_prefix(row.path, prefix),
+        **parsed,
+    }
+    if parsed.get("format") == "docx":
+        truncated_note = " (обрезано)" if parsed.get("truncated") else ""
+        summary = (
+            f"Документ «{row.name}»: абзацев {parsed.get('paragraph_count', 0)}, "
+            f"показано {len(parsed.get('paragraphs') or [])}, "
+            f"таблиц {len(parsed.get('tables') or [])}{truncated_note}"
+        )
+    elif page is not None:
+        summary = f"PDF «{row.name}», страница {page}: {len(parsed.get('text') or '')} символов"
+    else:
+        summary = f"PDF «{row.name}»: страниц {parsed.get('page_count', 0)}"
+    return SkillResult(summary=summary, payload=payload)
+
+
+async def doc_edit(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Edit a copy of an existing DOCX/PDF and store a new attachment (confirm)."""
+    from starlette.concurrency import run_in_threadpool
+
+    from app.services.document_runner import DocumentProcessError, run_edit_document
+    from app.services.document_tools import (
+        DOC_EDIT_MAX_OPS,
+        DocumentTooLargeError,
+        DocumentToolError,
+        document_extension,
+        validate_document_extension,
+    )
+    from app.services.workspace import resolve_file_path
+
+    data = await _confirm_gate(context, _as_object(arguments), "doc_edit")
+    ops = data.get("ops")
+    if not isinstance(ops, list) or not ops:
+        raise SkillError("ops должен быть непустым массивом операций (1–50)")
+    if len(ops) > DOC_EDIT_MAX_OPS:
+        raise SkillError(f"не более {DOC_EDIT_MAX_OPS} операций за вызов")
+    source_target = (
+        _string_arg(data, "source")
+        or _string_arg(data, "file")
+        or _string_arg(data, "path")
+        or _string_arg(data, "name")
+    )
+    if not source_target:
+        raise SkillError("нужен source — имя или путь существующего документа")
+    _project, source_row = await _find_chat_file(context, source_target)
+    if source_row is None:
+        raise SkillError("исходный файл не найден")
+    try:
+        ext = validate_document_extension(source_row.name, for_edit=True)
+    except DocumentToolError as exc:
+        raise SkillError(str(exc)) from exc
+    filename_arg = _string_arg(data, "filename")
+    folder = _string_arg(data, "folder")
+    result_name = _doc_result_filename(filename_arg or source_row.name, ext)
+    settings = context.settings or get_settings()
+    source_path = resolve_file_path(settings, source_row)
+    if not source_path.is_file():
+        raise SkillError("исходный файл не найден")
+
+    prepared_ops: list[Any] = []
+    if ext == ".pdf":
+        for index, op in enumerate(ops, start=1):
+            if isinstance(op, dict) and op.get("op", op.get("type")) == "merge_pdf":
+                target_file = op.get("file")
+                if not isinstance(target_file, str) or not target_file.strip():
+                    raise SkillError(f"операция {index}: merge_pdf требует file")
+                _project2, extra_row = await _find_chat_file(context, target_file.strip())
+                if extra_row is None:
+                    raise SkillError(f"операция {index}: файл для объединения не найден")
+                extra_ext = document_extension(extra_row.name)
+                if extra_ext in {".docm", ".dotm"}:
+                    raise SkillError(f"операция {index}: макросы не поддерживаем")
+                if extra_ext != ".pdf":
+                    raise SkillError(f"операция {index}: merge_pdf принимает только PDF")
+                extra_path = resolve_file_path(settings, extra_row)
+                if not extra_path.is_file():
+                    raise SkillError(f"операция {index}: файл для объединения не найден")
+                resolved_op = dict(op)
+                resolved_op["resolved_path"] = str(extra_path)
+                prepared_ops.append(resolved_op)
+            else:
+                prepared_ops.append(op)
+    else:
+        prepared_ops = ops
+
+    try:
+        payload_bytes, summary_data = await run_in_threadpool(
+            run_edit_document,
+            source_path,
+            source_row.name,
+            prepared_ops,
+            settings,
+        )
+    except (DocumentTooLargeError, DocumentToolError, DocumentProcessError) as exc:
+        raise SkillError(str(exc)) from exc
+    attachment = await _store_generated_attachment(
+        context, payload_bytes, result_name, _DOC_MIME[ext], folder
+    )
+    if ext == ".docx":
+        summary_text = (
+            f"Документ обновлён: {result_name} "
+            f"(абзацев: {summary_data.get('paragraphs', 0)}, "
+            f"замен: {summary_data.get('replacements', 0)})"
+        )
+    else:
+        summary_text = f"PDF обновлён: {result_name} (страниц: {summary_data.get('pages', 0)})"
+    return SkillResult(
+        summary=summary_text,
+        payload={
+            "attachment_id": str(attachment.id),
+            "filename": result_name,
+            "format": ext.lstrip("."),
+            "source": source_row.name,
+            "operations": len(ops),
+            "summary": summary_data,
+        },
+    )
+
+
 async def apply_diff(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Replace an exact fragment of a sandbox file and report a compact diff.
 
@@ -5226,6 +5422,8 @@ HANDLERS: dict[str, SkillHandler] = {
     "edit_file": edit_file,
     "spreadsheet_read": spreadsheet_read,
     "spreadsheet_edit": spreadsheet_edit,
+    "doc_read": doc_read,
+    "doc_edit": doc_edit,
     "create_folder": create_folder,
     "move_file": move_file,
     "read_chat_file": read_chat_file,

@@ -2252,6 +2252,144 @@
     required: [ops]
     additionalProperties: false
 
+- key: doc_read
+  name: "Прочитать документ"
+  description: "Структурированно прочитать существующий документ чата/проекта. Для DOCX возвращает абзацы с 0-based индексами и стилями (start/limit, до 300 за вызов), таблицы с 0-based координатами ячеек, sha256 и флаг обрезки; для PDF — список страниц с числом символов или текст выбранной страницы (page, 1-based). Используй перед doc_edit или когда нужно понять структуру документа; существующие таблицы .xlsx читай через spreadsheet_read. Не использует макросы; .doc/.odt/.rtf/.docm/.dotm отклоняются с подсказкой."
+  danger: safe
+  tier: base
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
+  input_schema:
+    type: object
+    properties:
+      file:
+        type: string
+        minLength: 1
+        maxLength: 500
+        description: "Имя или путь документа (.docx/.pdf) среди файлов чата или проекта"
+      start:
+        type: integer
+        minimum: 0
+        maximum: 5000
+        default: 0
+        description: "Начальный 0-based индекс абзаца DOCX (необязательно)"
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 300
+        default: 150
+        description: "Сколько абзацев DOCX вернуть (1–300)"
+      page:
+        type: integer
+        minimum: 1
+        maximum: 500
+        description: "Номер страницы PDF (1-based); без него возвращается список страниц"
+    required: [file]
+    additionalProperties: false
+
+- key: doc_edit
+  name: "Изменить документ DOCX/PDF"
+  description: "Изменить копию существующего DOCX или PDF и сохранить НОВЫЙ файл во вложениях чата (исходник не меняется). DOCX: replace_text (замена по абзацам/таблицам/колонтитулам, в т.ч. через несколько runs; all, expected_count), set_paragraph, insert_paragraph/append_paragraph (стили normal/heading1-3/list_bullet/list_number), delete_paragraph, set_table_cell (0-based). PDF: только структура страниц — delete_pages, rotate_pages, reorder_pages, merge_pdf (1-based); замену текста в PDF не поддерживает (правьте DOCX или пересоздайте через doc_generate). Для таблиц .xlsx используй spreadsheet_edit. Создание с нуля — doc_generate. Макросы/VBA не поддерживаются (.docm/.dotm/.doc/.odt/.rtf отклоняются). Ограничение python-docx/pypdf: часть сложных объектов (поля, OLE, подписи, комментарии/правки, сложные колонтитулы) может не сохраниться. Требует подтверждения."
+  danger: confirm
+  tier: base
+  trust: platform
+  version: 1.0.0
+  review_status: reviewed
+  input_schema:
+    type: object
+    properties:
+      source:
+        type: string
+        minLength: 1
+        maxLength: 500
+        description: "Имя или путь существующего .docx/.pdf среди файлов чата/проекта"
+      filename:
+        type: string
+        maxLength: 200
+        description: "Имя результата (по умолчанию имя источника; расширение формата источника)"
+      folder:
+        type: string
+        maxLength: 200
+        description: "Необязательная подпапка для результата"
+      ops:
+        type: array
+        minItems: 1
+        maxItems: 50
+        description: "Операции. DOCX: {op:replace_text, find, replace, all?, expected_count?}; {op:set_paragraph, index, text}; {op:insert_paragraph, after_index?|before_index?, text, style?}; {op:append_paragraph, text, style?}; {op:delete_paragraph, index}; {op:set_table_cell, table, row, col, text}. PDF: {op:delete_pages, pages:[1,2]}; {op:rotate_pages, pages?[1,2], degrees:90|180|270}; {op:reorder_pages, pages:[3,1,2]}; {op:merge_pdf, file:'other.pdf'}."
+        items:
+          type: object
+          properties:
+            op:
+              type: string
+              enum: [replace_text, set_paragraph, insert_paragraph, append_paragraph, delete_paragraph, set_table_cell, delete_pages, rotate_pages, reorder_pages, merge_pdf]
+              description: "Тип операции"
+            find:
+              type: string
+              maxLength: 10000
+              description: "Что заменить (replace_text, непустая строка)"
+            replace:
+              type: string
+              maxLength: 10000
+              description: "На что заменить (replace_text)"
+            all:
+              type: boolean
+              default: true
+              description: "Заменять все вхождения (replace_text)"
+            expected_count:
+              type: integer
+              minimum: 0
+              description: "Ожидаемое число замен; при несовпадении операция отменяет правку"
+            index:
+              type: integer
+              minimum: 0
+              description: "0-based индекс абзаца DOCX"
+            after_index:
+              type: integer
+              minimum: 0
+              description: "Вставить абзац после этого 0-based индекса"
+            before_index:
+              type: integer
+              minimum: 0
+              description: "Вставить абзац перед этим 0-based индексом"
+            text:
+              type: string
+              maxLength: 32767
+              description: "Текст абзаца/ячейки"
+            style:
+              type: string
+              enum: [normal, heading1, heading2, heading3, list_bullet, list_number]
+              description: "Стиль нового абзаца"
+            table:
+              type: integer
+              minimum: 0
+              description: "0-based индекс таблицы DOCX"
+            row:
+              type: integer
+              minimum: 0
+              description: "0-based строка таблицы"
+            col:
+              type: integer
+              minimum: 0
+              description: "0-based колонка таблицы"
+            pages:
+              type: array
+              items:
+                type: integer
+                minimum: 1
+              description: "1-based номера страниц PDF"
+            degrees:
+              type: integer
+              enum: [90, 180, 270]
+              description: "Угол поворота страниц PDF (rotate_pages)"
+            file:
+              type: string
+              maxLength: 500
+              description: "Имя/путь второго PDF для merge_pdf"
+          required: [op]
+    required: [source, ops]
+    additionalProperties: false
+
 # Продуктовые скиллы для бизнес-ролей (счёт, сверка, тексты, позиционирование,
 # оценка кандидатов). Детерминированные расчёты без БД, файлов и сети.
 
