@@ -370,6 +370,11 @@ async def delete_file(
 ) -> None:
     row = await get_owned_file(session, user, project_id, file_id)
     disk_path = _file_path(settings, user.id, project_id, file_id)
+    # Explicit cleanup (SQLite FK cascade may be off in some setups); FK also
+    # has ON DELETE CASCADE for PostgreSQL.
+    from app.services.doc_chunks import delete_file_chunks
+
+    await delete_file_chunks(session, file_id)
     await session.delete(row)
     await session.commit()
     await to_thread.run_sync(_remove_file, disk_path)

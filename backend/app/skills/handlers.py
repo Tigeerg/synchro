@@ -1483,6 +1483,14 @@ async def edit_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     row.anonymized_text = None
     row.extract_status = "ready"
     await context.session.commit()
+    # RAG step 5.1: refresh document fragments after a text edit; indexing
+    # errors are logged inside reindex_file_chunks and never break the edit.
+    try:
+        from app.services.doc_chunks import reindex_file_chunks
+
+        await reindex_file_chunks(context.session, context.user.id, row.id)
+    except Exception:  # noqa: BLE001 - indexing must not break editing
+        pass
     prefix = _chat_prefix(context)
     return SkillResult(
         summary=f"файл «{row.name}» обновлён",

@@ -26,6 +26,7 @@ from app.models.chat import (
     Tag,
     conversation_tags,
 )
+from app.models.doc_chunk import DocChunk
 from app.models.event import Event
 from app.models.file_version import WorkspaceFileVersion
 from app.models.goal import Goal
@@ -93,6 +94,7 @@ __all__ = [
     "ConversationAttachment",
     "ConversationBranch",
     "DeviceKey",
+    "DocChunk",
     "Event",
     "FlowNote",
     "Goal",

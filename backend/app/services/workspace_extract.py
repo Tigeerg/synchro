@@ -188,7 +188,17 @@ async def _process_extraction(
         await to_thread.run_sync(_run_and_store, row, settings)
         await session.commit()
         await session.refresh(row)
-        return row.extract_status
+        status = row.extract_status
+        # RAG step 5.1: refresh document fragments after extraction (including
+        # failed/empty outcomes, which must clear stale chunks). Indexing errors
+        # are logged and never break extraction/saving.
+        try:
+            from app.services.doc_chunks import reindex_file_chunks
+
+            await reindex_file_chunks(db, row.user_id, file_id)
+        except Exception:  # noqa: BLE001 - indexing must not break extraction
+            logger.exception("doc_chunks_reindex_hook_failed", extra={"file_id": str(file_id)})
+        return status
 
 
 async def auto_extract(
