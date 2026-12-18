@@ -581,6 +581,60 @@ describe('ChatSettingsModal researcher mode', () => {
   })
 })
 
+describe('ChatSettingsModal auto model selection', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  function renderSettings(overrides: {
+    autoRouting?: boolean
+    conversationModel?: string
+    onPatch?: (patch: { model?: string }) => Promise<boolean>
+  } = {}) {
+    const { autoRouting = true, conversationModel = 'cheap-model' } = overrides
+    const onPatch = overrides.onPatch ?? vi.fn(async () => true)
+    return render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', model: conversationModel })}
+        models={[
+          { id: 'cheap-model', name: 'Cheap Model', provider: 'mock' },
+          { id: 'strong-model', name: 'Strong Model', provider: 'mock' },
+        ]}
+        autoRouting={autoRouting}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={onPatch}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+  }
+
+  it('patches model to auto when the auto option is chosen', async () => {
+    const onPatch = vi.fn(async () => true)
+    const view = renderSettings({ onPatch })
+    const select = view.getByLabelText(i18n.t('chat.modelAria')) as HTMLSelectElement
+    expect(Array.from(select.options).map((option) => option.value)).toContain('auto')
+    fireEvent.change(select, { target: { value: 'auto' } })
+    await waitFor(() => expect(onPatch).toHaveBeenCalledWith({ model: 'auto' }))
+  })
+
+  it('omits the auto option when routing is unavailable', () => {
+    const view = renderSettings({ autoRouting: false })
+    const select = view.getByLabelText(i18n.t('chat.modelAria')) as HTMLSelectElement
+    expect(Array.from(select.options).map((option) => option.value)).not.toContain('auto')
+  })
+})
+
 describe('ChatSettingsModal plan first mode', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en')

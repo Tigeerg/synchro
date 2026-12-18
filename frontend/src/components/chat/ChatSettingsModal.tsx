@@ -49,6 +49,8 @@ interface ChatSettingsModalProps {
   onClose: () => void
   conversation: Conversation
   models: Model[]
+  /** True when the server exposes the "auto" routing option for this scope. */
+  autoRouting?: boolean
   modelsLoading: boolean
   /** Image-model catalog for the chat's image model selector (Step 2.2.2). */
   imageModels?: ImageModel[]
@@ -100,6 +102,7 @@ export function ChatSettingsModal({
   onClose,
   conversation,
   models,
+  autoRouting = false,
   modelsLoading,
   imageModels = [],
   imageModelsLoading = false,
@@ -278,6 +281,7 @@ export function ChatSettingsModal({
           <ModelSelect
             models={models}
             value={conversation.model}
+            autoRouting={autoRouting}
             loading={modelsLoading}
             disabled={streaming}
             onChange={(model) => void onPatch({ model })}

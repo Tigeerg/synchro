@@ -364,3 +364,4 @@ class ModelList(BaseModel):
     default_model: str
     provider: str
     models: list[ModelRead]
+    auto_routing: bool = False

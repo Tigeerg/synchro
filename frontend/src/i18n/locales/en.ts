@@ -753,6 +753,9 @@ export const en: TranslationCatalog = {
     editTitle: 'Edit title',
     modelLabel: 'Model',
     modelAria: 'Response model',
+    modelAuto: 'Auto — by task complexity',
+    modelAutoHint:
+      'A cheap model for routine tasks; a strong one for long requests, planning, research, attachments, and code.',
     modelPriceHint: 'Price per 1M tokens, input/output ₽',
     imageModelLabel: 'Image model',
     imageModelAria: 'Image generation model',

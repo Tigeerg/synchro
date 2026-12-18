@@ -11,6 +11,7 @@ from app.models.provider_profile import ProviderProfile
 from app.models.user import User
 from app.schemas.chat import ModelList, ModelRead
 from app.services.provider_profiles import find_profile, get_owned_profile
+from app.services.routing import auto_model_allowed
 
 router = APIRouter(prefix="/models", tags=["models"])
 
@@ -35,6 +36,7 @@ def _model_list(
     provider: str,
     default_model: str,
     models: list[str],
+    auto_routing: bool = False,
 ) -> ModelList:
     return ModelList(
         default_model=default_model,
@@ -42,6 +44,7 @@ def _model_list(
         models=[
             ModelRead(id=model, name=_display_name(model), provider=provider) for model in models
         ],
+        auto_routing=auto_routing,
     )
 
 
@@ -54,10 +57,12 @@ async def list_models(
 ) -> ModelList:
     if provider_profile_id is not None:
         profile: ProviderProfile = await get_owned_profile(session, user, provider_profile_id)
+        profile_models = list(profile.models)
         return _model_list(
             provider=profile.kind,
             default_model=profile.default_model,
-            models=list(profile.models),
+            models=profile_models,
+            auto_routing=auto_model_allowed(settings, profile_models),
         )
 
     # A user-chosen default provider feeds the client's default model when there
@@ -67,10 +72,12 @@ async def list_models(
             session, user.id, user.default_provider_profile_id, enabled_only=True
         )
         if default_profile is not None:
+            profile_models = list(default_profile.models)
             return _model_list(
                 provider=default_profile.kind,
                 default_model=default_profile.default_model,
-                models=list(default_profile.models),
+                models=profile_models,
+                auto_routing=auto_model_allowed(settings, profile_models),
             )
 
     # The account's subscription (platform provider) defines which models the
@@ -80,14 +87,17 @@ async def list_models(
 
     platform_provider = await resolve_platform_provider_for_user(session, user)
     if platform_provider is not None and platform_provider.models:
+        platform_models = list(platform_provider.models)
         return _model_list(
             provider=platform_provider.kind,
             default_model=platform_provider.default_model,
-            models=list(platform_provider.models),
+            models=platform_models,
+            auto_routing=auto_model_allowed(settings, platform_models),
         )
 
     return _model_list(
         provider=settings.ai_provider,
         default_model=settings.default_model,
         models=settings.model_list,
+        auto_routing=auto_model_allowed(settings, None),
     )

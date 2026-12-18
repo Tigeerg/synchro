@@ -293,6 +293,41 @@ def test_route_model_selects_class_and_models_with_fallbacks() -> None:
     )
 
 
+def test_route_model_never_returns_auto_as_concrete_model() -> None:
+    settings = _settings(
+        auto_routing=True,
+        routing_cheap_model="auto",
+        routing_strong_model="auto",
+    )
+    decision = route_model(
+        "auto",
+        ["auto", "strong"],
+        "auto",
+        _conversation(model="auto"),
+        "short",
+        False,
+        settings,
+    )
+    assert decision == RouteDecision(
+        model="strong",
+        task_class="cheap",
+        reason="default_cheap",
+        fallback_model="strong",
+    )
+    assert (
+        route_model(
+            "auto",
+            ["auto"],
+            "auto",
+            _conversation(model="auto"),
+            "short",
+            False,
+            settings,
+        )
+        is None
+    )
+
+
 def test_route_model_never_returns_model_outside_allowed() -> None:
     settings = _settings(
         auto_routing=True,
@@ -363,6 +398,8 @@ async def test_prepare_chat_routes_with_attachment_ids_and_existing_attachments(
         async with app.state.db.session_factory() as session:
             conversation = await session.get(Conversation, uuid.UUID(created["id"]))
             assert conversation is not None
+            conversation.model = "auto"
+            await session.commit()
             short = await prepare_chat(
                 session,
                 settings,
@@ -375,6 +412,9 @@ async def test_prepare_chat_routes_with_attachment_ids_and_existing_attachments(
             assert short.routing_class == "cheap"
             assert short.routing_reason == "default_cheap"
             assert short.routing_fallback_model == "strong-model"
+            assert conversation.model == "auto"
+            await session.refresh(conversation)
+            assert conversation.model == "auto"
 
             by_ids = await prepare_chat(
                 session,
@@ -389,6 +429,8 @@ async def test_prepare_chat_routes_with_attachment_ids_and_existing_attachments(
             assert by_ids.routing_class == "strong"
             assert by_ids.routing_reason == "has_attachments"
             assert by_ids.routing_fallback_model is None
+            await session.refresh(conversation)
+            assert conversation.model == "auto"
 
         # Existing free chat attachment (ConversationAttachment.message_id NULL)
         # also classifies the turn as strong.
@@ -466,6 +508,8 @@ async def test_prepare_chat_logs_routing_and_keeps_off_behaviour(
         async with app.state.db.session_factory() as session:
             conversation = await session.get(Conversation, uuid.UUID(created["id"]))
             assert conversation is not None
+            conversation.model = "auto"
+            await session.commit()
             with caplog.at_level(logging.INFO, logger="app.services.chat"):
                 routed = await prepare_chat(
                     session,
@@ -476,6 +520,8 @@ async def test_prepare_chat_logs_routing_and_keeps_off_behaviour(
                     default_model="strong-model",
                 )
             assert routed.model == "cheap-model"
+            await session.refresh(conversation)
+            assert conversation.model == "auto"
             records = [r for r in caplog.records if r.getMessage() == "model_routing"]
             assert records
             record = records[-1]
@@ -540,6 +586,8 @@ async def test_assistant_message_stores_routed_model_not_auto(
             conversation = await session.get(Conversation, uuid.UUID(created["id"]))
             user = await session.get(User, uuid.UUID(owner["user"]["id"]))
             assert conversation is not None and user is not None
+            conversation.model = "auto"
+            await session.commit()
             prepared = await prepare_chat(
                 session,
                 settings,
@@ -549,6 +597,8 @@ async def test_assistant_message_stores_routed_model_not_auto(
                 default_model="strong-model",
             )
             assert prepared.model == "cheap-model"
+            await session.refresh(conversation)
+            assert conversation.model == "auto"
             events = [
                 event
                 async for event in stream_reply(
@@ -573,6 +623,8 @@ async def test_assistant_message_stores_routed_model_not_auto(
             )
             assert assistant is not None
             assert assistant.model == "cheap-model"
+            await session.refresh(conversation)
+            assert conversation.model == "auto"
     finally:
         (
             settings.auto_routing,

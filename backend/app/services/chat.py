@@ -539,12 +539,50 @@ async def prepare_chat(
     routing_decision = None
     if branch is not None:
         # A branch continues with the chat's own model and must never silently
-        # fall back to another model or mutate the chat's settings.
-        model = validate_model(settings, conversation.model, allowed_models)
+        # fall back to another model or mutate the chat's settings. A chat kept
+        # on "auto" still needs a concrete model for the provider: resolve it
+        # through routing once for this turn; branches never escalate (9a).
+        if conversation.model == "auto":
+            from app.services.routing import route_model
+
+            has_attachments = (
+                await _turn_has_attachments(session, conversation, attachment_ids)
+                if settings.auto_routing
+                else False
+            )
+            routing_decision = route_model(
+                "auto",
+                allowed_models,
+                default_model or settings.default_model,
+                conversation,
+                payload.content,
+                has_attachments,
+                settings,
+            )
+            if routing_decision is not None:
+                model = validate_model(settings, routing_decision.model, allowed_models)
+                logger.info(
+                    "model_routing",
+                    extra={
+                        "conversation_id": str(conversation.id),
+                        "model": routing_decision.model,
+                        "task_class": routing_decision.task_class,
+                        "reason": routing_decision.reason,
+                    },
+                )
+            else:
+                candidates = settings.model_list if allowed_models is None else allowed_models
+                requested = conversation.model
+                if requested not in candidates:
+                    requested = default_model or (candidates[0] if candidates else requested)
+                model = validate_model(settings, requested, allowed_models)
+        else:
+            model = validate_model(settings, conversation.model, allowed_models)
     else:
         requested = payload.model or conversation.model
         # Optional routing (11a): only the literal model "auto" is replaced;
-        # explicit chat models and branches keep their behaviour.
+        # explicit chat models keep their behaviour. An "auto" chat stays on
+        # "auto" between turns so every turn is routed freshly (9b).
         from app.services.routing import route_model
 
         has_attachments = (
@@ -579,7 +617,7 @@ async def prepare_chat(
                 # deleted; fall back to that scope's default instead of failing.
                 requested = default_model or (candidates[0] if candidates else requested)
         model = validate_model(settings, requested, allowed_models)
-        if conversation.model != model:
+        if routing_decision is None and conversation.model != model:
             conversation.model = model
 
     if branch is not None:
@@ -910,8 +948,8 @@ async def _stream_reply_impl(
                     previous_model = active_model
                     active_model = prepared.routing_fallback_model
                     escalated_to_strong = True
-                    if conversation.model == previous_model:
-                        conversation.model = active_model
+                    # The chat stays on "auto" (9b); only this turn's active
+                    # model/meta/message switches to the strong fallback.
                     logger.warning(
                         "chat_escalated_to_strong",
                         extra={

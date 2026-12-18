@@ -90,6 +90,7 @@ export function ChatPage(): JSX.Element {
   const { user } = useAuth()
   const {
     models,
+    autoRouting,
     modelsLoading,
     agents: catalogAgents,
     presets,
@@ -1369,6 +1370,7 @@ export function ChatPage(): JSX.Element {
         onClose={() => setSettingsOpen(false)}
         conversation={conversation}
         models={chatModels}
+        autoRouting={autoRouting}
         modelsLoading={chatProvider ? false : modelsLoading}
         imageModels={imageModels.items}
         imageModelsLoading={imageModels.loading}

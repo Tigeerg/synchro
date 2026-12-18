@@ -4,7 +4,7 @@ Pure functions, no DB: classify the current turn into ``cheap`` or ``strong``
 and resolve the concrete model inside the provider scope's allowed models.
 The reason code is returned so the caller can persist/log/show the decision.
 Cheap->strong escalation fallback is part of the decision (stage 9a); the "Auto"
-UI option is a later step (9b).
+UI option and persistent "auto" conversations are stage 9b.
 """
 
 from __future__ import annotations
@@ -65,9 +65,31 @@ def classify_task(
 
 
 def _is_allowed(model: str | None, allowed_models: Sequence[str] | None) -> bool:
-    if not model:
+    # "auto" is a routing alias, never a concrete provider model choice.
+    if not model or model == "auto":
         return False
     return allowed_models is None or model in allowed_models
+
+
+def auto_model_allowed(
+    settings: Settings,
+    allowed_models: Sequence[str] | None = None,
+    default_model: str | None = None,
+) -> bool:
+    """Whether a chat scope may persist the literal ``"auto"`` model.
+
+    Requires routing to be enabled and a valid concrete strong model to resolve
+    for the scope: non-empty, never ``"auto"``, and inside ``allowed_models``
+    when that set is provided. With ``allowed_models=None`` any non-empty
+    configured strong/default/model-list id is enough.
+    """
+    if settings is None or not settings.auto_routing:
+        return False
+    resolved_default = default_model if default_model is not None else settings.default_model
+    candidates: list[str | None] = [settings.routing_strong_model, resolved_default]
+    if allowed_models is None:
+        candidates.extend(settings.model_list)
+    return any(_is_allowed(candidate, allowed_models) for candidate in candidates)
 
 
 def route_model(
@@ -97,7 +119,7 @@ def route_model(
     strong_candidates = (
         settings.routing_strong_model,
         default_model,
-        allowed_models[0] if allowed_models else None,
+        *(allowed_models or ()),
         getattr(conversation, "model", None),
     )
     strong = next(

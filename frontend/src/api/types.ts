@@ -124,6 +124,8 @@ export interface ModelList {
   default_model: string
   provider: ProviderKind
   models: Model[]
+  /** True when the server has routing enabled and can persist the "auto" model. */
+  auto_routing?: boolean
 }
 
 /** One image-capable model from the shared catalog (Step 2.2.2). */

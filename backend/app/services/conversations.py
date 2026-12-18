@@ -30,6 +30,7 @@ from app.services.projects import get_owned_project
 from app.services.provider_models import _is_aitunnel, fetch_aitunnel_image_prices
 from app.services.provider_profiles import find_profile
 from app.services.provider_resolution import resolve_conversation_profile, resolve_project_profile
+from app.services.routing import auto_model_allowed
 from app.services.user_presets import resolve_conversation_user_preset
 
 MAX_PAGE_SIZE = 100
@@ -120,6 +121,21 @@ def validate_model(
     if model not in candidates:
         raise ConflictError(f"model is not available: {model}")
     return model
+
+
+def validate_model_or_auto(
+    settings: Settings,
+    model: str,
+    allowed_models: list[str] | None = None,
+) -> str:
+    """Accept ``"auto"`` only when routing can resolve a concrete strong model.
+
+    With routing disabled it falls through to the regular model validation, so
+    the caller keeps the previous error/fallback behaviour for unavailable ids.
+    """
+    if model == "auto" and auto_model_allowed(settings, allowed_models):
+        return model
+    return validate_model(settings, model, allowed_models)
 
 
 async def get_owned_conversation(
@@ -245,13 +261,15 @@ async def create_conversation(
         else None
     )
     if payload.model:
-        model = validate_model(settings, payload.model, allowed_models)
+        model = validate_model_or_auto(settings, payload.model, allowed_models)
     else:
         # Step 2.6.11: an account-wide text-model default wins over the provider
         # default when it is set and present in the resolved profile (or there is
         # no profile). An explicit payload.model above always wins.
         pref_default = ((user.model_preferences or {}).get("text") or {}).get("default")
-        if pref_default and (profile is None or pref_default in profile.models):
+        if pref_default == "auto" and auto_model_allowed(settings, allowed_models):
+            model = "auto"
+        elif pref_default and (profile is None or pref_default in profile.models):
             model = validate_model(settings, pref_default, allowed_models)
         else:
             model = validate_model(settings, default_model, allowed_models)
@@ -435,7 +453,11 @@ async def update_conversation(
                     if role_model is not None:
                         data["model"] = role_model
                     elif new_profile is not None and conversation.model not in new_profile.models:
-                        data["model"] = new_profile.default_model
+                        if conversation.model != "auto" or not auto_model_allowed(
+                            settings,
+                            list(new_profile.models),
+                        ):
+                            data["model"] = new_profile.default_model
 
     if provider_changed:
         if conversation.project_id is not None:
@@ -450,8 +472,12 @@ async def update_conversation(
             if new_profile is None:
                 raise ValidationError("provider profile is not available")
             data["provider_profile_id"] = new_profile.id
-            if "model" not in data and conversation.model not in new_profile.models:
-                data["model"] = new_profile.default_model
+            if "model" not in data:
+                if conversation.model == "auto":
+                    if not auto_model_allowed(settings, list(new_profile.models)):
+                        data["model"] = new_profile.default_model
+                elif conversation.model not in new_profile.models:
+                    data["model"] = new_profile.default_model
 
     # Changing the preset of a standalone thematic chat: validate the key, re-pick
     # the default role and recompose the system prompt server-side. Project chats
@@ -509,7 +535,7 @@ async def update_conversation(
                 allowed_models = (
                     list(platform_provider.models) if platform_provider is not None else None
                 )
-        data["model"] = validate_model(settings, data["model"], allowed_models)
+        data["model"] = validate_model_or_auto(settings, data["model"], allowed_models)
     if "image_model" in data and data["image_model"] is not None:
         # The per-chat image model must come from the catalog the selector offers
         # for this chat: the global config, the profile's discovered image models,
@@ -558,7 +584,11 @@ async def update_conversation(
                     if project_profile is not None
                     else settings.default_model
                 )
-                model_override = validate_model(settings, role_model or project_default, allowed)
+                model_override = validate_model_or_auto(
+                    settings,
+                    role_model or project_default,
+                    allowed,
+                )
             data["agent_key"] = agent_key
             data["system_prompt"] = compose_project_prompt(project, agent_key)
             if model_override is not None:

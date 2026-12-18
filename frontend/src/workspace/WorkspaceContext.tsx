@@ -57,6 +57,7 @@ interface WorkspaceContextValue {
   models: Model[]
   defaultModel: string
   provider: string
+  autoRouting: boolean
   modelsLoading: boolean
   modelsError: string | null
   refreshModels: () => Promise<void>
@@ -295,6 +296,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       models: modelsState.models,
       defaultModel: modelsState.defaultModel,
       provider: modelsState.provider,
+      autoRouting: modelsState.autoRouting,
       modelsLoading: modelsState.loading,
       modelsError: modelsState.error,
       refreshModels: modelsState.refresh,

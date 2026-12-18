@@ -29,6 +29,51 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.103.0] - 2026-12-19
+
+### Добавлено
+
+- **Опция «Авто» в интерфейсе и сохранение `auto` за чатом (9b):**
+  - `services/routing.py`: `auto_model_allowed(settings, allowed_models, default_model?)`
+    возвращает `True`, только когда `auto_routing` включён и для scope резолвится валидная
+    сильная модель (не `"auto"`, непустая, входит в `allowed_models`, если он задан); при
+    `allowed_models=None` учитываются `routing_strong_model`/`default_model`/`model_list`.
+    `route_model` больше не считает `"auto"` допустимым конкретным выбором и перебирает
+    допустимые модели из `allowed_models`.
+  - `ModelList.auto_routing` (по умолчанию `false`): `GET /models` сообщает доступность
+    «Авто» для глобального провайдера, выбранного профиля, профиля по умолчанию и
+    платформенного провайдера.
+  - Создание чата и `PATCH /conversations/{id}` (включая смену провайдера/роли и
+    `model_preferences`-фолбэк): `model: "auto"` сохраняется без `validate_model`, если
+    `auto_model_allowed` true для scope; при выключенном роутинге — прежняя ошибка или
+    фолбэк на модель по умолчанию. Смена провайдера сохраняет `auto`, если новый scope его
+    допускает, иначе откатывается на его default.
+  - `prepare_chat`: при сработавшем `routing_decision` `conversation.model` остаётся
+    `"auto"` (каждый ход роутится заново), конкретная модель идёт в `PreparedChat.model`,
+    `Message.model`, `meta`/`done` и эскалацию; эскалация больше не меняет
+    `conversation.model`. Ветка от «Авто»-чата резолвит конкретную модель через
+    `route_model` (без эскалации), оставляя чат на `auto`.
+  - Frontend: `ModelList.auto_routing`, `useModels.autoRouting` (сбрасывается при загрузке и
+    ошибке), проброс через `WorkspaceContext`/`ChatPage` в `ChatSettingsModal` →
+    `ModelSelect`; при `autoRouting` первым пунктом показывается «Авто — по сложности
+    задачи» с подсказкой и без legacy-строки `auto`, выбор отправляет `PATCH {model:
+    "auto"}`; при выключенном роутинге пункта нет. i18n RU/EN: `chat.modelAuto`,
+    `chat.modelAutoHint`.
+  - Тесты: новый `backend/tests/test_conversations.py` (правила `auto_model_allowed`,
+    `GET /models.auto_routing`, создание/PATCH с `auto` при включённом и выключенном
+    роутинге, `model_preferences`, смена провайдера); обновлены
+    `test_routing.py`/`test_routing_escalation.py` (чат остаётся на `auto`, ветка от
+    «Авто»-чата получает конкретную модель). Frontend: новые `ModelSelect.test.tsx`,
+    `useModels.test.ts`, дополнен `ChatSettingsModal.test.tsx`.
+
+### Документация
+
+- `docs/05-roadmap/ideas.md` 1.6 — роутинг отмечен завершённым (11a/9a/9b);
+  `docs/analysis/optimization-layers.md` §3.2 — опция «Авто»; `docs/03-architecture/
+  api-contract.md` — `auto_routing` в `GET /models` и `model: "auto"` в чатах;
+  `docs/03-architecture/architecture.md` — устройство 9b; `docs/07-operations/operations.md`
+  — как включить роутинг и выбрать «Авто»; `docs/05-roadmap/roadmap.md` — состояние 1.103.0.
+
 ## [1.102.0] - 2026-12-18
 
 ### Добавлено

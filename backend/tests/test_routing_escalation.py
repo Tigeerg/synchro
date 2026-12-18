@@ -11,7 +11,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app.models.chat import Conversation, Message, MessageRole
+from app.models.chat import Conversation, ConversationBranch, Message, MessageRole
 from app.models.user import User
 from app.schemas.chat import ChatRequest
 from app.services.ai.base import (
@@ -48,10 +48,10 @@ def _configure(monkeypatch: pytest.MonkeyPatch, app) -> None:
     monkeypatch.setattr(app.state.settings, "routing_long_chars", 1500)
 
 
-async def _create_conversation(client: httpx.AsyncClient, headers: dict) -> dict:
-    response = await client.post(
-        "/api/v1/conversations", json={"model": "test-model"}, headers=headers
-    )
+async def _create_conversation(
+    client: httpx.AsyncClient, headers: dict, *, model: str = "auto"
+) -> dict:
+    response = await client.post("/api/v1/conversations", json={"model": model}, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -65,7 +65,11 @@ async def _prepare(
     model: str = "auto",
     research_mode: bool = False,
 ) -> tuple[str, PreparedChat]:
-    created = await _create_conversation(client, owner["headers"])
+    created = await _create_conversation(
+        client,
+        owner["headers"],
+        model=("auto" if model == "auto" and app.state.settings.auto_routing else "test-model"),
+    )
     async with app.state.db.session_factory() as session:
         conversation = await session.get(Conversation, uuid.UUID(created["id"]))
         assert conversation is not None
@@ -81,6 +85,8 @@ async def _prepare(
             allowed_models=["cheap-model", "strong-model", "auto"],
             default_model="strong-model",
         )
+        if model == "auto" and app.state.settings.auto_routing:
+            assert conversation.model == "auto"
         return created["id"], prepared
 
 
@@ -258,7 +264,7 @@ async def test_escalates_cheap_to_strong_before_content(
     done = [event for event in events if event.kind == "done"][-1]
     assert done.data["model"] == "strong-model"
     assert assistant is not None and assistant.model == "strong-model"
-    assert conversation_model == "strong-model"
+    assert conversation_model == "auto"
 
     records = [r for r in caplog.records if r.getMessage() == "chat_escalated_to_strong"]
     assert records
@@ -422,6 +428,56 @@ async def test_no_escalation_for_strong_class_or_branch(
     assert events2[-1].kind == "error"
 
 
+async def test_branch_from_auto_chat_gets_concrete_model_and_stays_auto(
+    app, client: httpx.AsyncClient, owner: dict, monkeypatch
+) -> None:
+    from app.services.branches import create_branch
+
+    _configure(monkeypatch, app)
+    created = await _create_conversation(client, owner["headers"], model="auto")
+    async with app.state.db.session_factory() as session:
+        conversation = await session.get(Conversation, uuid.UUID(created["id"]))
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert conversation is not None and user is not None
+        parent = Message(
+            conversation_id=conversation.id,
+            sequence=1,
+            role=MessageRole.user,
+            content="исходный вопрос",
+        )
+        session.add(parent)
+        await session.commit()
+        await session.refresh(parent)
+        branch = await create_branch(session, user, conversation, parent.id)
+        branch_id = branch.id
+        prepared = await prepare_chat(
+            session,
+            app.state.settings,
+            conversation,
+            ChatRequest(content="короткий вопрос"),
+            allowed_models=["cheap-model", "strong-model"],
+            default_model="strong-model",
+            branch=branch,
+        )
+        assert prepared.model == "cheap-model"
+        assert conversation.model == "auto"
+        assert branch_id is not None
+
+    async with app.state.db.session_factory() as session:
+        branch_row = await session.get(ConversationBranch, branch_id)
+        assert branch_row is not None
+        provider = EscalationProvider(fail_models=set())
+        events, assistant, conversation_model = await _run_stream(
+            app, created["id"], prepared, provider, branch=branch_row
+        )
+
+    assert provider.calls == ["cheap-model"]
+    assert assistant is not None and assistant.model == "cheap-model"
+    assert conversation_model == "auto"
+    assert events[-1].kind == "done"
+    assert events[-1].data["model"] == "cheap-model"
+
+
 async def test_after_escalation_tool_rounds_use_strong_model(
     app, client: httpx.AsyncClient, owner: dict, monkeypatch
 ) -> None:
@@ -455,7 +511,7 @@ async def test_after_escalation_tool_rounds_use_strong_model(
     assert executed == ["probe"]
     assert assistant is not None
     assert assistant.model == "strong-model"
-    assert conversation_model == "strong-model"
+    assert conversation_model == "auto"
     assert [event.data["text"] for event in events if event.kind == "delta"] == [
         "final strong answer"
     ]

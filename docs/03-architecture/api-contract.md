@@ -63,10 +63,12 @@ registration returns `403`.
 
 ## Models
 
-`GET /models?provider_profile_id=<uuid>` → `{ default_model: string; provider: "openai_compatible" | "gemini_direct" | "anthropic_direct"; models: Model[] }`
+`GET /models?provider_profile_id=<uuid>` → `{ default_model: string; provider: "openai_compatible" | "gemini_direct" | "anthropic_direct"; models: Model[]; auto_routing: boolean }`
 
 Without `provider_profile_id` the server default provider is returned. With an owned profile
-id, the profile's models/default model are returned.
+id, the profile's models/default model are returned. `auto_routing` is `true` only when
+`SYNCHRO_AUTO_ROUTING` is enabled and a valid concrete strong model resolves for that scope
+(not `"auto"`, non-empty, inside the scope's allowed models).
 
 ## Provider profiles
 
@@ -508,6 +510,17 @@ the global server provider; a project chat rejects `provider_profile_id` with `4
 Switching the provider resets `model` to the new profile's default when the current model is
 not part of that profile. A project change in the same request re-derives the provider and
 ignores `provider_profile_id`.
+
+`model: "auto"` (routing option, stage 9b): on `POST /conversations` and `PATCH
+/conversations/{id}` the literal `"auto"` is accepted without regular model validation only
+when `auto_model_allowed` is true for the resolved scope (routing enabled and a valid strong
+model resolves). The value is stored on the conversation as `"auto"`; every turn is routed
+fresh, while the assistant `Message.model`, stream `meta`/`done` and escalation reflect the
+actual concrete model. With routing disabled, `"auto"` is rejected like any unavailable model
+(or falls back to the scope default on provider/project changes). A branch of an `"auto"`
+conversation resolves one concrete model through routing for the provider (no cheap→strong
+escalation in branches); the conversation keeps `"auto"`. The UI shows the «Авто — по
+сложности задачи» option only when `GET /models` reports `auto_routing: true`.
 
 `GET /conversations/{id}/usage` returns `UsageRead`
 `{input_tokens, output_tokens, cost_rub, messages}` for one chat, including its memory-summary
