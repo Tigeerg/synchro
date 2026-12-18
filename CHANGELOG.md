@@ -29,6 +29,46 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.101.0] - 2026-12-18
+
+### Добавлено
+
+- **Модельный роутинг: правила сложности и прозрачность (11a):** новый сервис
+  `backend/app/services/routing.py` (чистые функции без БД): `RouteDecision`,
+  `classify_task(conversation, content, *, has_attachments, settings)` и
+  `route_model(...)` (алиас `choose_model`). Порядок правил зафиксирован:
+  `research_mode` → `plan_mode` → `long_message` (`len(content) > routing_long_chars`) →
+  `has_attachments` → `code_block` (блок в тройных обратных кавычках или inline-признаки
+  `def `, `SELECT `, `{"`) → `default_cheap`.
+- `route_model` срабатывает только при `auto_routing=true` и запрошенной модели ровно
+  `"auto"` (иначе `None`, поведение прежнее). Сильная модель:
+  `routing_strong_model` (если допустима в `allowed_models`) → `default_model` → первый
+  доступный из `allowed_models` → текущая модель чата; дешёвая — `routing_cheap_model`
+  (если допустима), иначе сильная; модель вне `allowed_models` никогда не выбирается.
+- `core/config.py`: `routing_long_chars: int = Field(default=1500, ge=100)` рядом с
+  `auto_routing`/`routing_cheap_model`/`routing_strong_model`; проброс в
+  `docker-compose.yml`, `backend/.env.example`, `.env.production.example`, `operations.md`.
+- `services/chat.py::prepare_chat`: встроенный блок роутинга заменён вызовом
+  `routing.route_model`; `has_attachments` определяется по `attachment_ids` текущего хода
+  или существующим вложениям чата (`ConversationAttachment`, ошибки поиска не ломают чат);
+  `PreparedChat` получил опциональные `routing_class`/`routing_reason` (по умолчанию
+  `None`); решение логируется `logger.info("model_routing", extra=...)` без текста
+  сообщения; `Message.model` ответа ассистента хранит реально выбранную модель, а не
+  `auto` (провайдерский эхо-алиас `"auto"` игнорируется); ветки и выключенный роутинг
+  работают как раньше.
+- Тесты: новый `backend/tests/test_routing.py` — каждое правило классификации и приоритет,
+  fallback-цепочка и `allowed_models`, `allowed_models=None`, `prepare_chat` с вложениями
+  (`attachment_ids` и вложения чата), лог/поля маршрутизации, выключенный роутинг,
+  `Message.model` ассистента; расширен `test_chat.py::test_auto_routing_picks_cheap_or_strong`.
+
+### Документация
+
+- `docs/05-roadmap/ideas.md` 1.6 — частично (11a, 1.101.0), каскад и UI «Авто» — 11b;
+  `docs/analysis/optimization-layers.md` §3.2 — отметка о 11a;
+  `docs/07-operations/operations.md` — `SYNCHRO_ROUTING_LONG_CHARS` и правила;
+  `docs/03-architecture/architecture.md` — `services/routing.py`;
+  `docs/05-roadmap/roadmap.md` — состояние 1.101.0.
+
 ## [1.100.0] - 2026-12-18
 
 ### Добавлено

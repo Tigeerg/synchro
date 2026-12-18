@@ -167,10 +167,15 @@ SYNCHRO_PENDING_TOOL_LIST_LIMIT=100       # строк в GET /pending-tools (1�
 SYNCHRO_AUTO_ROUTING=true
 SYNCHRO_ROUTING_CHEAP_MODEL=deepseek-v4-flash
 SYNCHRO_ROUTING_STRONG_MODEL=deepseek-v4-pro
+SYNCHRO_ROUTING_LONG_CHARS=1500
 ```
 
-Действует только для чатов с моделью `auto`: длинные/исследовательские запросы идут на
-сильную модель, остальные — на дешёвую.
+Действует только для чатов с моделью `auto`. Сильная модель выбирается для исследования
+(`research_mode`), режима «Сначала план» (`plan_mode`), длинного запроса (длина больше
+`SYNCHRO_ROUTING_LONG_CHARS`, минимум и по умолчанию 1500), вложений и кода (блок в
+тройных обратных кавычках или inline-признаки `def `, `SELECT `, `{"`); короткая рутина
+идёт на дешёвую. Выбор уважает
+`allowed_models`, причина (`reason`) доступна в `PreparedChat` и логе `model_routing`.
 
 Хук «тесты перед коммитом» (по умолчанию выключен):
 

@@ -290,6 +290,10 @@ class PreparedChat:
     model: str
     title: str
     context: list[ProviderMessage]
+    # Routing transparency (11a): set only when the literal "auto" model was
+    # routed; None for explicit models, disabled routing and branches.
+    routing_class: str | None = None
+    routing_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -471,6 +475,43 @@ async def build_project_rules_context(
     return PROJECT_RULES_CONTEXT_HEADER + "\n" + "\n\n".join(parts)[:limit]
 
 
+async def _turn_has_attachments(
+    session: AsyncSession,
+    conversation: Conversation,
+    attachment_ids: tuple[uuid.UUID, ...],
+) -> bool:
+    """Best-effort detection of attachments for the current turn (routing only).
+
+    ``attachment_ids`` are the exact attachments accepted with a durable-queue
+    turn; the interactive route sends none and relies on the chat's existing
+    ConversationAttachment rows (free chips or already bound to a message). A
+    lookup failure must never break the chat, so it is treated as "no".
+    """
+    if attachment_ids:
+        return True
+    try:
+        found = await session.scalar(
+            select(ConversationAttachment.id)
+            .where(
+                ConversationAttachment.conversation_id == conversation.id,
+                ConversationAttachment.user_id == conversation.user_id,
+                # Only attachments of the current turn (still unbound chips):
+                # files attached earlier in the chat must not keep every later
+                # turn on the strong model forever.
+                ConversationAttachment.message_id.is_(None),
+            )
+            .limit(1)
+        )
+        return found is not None
+    except Exception:  # noqa: BLE001 - routing heuristic must never break a turn
+        logger.warning("attachment_lookup_for_routing_failed", exc_info=True)
+        try:
+            await session.rollback()
+        except Exception:  # pragma: no cover - defensive
+            pass
+        return False
+
+
 async def prepare_chat(
     session: AsyncSession,
     settings: Settings,
@@ -492,22 +533,42 @@ async def prepare_chat(
     # prepare_chat is the single entry point for standard, branch and flow
     # conversations, so the guard covers all of them.
     await check_quota(session, conversation.user_id, settings)
+    routing_decision = None
     if branch is not None:
         # A branch continues with the chat's own model and must never silently
         # fall back to another model or mutate the chat's settings.
         model = validate_model(settings, conversation.model, allowed_models)
     else:
         requested = payload.model or conversation.model
-        # Optional routing: the literal model "auto" maps to a strong model for
-        # research/long requests and to a cheap one otherwise (opt-in).
-        if settings.auto_routing and requested == "auto":
-            strong = settings.routing_strong_model or (
-                allowed_models[0] if allowed_models else settings.default_model
+        # Optional routing (11a): only the literal model "auto" is replaced;
+        # explicit chat models and branches keep their behaviour.
+        from app.services.routing import route_model
+
+        has_attachments = (
+            await _turn_has_attachments(session, conversation, attachment_ids)
+            if settings.auto_routing and requested == "auto"
+            else False
+        )
+        routing_decision = route_model(
+            requested,
+            allowed_models,
+            default_model or settings.default_model,
+            conversation,
+            payload.content,
+            has_attachments,
+            settings,
+        )
+        if routing_decision is not None:
+            requested = routing_decision.model
+            logger.info(
+                "model_routing",
+                extra={
+                    "conversation_id": str(conversation.id),
+                    "model": routing_decision.model,
+                    "task_class": routing_decision.task_class,
+                    "reason": routing_decision.reason,
+                },
             )
-            cheap = settings.routing_cheap_model or strong
-            requested = (
-                strong if conversation.research_mode or len(payload.content) > 1500 else cheap
-            ) or conversation.model
         if payload.model is None:
             candidates = settings.model_list if allowed_models is None else allowed_models
             if requested not in candidates:
@@ -626,6 +687,8 @@ async def prepare_chat(
         model=model,
         title=conversation.title,
         context=context,
+        routing_class=(routing_decision.task_class if routing_decision is not None else None),
+        routing_reason=(routing_decision.reason if routing_decision is not None else None),
     )
 
 
@@ -723,7 +786,9 @@ async def _stream_reply_impl(
                         conversation.id,
                         time.monotonic() - started_at,
                     )
-                if chunk.model:
+                if chunk.model and chunk.model != "auto":
+                    # Never let a provider echo of the routing alias replace the
+                    # concrete model chosen for this turn (11a transparency).
                     round_model = chunk.model
                 if chunk.reasoning:
                     reasoning_emitted = True

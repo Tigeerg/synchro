@@ -156,7 +156,11 @@ async def test_auto_routing_picks_cheap_or_strong(
                 default_model="strong-model",
             )
             assert short.model == "cheap-model"
+            assert short.routing_class == "cheap"
+            assert short.routing_reason == "default_cheap"
             assert long.model == "strong-model"
+            assert long.routing_class == "strong"
+            assert long.routing_reason == "long_message"
     finally:
         settings.auto_routing = False
 

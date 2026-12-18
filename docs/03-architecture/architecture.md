@@ -537,8 +537,13 @@ Git проектов (хаб): логическое дерево файлов п
 models.dev (точное имя / префикс провайдера, кеш 24 ч, негативный кеш 60 с, таймаут 5 с) →
 `default_context_window` 32768. Индикатор `/conversations/{id}/context` и порог
 авто-сжатия (`should_compact`) используют один и тот же `limit_tokens`; неположительные и
-малые окна не ломают расчёт. Маршрутизация моделей — опционально (`SYNCHRO_AUTO_ROUTING`,
-модель `auto`).
+малые окна не ломают расчёт. Маршрутизация моделей (11a, 1.101.0) вынесена в
+`services/routing.py`: `classify_task` упорядоченно проверяет `research_mode` → `plan_mode` →
+длину (`routing_long_chars`) → вложения → код (`code_block`) и относит ход к `cheap|strong`;
+`route_model` выбирает модель только внутри `allowed_models` (с фолбэками на
+`routing_strong_model`/`default_model`/первый доступный/текущую модель и `cheap` → `strong`),
+пишет `routing_class`/`routing_reason` в `PreparedChat` и лог `model_routing` без текста
+сообщения; ассистентское `Message.model` хранит реально выбранную модель, а не `auto`.
 
 Таблицы (3.5.1 T1–T4, 1.81.0–1.98.0): сервис `services/spreadsheet.py` (чистые функции разбора
 XLSX/CSV и применения операций openpyxl + CLI) и раннер `services/spreadsheet_runner.py`
