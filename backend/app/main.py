@@ -165,6 +165,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await automation_task
             except asyncio.CancelledError:
                 pass
+        from app.services.workspace_extract import cancel_scheduled_extractions
+
+        await cancel_scheduled_extractions()
         await database.dispose()
 
     app = FastAPI(

@@ -141,6 +141,9 @@ async def app(tmp_path) -> AsyncIterator:
     else:
         await application.state.db.create_all()
     yield application
+    from app.services.workspace_extract import wait_for_scheduled_extractions
+
+    await wait_for_scheduled_extractions()
     if pg_url:
         await _truncate_all(application)
     await application.state.db.dispose()

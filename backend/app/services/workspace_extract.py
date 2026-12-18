@@ -13,18 +13,21 @@ import logging
 import os
 import subprocess
 import sys
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from anyio import to_thread
 from sqlalchemy import and_, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.core.database import Database
 from app.models.workspace import WorkspaceFile
 from app.schemas.workspace import ExtractedText
 from app.services.anonymize import DEFAULT_POLICY, anonymize
+from app.services.document_extract import is_extractable
 from app.services.workspace import resolve_file_path
 
 logger = logging.getLogger(__name__)
@@ -154,7 +157,7 @@ def _run_and_store(row: WorkspaceFile, settings: Settings) -> ExtractResult:
 
 
 async def _process_extraction(
-    db: Database,
+    db: Database | _SessionDatabase,
     settings: Settings,
     user_id,
     project_id,
@@ -201,8 +204,118 @@ async def _process_extraction(
         return status
 
 
+@dataclass
+class _SessionDatabase:
+    """Minimal ``Database``-compatible source backed by one session factory."""
+
+    session_factory: async_sessionmaker[AsyncSession]
+
+
+def _session_factory(source: object) -> async_sessionmaker[AsyncSession] | None:
+    """Resolve a session factory from a ``Database`` or a bound ``AsyncSession``."""
+    factory = getattr(source, "session_factory", None)
+    if factory is not None:
+        return factory
+    if isinstance(source, AsyncSession):
+        bind = source.bind
+        if bind is not None:
+            return async_sessionmaker(bind=bind, expire_on_commit=False, class_=AsyncSession)
+    return None
+
+
+# Strong references keep fire-and-forget extraction tasks alive until they finish.
+_extraction_tasks: set[asyncio.Task[None]] = set()
+
+
+async def _run_scheduled_extraction(
+    db: _SessionDatabase,
+    settings: Settings,
+    user_id,
+    project_id,
+    file_id,
+) -> None:
+    try:
+        await auto_extract(db, settings, user_id, project_id, file_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001 - background extraction must never crash the process
+        logger.exception(
+            "background_file_extraction_failed",
+            extra={"file_id": str(file_id), "project_id": str(project_id)},
+        )
+
+
+async def schedule_file_extraction(
+    session: object,
+    settings: Settings,
+    user_id,
+    project_id,
+    file_id,
+) -> bool:
+    """Schedule background extraction + indexing for a newly created file (RAG 5.3).
+
+    ``session`` may be the app ``Database`` or an ``AsyncSession`` whose bind
+    provides a separate session factory; the background task never shares the
+    caller's session. Returns ``True`` only when a task was actually scheduled:
+    non-extractable files and files already ``ready`` are skipped. Any error is
+    logged and swallowed so file creation can never be broken by indexing.
+    """
+    try:
+        uid = user_id if isinstance(user_id, uuid.UUID) else uuid.UUID(str(user_id))
+        pid = project_id if isinstance(project_id, uuid.UUID) else uuid.UUID(str(project_id))
+        fid = file_id if isinstance(file_id, uuid.UUID) else uuid.UUID(str(file_id))
+        factory = _session_factory(session)
+        if factory is None:
+            return False
+        async with factory() as db_session:
+            row = (
+                await db_session.execute(
+                    select(
+                        WorkspaceFile.name,
+                        WorkspaceFile.extract_status,
+                        WorkspaceFile.user_id,
+                        WorkspaceFile.project_id,
+                    ).where(WorkspaceFile.id == fid)
+                )
+            ).one_or_none()
+        if row is None:
+            return False
+        name, extract_status, owner_id, owner_project_id = row
+        if owner_id != uid or owner_project_id != pid:
+            return False
+        if not is_extractable(name) or extract_status == _FINAL:
+            return False
+        db = _SessionDatabase(session_factory=factory)
+        task = asyncio.get_running_loop().create_task(
+            _run_scheduled_extraction(db, settings, uid, pid, fid),
+            name=f"file-extract-{fid}",
+        )
+        _extraction_tasks.add(task)
+        task.add_done_callback(_extraction_tasks.discard)
+        return True
+    except Exception:  # noqa: BLE001 - scheduling must never break file creation
+        logger.exception("file_extraction_schedule_failed", extra={"file_id": str(file_id)})
+        return False
+
+
+async def wait_for_scheduled_extractions() -> None:
+    """Await all currently scheduled background extraction tasks (tests/shutdown)."""
+    while _extraction_tasks:
+        pending = list(_extraction_tasks)
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def cancel_scheduled_extractions() -> None:
+    """Cancel and await all scheduled background extraction tasks (app shutdown)."""
+    pending = list(_extraction_tasks)
+    for task in pending:
+        task.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
 async def auto_extract(
-    db: Database,
+    db: Database | _SessionDatabase,
     settings: Settings,
     user_id,
     project_id,

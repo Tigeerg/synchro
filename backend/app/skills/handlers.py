@@ -1008,6 +1008,14 @@ async def _store_generated_attachment(
         except (PayloadTooLargeError, ValidationError) as exc:
             raise SkillError(str(exc)) from exc
         attachment = await attach_file(session, user, conversation, row.id, settings)
+        # RAG step 5.3: extract and index generated documents in the background;
+        # a scheduling failure must never break file generation.
+        try:
+            from app.services.workspace_extract import schedule_file_extraction
+
+            await schedule_file_extraction(session, settings, user.id, project.id, row.id)
+        except Exception:  # noqa: BLE001 - indexing must never break generation
+            pass
         return attachment
     raise SkillError("не удалось создать файл: имя занято")
 
@@ -2756,6 +2764,29 @@ async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> Sk
             folder,
         )
         action = "создан"
+    if action == "создан":
+        # RAG step 5.3: a new export is extracted and indexed in the background.
+        try:
+            from app.services.workspace_extract import schedule_file_extraction
+
+            await schedule_file_extraction(
+                context.session,
+                context.settings,
+                context.user.id,
+                project.id,
+                row.id,
+            )
+        except Exception:  # noqa: BLE001 - indexing must never break export
+            pass
+    else:
+        # Overwritten text is already marked ready, so refresh chunks inline
+        # (same path as edit_file) instead of re-running extraction.
+        try:
+            from app.services.doc_chunks import reindex_file_chunks
+
+            await reindex_file_chunks(context.session, context.user.id, row.id)
+        except Exception:  # noqa: BLE001 - indexing must never break export
+            pass
     prefix = _chat_prefix(context)
     return SkillResult(
         summary=f"Файл проекта {action}: {_strip_prefix(row.path, prefix)}",

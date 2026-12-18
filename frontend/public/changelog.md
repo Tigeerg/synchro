@@ -12,6 +12,39 @@
   `docs/05-roadmap/roadmap.md` (семафор/лимиты воркеров, parser-контейнер без секретов,
   SSRF DNS pinning, наблюдаемость). Версия не повышается: изменены только документы.
 
+## [1.88.0] - 2026-12-18
+
+### Добавлено
+
+- **RAG шаг 5.3: фоновая индексация генерируемых файлов и бэкфилл существующих
+  документов.** `services/workspace_extract.py::schedule_file_extraction(session, settings,
+  user_id, project_id, file_id) -> bool`: проверяет, что файл извлекаемый и ещё не `ready`,
+  и запускает `auto_extract` фоновой задачей с отдельной сессией из bind/фабрики (сильные
+  ссылки на задачи, ошибки логируются и не ломают создание файла), затем снимает задачи при
+  остановке приложения.
+- Хук подключён в `_store_generated_attachment` (все генераторы: `doc_generate`, `doc_edit`,
+  `spreadsheet_edit`, диаграммы, `render_svg`, `webapp_generate`, `generate_image` и др.) и в
+  `sandbox_export` (новая выгрузка — фоновая экстракция; перезапись готового текста —
+  немедленная переиндексация). Сгенерированные DOCX/XLSX/PDF/MD/HTML становятся `ready` и
+  находятся через `search_documents`; замена файла с тем же именем (`_drop_previous_generated`)
+  удаляет старые фрагменты, новая версия индексируется заново.
+- CLI `backend/app/reindex_documents.py`: `python -m app.reindex_documents [--limit N]` и
+  тестируемая `backfill_documents(db, settings, limit=None)` — обходит `WorkspaceFile` всех
+  пользователей: `pending`/`failed` извлекает через `auto_extract` и переиндексирует,
+  `ready` переиндексирует, `unsupported`/неизвлекаемые/`extracting` пропускает; лимит
+  ограничивает число обработанных за проход, ошибка одного файла не прерывает проход,
+  счётчики логируются, повторный запуск идемпотентен.
+- Тесты: `backend/tests/test_doc_backfill.py` (хук и фоновые задачи, индексация и поиск
+  сгенерированных DOCX/XLSX, `doc_edit`/`spreadsheet_edit`, замена файла, `sandbox_export`,
+  бэкфилл `pending`/`failed`/`ready`/пропуски/идемпотентность/лимит/другие пользователи/
+  ошибки).
+
+### Документация
+
+- `docs/analysis/optimization-layers.md` §3.1 — шаг 5.3 отмечен, дальше 5.4/5.5;
+  `docs/03-architecture/architecture.md`, `docs/05-roadmap/roadmap.md`,
+  `docs/07-operations/operations.md` — состояние и команда бэкфилла 1.88.0.
+
 ## [1.87.0] - 2026-12-17
 
 ### Добавлено
