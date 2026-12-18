@@ -596,3 +596,14 @@ CLI `python -m app.reindex_documents [--limit N]` (`app/reindex_documents.py`,
 `unsupported`/неизвлекаемые пропускает; `--limit` ограничивает число обработанных файлов за
 проход, счётчики пишутся в лог, повторный проход идемпотентен (фрагменты заменяются без
 дублей).
+
+Клиент эмбеддингов (RAG 5.4a, 1.89.0): `Settings` читает `SYNCHRO_EMBEDDINGS_*`
+(`embeddings_model` — пусто выключает эмбеддинги, `embeddings_base_url` с фоллбэком на
+`ai_base_url`, `embeddings_api_key` с фоллбэком на ключ AI, `embeddings_dimensions=1536`,
+`embeddings_timeout_seconds=30`, `embeddings_batch_size` 1..128, `embeddings_max_texts=256`).
+Сервис `services/embeddings.py` (`embeddings_ready`, `embed_texts`, `embed_query`,
+`EmbeddingError`) шлёт OpenAI-compatible `POST {base_url}/embeddings` с `{model, input}`
+батчами, обрезает тексты до 8000 символов, проверяет число/размерность/конечность векторов и
+порядок по `index`; ключ, тексты и тело ответа не логируются, ошибки — короткие безопасные
+сообщения («эмбеддинги не настроены» при отсутствии модели/URL). Колонка и бэкфилл векторов —
+5.4b, гибридный поиск — 5.4c.

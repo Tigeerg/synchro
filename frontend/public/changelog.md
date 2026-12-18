@@ -12,6 +12,33 @@
   `docs/05-roadmap/roadmap.md` (семафор/лимиты воркеров, parser-контейнер без секретов,
   SSRF DNS pinning, наблюдаемость). Версия не повышается: изменены только документы.
 
+## [1.89.0] - 2026-12-18
+
+### Добавлено
+
+- **RAG шаг 5.4a: клиент эмбеддингов (OpenAI-compatible) и настройки.** В `Settings`
+  (`backend/app/core/config.py`) добавлены `embeddings_model` (пусто — выключено),
+  `embeddings_base_url` (фоллбэк на `ai_base_url`), `embeddings_api_key` (фоллбэк на ключ AI,
+  пустой ключ допустим), `embeddings_dimensions=1536`, `embeddings_timeout_seconds=30.0`,
+  `embeddings_batch_size=32` (1..128), `embeddings_max_texts=256`; переменные
+  `SYNCHRO_EMBEDDINGS_*` проброшены в `docker-compose.yml` и примеры `.env`.
+- Сервис `backend/app/services/embeddings.py`: `EmbeddingError`, `embeddings_ready`,
+  `embed_texts` и `embed_query`. Шлёт `POST {base_url}/embeddings` с `{model, input}` через
+  `httpx` с таймаутом, режет длинные тексты до 8000 символов, обрабатывает батчи, разбирает
+  `data[].embedding` в порядке `index`, проверяет число/размерность/конечность векторов; при
+  отсутствии настроек — `EmbeddingError("эмбеддинги не настроены")`, ошибки HTTP/таймаута/
+  битого JSON/пустого ответа — короткие безопасные сообщения без ключа, текстов и тела ответа.
+- Тесты `backend/tests/test_embeddings.py` (без сети, `httpx.MockTransport`): настройки и
+  env, готовность/ошибка настроек, payload/порядок/батчи/обрезка, ключ и заголовок
+  `Authorization`, ошибки ответа и таймаута.
+
+### Документация
+
+- `docs/03-architecture/architecture.md` — клиент эмбеддингов 5.4a;
+  `docs/analysis/optimization-layers.md` §3.1 — 5.4a отмечен, дальше 5.4b/5.4c;
+  `docs/07-operations/operations.md` — переменные `SYNCHRO_EMBEDDINGS_*`;
+  `docs/05-roadmap/roadmap.md` — состояние 1.89.0.
+
 ## [1.88.0] - 2026-12-18
 
 ### Добавлено

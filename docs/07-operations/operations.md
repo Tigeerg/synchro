@@ -113,6 +113,22 @@ SYNCHRO_VISION_MODELS=deepseek-v4.1-flash,qwen3.7-flash
 Для моделей без поддержки изображений картинки не отправляются — модель получает заметку,
 что изображения прикреплены, но не видны.
 
+Эмбеддинги для RAG (шаг 5.4a, необязательно; пустая модель — выключены):
+
+```
+SYNCHRO_EMBEDDINGS_MODEL=text-embedding-3-small
+SYNCHRO_EMBEDDINGS_BASE_URL=        # пусто → SYNCHRO_AI_BASE_URL
+SYNCHRO_EMBEDDINGS_API_KEY=         # пусто → SYNCHRO_AI_API_KEY
+SYNCHRO_EMBEDDINGS_DIMENSIONS=1536
+SYNCHRO_EMBEDDINGS_TIMEOUT_SECONDS=30
+SYNCHRO_EMBEDDINGS_BATCH_SIZE=32    # 1–128
+SYNCHRO_EMBEDDINGS_MAX_TEXTS=256
+```
+
+Клиент шлёт OpenAI-compatible `POST {base_url}/embeddings` с `{model, input}` батчами; ключ,
+тексты документов и тело ответа не логируются. При пустой модели или без base URL возвращается
+понятная ошибка «эмбеддинги не настроены».
+
 Автоподтверждение инструментов (по умолчанию выключено):
 
 ```

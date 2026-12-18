@@ -184,6 +184,16 @@ class Settings(BaseSettings):
     )
     ai_base_url: str = ""
     ai_api_key: SecretStr | None = None
+    # RAG embeddings (Step 5.4a, 1.89.0): OpenAI-compatible POST
+    # {base_url}/embeddings. Empty `embeddings_model` disables embeddings;
+    # empty base URL falls back to `ai_base_url` and empty key to the AI key.
+    embeddings_model: str = ""
+    embeddings_base_url: str = ""
+    embeddings_api_key: str = ""
+    embeddings_dimensions: int = 1536
+    embeddings_timeout_seconds: float = 30.0
+    embeddings_batch_size: int = Field(default=32, ge=1, le=128)
+    embeddings_max_texts: int = 256
     # Model prices in RUB per 1M tokens: {"model": [input, output]}. Empty means 0.
     # NoDecode lets the validator accept an empty env value instead of failing in JSON.
     ai_prices: Annotated[dict[str, tuple[float, float]], NoDecode] = Field(default_factory=dict)
@@ -531,7 +541,7 @@ class Settings(BaseSettings):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
-    @field_validator("ai_base_url")
+    @field_validator("ai_base_url", "embeddings_base_url")
     @classmethod
     def normalize_ai_base_url(cls, value: str) -> str:
         return value.strip().rstrip("/")
