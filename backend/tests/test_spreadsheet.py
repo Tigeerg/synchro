@@ -95,6 +95,8 @@ def test_parse_xlsx_returns_sheets_cells_formulas_merged_comments_styles() -> No
     assert cells["C3"]["formula"] == "=SUM(B2:B3)"
     assert cells["C3"]["value"] is None
     assert cells["C3"]["type"] == "formula"
+    assert cells["C3"]["computed_value"] == 350
+    assert cells["C3"]["computed_status"] == "ok"
 
     summary = parsed["sheets"][1]
     assert summary["name"] == "Сводка"
@@ -108,6 +110,46 @@ def test_parse_sheet_with_named_sheet_and_range() -> None:
     assert parsed["sheets"][0]["cells"][0]["value"] == 42
     with pytest.raises(SpreadsheetError, match="лист не найден"):
         parse_sheet_bytes(_workbook_bytes(), "report.xlsx", sheet="Нет")
+
+
+def test_parse_xlsx_computes_formula_preview_values_for_whole_sheet() -> None:
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet["A1"] = 10
+    sheet["A2"] = 20
+    sheet["B1"] = "=SUM(A1:A2)"
+    sheet["B2"] = '=IF(B1>25,"да","нет")'
+    sheet["B3"] = "=ROUND(A2/3,2)"
+    sheet["B4"] = "=1/0"
+    sheet["B5"] = "=VLOOKUP(A1,A1:B3,2,FALSE)"
+    sheet["B6"] = "=B7+1"
+    sheet["B7"] = "=B6+1"
+    buffer = BytesIO()
+    workbook.save(buffer)
+    parsed = parse_sheet_bytes(buffer.getvalue(), "formulas.xlsx")
+    cells = {cell["address"]: cell for cell in parsed["sheets"][0]["cells"]}
+    assert cells["B1"]["formula"] == "=SUM(A1:A2)"
+    assert cells["B1"]["value"] is None
+    assert cells["B1"]["computed_value"] == 30
+    assert cells["B1"]["computed_status"] == "ok"
+    assert cells["B2"]["computed_value"] == "да" and cells["B2"]["computed_status"] == "ok"
+    assert cells["B3"]["computed_value"] == 6.67 and cells["B3"]["computed_status"] == "ok"
+    assert cells["B4"]["computed_value"] is None and cells["B4"]["computed_status"] == "error"
+    assert cells["B5"]["computed_value"] is None
+    assert cells["B5"]["computed_status"] == "unsupported"
+    assert cells["B6"]["computed_value"] is None and cells["B6"]["computed_status"] == "error"
+    assert cells["B7"]["computed_value"] is None and cells["B7"]["computed_status"] == "error"
+    assert all(
+        cell.get("computed_value") is None and cell.get("computed_status") is None
+        for cell in cells.values()
+        if cell["formula"] is None
+    )
+
+    # A requested range is still computed against the whole sheet.
+    ranged = parse_sheet_bytes(buffer.getvalue(), "formulas.xlsx", cell_range="B1:B1")
+    range_cell = ranged["sheets"][0]["cells"][0]
+    assert range_cell["address"] == "B1"
+    assert range_cell["computed_value"] == 30
 
 
 def test_parse_xlsx_truncates_large_sheets() -> None:
@@ -480,6 +522,8 @@ async def test_spreadsheet_read_returns_cells_formulas_and_hash(fctx) -> None:
     cells = {cell["address"]: cell for cell in payload["cells"]}
     assert cells["B2"]["value"] == 100
     assert cells["C3"]["formula"] == "=SUM(B2:B3)"
+    assert cells["C3"]["computed_value"] == 350
+    assert cells["C3"]["computed_status"] == "ok"
     assert payload["merged"] == ["A4:B4"]
 
     ranged = await spreadsheet_read(

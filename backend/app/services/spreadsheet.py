@@ -8,7 +8,9 @@ with timeout and resource limits.
 Security rules:
 - macros/VBA are never executed or written (``.xlsm``/``.xlsb`` rejected,
   ``vbaProject.bin`` inside a workbook is rejected, ``keep_vba=False``);
-- formulas are stored as text only and never evaluated;
+- formulas are stored as text only; simple formulas get an approximate preview
+  value from the bounded pure-Python evaluator in ``sheet_formulas.py`` (never
+  eval/exec or external libraries);
 - external links are not resolved (and dropped on edit with ``keep_links=False``);
 - no network access, no shell, no arbitrary paths beyond the caller-provided
   temporary file.
@@ -28,6 +30,8 @@ from datetime import date, datetime, time
 from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Any
+
+from app.services.sheet_formulas import evaluate_sheet_formulas
 
 # --- limits (mirrored in docs/06-contracts/step-3.5.1-tables-design.md) --------
 
@@ -318,6 +322,24 @@ def _parse_xlsx(
     }
 
 
+def _worksheet_values(sheet: Any) -> dict[str, Any]:
+    """Collect raw cell values of the whole sheet for formula evaluation."""
+    values: dict[str, Any] = {}
+    cell_store = getattr(sheet, "_cells", None)
+    if isinstance(cell_store, dict):
+        cells = cell_store.values()
+    else:
+        cells = (cell for row in sheet.iter_rows() for cell in row)
+    for cell in cells:
+        value = getattr(cell, "value", None)
+        if value is None:
+            continue
+        coordinate = getattr(cell, "coordinate", None)
+        if isinstance(coordinate, str) and coordinate:
+            values[coordinate.upper()] = value
+    return values
+
+
 def _parse_worksheet(
     sheet: Any,
     *,
@@ -399,6 +421,8 @@ def _parse_worksheet(
 
     cells: list[dict[str, Any]] = []
     comments: list[dict[str, str]] = []
+    raw_values = _worksheet_values(sheet)
+    formula_results = evaluate_sheet_formulas(raw_values)
     stop = False
     for row_cells in sheet.iter_rows(min_row=r0, max_row=end_row, min_col=c0, max_col=end_col):
         for cell in row_cells:
@@ -435,17 +459,24 @@ def _parse_worksheet(
             address = cell_address(row_index, col_index)
             if comment is not None:
                 comments.append({"address": address, "text": comment})
-            cells.append(
-                {
-                    "address": address,
-                    "row": row_index,
-                    "col": col_index,
-                    "value": value,
-                    "formula": formula if is_formula else None,
-                    "type": cell_type,
-                    **style,
-                }
-            )
+            cell_payload: dict[str, Any] = {
+                "address": address,
+                "row": row_index,
+                "col": col_index,
+                "value": value,
+                "formula": formula if is_formula else None,
+                "type": cell_type,
+                **style,
+            }
+            if is_formula:
+                computed = formula_results.get(address)
+                cell_payload["computed_value"] = (
+                    computed.value if computed is not None and computed.status == "ok" else None
+                )
+                cell_payload["computed_status"] = (
+                    computed.status if computed is not None else "unsupported"
+                )
+            cells.append(cell_payload)
         if stop:
             break
 

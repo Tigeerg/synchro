@@ -128,6 +128,57 @@ describe('SheetViewer', () => {
     expect(tabs[0].getAttribute('aria-selected')).toBe('true')
   })
 
+  it('shows approximate computed values next to formulas and only formula text when unknown', () => {
+    const data: SheetViewerData = {
+      ...DATA,
+      sheets: [
+        {
+          ...DATA.sheets[0],
+          cells: [
+            ...DATA.sheets[0].cells,
+            {
+              address: 'C2',
+              row: 2,
+              col: 3,
+              value: null,
+              formula: '=SUM(A1:B1)',
+              computed_value: 350,
+              computed_status: 'ok',
+              type: 'formula',
+              bold: false,
+              italic: false,
+              align: null,
+              number_format: null,
+            },
+            {
+              address: 'C3',
+              row: 3,
+              col: 3,
+              value: null,
+              formula: '=VLOOKUP(A1,B1:C2,2,FALSE)',
+              computed_value: null,
+              computed_status: 'unsupported',
+              type: 'formula',
+              bold: false,
+              italic: false,
+              align: null,
+              number_format: null,
+            },
+          ],
+        },
+      ],
+    }
+    render(<SheetViewer data={data} />)
+    expect(screen.getByText('=SUM(A1:B1)')).toBeTruthy()
+    const approx = screen.getByText('≈ 350')
+    expect(approx.getAttribute('title')).toContain('≈ approximate')
+    expect(approx.getAttribute('aria-label')).toContain('Excel')
+    expect(screen.getByText('=VLOOKUP(A1,B1:C2,2,FALSE)')).toBeTruthy()
+    const unsupported = document.querySelector('td[data-address="C3"]') as HTMLElement
+    expect(unsupported.getAttribute('title')).toBe(i18n.t('attach.sheetFormulaUnknown'))
+    expect(screen.queryByText('≈ null')).toBeNull()
+  })
+
   it('shows an empty state when the sheet has no rows', () => {
     render(
       <SheetViewer

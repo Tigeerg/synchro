@@ -954,6 +954,8 @@ export const en: TranslationCatalog = {
     sheetEmpty: 'This sheet has no data.',
     sheetComment: 'Comment on {{address}}: {{text}}',
     sheetNumberFormat: 'Number format: {{format}}',
+    sheetFormulaApprox: '≈ approximate value; Excel calculates the exact value',
+    sheetFormulaUnknown: 'value not calculated',
     diagramToolbar: 'Diagram actions',
     viewerZoom: 'Zoom',
     viewerZoomIn: 'Zoom in',

@@ -954,6 +954,8 @@ export const ru = {
     sheetEmpty: 'В таблице нет данных.',
     sheetComment: 'Примечание к {{address}}: {{text}}',
     sheetNumberFormat: 'Формат числа: {{format}}',
+    sheetFormulaApprox: '≈ приблизительное значение; точное считает Excel',
+    sheetFormulaUnknown: 'значение не рассчитано',
     diagramToolbar: 'Действия со схемой',
     viewerZoom: 'Масштаб',
     viewerZoomIn: 'Увеличить',

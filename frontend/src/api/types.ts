@@ -1292,8 +1292,11 @@ export interface SheetCell {
   row: number
   col: number
   value: string | number | boolean | null
-  /** Formula text (e.g. `=SUM(B2:D2)`); never evaluated on the server. */
+  /** Formula text (e.g. `=SUM(B2:D2)`); preview values are approximate (T3). */
   formula: string | null
+  /** Approximate formula value computed by the bounded server evaluator. */
+  computed_value?: string | number | boolean | null
+  computed_status?: 'ok' | 'unsupported' | 'error' | null
   type: 'empty' | 'string' | 'number' | 'boolean' | 'date' | 'formula' | 'error'
   bold: boolean
   italic: boolean

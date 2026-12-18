@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -13,6 +13,9 @@ class SheetCellRead(BaseModel):
     col: int
     value: Any = None
     formula: str | None = None
+    # T3: approximate value of a simple formula (never authoritative).
+    computed_value: Any = None
+    computed_status: Literal["ok", "unsupported", "error"] | None = None
     type: str = "empty"
     bold: bool = False
     italic: bool = False

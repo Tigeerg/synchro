@@ -122,6 +122,13 @@ export function formatCellValue(cell: SheetCell | undefined): string {
   return String(cell.value)
 }
 
+export function formatComputedValue(value: string | number | boolean): string {
+  if (typeof value === 'boolean') {
+    return value ? 'TRUE' : 'FALSE'
+  }
+  return String(value)
+}
+
 function columnWidth(letter: string, widths: Record<string, number>): number {
   const width = widths[letter]
   if (!width || !Number.isFinite(width)) {
@@ -291,6 +298,25 @@ export function SheetViewer({ data }: { data: SheetViewerData }): JSX.Element {
                     const comment = grid.comments.get(address)
                     const text = formatCellValue(cell)
                     const isFormula = Boolean(cell?.formula)
+                    const hasComputedValue =
+                      isFormula &&
+                      cell?.computed_status === 'ok' &&
+                      cell.computed_value !== null &&
+                      cell.computed_value !== undefined
+                    const computedText =
+                      hasComputedValue && cell?.computed_value !== undefined
+                        ? `≈ ${formatComputedValue(cell.computed_value as string | number | boolean)}`
+                        : null
+                    const formulaUnknown =
+                      isFormula &&
+                      !hasComputedValue &&
+                      (cell?.computed_status === 'unsupported' ||
+                        cell?.computed_status === 'error')
+                    const formulaHint = computedText
+                      ? t('attach.sheetFormulaApprox')
+                      : formulaUnknown
+                        ? t('attach.sheetFormulaUnknown')
+                        : null
                     return (
                       <td
                         key={col}
@@ -298,9 +324,10 @@ export function SheetViewer({ data }: { data: SheetViewerData }): JSX.Element {
                         rowSpan={merged?.rowSpan && merged.rowSpan > 1 ? merged.rowSpan : undefined}
                         colSpan={merged?.colSpan && merged.colSpan > 1 ? merged.colSpan : undefined}
                         title={
-                          cell?.number_format
+                          formulaHint ??
+                          (cell?.number_format
                             ? t('attach.sheetNumberFormat', { format: cell.number_format })
-                            : undefined
+                            : undefined)
                         }
                         className={cn(
                           'h-7 max-w-[420px] border-b border-r border-line px-2 py-0.5 align-middle',
@@ -311,6 +338,15 @@ export function SheetViewer({ data }: { data: SheetViewerData }): JSX.Element {
                         style={{ textAlign: cell?.align ?? undefined }}
                       >
                         <span className="block truncate">{text}</span>
+                        {computedText ? (
+                          <span
+                            className="block truncate text-[10px] leading-4 text-accent-soft/80"
+                            title={t('attach.sheetFormulaApprox')}
+                            aria-label={t('attach.sheetFormulaApprox')}
+                          >
+                            {computedText}
+                          </span>
+                        ) : null}
                         {comment ? (
                           <span
                             role="note"
