@@ -12,6 +12,36 @@
   `docs/05-roadmap/roadmap.md` (семафор/лимиты воркеров, parser-контейнер без секретов,
   SSRF DNS pinning, наблюдаемость). Версия не повышается: изменены только документы.
 
+## [1.90.0] - 2026-12-18
+
+### Добавлено
+
+- **RAG шаг 5.4b: хранение векторов фрагментов и бэкфилл эмбеддингов.** Модель `DocChunk`
+  и миграция `0086_doc_chunk_embeddings` (`down_revision = "0085_doc_chunks"`) добавляют
+  nullable-колонки `embedding` (JSON-список float, работает в SQLite и PostgreSQL),
+  `embedding_model` (String(120)), `embedded_at` (DateTime(timezone=True)); downgrade удаляет
+  колонки, одна голова Alembic.
+- Сервис `backend/app/services/doc_embeddings.py`: `EmbedResult` (`chunks_found`, `embedded`,
+  `failed`, `batches`, `errors`), `embed_pending_chunks` (принимает `Database` и
+  `AsyncSession`; выбирает фрагменты без вектора или с устаревшей моделью, фильтры
+  `file_ids`/`user_id`, стабильный порядок, `limit`; батчи по `embeddings_batch_size`,
+  коммит после каждого батча; при `EmbeddingError` логирует безопасно, добавляет сообщение в
+  `errors` и останавливает проход; повторный запуск идемпотентен, смена модели пересчитывает)
+  и `embed_file_chunks`.
+- CLI `backend/app/embed_documents.py`: `python -m app.embed_documents [--limit N]` и
+  тестируемая `embed_documents(db, settings, limit=None)`; печатает
+  `found=... embedded=... failed=... batches=...`, при ненастроенных эмбеддингах выводит
+  понятное сообщение и завершается успешно.
+- Тесты `backend/tests/test_doc_embeddings.py`: миграция 0086 вверх/вниз, батчи/векторы/
+  модель/время, идемпотентность и смена модели, `limit`, фильтры и `AsyncSession`, ошибка
+  провайдера на втором батче с сохранением первого, `embed_file_chunks`, CLI.
+
+### Документация
+
+- `docs/analysis/optimization-layers.md` §3.1 — шаг 5.4b отмечен, дальше 5.4c/5.5;
+  `docs/03-architecture/architecture.md`, `docs/05-roadmap/roadmap.md`,
+  `docs/07-operations/operations.md` (команда бэкфилла эмбеддингов) — состояние 1.90.0.
+
 ## [1.89.0] - 2026-12-18
 
 ### Добавлено

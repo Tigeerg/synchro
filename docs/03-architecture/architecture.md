@@ -607,3 +607,14 @@ CLI `python -m app.reindex_documents [--limit N]` (`app/reindex_documents.py`,
 порядок по `index`; ключ, тексты и тело ответа не логируются, ошибки — короткие безопасные
 сообщения («эмбеддинги не настроены» при отсутствии модели/URL). Колонка и бэкфилл векторов —
 5.4b, гибридный поиск — 5.4c.
+
+Хранение и расчёт векторов (RAG 5.4b, 1.90.0): миграция `0086_doc_chunk_embeddings` и модель
+`DocChunk` добавляют nullable `embedding` (JSON-список float, переносимо SQLite/PostgreSQL),
+`embedding_model` (String 120) и `embedded_at` (DateTime). Сервис
+`services/doc_embeddings.py` (`EmbedResult`, `embed_pending_chunks`, `embed_file_chunks`)
+выбирает фрагменты без вектора или с устаревшей моделью (фильтры `file_ids`/`user_id`,
+стабильный порядок, `limit`), считает батчами через `embed_texts`, коммитит после каждого
+батча и останавливается с безопасными `errors` при `EmbeddingError`, не логируя тексты/ключи.
+CLI `python -m app.embed_documents [--limit N]` печатает `found/embedded/failed/batches`,
+идемпотентен при повторном запуске и пересчитывает фрагменты при смене модели; pgvector-индекс
+— отдельная оптимизация позже, авто-расчёт при индексации и гибридный поиск — 5.4c.

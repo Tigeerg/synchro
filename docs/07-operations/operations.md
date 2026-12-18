@@ -305,6 +305,21 @@ docker compose exec -T backend python -m app.reindex_documents --limit 100
 проход; счётчики (`scanned`, `skipped`, `processed`, `extracted`, `reindexed`, `failed`,
 `chunks`) печатаются в вывод и лог.
 
+### 8.2. Бэкфилл эмбеддингов (RAG 5.4b)
+
+После настройки `SYNCHRO_EMBEDDINGS_*` (раздел 5) векторы фрагментов считаются командой:
+
+```bash
+cd /opt/synchro
+docker compose exec -T backend python -m app.embed_documents --limit 500
+```
+
+Команда берёт фрагменты без вектора или с другой моделью, считает батчами и печатает
+`found=... embedded=... failed=... batches=...`; повторный запуск идемпотентен, при смене
+`SYNCHRO_EMBEDDINGS_MODEL` векторы пересчитываются. Если эмбеддинги не настроены, команда
+сообщает об этом и завершается успешно. Векторы хранятся в JSON-колонке (SQLite/PostgreSQL);
+pgvector-индекс — отдельная оптимизация позже.
+
 ## 9. Секреты и доступ
 
 - `.env` не коммитить и не пересылать в чат.
