@@ -63,7 +63,8 @@ _ANTHROPIC_MODEL_PREFIXES = ("claude-", "anthropic/", "anthropic.claude-")
 # Gemini support ~1M tokens; Anthropic Claude ~200K; the gpt-oss/qwen3/mistral
 # families ~128K) so compaction and the indicator do not fire prematurely.
 # A provider profile's `model_context_windows` can override these per exact
-# model id (see resolve_context_window).
+# model id (see resolve_context_window); the async conversation resolver then
+# consults models.dev and only after that falls back to default_context_window.
 DEFAULT_MODEL_CONTEXT_WINDOWS: dict[str, int] = {
     "deepseek-": 1_000_000,
     "gemini-": 1_000_000,
@@ -229,12 +230,12 @@ class Settings(BaseSettings):
         default_factory=lambda: dict(DEFAULT_MODEL_OUTPUT_TOKENS)
     )
     # Safe fallback context-window size for models not listed in
-    # model_context_windows. Kept at a conservative 32768 on purpose: it must
-    # never exceed what an unknown provider model actually accepts, because the
-    # one-shot "too long" recovery (compaction + retry) is wasted spend. Known
-    # big-window families (deepseek/gemini ~1M, claude ~200K) carry their real
-    # sizes in model_context_windows, so the conservative default only applies
-    # to genuinely unknown model ids.
+    # model_context_windows and unknown to models.dev. Kept at a conservative
+    # 32768 on purpose: it must never exceed what an unknown provider model
+    # actually accepts, because the one-shot "too long" recovery (compaction +
+    # retry) is wasted spend. Known big-window families (deepseek/gemini ~1M,
+    # claude ~200K) carry their real sizes in model_context_windows, so the
+    # conservative default only applies after profile/global/models.dev missed.
     default_context_window: int = 32768
     # RUB exchange rate for OpenRouter catalog prices (idea 7.18): OpenRouter's
     # /models advertises `pricing.prompt/completion` in USD per token; converted
@@ -711,6 +712,60 @@ def get_settings() -> Settings:
     return Settings()
 
 
+def _positive_context_window(value: object) -> int | None:
+    """Return a usable (positive integer) token window, or None."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def configured_context_window_for_model(settings: Settings, model: str) -> int | None:
+    """Global configured window for ``model`` (exact → longest prefix), or None.
+
+    Non-positive/invalid entries are ignored so a misconfiguration falls through
+    to the next source instead of producing a zero-token window.
+    """
+    windows = settings.model_context_windows or {}
+    exact = _positive_context_window(windows.get(model))
+    if exact is not None:
+        return exact
+    for prefix, size in sorted(windows.items(), key=lambda item: len(item[0]), reverse=True):
+        if prefix and model.startswith(prefix):
+            value = _positive_context_window(size)
+            if value is not None:
+                return value
+    return None
+
+
+def profile_context_window_for_model(profile: object | None, model: str) -> int | None:
+    """Exact window from a provider profile, or None when not configured."""
+    if profile is None:
+        return None
+    windows = getattr(profile, "model_context_windows", None)
+    if not isinstance(windows, dict):
+        return None
+    return _positive_context_window(windows.get(model))
+
+
+def resolve_configured_context_window(
+    settings: Settings, profile: object | None, model: str
+) -> int | None:
+    """Configured window from profile or global settings, or None for fallback.
+
+    Priority: exact provider-profile entry → global exact → global longest prefix.
+    Returns ``None`` when neither source knows the model, so callers can consult
+    models.dev before falling back to ``default_context_window``.
+    """
+    profile_value = profile_context_window_for_model(profile, model)
+    if profile_value is not None:
+        return profile_value
+    return configured_context_window_for_model(settings, model)
+
+
 def context_window_for_model(settings: Settings, model: str) -> int:
     """Resolve a model's advisory context-window size in tokens.
 
@@ -718,13 +773,8 @@ def context_window_for_model(settings: Settings, model: str) -> int:
     model starts with (so variants like "deepseek-v4-flash-0731" are matched);
     otherwise the safe ``default_context_window``.
     """
-    windows = settings.model_context_windows
-    if model in windows:
-        return windows[model]
-    for prefix, size in sorted(windows.items(), key=lambda item: len(item[0]), reverse=True):
-        if model.startswith(prefix):
-            return size
-    return settings.default_context_window
+    value = configured_context_window_for_model(settings, model)
+    return value if value is not None else settings.default_context_window
 
 
 def output_tokens_for_model(settings: Settings, model: str) -> int:
@@ -747,7 +797,7 @@ def output_tokens_for_model(settings: Settings, model: str) -> int:
 def resolve_context_window(settings: Settings, profile: object | None, model: str) -> int:
     """Resolve a model's advisory context-window size, profile-aware.
 
-    Priority (Step 2.6.8 / context-management.md ??6.3):
+    Priority (Step 2.6.8 / context-management.md §6.3):
     1. an exact model id in the provider profile's ``model_context_windows``;
     2. an exact model id in the global ``model_context_windows``;
     3. the longest known name prefix the model starts with;
@@ -755,10 +805,9 @@ def resolve_context_window(settings: Settings, profile: object | None, model: st
 
     ``profile`` is the resolved provider profile (or ``None``). It is duck-typed
     via ``model_context_windows`` so this core helper does not import ORM models
-    (avoiding a config -> models dependency cycle).
+    (avoiding a config -> models dependency cycle). The async models.dev step
+    between global config and the default lives in
+    ``services.context_window.resolve_conversation_context_limit``.
     """
-    if profile is not None:
-        profile_windows = getattr(profile, "model_context_windows", None)
-        if profile_windows and model in profile_windows:
-            return profile_windows[model]
-    return context_window_for_model(settings, model)
+    value = resolve_configured_context_window(settings, profile, model)
+    return value if value is not None else settings.default_context_window

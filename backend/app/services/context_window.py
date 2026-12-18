@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings, resolve_context_window
+from app.core.config import Settings, resolve_configured_context_window
 from app.models.chat import Conversation
 from app.services.chat import build_attachments_context, build_project_rules_context
 from app.services.memory import build_context
@@ -76,8 +76,10 @@ async def estimate_conversation_context(
     else:
         used_tokens = sum(parts.values())
 
-    limit_tokens = await _resolved_limit(session, conversation, settings)
-    percent = round(used_tokens / limit_tokens * 100, 1) if used_tokens else 0.0
+    limit_tokens = await resolve_conversation_context_limit(session, conversation, settings)
+    percent = (
+        round(used_tokens / limit_tokens * 100, 1) if used_tokens and limit_tokens > 0 else 0.0
+    )
     return ContextEstimate(
         model=conversation.model,
         used_tokens=used_tokens,
@@ -87,30 +89,50 @@ async def estimate_conversation_context(
     )
 
 
-async def _resolved_limit(
+async def resolve_context_limit(settings: Settings, profile: object | None, model: str) -> int:
+    """Resolve the context window for one model: profile → global → models.dev → default.
+
+    Uses configured sources first; only when neither the provider profile nor the
+    global ``model_context_windows`` matched does it consult the cached models.dev
+    catalog (best effort). ``default_context_window`` is the final safe fallback.
+    """
+    configured = resolve_configured_context_window(settings, profile, model)
+    if configured is not None:
+        return configured
+    from app.services.models_catalog import model_limits
+
+    try:
+        dev = await model_limits(model)
+    except Exception:  # noqa: BLE001 - catalog is best-effort
+        dev = None
+    if dev is not None and dev.context and dev.context > 0:
+        return dev.context
+    return settings.default_context_window
+
+
+async def resolve_conversation_context_limit(
     session: AsyncSession,
     conversation: Conversation,
     settings: Settings,
 ) -> int:
-    """Profile-aware context limit for the conversation's effective model.
+    """Single context-window resolver for indicators and auto-compaction.
 
     Prefers the conversation's provider profile (Step 2.6.8 §6.3): its exact
-    ``model_context_windows`` override the global defaults. Fallback to global
-    resolution when the profile cannot be resolved (never raises).
+    ``model_context_windows`` (from provider discovery or manual setup) win over
+    the global config and models.dev. Profile lookup/database/catalog failures
+    never raise; resolution falls through to the safe default.
     """
     try:
         profile = await resolve_conversation_profile(session, conversation)
     except Exception:
         profile = None
-    limit = resolve_context_window(settings, profile, conversation.model)
-    if limit == settings.default_context_window:
-        # Unknown model: fall back to the public models.dev catalog (best effort).
-        from app.services.models_catalog import model_limits
+    return await resolve_context_limit(settings, profile, conversation.model)
 
-        try:
-            dev = await model_limits(conversation.model)
-        except Exception:  # noqa: BLE001 - catalog is best-effort
-            dev = None
-        if dev is not None and dev.context:
-            return dev.context
-    return limit
+
+async def _resolved_limit(
+    session: AsyncSession,
+    conversation: Conversation,
+    settings: Settings,
+) -> int:
+    """Backward-compatible alias for the unified conversation limit resolver."""
+    return await resolve_conversation_context_limit(session, conversation, settings)

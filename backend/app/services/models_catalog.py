@@ -75,17 +75,15 @@ async def _refresh() -> dict[str, ModelLimits]:
         response = await client.get(MODELS_DEV_URL)
         response.raise_for_status()
         payload = response.json()
-    index = parse_catalog(payload)
-    _cache["index"] = index
-    _cache["fetched_at"] = time.monotonic()
-    return index
+    return parse_catalog(payload)
 
 
 async def _index() -> dict[str, ModelLimits]:
     fetched_at = float(_cache.get("fetched_at") or 0.0)
     failed_at = float(_cache.get("failed_at") or 0.0)
     index = _cache.get("index") or {}
-    if index and time.monotonic() - fetched_at < CACHE_TTL_SECONDS:
+    # A successful fetch is cached even when the catalog had no usable entries.
+    if fetched_at and time.monotonic() - fetched_at < CACHE_TTL_SECONDS:
         return index
     # Negative cache: when the catalog is down, do not retry on every request.
     if failed_at and time.monotonic() - failed_at < NEGATIVE_TTL_SECONDS:
@@ -94,12 +92,17 @@ async def _index() -> dict[str, ModelLimits]:
         fetched_at = float(_cache.get("fetched_at") or 0.0)
         failed_at = float(_cache.get("failed_at") or 0.0)
         index = _cache.get("index") or {}
-        if index and time.monotonic() - fetched_at < CACHE_TTL_SECONDS:
+        if fetched_at and time.monotonic() - fetched_at < CACHE_TTL_SECONDS:
             return index
         if failed_at and time.monotonic() - failed_at < NEGATIVE_TTL_SECONDS:
             return index or {}
         try:
-            return await _refresh()
+            # Hard upper bound even if the HTTP client stalls/streams too slowly.
+            fresh = await asyncio.wait_for(_refresh(), timeout=FETCH_TIMEOUT_SECONDS)
+            _cache["index"] = fresh
+            _cache["fetched_at"] = time.monotonic()
+            _cache["failed_at"] = 0.0
+            return fresh
         except Exception:  # noqa: BLE001 - catalog is best-effort
             logger.warning("models.dev catalog unavailable", exc_info=True)
             _cache["failed_at"] = time.monotonic()

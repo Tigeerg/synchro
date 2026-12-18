@@ -531,8 +531,13 @@ Git проектов (хаб): логическое дерево файлов п
 
 Субагенты: `POST /conversations/{id}/subagents/stream` исполняет одну роль с изолированным
 контекстом и пишет результат в отдельную ветку (`branch_id`), не трогая основную нить.
-Лимиты контекста неизвестных моделей — из каталога models.dev (кэш 24 ч, фолбэк на
-`default_context_window`). Маршрутизация моделей — опционально (`SYNCHRO_AUTO_ROUTING`,
+Окно контекста резолвится единой цепочкой (`services/context_window.py`,
+`resolve_conversation_context_limit`): `ProviderProfile.model_context_windows` (из discovery
+или ручной настройки) → глобальный `SYNCHRO_MODEL_CONTEXT_WINDOWS` (точное имя → префикс) →
+models.dev (точное имя / префикс провайдера, кеш 24 ч, негативный кеш 60 с, таймаут 5 с) →
+`default_context_window` 32768. Индикатор `/conversations/{id}/context` и порог
+авто-сжатия (`should_compact`) используют один и тот же `limit_tokens`; неположительные и
+малые окна не ломают расчёт. Маршрутизация моделей — опционально (`SYNCHRO_AUTO_ROUTING`,
 модель `auto`).
 
 Таблицы (3.5.1 T1–T4, 1.81.0–1.98.0): сервис `services/spreadsheet.py` (чистые функции разбора

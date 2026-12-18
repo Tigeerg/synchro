@@ -29,6 +29,38 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.99.0] - 2026-12-18
+
+### Исправлено
+
+- **Единая цепочка окна контекста модели (этап 8):** `core/config.py` —
+  `resolve_configured_context_window`, `configured_context_window_for_model`,
+  `profile_context_window_for_model`; приоритет профиль → глобальный конфиг (точное имя →
+  префикс) → models.dev → `default_context_window`; явное значение, совпадающее с дефолтом,
+  больше не уходит в models.dev (убрана проверка `limit == default_context_window`), а
+  неположительные/невалидные окна игнорируются и передают ход следующему источнику.
+- `services/context_window.py`: единый асинхронный резолвер
+  `resolve_conversation_context_limit` / `resolve_context_limit`; индикатор
+  `/conversations/{id}/context` и авто-сжатие используют один и тот же `limit_tokens`;
+  процент не делит на ноль при нулевом/отрицательном окне.
+- `services/models_catalog.py`: успешный пустой ответ каталога тоже кешируется; жёсткий
+  таймаут `asyncio.wait_for` поверх HTTP-таймаута; при сбое обновления отдаётся устаревший
+  кеш, негативный кеш 60 с предотвращает сетевой шторм.
+- `services/context_compaction.py`: окно меньше `context_buffer_min_tokens` сжимает только
+  непустой контекст (нулевой `used_tokens` не считается переполнением), `limit <= 0` — без
+  сжатия и без деления на ноль.
+- Тесты расширены: `test_context_resolver.py`, `test_context_window.py`,
+  `test_context_compaction.py`, `test_models_catalog.py` — приоритеты профиля/глобального
+  конфига/models.dev/32768, смена и снятие окна в профиле (discovery), недоступный каталог
+  и неизвестная модель, кеш/негативный кеш/таймаут, согласованность индикатора и
+  `should_compact`, малые/нулевые окна.
+
+### Документация
+
+- `docs/analysis/context-management.md` §6/§7 — этап 8 закрыт в 1.99.0 (цепочка
+  источников, где используется, тесты); `docs/03-architecture/architecture.md` — единый
+  резолвер окна; `docs/05-roadmap/roadmap.md` — состояние 1.99.0.
+
 ## [1.98.0] - 2026-12-18
 
 ### Добавлено

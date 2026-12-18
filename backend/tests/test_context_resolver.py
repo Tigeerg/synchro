@@ -6,6 +6,7 @@ from app.core.config import (
     DEFAULT_MODEL_CONTEXT_WINDOWS,
     Settings,
     context_window_for_model,
+    resolve_configured_context_window,
     resolve_context_window,
 )
 
@@ -97,3 +98,41 @@ def test_context_window_for_model_exact_then_prefix_then_default() -> None:
     assert context_window_for_model(settings, "my-model") == 100  # exact
     assert context_window_for_model(settings, "my-other") == 50  # prefix
     assert context_window_for_model(settings, "other") == settings.default_context_window
+
+
+def test_configured_resolver_distinguishes_explicit_windows_from_fallback() -> None:
+    settings = _settings()
+    settings.model_context_windows = {"explicit-model": settings.default_context_window}
+    assert (
+        resolve_configured_context_window(settings, None, "explicit-model")
+        == settings.default_context_window
+    )
+    assert resolve_configured_context_window(settings, None, "unknown-model") is None
+
+    profile = _profile({"explicit-model": settings.default_context_window})
+    assert (
+        resolve_configured_context_window(settings, profile, "explicit-model")
+        == settings.default_context_window
+    )
+    # An explicit default-sized profile window is still a configured match.
+    assert (
+        resolve_context_window(settings, profile, "explicit-model")
+        == settings.default_context_window
+    )
+
+
+def test_non_positive_windows_are_ignored() -> None:
+    settings = Settings(
+        environment="test",
+        ai_provider="mock",
+        default_model="m",
+        available_models="m",
+        model_context_windows={"my-model": 0, "my-": 500, "bad": -1},
+    )
+    profile = _profile({"my-model": 0, "bad": -10})
+    # Invalid profile/global exact values fall through to a valid prefix.
+    assert resolve_context_window(settings, profile, "my-model") == 500
+    assert context_window_for_model(settings, "my-model") == 500
+    assert context_window_for_model(settings, "my-other") == 500
+    assert context_window_for_model(settings, "bad") == settings.default_context_window
+    assert resolve_context_window(settings, profile, "other") == settings.default_context_window

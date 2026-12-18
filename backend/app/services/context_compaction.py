@@ -66,6 +66,10 @@ def should_compact(used_tokens: int, limit_tokens: int, settings: Settings) -> b
         settings.context_buffer_min_tokens,
     )
     threshold = limit_tokens - buffer
+    if threshold <= 0:
+        # Tiny window (smaller than the absolute buffer floor): compact as soon
+        # as the context is non-empty rather than treating zero as "over limit".
+        return used_tokens > 0
     return used_tokens >= threshold
 
 

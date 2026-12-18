@@ -136,6 +136,12 @@ def test_should_compact_zero_limit():
     assert should_compact(100, -5, settings) is False
 
 
+def test_should_compact_window_smaller_than_min_buffer():
+    settings = _settings()  # min buffer 16000 is larger than the window
+    assert should_compact(0, 100, settings) is False
+    assert should_compact(1, 100, settings) is True
+
+
 # -- is_context_length_error ----------------------------------------------
 
 
@@ -449,6 +455,123 @@ async def test_auto_compaction_route_uses_fresh_summary_on_triggering_turn(
             app.state.settings.model_context_windows,
             app.state.settings.default_context_window,
         ) = saved
+
+
+async def test_auto_compaction_route_uses_profile_window(client, owner, app, monkeypatch) -> None:
+    import app.api.routes.conversations as conv_route
+    from app.models.provider_profile import ProviderProfile
+
+    user_id = uuid.UUID(owner["user"]["id"])
+    profile_id = uuid.uuid4()
+    async with app.state.db.session_factory() as session:
+        session.add(
+            ProviderProfile(
+                id=profile_id,
+                user_id=user_id,
+                name="Profile small window",
+                kind="mock",
+                base_url="https://api.example.test/v1",
+                models=["profile-model"],
+                default_model="profile-model",
+                model_context_windows={"profile-model": 200},
+                enabled=True,
+            )
+        )
+        await session.commit()
+
+    conversation_id = await _create_conversation(client, owner)
+    async with app.state.db.session_factory() as session:
+        conv = await session.get(Conversation, conversation_id)
+        assert conv is not None
+        conv.model = "profile-model"
+        conv.provider_profile_id = profile_id
+        await session.commit()
+    await _add_messages(app, conversation_id, count=20, body=_BIG_BODY)
+
+    monkeypatch.setattr(app.state.settings, "compaction_auto", True)
+    monkeypatch.setattr(app.state.settings, "context_buffer_ratio", 0.15)
+    monkeypatch.setattr(app.state.settings, "context_buffer_min_tokens", 0)
+    # Global window is huge: only the profile's small window should trigger.
+    monkeypatch.setattr(app.state.settings, "model_context_windows", {"profile-model": 1_000_000})
+
+    compact_calls: list[uuid.UUID] = []
+
+    async def fake_compact(database, provider, settings, cid, **kwargs):
+        compact_calls.append(cid)
+        return False
+
+    monkeypatch.setattr(conv_route, "compact_conversation", fake_compact)
+
+    context = await client.get(
+        f"/api/v1/conversations/{conversation_id}/context", headers=owner["headers"]
+    )
+    assert context.status_code == 200, context.text
+    assert context.json()["limit_tokens"] == 200
+
+    async def stream_once() -> None:
+        async with client.stream(
+            "POST",
+            f"/api/v1/conversations/{conversation_id}/messages/stream",
+            json={"content": "hello there", "model": "profile-model"},
+            headers=owner["headers"],
+        ) as response:
+            assert response.status_code == 200
+            async for _line in response.aiter_bytes():
+                pass
+
+    await stream_once()
+    assert compact_calls == [conversation_id]
+
+    # Raising the profile window stops the route from triggering compaction.
+    async with app.state.db.session_factory() as session:
+        profile = await session.get(ProviderProfile, profile_id)
+        assert profile is not None
+        profile.model_context_windows = {"profile-model": 1_000_000}
+        await session.commit()
+    await stream_once()
+    assert compact_calls == [conversation_id]
+
+
+async def test_indicator_and_should_compact_share_models_dev_limit(
+    client, owner, app, monkeypatch
+) -> None:
+    from app.services import models_catalog
+    from app.services.context_window import estimate_conversation_context
+    from app.services.models_catalog import ModelLimits
+
+    async def fake_model_limits(model_id: str):
+        if model_id == "catalog-small":
+            return ModelLimits(context=500)
+        return None
+
+    monkeypatch.setattr(models_catalog, "model_limits", fake_model_limits)
+    monkeypatch.setattr(app.state.settings, "model_context_windows", {})
+    monkeypatch.setattr(app.state.settings, "context_buffer_min_tokens", 0)
+    monkeypatch.setattr(app.state.settings, "context_buffer_ratio", 0.15)
+
+    conversation_id = await _create_conversation(client, owner)
+    async with app.state.db.session_factory() as session:
+        conv = await session.get(Conversation, conversation_id)
+        assert conv is not None
+        conv.model = "catalog-small"
+        await session.commit()
+    await _add_messages(app, conversation_id, count=12, body=_BIG_BODY)
+
+    response = await client.get(
+        f"/api/v1/conversations/{conversation_id}/context", headers=owner["headers"]
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["limit_tokens"] == 500
+
+    async with app.state.db.session_factory() as session:
+        conv = await session.get(Conversation, conversation_id)
+        assert conv is not None
+        estimate = await estimate_conversation_context(session, conv, app.state.settings)
+    assert estimate.limit_tokens == data["limit_tokens"]
+    assert estimate.used_tokens == data["used_tokens"]
+    assert should_compact(estimate.used_tokens, estimate.limit_tokens, app.state.settings) is True
+    assert should_compact(estimate.used_tokens, 100_000, app.state.settings) is False
 
 
 # -- too-long recovery -----------------------------------------------------
