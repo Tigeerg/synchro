@@ -57,6 +57,7 @@ from app.schemas.project_workspace import (
 )
 from app.services import agent_queue
 from app.services.errors import NotFoundError, ValidationError
+from app.services.workspace import current_version_condition
 from app.skills.registry import get_skill
 
 logger = logging.getLogger(__name__)
@@ -115,7 +116,10 @@ async def _materials(session: AsyncSession, item_id: uuid.UUID) -> list[WorkItem
         await session.execute(
             select(ProjectWorkItemMaterial, WorkspaceFile)
             .join(WorkspaceFile, WorkspaceFile.id == ProjectWorkItemMaterial.file_id)
-            .where(ProjectWorkItemMaterial.item_id == item_id)
+            .where(
+                ProjectWorkItemMaterial.item_id == item_id,
+                current_version_condition(),
+            )
             .order_by(WorkspaceFile.path)
         )
     ).all()
@@ -213,6 +217,7 @@ async def _link_materials(
                 WorkspaceFile.id == entry.file_id,
                 WorkspaceFile.project_id == project.id,
                 WorkspaceFile.user_id == project.user_id,
+                current_version_condition(),
             )
         )
         if file_row is None:
@@ -663,6 +668,7 @@ async def materials(session: AsyncSession, project: Project) -> MaterialsRead:
                 WorkspaceFile.project_id == project.id,
                 WorkspaceFile.user_id == project.user_id,
                 WorkspaceFile.name != ".keep",
+                current_version_condition(),
             )
             .order_by(WorkspaceFile.path.asc())
         )
@@ -717,6 +723,7 @@ async def material_context(
                     ProjectWorkItemMaterial.item_id.in_(list(item_ids)),
                     ProjectWorkItemMaterial.role.in_(("source", "input")),
                     WorkspaceFile.id != file_id,
+                    current_version_condition(),
                 )
             )
         ).all()

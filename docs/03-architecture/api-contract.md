@@ -229,14 +229,32 @@ type WorkspaceFile = {
   name: string;
   mime: string;
   size_bytes: number;
+  version: number;
+  file_group_id: string;
+  replaces_id: string | null;
   created_at: string;
   updated_at: string;
 };
 
-type WorkspaceFileList = {
-  items: WorkspaceFile[];
+type WorkspaceFileVersion = {
+  id: string;
+  version: number;
+  size_bytes: number;
+  sha256: string;
+  mime: string;
+  created_at: string;
+  is_current: boolean;
+};
+
+type WorkspaceFileVersionList = {
+  items: WorkspaceFileVersion[];
   total: number;
-  used_bytes: number;
+};
+
+type WorkspaceFileList = {
+  items: WorkspaceFile[]; // current versions only
+  total: number;
+  used_bytes: number; // every version on disk
   limits: {
     max_file_bytes: number;
     max_project_bytes: number;
@@ -249,15 +267,26 @@ type WorkspaceFileList = {
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/projects/{id}/files` | — | `WorkspaceFileList` |
-| POST | `/projects/{id}/files` | multipart `file`, optional `path` | `201 WorkspaceFile` |
-| GET | `/projects/{id}/files/{file_id}` | — | binary attachment |
+| GET | `/projects/{id}/files` | — | `WorkspaceFileList` (current versions only) |
+| POST | `/projects/{id}/files` | multipart `file`, optional `path` | `201 WorkspaceFile` (same `path`+`sha256` reuses current; occupied path gets `(2)` suffix) |
+| GET | `/projects/{id}/files/{file_id}` | — | binary attachment (any version by id) |
 | GET | `/projects/{id}/files/{file_id}/sheet` | — | `SheetViewerResponse` (XLSX/CSV, 3.5.1 T1) |
+| GET | `/projects/{id}/files/{file_id}/versions` | — | `WorkspaceFileVersionList` (newest first, `is_current`) |
+| POST | `/projects/{id}/files/{file_id}/replace` | multipart `file` | `201 WorkspaceFile` new version; `200` current if same `sha256` |
 | PATCH | `/projects/{id}/files/{file_id}` | `{ folder?: string \| null; name?: string }` | `WorkspaceFile` |
-| DELETE | `/projects/{id}/files/{file_id}` | — | `204` |
+| DELETE | `/projects/{id}/files/{file_id}` | — | `204` (deletes the whole version group) |
 | POST | `/projects/{id}/folders` | `{ folder: string }` | `201 { folder }` |
 | PATCH | `/projects/{id}/folders` | `{ old: string; new: string }` | `204` |
 | DELETE | `/projects/{id}/folders?folder=` | — | `204` |
+
+File versions (2.7.1 §6.1, 1.96.0): each version is a separate `workspace_files` row with
+the same `path`/`name`, increasing `version`, shared `file_group_id` and `replaces_id`
+pointing to the previous version. Lists, counts and document search see only the current
+(maximum `version`) row; old versions stay downloadable/viewable by their `id` and via
+`/versions`. Quotas count all versions on disk in `used_bytes` and current rows for
+`max_files`. Explicit replacement is only `POST .../replace`; replacing with the same
+hash returns the current row without creating a version. Deleting any id in the group
+removes all versions, disk files, attachments and chunks.
 
 ### Project workspace (A2, off unless `project_workspace_enabled`)
 

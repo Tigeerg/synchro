@@ -167,6 +167,7 @@ async def restore_version(
                 candidate,
                 version.mime,
                 None,
+                dedupe=False,
             )
         except ConflictError:
             continue  # name taken: retry with a numeric suffix

@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.workspace import WorkspaceFile
+from app.services.workspace import current_version_condition
 
 INSTRUCTION_FILENAMES = frozenset({"agents.md", "claude.md"})
 INSTRUCTIONS_HEADER = "Инструкции из файлов проекта (AGENTS.md / CLAUDE.md):"
@@ -26,7 +27,10 @@ async def collect_instruction_files(
     rows = list(
         await session.scalars(
             select(WorkspaceFile)
-            .where(WorkspaceFile.project_id == project_id)
+            .where(
+                WorkspaceFile.project_id == project_id,
+                current_version_condition(),
+            )
             .order_by(WorkspaceFile.path.asc())
         )
     )

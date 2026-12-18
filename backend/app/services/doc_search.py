@@ -24,6 +24,7 @@ from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.services import embeddings as embeddings_service
 from app.services.embeddings import embed_query, embeddings_ready
+from app.services.workspace import current_version_condition
 
 logger = logging.getLogger(__name__)
 
@@ -267,6 +268,7 @@ async def _vector_candidates(
     conditions = [
         DocChunk.user_id == user.id,
         WorkspaceFile.user_id == user.id,
+        current_version_condition(),
         DocChunk.embedding_model == model,
         DocChunk.embedding.is_not(None),
     ]
@@ -375,7 +377,11 @@ async def _search_fallback(
     file_ids: list[uuid.UUID] | None,
     max_candidates: int | None,
 ) -> list[dict[str, Any]]:
-    conditions = [DocChunk.user_id == user.id, WorkspaceFile.user_id == user.id]
+    conditions = [
+        DocChunk.user_id == user.id,
+        WorkspaceFile.user_id == user.id,
+        current_version_condition(),
+    ]
     if file_ids is not None:
         conditions.append(DocChunk.file_id.in_(file_ids))
     rows = (
@@ -436,6 +442,10 @@ async def _search_postgres(
         "dc.chunk_no AS chunk_no "
         "FROM doc_chunks dc JOIN workspace_files wf ON wf.id = dc.file_id "
         "WHERE dc.user_id = :uid AND wf.user_id = :uid "
+        "AND NOT EXISTS ("
+        "SELECT 1 FROM workspace_files newer "
+        "WHERE newer.file_group_id = wf.file_group_id AND newer.version > wf.version"
+        ") "
         "AND to_tsvector('simple', dc.text) @@ to_tsquery('simple', :tsq)"
     )
     params: dict[str, Any] = {"uid": user.id, "tsq": tsquery}

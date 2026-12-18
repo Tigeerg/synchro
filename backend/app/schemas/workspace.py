@@ -15,8 +15,26 @@ class WorkspaceFileRead(BaseModel):
     size_bytes: int
     extract_status: str = "pending"
     extract_error: str | None = None
+    version: int = 1
+    file_group_id: uuid.UUID | None = None
+    replaces_id: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class WorkspaceFileVersionRead(BaseModel):
+    id: uuid.UUID
+    version: int
+    size_bytes: int
+    sha256: str
+    mime: str
+    created_at: datetime
+    is_current: bool
+
+
+class WorkspaceFileVersionList(BaseModel):
+    items: list[WorkspaceFileVersionRead]
+    total: int
 
 
 class WorkspaceLimits(BaseModel):

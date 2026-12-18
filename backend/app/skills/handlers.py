@@ -913,7 +913,7 @@ async def _drop_previous_generated(
     from app.models.chat import Message
     from app.models.workspace import WorkspaceFile
     from app.services.attachments import detach_attachment
-    from app.services.workspace import delete_file
+    from app.services.workspace import current_version_condition, delete_file
 
     rows = (
         await session.execute(
@@ -923,6 +923,7 @@ async def _drop_previous_generated(
                 ConversationAttachment.conversation_id == conversation.id,
                 ConversationAttachment.user_id == user.id,
                 WorkspaceFile.name == filename,
+                current_version_condition(),
             )
         )
     ).all()
@@ -1276,6 +1277,7 @@ async def _chat_files(context: SkillContext):
 
     from app.models.attachment import ConversationAttachment
     from app.models.workspace import WorkspaceFile
+    from app.services.workspace import current_version_condition, path_starts_with
 
     project = await _conversation_project(context)
     if context.conversation.project_id is not None:
@@ -1285,6 +1287,7 @@ async def _chat_files(context: SkillContext):
                 .where(
                     WorkspaceFile.project_id == project.id,
                     WorkspaceFile.user_id == context.user.id,
+                    current_version_condition(),
                 )
                 .order_by(WorkspaceFile.sort_order, WorkspaceFile.path)
             )
@@ -1299,7 +1302,6 @@ async def _chat_files(context: SkillContext):
         from sqlalchemy import or_
 
         prefix = f"chat-{context.conversation.id}/"
-        from app.services.workspace import path_starts_with
 
         attached_ids = select(ConversationAttachment.file_id).where(
             ConversationAttachment.conversation_id == context.conversation.id,
@@ -1311,6 +1313,7 @@ async def _chat_files(context: SkillContext):
                 .where(
                     WorkspaceFile.user_id == context.user.id,
                     WorkspaceFile.name != ".keep",
+                    current_version_condition(),
                     or_(
                         path_starts_with(prefix),
                         WorkspaceFile.id.in_(attached_ids),
@@ -1457,9 +1460,14 @@ async def search_documents(context: SkillContext, arguments: dict[str, Any]) -> 
                 )
         else:
             if needle:
+                from app.services.workspace import current_version_condition
+
                 rows_all = (
                     await context.session.scalars(
-                        select(WorkspaceFile).where(WorkspaceFile.user_id == context.user.id)
+                        select(WorkspaceFile).where(
+                            WorkspaceFile.user_id == context.user.id,
+                            current_version_condition(),
+                        )
                     )
                 ).all()
                 matched = [
@@ -1656,18 +1664,31 @@ async def move_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
         return SkillResult(
             summary=f"Файл {action}", payload={"path": _strip_prefix(row.path, prefix)}
         )
+    from app.services.workspace import current_version_condition
+
     exists = await context.session.scalar(
         select(WorkspaceFile.id).where(
             WorkspaceFile.project_id == project.id,
             WorkspaceFile.path == new_path,
-            WorkspaceFile.id != row.id,
+            WorkspaceFile.file_group_id != row.file_group_id,
+            current_version_condition(),
         )
     )
     if exists is not None:
         raise SkillError(f"в папке уже есть файл {name}")
     old_display = _strip_prefix(row.path, prefix)
-    row.path = new_path
-    row.name = name
+    group_rows = (
+        await context.session.scalars(
+            select(WorkspaceFile).where(
+                WorkspaceFile.project_id == project.id,
+                WorkspaceFile.user_id == context.user.id,
+                WorkspaceFile.file_group_id == row.file_group_id,
+            )
+        )
+    ).all()
+    for version_row in group_rows:
+        version_row.path = new_path
+        version_row.name = name
     await context.session.commit()
     new_display = _strip_prefix(new_path, prefix)
     return SkillResult(
@@ -2391,7 +2412,11 @@ async def sandbox_import(context: SkillContext, arguments: dict[str, Any]) -> Sk
     """Copy the chat's project text files into its sandbox workspace (E5.1)."""
     from app.models.workspace import WorkspaceFile
     from app.services.code_sandbox import write_workspace_file
-    from app.services.workspace import FOLDER_MARKER, resolve_file_path
+    from app.services.workspace import (
+        FOLDER_MARKER,
+        current_version_condition,
+        resolve_file_path,
+    )
 
     if context.settings is None:
         raise SkillError("настройки недоступны")
@@ -2404,6 +2429,7 @@ async def sandbox_import(context: SkillContext, arguments: dict[str, Any]) -> Sk
             .where(
                 WorkspaceFile.project_id == project_id,
                 WorkspaceFile.user_id == context.user.id,
+                current_version_condition(),
             )
             .order_by(WorkspaceFile.path)
         )
@@ -4134,6 +4160,7 @@ async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any])
     # with the chosen strategy.
     from app.models.workspace import WorkspaceFile
     from app.services.conversations import pending_chat_files
+    from app.services.workspace import current_version_condition
 
     chat_files = await pending_chat_files(context.session, context.conversation)
     strategy = _string_arg(data, "files") or "auto"
@@ -4145,7 +4172,10 @@ async def move_chat_to_project(context: SkillContext, arguments: dict[str, Any])
         project_paths = list(
             (
                 await context.session.scalars(
-                    select(WorkspaceFile.path).where(WorkspaceFile.project_id == project.id)
+                    select(WorkspaceFile.path).where(
+                        WorkspaceFile.project_id == project.id,
+                        current_version_condition(),
+                    )
                 )
             ).all()
         )

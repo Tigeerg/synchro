@@ -20,7 +20,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -52,7 +52,7 @@ from app.services.attachments import (
 )
 from app.services.conversations import get_owned_conversation
 from app.services.document_extract import is_extractable
-from app.services.errors import ConflictError, NotFoundError, ValidationError
+from app.services.errors import NotFoundError, ValidationError
 from app.services.projects import get_owned_project
 from app.services.spreadsheet import SpreadsheetError, SpreadsheetTooLargeError
 from app.services.spreadsheet_runner import (
@@ -62,8 +62,8 @@ from app.services.spreadsheet_runner import (
 from app.services.svg_export import SvgExportUnavailable, render_svg_to_file
 from app.services.workspace import (
     create_file,
+    current_version_condition,
     list_files,
-    normalize_path,
     path_starts_with,
     resolve_file_path,
     workspace_to_read,
@@ -135,6 +135,7 @@ async def get_attachment_files(
                 .where(
                     WorkspaceFile.user_id == user.id,
                     WorkspaceFile.name != ".keep",
+                    current_version_condition(),
                     or_(
                         path_starts_with(prefix),
                         WorkspaceFile.id.in_(attached_ids),
@@ -143,12 +144,23 @@ async def get_attachment_files(
                 .order_by(WorkspaceFile.sort_order, WorkspaceFile.path)
             )
         )
+        group_ids = [row.file_group_id for row in rows]
+        used = (
+            await session.scalar(
+                select(func.coalesce(func.sum(WorkspaceFile.size_bytes), 0)).where(
+                    WorkspaceFile.user_id == user.id,
+                    WorkspaceFile.file_group_id.in_(group_ids),
+                )
+            )
+            if group_ids
+            else 0
+        ) or 0
         # Lazy reconciliation (BUG-019): schedule a guarded pass if any file is stuck.
         schedule_reconcile(request.app.state.db, settings)
         return WorkspaceFileList(
             items=[workspace_to_read(row) for row in rows],
             total=len(rows),
-            used_bytes=sum(row.size_bytes for row in rows),
+            used_bytes=used,
             limits=WorkspaceLimits(
                 max_file_bytes=settings.workspace_max_file_bytes,
                 max_project_bytes=settings.workspace_max_project_bytes,
@@ -195,32 +207,19 @@ async def upload_attachment(
     # chats never collide on the same file name (and never attach each other's
     # file); generated files already live under ``chat-<id>/``.
     folder = f"chat-{conversation.id}" if conversation.project_id is None else None
-    row = None
-    try:
-        row = await create_file(
-            session,
-            user,
-            project,
-            settings,
-            file,
-            file.filename or "",
-            file.content_type,
-            folder,
-        )
-    except ConflictError:
-        # Re-uploading a previously detached file must not fail: the file still
-        # lives in the project, so attach the existing one instead.
-        path, _name = normalize_path(folder, file.filename or "")
-        existing = await session.scalar(
-            select(WorkspaceFile).where(
-                WorkspaceFile.project_id == project.id,
-                WorkspaceFile.path == path,
-                WorkspaceFile.user_id == user.id,
-            )
-        )
-        if existing is None:
-            raise
-        row = existing
+    # create_file reuses the current file for the same path + sha256 (so a
+    # re-upload after detach returns the existing file) and auto-suffixes a
+    # different content under an occupied name.
+    row = await create_file(
+        session,
+        user,
+        project,
+        settings,
+        file,
+        file.filename or "",
+        file.content_type,
+        folder,
+    )
     if is_extractable(row.name) and row.extract_status != "ready":
         background_tasks.add_task(
             auto_extract, request.app.state.db, settings, user.id, project.id, row.id
@@ -784,6 +783,7 @@ async def reorder_chat_files(
         WorkspaceFile.project_id == project.id,
         WorkspaceFile.user_id == user.id,
         WorkspaceFile.name != ".keep",
+        current_version_condition(),
     ]
     if conversation.project_id is None:
         attached_ids = select(ConversationAttachment.file_id).where(

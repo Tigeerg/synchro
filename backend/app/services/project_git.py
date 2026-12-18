@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.models.project import Project
 from app.models.workspace import WorkspaceFile
-from app.services.workspace import resolve_file_path
+from app.services.workspace import current_version_condition, resolve_file_path
 
 # Git subcommands the project mirror may run (no shell, allowlist only).
 ALLOWED_GIT_SUBCOMMANDS = frozenset(
@@ -150,7 +150,10 @@ async def materialize(session: AsyncSession, settings: Settings, project: Projec
     rows = (
         await session.scalars(
             select(WorkspaceFile)
-            .where(WorkspaceFile.project_id == project.id)
+            .where(
+                WorkspaceFile.project_id == project.id,
+                current_version_condition(),
+            )
             .order_by(WorkspaceFile.path)
         )
     ).all()

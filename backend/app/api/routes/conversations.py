@@ -74,6 +74,7 @@ from app.services.projects import get_owned_project
 from app.services.provider_resolution import resolve_conversation_provider
 from app.services.tool_approval import ToolApproval, action_arguments, arguments_digest
 from app.services.usage import conversation_usage
+from app.services.workspace import current_version_condition
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +190,10 @@ async def preview_chat_move(
     paths = list(
         (
             await session.scalars(
-                select(WorkspaceFile.path).where(WorkspaceFile.project_id == project.id)
+                select(WorkspaceFile.path).where(
+                    WorkspaceFile.project_id == project.id,
+                    current_version_condition(),
+                )
             )
         ).all()
     )

@@ -21,6 +21,7 @@ from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.services import doc_search as doc_search_module
 from app.services.doc_search import search_chunks
+from app.services.workspace import current_version_condition
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,7 @@ async def _available_file_ids(
             select(WorkspaceFile.id).where(
                 WorkspaceFile.user_id == conversation.user_id,
                 WorkspaceFile.project_id == conversation.project_id,
+                current_version_condition(),
             )
         )
         return list(rows)
@@ -77,6 +79,7 @@ async def _available_file_ids(
             ConversationAttachment.conversation_id == conversation.id,
             ConversationAttachment.user_id == conversation.user_id,
             WorkspaceFile.user_id == conversation.user_id,
+            current_version_condition(),
         )
         .distinct()
     )

@@ -626,11 +626,14 @@ async def _chat_attachment_rows(
 async def pending_chat_files(session: AsyncSession, conversation: Conversation) -> list[str]:
     """Relative paths of this chat's files that a project attach would move."""
     rows = await _chat_attachment_rows(session, conversation)
-    return [
-        _chat_rel_path(conversation, row.path, row.name)
-        for row, project in rows
-        if project.is_system
-    ]
+    seen: set[uuid.UUID] = set()
+    result: list[str] = []
+    for row, project in rows:
+        if not project.is_system or row.file_group_id in seen:
+            continue
+        seen.add(row.file_group_id)
+        result.append(_chat_rel_path(conversation, row.path, row.name))
+    return result
 
 
 def _chat_rel_path(conversation: Conversation, path: str, fallback_name: str) -> str:
@@ -715,19 +718,29 @@ async def _migrate_chat_files_to_project(
     from app.services.workspace import (  # noqa: PLC2701 - internal path helper
         MAX_PATH_LENGTH,
         _file_path,
+        current_version_condition,
         normalize_folder_value,
     )
 
     if strategy not in ("root", "chat_folder", "sort"):
         raise ValidationError(f"unknown chat files strategy: {strategy}")
     rows = await _chat_attachment_rows(session, conversation)
-    system_files = [(row, project) for row, project in rows if project.is_system]
+    system_files: list[tuple[Any, Any]] = []
+    seen_groups: set[uuid.UUID] = set()
+    for row, project in rows:
+        if not project.is_system or row.file_group_id in seen_groups:
+            continue
+        seen_groups.add(row.file_group_id)
+        system_files.append((row, project))
     if not system_files:
         return
     taken = set(
         (
             await session.scalars(
-                select(WorkspaceFile.path).where(WorkspaceFile.project_id == new_project.id)
+                select(WorkspaceFile.path).where(
+                    WorkspaceFile.project_id == new_project.id,
+                    current_version_condition(),
+                )
             )
         ).all()
     )
@@ -774,19 +787,32 @@ async def _migrate_chat_files_to_project(
         plan.append((file_row, old_project, candidate))
 
     for file_row, old_project, candidate in plan:
-        old_disk = _file_path(settings, user.id, old_project.id, file_row.id)
-        new_disk = _file_path(settings, user.id, new_project.id, file_row.id)
+        group_rows = list(
+            await session.scalars(
+                select(WorkspaceFile).where(
+                    WorkspaceFile.file_group_id == file_row.file_group_id,
+                    WorkspaceFile.user_id == user.id,
+                    WorkspaceFile.project_id == old_project.id,
+                )
+            )
+        )
+        if not group_rows:
+            group_rows = [file_row]
+        new_name = candidate.rsplit("/", 1)[-1]
+        for version_row in group_rows:
+            old_disk = _file_path(settings, user.id, old_project.id, version_row.id)
+            new_disk = _file_path(settings, user.id, new_project.id, version_row.id)
 
-        def _move(src, dst) -> None:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if src.exists():
-                src.replace(dst)
+            def _move(src, dst) -> None:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if src.exists():
+                    src.replace(dst)
 
-        await run_in_threadpool(_move, old_disk, new_disk)
-        file_row.project_id = new_project.id
-        file_row.storage_key = f"{user.id}/{new_project.id}/{file_row.id}"
-        file_row.path = candidate
-        file_row.name = candidate.rsplit("/", 1)[-1]
+            await run_in_threadpool(_move, old_disk, new_disk)
+            version_row.project_id = new_project.id
+            version_row.storage_key = f"{user.id}/{new_project.id}/{version_row.id}"
+            version_row.path = candidate
+            version_row.name = new_name
 
 
 async def delete_conversation(session: AsyncSession, conversation: Conversation) -> None:
@@ -816,17 +842,42 @@ async def delete_conversation(session: AsyncSession, conversation: Conversation)
             .where(ConversationAttachment.conversation_id == conversation.id)
         )
     ).all()
-    to_remove = [(file_row, project) for file_row, project in rows if project.is_system]
+    system_groups: dict[tuple[uuid.UUID, uuid.UUID], uuid.UUID] = {
+        (project.id, file_row.file_group_id): project.id
+        for file_row, project in rows
+        if project.is_system
+    }
+    to_remove: list[WorkspaceFile] = []
+    if system_groups:
+        project_ids = {project_id for project_id, _group in system_groups}
+        group_ids = {group_id for _project, group_id in system_groups}
+        to_remove = list(
+            await session.scalars(
+                _select(WorkspaceFile).where(
+                    WorkspaceFile.project_id.in_(project_ids),
+                    WorkspaceFile.file_group_id.in_(group_ids),
+                )
+            )
+        )
 
     await session.delete(conversation)
     await session.commit()
 
-    for file_row, project in to_remove:
-        disk_path = _file_path(settings, file_row.user_id, project.id, file_row.id)
-        await session.delete(file_row)
-        await run_in_threadpool(_remove_quietly, disk_path)
     if to_remove:
+        from sqlalchemy import delete as _delete
+
+        from app.models.attachment import ConversationAttachment as _Attachment
+        from app.services.doc_chunks import delete_file_chunks
+
+        file_ids = [file_row.id for file_row in to_remove]
+        for file_id in file_ids:
+            await delete_file_chunks(session, file_id)
+        await session.execute(_delete(_Attachment).where(_Attachment.file_id.in_(file_ids)))
+        await session.execute(_delete(WorkspaceFile).where(WorkspaceFile.id.in_(file_ids)))
         await session.commit()
+        for file_row in to_remove:
+            disk_path = _file_path(settings, file_row.user_id, file_row.project_id, file_row.id)
+            await run_in_threadpool(_remove_quietly, disk_path)
 
     # Drop the chat's sandbox scratch dir (run_python/write_file/read_file).
     from app.services.code_sandbox import cleanup_workspace

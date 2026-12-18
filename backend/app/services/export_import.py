@@ -227,6 +227,9 @@ def _file_payload(row: WorkspaceFile, project_id: uuid.UUID) -> dict:
         "path": row.path,
         "name": row.name,
         "mime": row.mime,
+        "version": row.version,
+        "file_group_id": str(row.file_group_id),
+        "replaces_id": str(row.replaces_id) if row.replaces_id else None,
         "created_at": _serialize_datetime(row.created_at),
         "updated_at": _serialize_datetime(row.updated_at),
     }
@@ -274,7 +277,11 @@ async def build_export_zip(session: AsyncSession, user: User, settings: Settings
         await session.scalars(
             select(WorkspaceFile)
             .where(WorkspaceFile.user_id == user.id)
-            .order_by(WorkspaceFile.path.asc())
+            .order_by(
+                WorkspaceFile.path.asc(),
+                WorkspaceFile.version.asc(),
+                WorkspaceFile.created_at.asc(),
+            )
         )
     )
     attachments = list(
@@ -664,6 +671,7 @@ async def import_archive(
                 file_metadata = metadata_part
 
     project_sizes: dict[uuid.UUID, int] = {}
+    file_group_map: dict[str, uuid.UUID] = {}
 
     for old_id, meta in file_metadata.items():
         if not isinstance(meta, dict):
@@ -699,6 +707,16 @@ async def import_archive(
         file_path = str(meta.get("path") or "")
         name = str(meta.get("name") or file_path.rsplit("/", 1)[-1] or "file")[:255]
         mime = str(meta.get("mime") or "application/octet-stream")[:128]
+        try:
+            version = max(1, int(meta.get("version") or 1))
+        except (TypeError, ValueError):
+            version = 1
+        group_key = str(meta.get("file_group_id") or old_id)
+        group_id = file_group_map.get(group_key)
+        if group_id is None:
+            group_id = file_id
+            file_group_map[group_key] = group_id
+        replaces_id = _mapped(file_map, meta.get("replaces_id"))
         storage_key = f"{user.id}/{project_id}/{file_id}"
         disk_path = _file_path(settings, user.id, project_id, file_id)
         disk_path.parent.mkdir(parents=True, exist_ok=True)
@@ -713,6 +731,9 @@ async def import_archive(
                 mime=mime,
                 size_bytes=len(data),
                 sha256=actual_sha,
+                version=version,
+                file_group_id=group_id,
+                replaces_id=replaces_id,
                 storage_key=storage_key,
                 created_at=_deserialize_datetime(meta.get("created_at")),
                 updated_at=_deserialize_datetime(meta.get("updated_at")),

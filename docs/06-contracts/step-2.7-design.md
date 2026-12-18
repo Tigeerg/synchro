@@ -44,10 +44,15 @@ create table workspace_files (
   created_at timestamptz not null,
   updated_at timestamptz not null
 );
-create unique index ux_workspace_files_project_path on workspace_files(project_id, path);
+create unique index ux_workspace_files_project_path_version
+  on workspace_files(project_id, path, version);
 create index ix_workspace_files_user_project on workspace_files(user_id, project_id);
 create index ix_workspace_files_group on workspace_files(project_id, file_group_id);
 ```
+
+> Версии файлов реализованы в 1.96.0 (бэкенд, миграция `0087_workspace_file_versions`):
+> старая уникальность `(project_id, path)` заменена на `(project_id, path, version)`.
+> Актуальная версия группы — строка с максимальной `version` (цепочка `replaces_id`).
 
 Правила:
 - `path` нормализуется: прямые слэши, без ведущего/замыкающего слэша, без `..`, без
@@ -66,18 +71,22 @@ create index ix_workspace_files_group on workspace_files(project_id, file_group_
   `workspace_data`, смонтированный в `/data/workspace`.
 - Запись атомарная: временный файл → `os.replace`. Чтение/запись — через
   `anyio.to_thread.run_sync`, чтобы не блокировать event loop.
-- При удалении проекта каталог проекта удаляется; при удалении файла — его запись на диске.
+- При удалении проекта каталог проекта удаляется; при удалении файла (любой версии) —
+  все записи группы на диске.
 - Лимиты читаются из `Settings`: `workspace_max_file_bytes`,
-  `workspace_max_project_bytes`, `workspace_max_files_per_project`.
+  `workspace_max_project_bytes` (сумма всех версий на диске),
+  `workspace_max_files_per_project` (только актуальные версии).
 
 ## 6. API
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/projects/{project_id}/files` | — | `WorkspaceFileList` |
-| POST | `/projects/{project_id}/files` | multipart: `file`, `path?` | `201 WorkspaceFile` |
-| GET | `/projects/{project_id}/files/{file_id}` | — | binary, `Content-Disposition: attachment` |
-| DELETE | `/projects/{project_id}/files/{file_id}` | — | `204` |
+| GET | `/projects/{project_id}/files` | — | `WorkspaceFileList` (только актуальные версии) |
+| POST | `/projects/{project_id}/files` | multipart: `file`, `path?` | `201 WorkspaceFile` (дедуп/суффикс) |
+| GET | `/projects/{project_id}/files/{file_id}` | — | binary, `Content-Disposition: attachment` (любая версия по id) |
+| GET | `/projects/{project_id}/files/{file_id}/versions` | — | `WorkspaceFileVersionList` |
+| POST | `/projects/{project_id}/files/{file_id}/replace` | multipart: `file` | `201 WorkspaceFile` новая версия; `200` без изменений |
+| DELETE | `/projects/{project_id}/files/{file_id}` | — | `204` (вся группа версий) |
 
 ```ts
 type WorkspaceFile = {
@@ -86,14 +95,32 @@ type WorkspaceFile = {
   name: string;
   mime: string;
   size_bytes: number;
+  version: number;              // 1, 2, ...
+  file_group_id: string;        // общий id логического файла
+  replaces_id: string | null;   // id предыдущей версии
   created_at: string;
   updated_at: string;
 };
 
-type WorkspaceFileList = {
-  items: WorkspaceFile[];
+type WorkspaceFileVersion = {
+  id: string;
+  version: number;
+  size_bytes: number;
+  sha256: string;
+  mime: string;
+  created_at: string;
+  is_current: boolean;
+};
+
+type WorkspaceFileVersionList = {
+  items: WorkspaceFileVersion[]; // новые первыми
   total: number;
-  used_bytes: number;
+};
+
+type WorkspaceFileList = {
+  items: WorkspaceFile[];       // только актуальные версии
+  total: number;
+  used_bytes: number;           // все версии на диске
   limits: {
     max_file_bytes: number;
     max_project_bytes: number;
@@ -109,32 +136,52 @@ type WorkspaceFileList = {
 - Ошибки: `409` — гонка/явный конфликт; `413` — файл или проект превысил лимит; `422` —
   неверный путь/пустой файл. Обычная повторная загрузка с тем же именем не даёт `409` —
   см. раздел 6.1.
-- **`POST /projects/{id}/files/{file_id}/replace`** (multipart) — явная замена: создаёт новую
-  версию (`version+1`, `replaces_id`), с подтверждением в UI; старые вложения/сообщения
+- **`GET /projects/{id}/files/{file_id}/versions`** — история версий группы файла (новее
+  первыми; работает для любого `id` из группы; чужой проект/файл — `404`).
+- **`POST /projects/{id}/files/{file_id}/replace`** (multipart `file`) — явная замена:
+  создаёт новую версию (`version+1`, `replaces_id` = текущей, `file_group_id` тот же,
+  `path`/`name` те же), в фоне запускает извлечение/индексацию; если хеш совпал с текущей
+  версией — возвращает текущую строку `200` без новой версии. Старые вложения/сообщения
   остаются на старой версии.
 - Скачивание всегда `attachment`, `X-Content-Type-Options: nosniff`; HTML/SVG не
   отрисовываются в браузере.
-- Список сортируется по `path`.
+- Список сортируется по `path` и показывает только актуальные версии.
 
-### 6.1. Повторная загрузка, версии и замена (решение 2026-11-17)
+### 6.1. Повторная загрузка, версии и замена (реализовано, бэкенд 1.96.0)
 
-> ⚠️ **Статус: дизайн-план, в коде НЕ реализовано** (на 2026-11-18 полей `version`/
-> `file_group_id`/`replaces_id` в `workspace_files` нет; текущее поведение — `409` при
-> совпадении пути). См. идею 7.6. Приступать к реализации только вместе с задачей.
+> ✅ **Статус: бэкенд реализовано в 1.96.0** (миграция `0087_workspace_file_versions`).
+> UI версий/замены — следующий шаг 7b (итеративный цикл T4 — 7c). Старые архивы экспорта
+> без новых полей читаются (по умолчанию `version=1`, `file_group_id=id`).
 
-- **Идентичность:** имя + папка + `sha256`. Одинаковый хеш = тот же контент: дубль не
-  создаём, привязываем существующий файл к новому сообщению/месту.
+- **Идентичность:** имя + папка + `sha256`. Одинаковый хеш актуального файла с тем же
+  `path` = тот же контент: дубль не создаём, возвращаем существующую строку (в том числе
+  при загрузке в чат и после отвязки вложения); место не тратится.
 - **Имя занято, хеш другой:** создаём новый файл с суффиксом `имя (2).ext` (перед
-  расширением; учитывать регистр, длину, санитизацию). Пользователю — ненавязчивая пометка
-  «сохранено как …».
-- **Версия vs новый файл:** в проекте — опция «сохранить как новую версию» (тот же
-  `file_group_id`, `version+1`); в чате по умолчанию — новый файл, а сообщения ссылаются на
-  конкретную версию и **не меняются** при загрузке новой.
-- **Явная замена:** только кнопкой «Заменить» в проводнике/просмотрщике, с подтверждением;
-  создаёт новую версию, не переписывает историю. Авто-замены по имени нет.
-- **Квоты:** суффиксные копии учитываются; одинаковый хеш не тратит место повторно.
+  расширением; далее `(3)`…; учитываются занятые файлы/папки, длина имени и пути).
+  Повторная загрузка того же содержимого находит уже созданный суффиксный файл. `409`
+  остаётся только для гонки и конфликта с папкой/вложенным путём.
+- **Мульти-строчные версии:** каждая версия — отдельная строка `workspace_files` с тем же
+  `path`/`name`, своей `version` (1, 2, …), общим `file_group_id` и `replaces_id` = id
+  предыдущей версии (FK на `workspace_files.id`, `ON DELETE SET NULL`). Старая строка не
+  удаляется и не меняется — старые вложения/ссылки работают по своему `file_id`.
+- **Уникальность и актуальность:** уникальный индекс `(project_id, path, version)` вместо
+  `(project_id, path)`; индекс `(project_id, file_group_id)`. Актуальная версия группы —
+  строка с максимальной `version` (цепочка `replaces_id`).
+- **Видимость:** все списки/счётчики/выборки файлов проекта (список файлов, материалы,
+  поиск/индексация документов, git-зеркало, инструкции, usage-лимиты и т.п.) видят только
+  актуальные версии; старые доступны по своему `id` для скачивания, просмотра текста/
+  таблицы и списка версий. Старые вложения в сообщениях продолжают работать.
+- **Явная замена:** только `POST /projects/{id}/files/{file_id}/replace`; новая версия
+  `version+1`, `replaces_id = текущей`, `file_group_id` тот же, `path/name` те же. Авто-
+  замены по имени нет. Замена тем же хешем — без новой строки. В чате по умолчанию новый
+  файл; сообщения ссылаются на конкретную версию и **не меняются** при загрузке новой.
+- **Удаление:** `DELETE /projects/{id}/files/{file_id}` (любой id группы) удаляет всю группу
+  версий — строки, файлы на диске, вложения (каскадом), фрагменты/чанки.
+- **Квоты:** `used_bytes` считает все версии на диске (место реально занято), лимит числа
+  файлов — только по актуальным; одинаковый хеш место не тратит; замена не увеличивает
+  число логических файлов, но проверяет лимит размера проекта с учётом новой версии.
 - **Аудит:** старые сообщения — доказательство (важно для баг-репортов); замена не меняет
-  прошлое.
+  прошлое. Экспорт/импорт переносит поля версий (старые архивы совместимы).
 
 ## 7. Конфигурация
 
@@ -168,6 +215,10 @@ SYNCHRO_WORKSPACE_MAX_FILES=200
 - имя занято, хеш другой → новый файл `(2)`, оба доступны;
 - одинаковый хеш → дубль не создаётся, привязка к существующему;
 - явная замена → `version+1`, `replaces_id`, старая версия доступна;
+- `/versions` отдаёт историю (новее первыми, `is_current`), чужой проект/файл → `404`;
+- замена тем же хешем не создаёт версию; лимиты замены → `413`; удаление удаляет группу
+  (строки/диск/вложения/чанки); поиск и материалы видят только актуальную версию;
+- миграция `0087` вверх/вниз;
 - старые вложения/сообщения не меняются при новой загрузке;
 - файл больше лимита и проект больше лимита → `413`;
 - удаление проекта убирает файлы с диска;

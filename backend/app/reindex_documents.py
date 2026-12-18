@@ -29,6 +29,7 @@ from app.models.workspace import WorkspaceFile
 from app.services import doc_chunks, workspace_extract
 from app.services.doc_chunks import reindex_file_chunks
 from app.services.document_extract import is_extractable
+from app.services.workspace import current_version_condition
 from app.services.workspace_extract import auto_extract
 
 logger = logging.getLogger(__name__)
@@ -94,7 +95,9 @@ async def backfill_documents(
                     WorkspaceFile.project_id,
                     WorkspaceFile.name,
                     WorkspaceFile.extract_status,
-                ).order_by(WorkspaceFile.created_at, WorkspaceFile.id)
+                )
+                .where(current_version_condition())
+                .order_by(WorkspaceFile.created_at, WorkspaceFile.id)
             )
         ).all()
 

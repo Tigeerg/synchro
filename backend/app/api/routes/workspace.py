@@ -37,6 +37,7 @@ from app.schemas.workspace import (
     ProjectFolderRenameBody,
     WorkspaceFileList,
     WorkspaceFileRead,
+    WorkspaceFileVersionList,
 )
 from app.services.document_extract import is_extractable
 from app.services.errors import NotFoundError
@@ -49,9 +50,11 @@ from app.services.workspace import (
     delete_file,
     delete_workspace_folder,
     get_owned_file,
+    list_file_versions,
     list_files,
     move_workspace_file,
     rename_workspace_folder,
+    replace_file_version,
     resolve_file_path,
     workspace_to_read,
 )
@@ -142,6 +145,55 @@ async def remove_project_file(
     settings: Settings = Depends(get_app_settings),
 ) -> None:
     await delete_file(session, user, settings, project_id, file_id)
+
+
+@router.get(
+    "/projects/{project_id}/files/{file_id}/versions",
+    response_model=WorkspaceFileVersionList,
+)
+async def get_project_file_versions(
+    project_id: uuid.UUID,
+    file_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> WorkspaceFileVersionList:
+    return await list_file_versions(session, user, project_id, file_id)
+
+
+@router.post(
+    "/projects/{project_id}/files/{file_id}/replace",
+    response_model=WorkspaceFileRead,
+    status_code=201,
+)
+async def replace_project_file(
+    request: Request,
+    response: Response,
+    project_id: uuid.UUID,
+    file_id: uuid.UUID,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    background_tasks: BackgroundTasks = BackgroundTasks,
+) -> WorkspaceFileRead:
+    """Explicitly replace a file with a new version (old versions stay)."""
+    project = await get_owned_project(session, user, project_id)
+    row, created = await replace_file_version(
+        session,
+        user,
+        project,
+        settings,
+        file_id,
+        file,
+        file.filename or "",
+        file.content_type,
+    )
+    if created and is_extractable(row.name):
+        background_tasks.add_task(
+            auto_extract, request.app.state.db, settings, user.id, project.id, row.id
+        )
+    response.status_code = 201 if created else 200
+    return workspace_to_read(row)
 
 
 # --- folders and move/rename on the project page -----------------------------

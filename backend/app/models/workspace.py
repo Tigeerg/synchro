@@ -26,6 +26,13 @@ class WorkspaceFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     mime: Mapped[str] = mapped_column(String(128), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Logical file versions (Step 2.7.1 §6.1, 7.6): every version is its own
+    # row with the same path/name, increasing version and a shared group id.
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    file_group_id: Mapped[uuid.UUID] = mapped_column(nullable=False, default=uuid.uuid4)
+    replaces_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspace_files.id", ondelete="SET NULL"), nullable=True
+    )
     # Internal on-disk location: <user_id>/<project_id>/<file_id>. Never embeds
     # a user-supplied filename.
     storage_key: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -68,7 +75,14 @@ class WorkspaceFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     __table_args__ = (
-        Index("ux_workspace_files_project_path", "project_id", "path", unique=True),
+        Index(
+            "ux_workspace_files_project_path_version",
+            "project_id",
+            "path",
+            "version",
+            unique=True,
+        ),
+        Index("ix_workspace_files_group", "project_id", "file_group_id"),
         Index("ix_workspace_files_user_project", "user_id", "project_id"),
         Index("ix_workspace_files_project_sort", "project_id", "sort_order"),
     )

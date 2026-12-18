@@ -138,15 +138,22 @@ async def test_path_traversal_and_empty_segment_are_422(
         assert response.status_code == 422, f"folder={folder!r}: {response.status_code}"
 
 
-async def test_duplicate_path_is_409(client: httpx.AsyncClient, owner: dict, ws: str) -> None:
+async def test_duplicate_path_same_hash_reuses_existing(
+    client: httpx.AsyncClient, owner: dict, ws: str
+) -> None:
     project = await create_project(client, owner["headers"])
     first = await upload(client, owner["headers"], project["id"])
     assert first.status_code == 201
     second = await upload(client, owner["headers"], project["id"])
-    assert second.status_code == 409
+    assert second.status_code == 201
+    assert second.json()["id"] == first.json()["id"]
+    listing = await client.get(f"/api/v1/projects/{project['id']}/files", headers=owner["headers"])
+    assert listing.json()["total"] == 1
+    assert listing.json()["used_bytes"] == len(PDF_BYTES)
     # A different path for the same file name is fine.
     other = await upload(client, owner["headers"], project["id"], folder="elsewhere")
     assert other.status_code == 201
+    assert other.json()["id"] != first.json()["id"]
 
 
 async def test_file_exceeding_limit_is_413(
