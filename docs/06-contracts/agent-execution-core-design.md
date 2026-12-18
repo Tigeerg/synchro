@@ -82,6 +82,7 @@
 | Вложения и «Флоу» через очередь | `attachment_ids` → привязка ровно этих вложений; flow + по-чатовые задачи | `test_turns_accept_attachments_and_bind_them`, `test_flow_chat_uses_the_durable_queue`, `useChatStream.test.ts` | проверено исполнителем | живой прогон |
 | Ветка через durable-очередь | `POST /branches/{id}/turns` + `run_status` в исполнителе | `test_branch_turn_runs_durably_and_marks_status` | проверено исполнителем | живой прогон |
 | Единая политика allow/ask/deny | `agent_permissions.evaluate` | `test_agent_permissions.py` | проверено исполнителем | жёсткий гейт на `files` |
+| Plan/Act: «Сначала план» | `Conversation.plan_mode` (0088), `PLAN_MODE_INSTRUCTION`, гейт `_execute_tool_call`, кнопка утверждения в `PlanPanel` | `test_plan_mode.py`, `PlanPanel.test.tsx`, `ChatSettingsModal.test.tsx` | проверено исполнителем | живой прогон |
 | Проектные разрешения с отзывом | `project_tool_permissions`, 0080, API+UI | `test_agent_permissions.py` | проверено исполнителем | — |
 | `confirm: true` — не согласие | `tool_approval.action_arguments` | `test_agent_permissions.py` | проверено исполнителем | — |
 | Продолжение после подтверждения | стоп на pending + `resume-*`, сохраняет ветку | `test_real_confirmation_pauses_stream_and_resumes`, `test_resume_keeps_the_branch_context` | проверено исполнителем | — |
@@ -388,6 +389,45 @@ cancelled | unknown`. `unknown` для запуска означает: испо
 программное соединение инструментов; браузер, карта репозитория, LSP. Каждая — с проверкой
 пользовательского сценария, а не наличия схемы/кнопки.
 
+### Plan/Act (этап 9, 1.100.0)
+
+- **Флаг чата.** `conversations.plan_mode` (bool, default false), миграция
+  `0088_conversation_plan_mode`; отдаётся в `ConversationRead`, меняется через
+  `ConversationUpdate` / `PATCH /conversations/{id}` так же, как `research_mode`. Сервер
+  сам режим не выключает.
+- **Инструкция.** При `plan_mode=true` в системный контекст (`_append_thread_tail`, общий
+  путь `prepare_chat` и `_rebuild_chat_context` после сжатия) добавляется
+  `PLAN_MODE_HEADER = "Режим планирования:"` и `PLAN_MODE_INSTRUCTION`: изучать материалы
+  только чтением, составить пошаговый план, вызвать `update_plan`, кратко описать план и
+  остановиться до утверждения. В plan mode `update_plan` предлагается модели в любом чате,
+  даже если роль его не перечисляет.
+- **Жёсткий гейт.** В общем пути исполнения инструментов `_execute_tool_call` (до проверки
+  подтверждений и политики allow/ask/deny) при `plan_mode=true` разрешены только
+  read-only скиллы из `PLAN_MODE_READ_ONLY_SKILLS` (`get_current_time`, `list_skills`,
+  `list_presets`, `list_models`, `list_projects`, `list_project_chats`,
+  `get_chat_settings`, `list_files`, `find_files`, `search_files`, `read_lines`,
+  `read_chat_file`, `search_documents`, `search_history`, `search_notes`, `list_tasks`,
+  `get_task`, `list_task_lists`, `list_events`, `list_goals`, `doc_read`,
+  `spreadsheet_read`, `web_search`, `research`, `fetch_url`, `update_plan`). Остальные
+  вызовы (включая safe-мутации `create_task`/`create_note`/`doc_generate`/`generate_image`,
+  `doc_edit`/`spreadsheet_edit`/`run_python`) не выполняются и возвращают обычный результат
+  инструмента с ошибкой: «Режим планирования: действие «X» доступно после утверждения
+  плана. Составь план через update_plan и дождись утверждения». Вызов пишется в
+  `tool_runs`/журнал/SSE как `status="error"`, `PendingTool` не создаётся, ход не падает и
+  побочных эффектов нет. Гейт работает и в обычном стриме, и в durable-очереди (общий
+  `_execute_tool_call`).
+- **Утверждение.** В `PlanPanel` при `plan_mode` и непустом плане (и не в read-only split
+  view) показывается кнопка «Утвердить план и выполнить» с подписью «До утверждения
+  доступно только чтение». Клик: `PATCH /conversations/{id} {plan_mode: false}`, затем
+  отправка обычного сообщения «План утверждён — выполняй» существующим send-путём; ошибка
+  PATCH показывается, сообщение не отправляется. После выключения режима работают обычные
+  подтверждения (`confirm` → карточка) и правила `allow/ask/deny` — они не переписаны.
+- **Файлы/тесты.** `models/chat.py`, `schemas/chat.py`, `services/conversations.py`,
+  `services/chat.py`, миграция `0088`; `frontend/src/components/chat/{PlanModeToggle,
+  PlanPanel,ChatSettingsModal}.tsx`, `pages/ChatPage.tsx`, `hooks/usePlanApproval.ts`,
+  i18n RU/EN; `backend/tests/test_plan_mode.py`, `PlanPanel.test.tsx`,
+  `ChatSettingsModal.test.tsx`.
+
 ## 9. Владение файлами
 
 Правило `workflow.md` §4.4: один файл — один владелец на заход; пересекающиеся файлы
@@ -402,6 +442,7 @@ cancelled | unknown`. `unknown` для запуска означает: испо
 | Э5 | `services/{workspace,code_sandbox,project_git,file_versions}.py`, `skills/handlers.py`, `sandbox/server.py`, `desktop/*` |
 | Э6 | `services/chat.py`, `services/{memory,context_window,context_compaction}.py`, `models_catalog.py`, `catalog/*.yaml` |
 | Э7 | `services/{agents,device_routing,role_chain,automations}.py`, `models/automation.py`, `api/routes/automations.py`, `desktop/*`, `capabilities/*` |
+| Plan/Act | `models/chat.py`, `schemas/chat.py`, `services/{chat,conversations}.py`, `alembic/versions/0088_conversation_plan_mode.py`, `frontend/src/components/chat/{PlanModeToggle,PlanPanel,ChatSettingsModal}.tsx`, `pages/ChatPage.tsx`, `hooks/usePlanApproval.ts` |
 
 Общие файлы, требующие сериализации: `services/chat.py`, `api/routes/conversations.py`,
 `models/chat.py`, `skills/catalog.yaml`, `core/config.py`, `frontend/src/pages/ChatPage.tsx`,

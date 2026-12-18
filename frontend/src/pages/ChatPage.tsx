@@ -42,6 +42,7 @@ import { useFlowActions } from '../hooks/useFlowActions'
 import { useFlowVoice } from '../hooks/useFlowVoice'
 import { useStopAndSend } from '../hooks/useStopAndSend'
 import { useMessages } from '../hooks/useMessages'
+import { usePlanApproval } from '../hooks/usePlanApproval'
 import { useProject } from '../hooks/useProject'
 import { useSplitPane } from '../hooks/useSplitPane'
 import { useImageModels } from '../hooks/useImageModels'
@@ -789,74 +790,88 @@ export function ChatPage(): JSX.Element {
     [branchesState, conversation],
   )
 
+  const sendContent = useCallback(
+    (rawContent: string, options: { clearDraft?: boolean } = {}): void => {
+      if (!conversation) {
+        return
+      }
+      const content = rawContent.trim()
+      if (!content) {
+        return
+      }
+      const sendConversationId = conversation.id
+      const lastSequence = messages.items[messages.items.length - 1]?.sequence ?? 0
+      voice.stopRecognition()
+      if (options.clearDraft) {
+        resetDraft()
+      }
+      actions.clearActionError()
+      // Files still uploading/extracting must not reach the model without context:
+      // hold the message and send it automatically once processing finishes.
+      const waitingFiles =
+        Boolean(attachments.attachingId) ||
+        freeAttachments(attachments.attachments).some(
+          (attachment) => attachment.extract_status === 'pending',
+        )
+      if (waitingFiles) {
+        setWaitingSend({ content, conversationId: sendConversationId, sequence: lastSequence })
+        return
+      }
+      const parentMessage = messages.items[messages.items.length - 1]
+      if (stream.streaming && parentMessage) {
+        void (async () => {
+          let decision: { intent: 'continue' | 'branch'; confidence: number; branch_title: string | null } | null =
+            null
+          try {
+            decision = await classifyIncomingMessage(
+              sendConversationId,
+              content,
+              conversation?.title ?? '',
+            )
+          } catch {
+            decision = null
+          }
+          if (decision && decision.intent === 'branch' && decision.confidence >= 0.6) {
+            await startMidTurnBranch(content, parentMessage.id, decision.branch_title)
+          } else if (decision && decision.confidence < 0.6) {
+            // Low confidence: let the user choose instead of guessing (3.3 B3).
+            setMidTurnChoice({
+              content,
+              parentMessageId: parentMessage.id,
+              title: decision.branch_title,
+              sequence: lastSequence,
+            })
+          } else {
+            performSend(content, sendConversationId, lastSequence)
+          }
+        })()
+        return
+      }
+      performSend(content, sendConversationId, lastSequence)
+    },
+    [
+      actions,
+      attachments.attachingId,
+      attachments.attachments,
+      conversation,
+      messages.items,
+      performSend,
+      resetDraft,
+      startMidTurnBranch,
+      stream.streaming,
+      voice.stopRecognition,
+    ],
+  )
+
   const handleSend = useCallback((): void => {
-    if (!conversation) {
-      return
-    }
-    const content = draft.trim()
-    if (!content) {
-      return
-    }
-    const sendConversationId = conversation.id
-    const lastSequence = messages.items[messages.items.length - 1]?.sequence ?? 0
-    voice.stopRecognition()
-    resetDraft()
-    actions.clearActionError()
-    // Files still uploading/extracting must not reach the model without context:
-    // hold the message and send it automatically once processing finishes.
-    const waitingFiles =
-      Boolean(attachments.attachingId) ||
-      freeAttachments(attachments.attachments).some(
-        (attachment) => attachment.extract_status === 'pending',
-      )
-    if (waitingFiles) {
-      setWaitingSend({ content, conversationId: sendConversationId, sequence: lastSequence })
-      return
-    }
-    const parentMessage = messages.items[messages.items.length - 1]
-    if (stream.streaming && parentMessage) {
-      void (async () => {
-        let decision: { intent: 'continue' | 'branch'; confidence: number; branch_title: string | null } | null =
-          null
-        try {
-          decision = await classifyIncomingMessage(
-            sendConversationId,
-            content,
-            conversation?.title ?? '',
-          )
-        } catch {
-          decision = null
-        }
-        if (decision && decision.intent === 'branch' && decision.confidence >= 0.6) {
-          await startMidTurnBranch(content, parentMessage.id, decision.branch_title)
-        } else if (decision && decision.confidence < 0.6) {
-          // Low confidence: let the user choose instead of guessing (3.3 B3).
-          setMidTurnChoice({
-            content,
-            parentMessageId: parentMessage.id,
-            title: decision.branch_title,
-            sequence: lastSequence,
-          })
-        } else {
-          performSend(content, sendConversationId, lastSequence)
-        }
-      })()
-      return
-    }
-    performSend(content, sendConversationId, lastSequence)
-  }, [
-    actions,
-    attachments.attachingId,
-    attachments.attachments,
+    sendContent(draft, { clearDraft: true })
+  }, [draft, sendContent])
+
+  const planApproval = usePlanApproval({
     conversation,
-    draft,
-    messages.items,
-    performSend,
-    resetDraft,
-    startMidTurnBranch,
-    stream.streaming,
-    voice.stopRecognition,
-  ])
+    patchConversation: actions.patchConversation,
+    sendMessage: sendContent,
+  })
 
   // "Stop recording, then send": while the mic is live, Enter/Send stops recognition,
   // lets the transcript land in the draft, then sends (never an empty message).
@@ -1153,7 +1168,12 @@ export function ChatPage(): JSX.Element {
           </div>
         ) : null}
         <div ref={scrollRef} className="h-full overflow-y-auto overscroll-contain">
-          <PlanPanel steps={conversation.plan ?? []} />
+          <PlanPanel
+            steps={conversation.plan ?? []}
+            planMode={!!conversation.plan_mode}
+            approving={planApproval.approving}
+            onApprovePlan={planApproval.approve}
+          />
           <MessageList
             messages={messages.items}
             loading={messages.loading}

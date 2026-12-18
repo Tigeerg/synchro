@@ -30,6 +30,7 @@ function conversation(overrides: Partial<Conversation> = {}): Conversation {
     style: null,
     image_model: null,
     research_mode: false,
+    plan_mode: false,
     created_at: '',
     updated_at: '',
     ...overrides,
@@ -575,6 +576,57 @@ describe('ChatSettingsModal researcher mode', () => {
     )
     const toggle = view.getByRole('switch', {
       name: i18n.t('chat.researchModeToggle'),
+    }) as HTMLButtonElement
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+  })
+})
+
+describe('ChatSettingsModal plan first mode', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  function renderPlan(overrides: Partial<Conversation> = {}, onPatch = vi.fn(async () => true)) {
+    return render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', ...overrides })}
+        models={[model]}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={onPatch}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+  }
+
+  it('shows the plan first switch with a hint', () => {
+    const view = renderPlan()
+    expect(view.getByRole('switch', { name: i18n.t('chat.planModeToggle') })).toBeDefined()
+    expect(view.getAllByText(i18n.t('chat.planModeEnabled')).length).toBeGreaterThan(0)
+    expect(view.getByText(i18n.t('chat.planModeHint'))).toBeDefined()
+  })
+
+  it('patches plan_mode when toggled', async () => {
+    const onPatch = vi.fn(async () => true)
+    const view = renderPlan({ plan_mode: false }, onPatch)
+    fireEvent.click(view.getByRole('switch', { name: i18n.t('chat.planModeToggle') }))
+    await waitFor(() => expect(onPatch).toHaveBeenCalledWith({ plan_mode: true }))
+  })
+
+  it('reflects an enabled plan_mode state', () => {
+    const view = renderPlan({ plan_mode: true })
+    const toggle = view.getByRole('switch', {
+      name: i18n.t('chat.planModeToggle'),
     }) as HTMLButtonElement
     expect(toggle.getAttribute('aria-checked')).toBe('true')
   })

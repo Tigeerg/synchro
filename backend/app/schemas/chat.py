@@ -76,6 +76,8 @@ class ConversationRead(BaseModel):
     image_model: str | None = None
     # "Исследователь" research mode (Step 2.2.3).
     research_mode: bool = False
+    # Plan/Act (stage 9): plan first, read-only until the plan is approved.
+    plan_mode: bool = False
     # Focus Chain: persistent plan of the chat [{text, status}].
     plan: list[dict] | None = None
     # Hidden system chats (e.g. the embedded assistant chat) live outside the hub list.
@@ -121,6 +123,8 @@ class ConversationUpdate(BaseModel):
     image_model: str | None = Field(default=None, max_length=120)
     # "Исследователь" research mode (Step 2.2.3).
     research_mode: bool | None = None
+    # Plan/Act (stage 9): plan first, read-only until the plan is approved.
+    plan_mode: bool | None = None
     # Hide/show a system chat in the hub list (e.g. the embedded assistant chat).
     hidden: bool | None = None
     # Files policy when the chat moves into a project (Step B1-UI). Ignored

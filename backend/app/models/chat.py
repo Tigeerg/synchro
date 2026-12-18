@@ -104,6 +104,11 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     research_mode: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    # Plan/Act (stage 9): when true the assistant may only read and update the
+    # plan; mutating tools are blocked until the user approves and turns it off.
+    plan_mode: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     # Focus Chain (Step 4.5 upgrade): a persistent list of plan steps the agent
     # keeps updated across turns and compaction: [{text, status}].
     plan: Mapped[list | None] = mapped_column(JSON, nullable=True)

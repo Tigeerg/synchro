@@ -685,6 +685,9 @@ export const ru = {
     scrollToLatest: 'Прокрутить к последнему сообщению',
     planTitle: 'План шагов',
     planProgress: '{{done}} из {{total}}',
+    planApproveButton: 'Утвердить план и выполнить',
+    planApproveHint: 'До утверждения доступно только чтение',
+    planApproveError: 'Не удалось утвердить план. Попробуйте ещё раз.',
     fileHistory: 'История версий',
     fileHistoryHint: 'Сохранённые версии сгенерированных файлов. Можно вернуть прежнюю версию.',
     historyLoading: 'Загружаем версии…',
@@ -772,6 +775,10 @@ export const ru = {
     researchModeHint:
       'Глубокий веб-поиск: несколько запросов, чтение страниц, сравнение источников и отчёт со ссылками',
     researchModeToggle: 'Включить режим «Исследователь»',
+    planModeEnabled: 'Сначала план',
+    planModeHint:
+      'Ассистент сначала составит план и будет только читать; изменяющие действия — после утверждения',
+    planModeToggle: 'Включить режим «Сначала план»',
     flowStyleTitle: 'Стиль ответов',
     flowStylePromptTitle: 'Свой стиль и поведение',
     flowStylePromptHint:

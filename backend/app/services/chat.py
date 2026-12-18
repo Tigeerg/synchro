@@ -129,6 +129,52 @@ RESEARCH_INSTRUCTION = (
     "— список источников (нумерованные URL)."
 )
 
+# Stage 9 (Plan/Act): read-only whitelist enforced while conversations.plan_mode
+# is true. Mutating skills are rejected in the shared tool-execution path before
+# confirmation/permission checks, so neither streams nor the durable queue can
+# bypass the gate. update_plan stays available to write the plan itself.
+PLAN_MODE_HEADER = "Режим планирования:"
+PLAN_MODE_INSTRUCTION = (
+    "Сейчас включён режим «Сначала план». Изучи материалы только чтением "
+    "(read-only инструменты), не выполняй изменяющие действия до утверждения плана. "
+    "Составь пошаговый план и вызови update_plan; после этого кратко опиши план "
+    "пользователю и остановись — дождись утверждения плана."
+)
+PLAN_MODE_READ_ONLY_SKILLS = frozenset(
+    {
+        "get_current_time",
+        "list_skills",
+        "list_presets",
+        "list_models",
+        "list_projects",
+        "list_project_chats",
+        "get_chat_settings",
+        "list_files",
+        "find_files",
+        "search_files",
+        "read_lines",
+        "read_chat_file",
+        "search_documents",
+        "search_history",
+        "search_notes",
+        "list_tasks",
+        "get_task",
+        "list_task_lists",
+        "list_events",
+        "list_goals",
+        "doc_read",
+        "spreadsheet_read",
+        "web_search",
+        "research",
+        "fetch_url",
+        "update_plan",
+    }
+)
+PLAN_MODE_BLOCKED_TEMPLATE = (
+    "Режим планирования: действие «{skill}» доступно после утверждения плана. "
+    "Составь план через update_plan и дождись утверждения."
+)
+
 # Step 2.3.1 (direction B): a short server-side instruction so the assistant knows
 # it may customise the user's own presets/skills on request and that every change
 # requires confirmation. It mentions only the capability, never base prompts.
@@ -1436,6 +1482,10 @@ def _resolve_skills(
         role_skills = ()
     catalog = {skill.key: skill for skill in load_skills()}
     always = [catalog[key] for key in CHAT_MANAGEMENT_SKILL_KEYS if key in catalog]
+    # Plan/Act (stage 9): the model must be able to write its plan in any chat
+    # while plan_mode is on, even if the role does not list update_plan.
+    if conversation.plan_mode and "update_plan" in catalog:
+        always.append(catalog["update_plan"])
     # Web search (and the multi-query research skill) is offered in every chat
     # (including Flow) once configured. It is billed per request by Yandex Cloud,
     # so it only appears when ready.
@@ -1686,6 +1736,13 @@ async def _append_thread_tail(
                 content=RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION,
             )
         )
+    if conversation.plan_mode:
+        context.append(
+            ProviderMessage(
+                role="system",
+                content=PLAN_MODE_HEADER + "\n" + PLAN_MODE_INSTRUCTION,
+            )
+        )
     _append_platform_hints(context)
     for block in await _user_skill_overlays(session, user, conversation.agent_key):
         context.append(ProviderMessage(role="system", content=block))
@@ -1878,6 +1935,13 @@ async def _execute_tool_call(
             error = f"инструмент {call.name} недоступен для этой роли"
         else:
             error = f"неизвестный инструмент: {call.name}"
+        return await _record_error(session, user, conversation, call, arguments, error)
+
+    # Plan/Act hard gate (stage 9): before confirmation/permission checks and
+    # execution. Mutating skills are rejected as a normal error outcome so the
+    # turn keeps running, the call is journaled, and no pending tool is created.
+    if conversation.plan_mode and skill.key not in PLAN_MODE_READ_ONLY_SKILLS:
+        error = PLAN_MODE_BLOCKED_TEMPLATE.format(skill=skill.key)
         return await _record_error(session, user, conversation, call, arguments, error)
 
     # Server-side tool allowlist (skills-platform plan, S2): a bound user skill's

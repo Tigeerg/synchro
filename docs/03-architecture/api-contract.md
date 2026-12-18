@@ -388,6 +388,8 @@ type Conversation = {
   provider_profile_id: string | null;
   preset_key: string | null;
   mode: "standard" | "flow";
+  /** Plan/Act (stage 9): plan first, read-only until the plan is approved. */
+  plan_mode: boolean;
   /** Hidden system chat: excluded from `/conversations`, still reachable by id. */
   hidden: boolean;
   created_at: string;
@@ -401,7 +403,7 @@ type Conversation = {
 | POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?, preset_key?, provider_profile_id?, hidden?}` | `201 Conversation` |
 | GET | `/conversations/{id}` | — | `Conversation` |
 | GET | `/conversations/{id}/usage` | — | `UsageRead` |
-| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?, hidden?, chat_files?, chat_file_map?}` | `Conversation` |
+| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?, plan_mode?, hidden?, chat_files?, chat_file_map?}` | `Conversation` |
 | GET | `/conversations/{id}/move-preview` | `project_id` | `MovePreview` |
 | POST | `/conversations/{id}/turns` | `{content, model?, attachment_ids?}` + header `Idempotency-Key?` | `202 {queue_item_id, run_id, status, queue_position}` |
 | GET | `/conversations/{id}/turns` | - | `QueueItemRead[]` |
@@ -490,6 +492,13 @@ specific non-revoked pattern wins, and `DELETE` revokes (the row is kept for aud
 server evaluates the policy before a tool runs: a project decision overrides the catalog,
 otherwise `safe` → allow, `confirm` → ask, `critical` → deny; a model-supplied
 `confirm: true` is not consent.
+
+`plan_mode` (Plan/Act, stage 9) toggles the chat's «plan first» mode via `PATCH`. While
+`true` the server adds `PLAN_MODE_INSTRUCTION` to the system context and blocks every tool
+outside the read-only whitelist plus `update_plan` before confirmation/permission checks,
+returning a normal error tool result (persisted in `tool_runs`, no `PendingTool`, no side
+effects). The client approves by `PATCH {plan_mode: false}` followed by a regular message
+«План утверждён — выполняй»; the server never disables the mode automatically.
 
 `provider_profile_id` selects the API provider of a standalone chat. It is only valid
 without `project_id`: a project chat always takes the project provider and the combination

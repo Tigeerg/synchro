@@ -35,6 +35,7 @@ function createdConversation(): Conversation {
     style: null,
     image_model: null,
     research_mode: false,
+    plan_mode: false,
     created_at: '',
     updated_at: '',
   }

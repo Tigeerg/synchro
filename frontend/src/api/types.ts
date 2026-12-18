@@ -580,6 +580,8 @@ export interface Conversation {
   image_model: string | null
   /** Multi-step web research (Step 2.2.3 «Исследователь»): several searches and a cited report. */
   research_mode: boolean
+  /** Plan/Act (stage 9): plan first, read-only until the plan is approved. */
+  plan_mode: boolean
   /** Hidden system chat (e.g. the embedded assistant chat): not in the hub list. */
   hidden?: boolean
   /** Focus Chain: persistent plan of the chat. */
@@ -647,6 +649,8 @@ export interface UpdateConversationRequest {
   image_model?: string | null
   /** Multi-step web research (Step 2.2.3 «Исследователь»). */
   research_mode?: boolean
+  /** Plan/Act (stage 9): plan first, read-only until the plan is approved. */
+  plan_mode?: boolean
   /** Hide/show a system chat in the hub list (e.g. the embedded assistant chat). */
   hidden?: boolean
   /** Files policy when moving into a project (B1-UI). */

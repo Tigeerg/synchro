@@ -6,6 +6,7 @@ import type { ChatTab } from '../../lib/chatTabs'
 import { CloseIcon } from '../ui/Icons'
 import { Dropdown, type DropdownOption } from '../ui/Dropdown'
 import { MessageList } from './MessageList'
+import { PlanPanel } from './PlanPanel'
 
 interface SplitPaneProps {
   activeId: string
@@ -77,6 +78,7 @@ export function SplitPane({
             <h2 className="mb-2 truncate px-1 text-sm font-semibold text-content-strong">
               {title}
             </h2>
+            <PlanPanel steps={conversation.conversation?.plan ?? []} readOnly />
             <MessageList
               messages={messages.items}
               loading={messages.loading && messages.items.length === 0}

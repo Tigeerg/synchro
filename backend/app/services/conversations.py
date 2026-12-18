@@ -89,6 +89,7 @@ def conversation_to_read(conversation: Conversation, message_count: int) -> Conv
         style_prompt=conversation.style_prompt,
         image_model=conversation.image_model,
         research_mode=conversation.research_mode,
+        plan_mode=conversation.plan_mode,
         hidden=conversation.hidden,
         plan=conversation.plan,
     )

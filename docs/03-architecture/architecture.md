@@ -597,6 +597,11 @@ HTML (заголовок + article/main, без script/style/навигации)
 формулировок, `research`/`web_search`, чтение ключевых страниц через `fetch_url` с
 `offset`/`next_offset`, сравнение источников и отчёт фиксированной структуры со ссылками
 только из результатов инструментов) и действует лимит `research_max_tool_rounds=12`.
+Plan/Act (этап 9, 1.100.0): при `conversation.plan_mode=true` в контекст добавляется
+`PLAN_MODE_INSTRUCTION`, а общий гейт `_execute_tool_call` до подтверждений пропускает
+только read-only белый список и `update_plan` (остальные вызовы — ошибка без `pending_tool`
+и побочных эффектов); утверждение в `PlanPanel` выключает `plan_mode` и отправляет
+сообщение-продолжение, после чего работают обычные `confirm`/`allow/ask/deny`.
 
 Документные фрагменты (RAG 5.1, 1.86.0): модель `DocChunk` (`doc_chunks`, миграция
 `0085_doc_chunks`) и сервис `services/doc_chunks.py` режут обезличенный текст (fallback —

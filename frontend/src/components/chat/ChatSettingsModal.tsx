@@ -36,6 +36,7 @@ import { Modal } from '../ui/Modal'
 import { AutoscrollToggle } from './AutoscrollToggle'
 import { ChatProviderSelect } from './ChatProviderSelect'
 import { ResearchModeToggle } from './ResearchModeToggle'
+import { PlanModeToggle } from './PlanModeToggle'
 import { ImageModelSelect } from './ImageModelSelect'
 import { ModelSelect } from './ModelSelect'
 import { SettingsRoleSection } from './SettingsRoleSection'
@@ -410,6 +411,17 @@ export function ChatSettingsModal({
             enabled={!!conversation.research_mode}
             disabled={streaming}
             onChange={(value) => void onPatch({ research_mode: value })}
+          />
+        </SettingsSection>
+
+        <SettingsSection
+          title={t('chat.planModeEnabled')}
+          className="rounded-xl border border-line bg-app/40 p-3"
+        >
+          <PlanModeToggle
+            enabled={!!conversation.plan_mode}
+            disabled={streaming}
+            onChange={(value) => void onPatch({ plan_mode: value })}
           />
         </SettingsSection>
 

@@ -686,6 +686,9 @@ export const en: TranslationCatalog = {
     scrollToLatest: 'Scroll to the latest message',
     planTitle: 'Plan of steps',
     planProgress: '{{done}} of {{total}}',
+    planApproveButton: 'Approve plan and run',
+    planApproveHint: 'Only reading is available until approval',
+    planApproveError: 'Could not approve the plan. Please try again.',
     fileHistory: 'Version history',
     fileHistoryHint: 'Saved versions of generated files. You can bring an earlier version back.',
     historyLoading: 'Loading versions…',
@@ -774,6 +777,10 @@ export const en: TranslationCatalog = {
     researchModeHint:
       'Deep web research: multiple queries, page reading, source comparison and a report with links',
     researchModeToggle: 'Enable researcher mode',
+    planModeEnabled: 'Plan first',
+    planModeHint:
+      'The assistant will make a plan first and only read; changing actions run after approval',
+    planModeToggle: 'Enable plan first mode',
     flowStyleTitle: 'Response style',
     flowStylePromptTitle: 'Custom style and behaviour',
     flowStylePromptHint:

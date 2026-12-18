@@ -29,6 +29,47 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.100.0] - 2026-12-18
+
+### Добавлено
+
+- **Plan/Act — режим «Сначала план» (этап 9):** новое поле
+  `conversations.plan_mode` (bool, default false), миграция
+  `0088_conversation_plan_mode`; `ConversationRead`/`ConversationUpdate` и
+  `PATCH /conversations/{id}` как у `research_mode`; сервер сам режим не выключает.
+- При `plan_mode=true` в системный контекст (`prepare_chat` и `_rebuild_chat_context`
+  через `_append_thread_tail`) добавляется `PLAN_MODE_HEADER`/`PLAN_MODE_INSTRUCTION`
+  («только чтением», пошаговый план, `update_plan`, остановиться до утверждения); в plan
+  mode `update_plan` предлагается модели в любом чате.
+- Жёсткий гейт в общем `_execute_tool_call` (до подтверждений и политики allow/ask/deny,
+  поэтому работает и в обычном стриме, и в durable-очереди): разрешены только read-only
+  скиллы из `PLAN_MODE_READ_ONLY_SKILLS` + `update_plan`; изменяющие вызовы
+  (`doc_edit`, `spreadsheet_edit`, `create_task`, `create_note`, `doc_generate`,
+  `run_python`, `generate_image` и др.) возвращают ошибку «Режим планирования: действие
+  «X» доступно после утверждения плана. Составь план через update_plan и дождись
+  утверждения», пишутся в `tool_runs`/журнал/SSE как `status="error"`, не создают
+  `PendingTool`, не роняют ход и не дают побочных эффектов.
+- Frontend: `PlanModeToggle` в `ChatSettingsModal` рядом с «Исследователем»; в
+  `PlanPanel` кнопка «Утвердить план и выполнить» и подпись «До утверждения доступно
+  только чтение» (скрыты в read-only split view); хук `usePlanApproval` делает
+  `PATCH {plan_mode: false}` и только затем отправляет обычным send-путём сообщение
+  «План утверждён — выполняй»; ошибка PATCH показывается, сообщение не отправляется.
+  Типы `Conversation.plan_mode`, i18n RU/EN, план в read-only split view без кнопки.
+- Тесты: `backend/tests/test_plan_mode.py` — PATCH/чтение флага, инструкция в контексте,
+  `update_plan` в plan mode, read-only вызовы и блокировка изменяющих без побочных
+  эффектов и `pending_tool`, обычный confirm-путь после `plan_mode=false`, гейт в стриме и
+  durable-очереди; `PlanPanel.test.tsx`, `ChatSettingsModal.test.tsx` — видимость кнопки,
+  PATCH + отправка, ошибка PATCH, тумблер.
+
+### Документация
+
+- `docs/06-contracts/agent-execution-core-design.md` — раздел «Plan/Act (этап 9,
+  1.100.0)» и строка в таблице требований; `docs/03-architecture/api-contract.md` —
+  `plan_mode` в `Conversation`/PATCH и описание гейта; `docs/03-architecture/architecture.md`
+  — Plan/Act; `docs/03-architecture/design-system.md` — тумблер/кнопка;
+  `docs/analysis/agent-mechanisms.md` 4.3/5.13/6/7/8 — Plan/Act реализован;
+  `docs/05-roadmap/roadmap.md` — состояние 1.100.0.
+
 ## [1.99.0] - 2026-12-18
 
 ### Исправлено

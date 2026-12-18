@@ -640,6 +640,7 @@ function ChatsScene(): JSX.Element {
               style: null,
               image_model: null,
               research_mode: false,
+              plan_mode: false,
               created_at: conversation.updated_at,
               updated_at: conversation.updated_at,
             } satisfies Conversation
