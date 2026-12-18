@@ -195,12 +195,22 @@ async def _process_extraction(
         # RAG step 5.1: refresh document fragments after extraction (including
         # failed/empty outcomes, which must clear stale chunks). Indexing errors
         # are logged and never break extraction/saving.
+        chunk_count = 0
         try:
             from app.services.doc_chunks import reindex_file_chunks
 
-            await reindex_file_chunks(db, row.user_id, file_id)
+            chunk_count = await reindex_file_chunks(db, row.user_id, file_id)
         except Exception:  # noqa: BLE001 - indexing must not break extraction
             logger.exception("doc_chunks_reindex_hook_failed", extra={"file_id": str(file_id)})
+        if chunk_count > 0:
+            try:
+                from app.services.doc_embeddings import schedule_file_embedding
+
+                await schedule_file_embedding(db, settings, row.user_id, file_id)
+            except Exception:  # noqa: BLE001 - embeddings must not break extraction
+                logger.exception(
+                    "doc_embeddings_schedule_hook_failed", extra={"file_id": str(file_id)}
+                )
         return status
 
 

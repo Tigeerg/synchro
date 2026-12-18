@@ -168,6 +168,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from app.services.workspace_extract import cancel_scheduled_extractions
 
         await cancel_scheduled_extractions()
+        from app.services.doc_embeddings import cancel_scheduled_embeddings
+
+        await cancel_scheduled_embeddings()
         await database.dispose()
 
     app = FastAPI(

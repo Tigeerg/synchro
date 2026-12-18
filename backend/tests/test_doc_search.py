@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 
 import pytest
 
@@ -15,6 +16,7 @@ from app.services.attachments import get_or_create_attachments_project
 from app.services.chat import _resolve_skills
 from app.services.doc_chunks import reindex_file_chunks
 from app.services.doc_search import extract_terms, search_chunks
+from app.services.embeddings import EmbeddingError
 from app.services.file_versions import _BytesStream
 from app.services.workspace import create_file, delete_file
 from app.services.workspace_extract import auto_extract
@@ -74,9 +76,18 @@ async def _add_chunks(
     user_id: uuid.UUID,
     file_id: uuid.UUID,
     chunks: list[tuple[str, int, int]],
+    *,
+    embeddings: list[list[float] | None] | None = None,
+    embedding_models: list[str | None] | None = None,
 ) -> None:
     async with app.state.db.session_factory() as session:
         for chunk_no, (text, start_line, end_line) in enumerate(chunks):
+            embedding = None
+            if embeddings is not None and chunk_no < len(embeddings):
+                embedding = embeddings[chunk_no]
+            embedding_model = None
+            if embedding_models is not None and chunk_no < len(embedding_models):
+                embedding_model = embedding_models[chunk_no]
             session.add(
                 DocChunk(
                     user_id=user_id,
@@ -85,6 +96,8 @@ async def _add_chunks(
                     text=text,
                     start_line=start_line,
                     end_line=end_line,
+                    embedding=embedding,
+                    embedding_model=embedding_model,
                 )
             )
         await session.commit()
@@ -445,3 +458,335 @@ async def test_search_documents_skill_registered_and_always_available() -> None:
     conversation = Conversation(user_id=uuid.uuid4(), title="Chat", model="test-model")
     keys = {item.key for item in _resolve_skills(conversation)}
     assert "search_documents" in keys
+
+
+def _hybrid_settings(app, **overrides):
+    values: dict = {
+        "embeddings_model": "hybrid-model",
+        "embeddings_base_url": "https://embed.example.com/v1",
+        "embeddings_api_key": "secret-hybrid-key",
+        "embeddings_dimensions": 3,
+    }
+    values.update(overrides)
+    return app.state.settings.model_copy(update=values)
+
+
+def _fake_embed_query(vector=None, *, exc: Exception | None = None):
+    calls: list[tuple[str, str]] = []
+
+    async def fake(settings, query: str):
+        calls.append((settings.embeddings_model, query))
+        if exc is not None:
+            raise exc
+        return list(vector or [])
+
+    fake.calls = calls  # type: ignore[attr-defined]
+    return fake
+
+
+async def test_search_chunks_hybrid_semantic_and_ranking(
+    app, client, owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_id, _project_id, file_id = await _create_file(app, client, owner, "hybrid.txt")
+    model = "hybrid-model"
+    await _add_chunks(
+        app,
+        user_id,
+        file_id,
+        [
+            ("штраф штраф", 1, 1),
+            ("просто про кошку", 2, 2),
+            ("штраф", 3, 3),
+            ("совсем другое", 4, 4),
+        ],
+        embeddings=[
+            [1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+        ],
+        embedding_models=[model, model, model, model],
+    )
+    settings = _hybrid_settings(app)
+    fake = _fake_embed_query([1.0, 0.0, 0.0])
+    monkeypatch.setattr("app.services.doc_search.embed_query", fake)
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        results = await search_chunks(session, user, "штраф", settings=settings)
+        again = await search_chunks(session, user, "штраф", settings=settings)
+
+    assert len(fake.calls) == 2
+    assert results == again
+    assert [item["text"] for item in results] == [
+        "штраф штраф",
+        "просто про кошку",
+        "штраф",
+    ]
+    scores = [item["score"] for item in results]
+    assert scores == pytest.approx([1.0, 0.5, 0.25])
+    assert set(results[0]) == {
+        "file_id",
+        "path",
+        "name",
+        "start_line",
+        "end_line",
+        "text",
+        "score",
+        "chunk_no",
+    }
+    assert results[0]["name"] == "hybrid.txt"
+
+
+async def test_search_chunks_hybrid_semantic_finds_no_common_words(
+    app, client, owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_id, _project_id, file_id = await _create_file(app, client, owner, "semantic.txt")
+    model = "hybrid-model"
+    await _add_chunks(
+        app,
+        user_id,
+        file_id,
+        [("кошка мурлычет на окне", 1, 2)],
+        embeddings=[[1.0, 0.0, 0.0]],
+        embedding_models=[model],
+    )
+    settings = _hybrid_settings(app)
+    fake = _fake_embed_query([1.0, 0.0, 0.0])
+    monkeypatch.setattr("app.services.doc_search.embed_query", fake)
+
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        lexical = await search_chunks(session, user, "кот")
+        hybrid = await search_chunks(session, user, "кот", settings=settings)
+    assert lexical == []
+    assert len(hybrid) == 1
+    assert hybrid[0]["text"] == "кошка мурлычет на окне"
+    assert hybrid[0]["score"] == pytest.approx(0.5)
+
+
+async def test_search_chunks_hybrid_respects_file_ids_scope_and_foreign(
+    app, client, owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_id, _project_a, file_a = await _create_file(app, client, owner, "a.txt")
+    _user_id_b, _project_b, file_b = await _create_file(app, client, owner, "b.txt")
+    model = "hybrid-model"
+    await _add_chunks(
+        app,
+        user_id,
+        file_a,
+        [("кошка мурлычет", 1, 1)],
+        embeddings=[[1.0, 0.0, 0.0]],
+        embedding_models=[model],
+    )
+    await _add_chunks(
+        app,
+        user_id,
+        file_b,
+        [("собака бежит", 1, 1)],
+        embeddings=[[1.0, 0.0, 0.0]],
+        embedding_models=[model],
+    )
+    other = await register_second_user(client)
+    other_user = uuid.UUID(other["user"]["id"])
+    project_other = await create_project(client, other["headers"], name="ForeignHybrid")
+    async with app.state.db.session_factory() as session:
+        other_user_row = await session.get(User, other_user)
+        other_project = await session.get(Project, uuid.UUID(project_other["id"]))
+        assert other_user_row is not None and other_project is not None
+        foreign = await create_file(
+            session,
+            other_user_row,
+            other_project,
+            app.state.settings,
+            _BytesStream(b"data"),
+            "secret.txt",
+            "text/plain",
+            None,
+        )
+        foreign_id = foreign.id
+    await _add_chunks(
+        app,
+        other_user,
+        foreign_id,
+        [("кот", 1, 1)],
+        embeddings=[[1.0, 0.0, 0.0]],
+        embedding_models=[model],
+    )
+    settings = _hybrid_settings(app)
+    fake = _fake_embed_query([1.0, 0.0, 0.0])
+    monkeypatch.setattr("app.services.doc_search.embed_query", fake)
+
+    async with app.state.db.session_factory() as session:
+        owner_row = await session.get(User, user_id)
+        other_row = await session.get(User, other_user)
+        assert owner_row is not None and other_row is not None
+        only_a = await search_chunks(
+            session,
+            owner_row,
+            "кот",
+            file_ids=[file_a],
+            settings=settings,
+        )
+        all_owner = await search_chunks(session, owner_row, "кот", settings=settings)
+        foreign_result = await search_chunks(session, other_row, "кот", settings=settings)
+
+    assert [item["file_id"] for item in only_a] == [str(file_a)]
+    assert {item["file_id"] for item in all_owner} == {str(file_a), str(file_b)}
+    assert all(item["file_id"] != str(foreign_id) for item in all_owner)
+    assert [item["file_id"] for item in foreign_result] == [str(foreign_id)]
+
+
+async def test_search_chunks_hybrid_ignores_other_model_and_broken_vectors(
+    app, client, owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_id, _project_id, file_id = await _create_file(app, client, owner, "broken.txt")
+    await _add_chunks(
+        app,
+        user_id,
+        file_id,
+        [
+            ("кошка", 1, 1),
+            ("собака", 2, 2),
+            ("птица", 3, 3),
+            ("рыба", 4, 4),
+        ],
+        embeddings=[
+            [1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 0.0],
+            [],
+        ],
+        embedding_models=["hybrid-model", "other-model", "hybrid-model", "hybrid-model"],
+    )
+    settings = _hybrid_settings(app)
+    monkeypatch.setattr(
+        "app.services.doc_search.embed_query",
+        _fake_embed_query([1.0, 0.0, 0.0]),
+    )
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        results = await search_chunks(session, user, "кот", settings=settings)
+    assert [item["text"] for item in results] == ["кошка"]
+
+
+async def test_search_chunks_hybrid_fallback_on_error_and_disabled(
+    app, client, owner, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    user_id, _project_id, file_id = await _create_file(app, client, owner, "fallback.txt")
+    await _add_chunks(
+        app,
+        user_id,
+        file_id,
+        [("штраф штраф", 1, 1)],
+        embeddings=[[1.0, 0.0, 0.0]],
+        embedding_models=["hybrid-model"],
+    )
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        baseline = await search_chunks(session, user, "штраф")
+
+    error_settings = _hybrid_settings(app)
+    failing = _fake_embed_query(
+        exc=EmbeddingError("provider failed with secret-hybrid-key and штраф")
+    )
+    monkeypatch.setattr("app.services.doc_search.embed_query", failing)
+    with caplog.at_level("WARNING"):
+        async with app.state.db.session_factory() as session:
+            user = await session.get(User, user_id)
+            assert user is not None
+            fallback = await search_chunks(session, user, "штраф", settings=error_settings)
+    assert fallback == baseline
+    assert "doc_search_embedding_query_failed" in caplog.text
+    assert "secret-hybrid-key" not in caplog.text
+    assert "штраф" not in caplog.text
+
+    disabled_settings = _hybrid_settings(app, embeddings_model="")
+    never_called = _fake_embed_query(vector=[1.0, 0.0, 0.0])
+    monkeypatch.setattr("app.services.doc_search.embed_query", never_called)
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        disabled = await search_chunks(session, user, "штраф", settings=disabled_settings)
+    assert disabled == baseline
+    assert never_called.calls == []  # type: ignore[attr-defined]
+
+
+async def test_search_chunks_hybrid_falls_back_when_only_broken_vectors(
+    app, client, owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_id, _project_id, file_id = await _create_file(app, client, owner, "broken_only.txt")
+    await _add_chunks(
+        app,
+        user_id,
+        file_id,
+        [("штраф", 1, 1)],
+        embeddings=[[1.0, 0.0]],
+        embedding_models=["hybrid-model"],
+    )
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        baseline = await search_chunks(session, user, "штраф")
+    settings = _hybrid_settings(app)
+    monkeypatch.setattr(
+        "app.services.doc_search.embed_query",
+        _fake_embed_query([1.0, 0.0, 0.0]),
+    )
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        result = await search_chunks(session, user, "штраф", settings=settings)
+    assert result == baseline
+
+
+async def test_search_documents_skill_passes_settings_for_hybrid(
+    app, owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context, hidden, session_a = await _projectless_context(app, owner, "Hybrid")
+    try:
+        file_row = await create_file(
+            context.session,
+            context.user,
+            hidden,
+            app.state.settings,
+            _BytesStream(b"data"),
+            "semantic.txt",
+            "text/plain",
+            f"chat-{context.conversation.id}",
+        )
+        await context.session.commit()
+        await _add_chunks(
+            app,
+            context.user.id,
+            file_row.id,
+            [("кошка мурлычет", 1, 2)],
+            embeddings=[[1.0, 0.0, 0.0]],
+            embedding_models=["hybrid-model"],
+        )
+        settings = _hybrid_settings(app)
+        hybrid_context = replace(context, settings=settings)
+        monkeypatch.setattr(
+            "app.services.doc_search.embed_query",
+            _fake_embed_query([1.0, 0.0, 0.0]),
+        )
+        result = await search_documents_skill(hybrid_context, {"query": "кот"})
+        assert result.payload is not None
+        assert result.payload["total"] == 1
+        assert result.payload["items"] == [
+            {
+                "path": "semantic.txt",
+                "name": "semantic.txt",
+                "start_line": 1,
+                "end_line": 2,
+                "text": "кошка мурлычет",
+                "score": 0.5,
+            }
+        ]
+    finally:
+        await context.session.close()
+        await session_a.__aexit__(None, None, None)

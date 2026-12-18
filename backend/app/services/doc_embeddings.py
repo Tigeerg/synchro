@@ -9,6 +9,7 @@ computed vectors. Texts and credentials are never logged.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -206,3 +207,80 @@ async def embed_file_chunks(
         file_ids=[file_id],
     )
     return result.embedded
+
+
+@dataclass
+class _SessionDatabase:
+    """Minimal ``Database``-compatible source backed by one session factory."""
+
+    session_factory: async_sessionmaker[AsyncSession]
+
+
+# Strong references keep fire-and-forget embedding tasks alive until they finish.
+_embedding_tasks: set[asyncio.Task[None]] = set()
+
+
+async def _run_scheduled_embedding(
+    db: _SessionDatabase,
+    settings: Settings,
+    file_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> None:
+    try:
+        await embed_file_chunks(db, settings, file_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001 - background embedding must never crash the process
+        logger.exception(
+            "background_file_embedding_failed",
+            extra={"file_id": str(file_id), "user_id": str(user_id)},
+        )
+
+
+async def schedule_file_embedding(
+    db_or_session: object,
+    settings: Settings,
+    user_id: object,
+    file_id: object,
+) -> bool:
+    """Schedule background embedding for a file's pending chunks (RAG 5.4c).
+
+    Returns ``True`` only when a task was scheduled; with embeddings disabled it
+    returns ``False`` without error. The task uses a separate session derived
+    from the bind/session factory and never breaks the caller on failure.
+    """
+    try:
+        if not embeddings_ready(settings):
+            return False
+        uid = _normalize_uuid(user_id)
+        fid = _normalize_uuid(file_id)
+        factory = _session_factory(db_or_session)
+        if factory is None:
+            return False
+        db = _SessionDatabase(session_factory=factory)
+        task = asyncio.get_running_loop().create_task(
+            _run_scheduled_embedding(db, settings, fid, uid),
+            name=f"file-embed-{fid}",
+        )
+        _embedding_tasks.add(task)
+        task.add_done_callback(_embedding_tasks.discard)
+        return True
+    except Exception:  # noqa: BLE001 - scheduling must never break indexing/editing
+        logger.exception("file_embedding_schedule_failed", extra={"file_id": str(file_id)})
+        return False
+
+
+async def wait_for_scheduled_embeddings() -> None:
+    """Await all currently scheduled background embedding tasks (tests/shutdown)."""
+    while _embedding_tasks:
+        pending = list(_embedding_tasks)
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def cancel_scheduled_embeddings() -> None:
+    """Cancel and await all scheduled background embedding tasks (app shutdown)."""
+    pending = list(_embedding_tasks)
+    for task in pending:
+        task.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)

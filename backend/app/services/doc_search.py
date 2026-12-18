@@ -9,6 +9,7 @@ file path/name and line range, and are clipped/budgeted before returning.
 from __future__ import annotations
 
 import logging
+import math
 import re
 import uuid
 from collections import Counter
@@ -17,9 +18,12 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.models.doc_chunk import DocChunk
 from app.models.user import User
 from app.models.workspace import WorkspaceFile
+from app.services import embeddings as embeddings_service
+from app.services.embeddings import embed_query, embeddings_ready
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +31,11 @@ DEFAULT_LIMIT = 5
 MAX_LIMIT = 10
 MAX_TEXT_CHARS = 800
 MAX_TOTAL_CHARS = 6_000
+MAX_VECTOR_CANDIDATES = 5000
+VECTOR_MIN_COSINE = 0.2
+HYBRID_WEIGHT = 0.5
 _WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_ORIGINAL_EMBED_QUERY = embed_query
 
 
 def extract_terms(query: str) -> list[str]:
@@ -113,8 +121,9 @@ async def search_chunks(
     *,
     file_ids: Any = None,
     limit: int = DEFAULT_LIMIT,
+    settings: Settings | None = None,
 ) -> list[dict[str, Any]]:
-    """Find the best lexical chunk matches for ``query`` within the user's files."""
+    """Find the best lexical (+ optional semantic) chunk matches for ``query``."""
     terms = extract_terms(query)
     if not terms:
         return []
@@ -129,16 +138,234 @@ async def search_chunks(
     if normalized_ids is not None and not normalized_ids:
         return []
 
+    hybrid_possible = settings is not None and embeddings_ready(settings)
+    vector_rows: list[dict[str, Any]] = []
+    if hybrid_possible:
+        try:
+            vector_rows = await _vector_candidates(
+                session,
+                user,
+                _settings_model(settings),
+                normalized_ids,
+            )
+        except Exception:  # noqa: BLE001 - keep search alive without vectors
+            logger.warning("doc_search_vector_candidates_failed")
+            vector_rows = []
+
+    hybrid = bool(vector_rows)
+    lexical_limit = MAX_VECTOR_CANDIDATES if hybrid else limit_value
+    lexical_items = await _lexical_candidates(
+        session,
+        user,
+        terms,
+        normalized_ids,
+        lexical_limit,
+    )
+    if not hybrid:
+        return _format_items(lexical_items, limit_value)
+
+    assert settings is not None  # narrowed by hybrid_possible above
+    try:
+        query_vector_raw = await _call_embed_query(settings, query)
+    except Exception as exc:  # noqa: BLE001 - fallback to lexical on provider errors
+        logger.warning(
+            "doc_search_embedding_query_failed",
+            extra={"error_type": type(exc).__name__},
+        )
+        return _format_items(lexical_items, limit_value)
+    dimensions = _settings_dimensions(settings)
+    query_vector = _validated_vector(query_vector_raw, dimensions)
+    if query_vector is None:
+        logger.warning("doc_search_embedding_query_invalid")
+        return _format_items(lexical_items, limit_value)
+    hybrid_items = _hybrid_candidates(
+        lexical_items,
+        vector_rows,
+        query_vector,
+        dimensions,
+    )
+    if hybrid_items is None:
+        return _format_items(lexical_items, limit_value)
+    return _format_items(hybrid_items, limit_value)
+
+
+def _settings_model(settings: Settings) -> str:
+    return str(getattr(settings, "embeddings_model", "") or "").strip()
+
+
+def _settings_dimensions(settings: Settings) -> int:
+    try:
+        value = int(getattr(settings, "embeddings_dimensions", 1536))
+    except (TypeError, ValueError):
+        return 1536
+    return value if value > 0 else 1536
+
+
+async def _call_embed_query(settings: Settings, query: str) -> Any:
+    # Allow tests/tools to patch either this module or services.embeddings.
+    fn = embed_query if embed_query is not _ORIGINAL_EMBED_QUERY else embeddings_service.embed_query
+    return await fn(settings, query)
+
+
+def _validated_vector(value: object, dimensions: int) -> list[float] | None:
+    if not isinstance(value, (list, tuple)) or len(value) != dimensions:
+        return None
+    vector: list[float] = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            return None
+        number = float(item)
+        if not math.isfinite(number):
+            return None
+        vector.append(number)
+    return vector
+
+
+def _cosine_similarity(left: list[float], right: list[float]) -> float:
+    if not left or len(left) != len(right):
+        return 0.0
+    dot = 0.0
+    left_norm = 0.0
+    right_norm = 0.0
+    for a, b in zip(left, right, strict=True):
+        dot += a * b
+        left_norm += a * a
+        right_norm += b * b
+    if left_norm <= 0 or right_norm <= 0:
+        return 0.0
+    value = dot / math.sqrt(left_norm * right_norm)
+    if not math.isfinite(value):
+        return 0.0
+    return max(-1.0, min(1.0, value))
+
+
+async def _lexical_candidates(
+    session: AsyncSession,
+    user: User,
+    terms: list[str],
+    file_ids: list[uuid.UUID] | None,
+    max_candidates: int | None,
+) -> list[dict[str, Any]]:
     if _is_postgresql(session):
         try:
-            return await _search_postgres(session, user, terms, normalized_ids, limit_value)
+            return await _search_postgres(session, user, terms, file_ids, max_candidates)
         except Exception:  # noqa: BLE001 - keep the skill alive if FTS query fails
             logger.exception("doc_search_postgres_failed")
             try:
                 await session.rollback()
             except Exception:  # noqa: BLE001
                 pass
-    return await _search_fallback(session, user, terms, normalized_ids, limit_value)
+    return await _search_fallback(session, user, terms, file_ids, max_candidates)
+
+
+async def _vector_candidates(
+    session: AsyncSession,
+    user: User,
+    model: str,
+    file_ids: list[uuid.UUID] | None,
+) -> list[dict[str, Any]]:
+    conditions = [
+        DocChunk.user_id == user.id,
+        WorkspaceFile.user_id == user.id,
+        DocChunk.embedding_model == model,
+        DocChunk.embedding.is_not(None),
+    ]
+    if file_ids is not None:
+        conditions.append(DocChunk.file_id.in_(file_ids))
+    rows = (
+        await session.execute(
+            select(
+                DocChunk.id.label("chunk_id"),
+                DocChunk.file_id,
+                WorkspaceFile.path,
+                WorkspaceFile.name,
+                DocChunk.start_line,
+                DocChunk.end_line,
+                DocChunk.text,
+                DocChunk.chunk_no,
+                DocChunk.embedding,
+            )
+            .join(WorkspaceFile, WorkspaceFile.id == DocChunk.file_id)
+            .where(*conditions)
+            .order_by(DocChunk.file_id, DocChunk.chunk_no)
+            .limit(MAX_VECTOR_CANDIDATES)
+        )
+    ).all()
+    return [
+        {
+            "chunk_id": row.chunk_id,
+            "file_id": row.file_id,
+            "path": row.path,
+            "name": row.name,
+            "start_line": row.start_line,
+            "end_line": row.end_line,
+            "text": row.text or "",
+            "chunk_no": row.chunk_no,
+            "embedding": row.embedding,
+        }
+        for row in rows
+    ]
+
+
+def _hybrid_candidates(
+    lexical_items: list[dict[str, Any]],
+    vector_rows: list[dict[str, Any]],
+    query_vector: list[float],
+    dimensions: int,
+) -> list[dict[str, Any]] | None:
+    candidates: dict[Any, dict[str, Any]] = {}
+    max_lexical = 0.0
+    for item in lexical_items:
+        entry = dict(item)
+        raw_score = float(entry.get("score") or 0.0)
+        max_lexical = max(max_lexical, raw_score)
+        entry["_lexical_raw"] = raw_score
+        entry["_vector_raw"] = 0.0
+        candidates[entry["chunk_id"]] = entry
+
+    valid_vectors = 0
+    for row in vector_rows:
+        vector = _validated_vector(row.get("embedding"), dimensions)
+        if vector is None:
+            continue
+        valid_vectors += 1
+        cosine = _cosine_similarity(query_vector, vector)
+        clamped = max(0.0, min(1.0, cosine))
+        chunk_id = row["chunk_id"]
+        if chunk_id in candidates:
+            candidates[chunk_id]["_vector_raw"] = clamped
+        elif cosine >= VECTOR_MIN_COSINE:
+            candidates[chunk_id] = {
+                "chunk_id": chunk_id,
+                "file_id": row["file_id"],
+                "path": row["path"],
+                "name": row["name"],
+                "start_line": row["start_line"],
+                "end_line": row["end_line"],
+                "text": row["text"],
+                "chunk_no": row["chunk_no"],
+                "_lexical_raw": 0.0,
+                "_vector_raw": clamped,
+            }
+    if valid_vectors == 0:
+        return None
+
+    results: list[dict[str, Any]] = []
+    for entry in candidates.values():
+        raw_lexical = float(entry.get("_lexical_raw", 0.0))
+        raw_vector = float(entry.get("_vector_raw", 0.0))
+        lexical_norm = raw_lexical / max_lexical if max_lexical > 0 else 0.0
+        entry["score"] = HYBRID_WEIGHT * lexical_norm + HYBRID_WEIGHT * raw_vector
+        results.append(entry)
+    results.sort(
+        key=lambda item: (
+            -float(item["score"]),
+            -float(item.get("_lexical_raw", 0.0)),
+            str(item["file_id"]),
+            int(item["chunk_no"]),
+        )
+    )
+    return results
 
 
 async def _search_fallback(
@@ -146,7 +373,7 @@ async def _search_fallback(
     user: User,
     terms: list[str],
     file_ids: list[uuid.UUID] | None,
-    limit: int,
+    max_candidates: int | None,
 ) -> list[dict[str, Any]]:
     conditions = [DocChunk.user_id == user.id, WorkspaceFile.user_id == user.id]
     if file_ids is not None:
@@ -154,6 +381,7 @@ async def _search_fallback(
     rows = (
         await session.execute(
             select(
+                DocChunk.id.label("chunk_id"),
                 DocChunk.file_id,
                 WorkspaceFile.path,
                 WorkspaceFile.name,
@@ -173,6 +401,7 @@ async def _search_fallback(
             continue
         scored.append(
             {
+                "chunk_id": row.chunk_id,
                 "file_id": row.file_id,
                 "path": row.path,
                 "name": row.name,
@@ -184,7 +413,9 @@ async def _search_fallback(
             }
         )
     scored.sort(key=lambda item: (-item["score"], str(item["file_id"]), item["chunk_no"]))
-    return _format_items(scored, limit)
+    if max_candidates is not None:
+        return scored[: max(0, int(max_candidates))]
+    return scored
 
 
 async def _search_postgres(
@@ -192,14 +423,14 @@ async def _search_postgres(
     user: User,
     terms: list[str],
     file_ids: list[uuid.UUID] | None,
-    limit: int,
+    max_candidates: int | None,
 ) -> list[dict[str, Any]]:
     # Terms are already sanitised to Unicode letters/digits, so OR-joining them
     # into a tsquery string cannot inject tsquery syntax; the value is still
     # passed as a bind parameter.
     tsquery = " | ".join(terms)
     sql = (
-        "SELECT dc.file_id AS file_id, wf.path AS path, wf.name AS name, "
+        "SELECT dc.id AS chunk_id, dc.file_id AS file_id, wf.path AS path, wf.name AS name, "
         "dc.start_line AS start_line, dc.end_line AS end_line, dc.text AS text, "
         "ts_rank(to_tsvector('simple', dc.text), to_tsquery('simple', :tsq)) AS score, "
         "dc.chunk_no AS chunk_no "
@@ -207,7 +438,7 @@ async def _search_postgres(
         "WHERE dc.user_id = :uid AND wf.user_id = :uid "
         "AND to_tsvector('simple', dc.text) @@ to_tsquery('simple', :tsq)"
     )
-    params: dict[str, Any] = {"uid": user.id, "tsq": tsquery, "limit": limit}
+    params: dict[str, Any] = {"uid": user.id, "tsq": tsquery}
     if file_ids is not None:
         placeholders = []
         for index, file_id in enumerate(file_ids):
@@ -215,10 +446,14 @@ async def _search_postgres(
             placeholders.append(f":{key}")
             params[key] = file_id
         sql += f" AND dc.file_id IN ({', '.join(placeholders)})"
-    sql += " ORDER BY score DESC, dc.file_id ASC, dc.chunk_no ASC LIMIT :limit"
+    sql += " ORDER BY score DESC, dc.file_id ASC, dc.chunk_no ASC"
+    if max_candidates is not None:
+        params["limit"] = max(0, int(max_candidates))
+        sql += " LIMIT :limit"
     rows = (await session.execute(text(sql), params)).mappings().all()
-    items = [
+    return [
         {
+            "chunk_id": row["chunk_id"],
             "file_id": row["file_id"],
             "path": row["path"],
             "name": row["name"],
@@ -230,4 +465,3 @@ async def _search_postgres(
         }
         for row in rows
     ]
-    return _format_items(items, limit)

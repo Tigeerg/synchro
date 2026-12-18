@@ -338,7 +338,9 @@ async def test_delete_file_chunks_helper_deletes_only_target(app, client, owner)
 
 
 def _alembic_config() -> Config:
-    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    # No config file: env.py must not call logging.fileConfig (it would replace
+    # pytest's root handler and break caplog for later tests).
+    config = Config()
     config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     return config
 

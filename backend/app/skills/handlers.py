@@ -1429,6 +1429,7 @@ async def search_documents(context: SkillContext, arguments: dict[str, Any]) -> 
         raise SkillError("scope должен быть current или all")
     limit = _int_arg(data, "limit", default=5, minimum=1, maximum=10)
     terms = extract_terms(query)
+    search_settings = context.settings or get_settings()
     prefix = _chat_prefix(context)
     needle = file_filter.lower() if file_filter else None
     results: list[dict[str, Any]] = []
@@ -1452,6 +1453,7 @@ async def search_documents(context: SkillContext, arguments: dict[str, Any]) -> 
                     query,
                     file_ids=file_ids,
                     limit=limit,
+                    settings=search_settings,
                 )
         else:
             if needle:
@@ -1472,6 +1474,7 @@ async def search_documents(context: SkillContext, arguments: dict[str, Any]) -> 
                         query,
                         file_ids=[row.id for row in matched],
                         limit=limit,
+                        settings=search_settings,
                     )
             else:
                 results = await search_chunks(
@@ -1480,6 +1483,7 @@ async def search_documents(context: SkillContext, arguments: dict[str, Any]) -> 
                     query,
                     file_ids=None,
                     limit=limit,
+                    settings=search_settings,
                 )
     items = [
         {
@@ -1583,12 +1587,25 @@ async def edit_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     await context.session.commit()
     # RAG step 5.1: refresh document fragments after a text edit; indexing
     # errors are logged inside reindex_file_chunks and never break the edit.
+    chunk_count = 0
     try:
         from app.services.doc_chunks import reindex_file_chunks
 
-        await reindex_file_chunks(context.session, context.user.id, row.id)
+        chunk_count = await reindex_file_chunks(context.session, context.user.id, row.id)
     except Exception:  # noqa: BLE001 - indexing must not break editing
-        pass
+        chunk_count = 0
+    if chunk_count > 0:
+        try:
+            from app.services.doc_embeddings import schedule_file_embedding
+
+            await schedule_file_embedding(
+                context.session,
+                settings,
+                context.user.id,
+                row.id,
+            )
+        except Exception:  # noqa: BLE001 - embeddings must not break editing
+            pass
     prefix = _chat_prefix(context)
     return SkillResult(
         summary=f"файл «{row.name}» обновлён",
@@ -2781,12 +2798,25 @@ async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> Sk
     else:
         # Overwritten text is already marked ready, so refresh chunks inline
         # (same path as edit_file) instead of re-running extraction.
+        chunk_count = 0
         try:
             from app.services.doc_chunks import reindex_file_chunks
 
-            await reindex_file_chunks(context.session, context.user.id, row.id)
+            chunk_count = await reindex_file_chunks(context.session, context.user.id, row.id)
         except Exception:  # noqa: BLE001 - indexing must never break export
-            pass
+            chunk_count = 0
+        if chunk_count > 0:
+            try:
+                from app.services.doc_embeddings import schedule_file_embedding
+
+                await schedule_file_embedding(
+                    context.session,
+                    context.settings,
+                    context.user.id,
+                    row.id,
+                )
+            except Exception:  # noqa: BLE001 - embeddings must never break export
+                pass
     prefix = _chat_prefix(context)
     return SkillResult(
         summary=f"Файл проекта {action}: {_strip_prefix(row.path, prefix)}",

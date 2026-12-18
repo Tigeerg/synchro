@@ -15,13 +15,23 @@ from alembic import command
 from app.core.config import Settings, get_settings
 from app.embed_documents import _run as cli_run
 from app.embed_documents import embed_documents
+from app.models.chat import Conversation
 from app.models.doc_chunk import DocChunk
 from app.models.project import Project
 from app.models.user import User
-from app.services.doc_embeddings import embed_file_chunks, embed_pending_chunks
+from app.models.workspace import WorkspaceFile
+from app.services.code_sandbox import cleanup_workspace, write_workspace_file
+from app.services.doc_embeddings import (
+    embed_file_chunks,
+    embed_pending_chunks,
+    schedule_file_embedding,
+    wait_for_scheduled_embeddings,
+)
 from app.services.embeddings import EmbeddingError
 from app.services.file_versions import _BytesStream
 from app.services.workspace import create_file
+from app.services.workspace_extract import auto_extract
+from app.skills.handlers import SkillContext, edit_file, sandbox_export
 from tests.conftest import register_second_user
 from tests.test_projects import create_project
 
@@ -119,7 +129,9 @@ class _FakeEmbedder:
 
 
 def _alembic_config() -> Config:
-    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    # No config file: env.py must not call logging.fileConfig (it would replace
+    # pytest's root handler and break caplog for later tests).
+    config = Config()
     config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     return config
 
@@ -420,3 +432,186 @@ async def test_embed_documents_cli_run_not_configured_message(
     assert "эмбеддинги не настроены" in output
     assert "found=0 embedded=0 failed=0 batches=0" in output
     assert result.embedded == 0
+
+
+async def _project_context(app, owner: dict, project_id: str, settings: Settings):
+    session = app.state.db.session_factory()
+    context_session = await session.__aenter__()
+    try:
+        user = await context_session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        conversation = Conversation(
+            user_id=user.id,
+            project_id=uuid.UUID(project_id),
+            title="Embedding hooks",
+            model="test-model",
+        )
+        context_session.add(conversation)
+        await context_session.commit()
+        await context_session.refresh(conversation)
+        return SkillContext(
+            session=context_session,
+            user=user,
+            conversation=conversation,
+            settings=settings,
+        )
+    except Exception:
+        await session.__aexit__(None, None, None)
+        raise
+
+
+async def _file_status(app, file_id: uuid.UUID) -> str | None:
+    async with app.state.db.session_factory() as session:
+        row = await session.get(WorkspaceFile, file_id)
+        return row.extract_status if row is not None else None
+
+
+async def test_auto_extract_schedules_embeddings_after_reindex(
+    app, client, owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_id, project_id, files = await _create_files(
+        app, client, owner, ["auto.txt"], project_name="AutoEmb"
+    )
+    file_id = files["auto.txt"]
+    fake = _FakeEmbedder()
+    monkeypatch.setattr("app.services.doc_embeddings.embed_texts", fake)
+    settings = _embed_settings(app)
+
+    await auto_extract(app.state.db, settings, user_id, project_id, file_id)
+    await wait_for_scheduled_embeddings()
+
+    assert await _file_status(app, file_id) == "ready"
+    chunks = await _chunks_for_file(app, file_id)
+    assert chunks
+    assert all(chunk.embedding is not None for chunk in chunks)
+    assert all(chunk.embedding_model == settings.embeddings_model for chunk in chunks)
+    assert all(chunk.embedded_at is not None for chunk in chunks)
+    assert fake.calls
+    assert any("bytes for auto.txt" in text for call in fake.calls for text in call)
+
+
+async def test_auto_extract_provider_error_logged_and_does_not_break_extraction(
+    app, client, owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = await create_project(client, owner["headers"], name="AutoErrEmb")
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        project_row = await session.get(Project, uuid.UUID(project["id"]))
+        assert user is not None and project_row is not None
+        row = await create_file(
+            session,
+            user,
+            project_row,
+            app.state.settings,
+            _BytesStream("СекретныйТекст для извлечения".encode()),
+            "secret.txt",
+            "text/plain",
+            None,
+        )
+        user_id, project_id, file_id = user.id, project_row.id, row.id
+    fake = _FakeEmbedder(fail_on_call=1)
+    monkeypatch.setattr("app.services.doc_embeddings.embed_texts", fake)
+    warnings: list[tuple[str, dict]] = []
+
+    def capture_warning(message, *args, **kwargs):
+        warnings.append((str(message), dict(kwargs)))
+
+    monkeypatch.setattr("app.services.doc_embeddings.logger.warning", capture_warning)
+    settings = _embed_settings(app)
+    await auto_extract(app.state.db, settings, user_id, project_id, file_id)
+    await wait_for_scheduled_embeddings()
+    assert await _file_status(app, file_id) == "ready"
+    chunks = await _chunks_for_file(app, file_id)
+    assert chunks and all(chunk.embedding is None for chunk in chunks)
+    assert any(name == "doc_embeddings_batch_failed" for name, _extra in warnings)
+    logged = str(warnings)
+    assert "secret-embedding-key" not in logged
+    assert "СекретныйТекст" not in logged
+
+
+async def test_edit_file_schedules_embeddings_and_reembeds_after_reeindex(
+    app, client, owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_id, project_id, files = await _create_files(
+        app, client, owner, ["edit.txt"], project_name="EditEmb"
+    )
+    file_id = files["edit.txt"]
+    settings = _embed_settings(app)
+    fake = _FakeEmbedder()
+    monkeypatch.setattr("app.services.doc_embeddings.embed_texts", fake)
+    context = await _project_context(app, owner, str(project_id), settings)
+    try:
+        await edit_file(context, {"path": "edit.txt", "find": "bytes", "replace": "edited"})
+        await wait_for_scheduled_embeddings()
+        chunks = await _chunks_for_file(app, file_id)
+        assert chunks
+        assert all(chunk.embedding is not None for chunk in chunks)
+        assert all(chunk.embedding_model == settings.embeddings_model for chunk in chunks)
+        assert any("edited for edit.txt" in text for call in fake.calls for text in call)
+
+        calls_before = len(fake.calls)
+        await edit_file(context, {"path": "edit.txt", "find": "edited", "replace": "updated"})
+        await wait_for_scheduled_embeddings()
+        new_chunks = await _chunks_for_file(app, file_id)
+        assert new_chunks
+        assert all(chunk.embedding is not None for chunk in new_chunks)
+        assert any("updated for edit.txt" in chunk.text for chunk in new_chunks)
+        assert any(
+            "updated for edit.txt" in text for call in fake.calls[calls_before:] for text in call
+        )
+    finally:
+        await context.session.close()
+
+
+async def test_sandbox_export_overwrite_schedules_embeddings(
+    app, client, owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_id, project_id, files = await _create_files(
+        app, client, owner, ["main.py"], project_name="SandboxEmb"
+    )
+    file_id = files["main.py"]
+    settings = _embed_settings(app)
+    fake = _FakeEmbedder()
+    monkeypatch.setattr("app.services.doc_embeddings.embed_texts", fake)
+    context = await _project_context(app, owner, str(project_id), settings)
+    workspace = str(context.conversation.id)
+    try:
+        write_workspace_file(workspace, "main.py", "new content for embedding\n")
+        result = await sandbox_export(context, {"path": "main.py", "overwrite": True})
+        assert result.payload is not None and result.payload["action"] == "обновлён"
+        await wait_for_scheduled_embeddings()
+        chunks = await _chunks_for_file(app, file_id)
+        assert chunks
+        assert all(chunk.embedding is not None for chunk in chunks)
+        assert all(chunk.embedding_model == settings.embeddings_model for chunk in chunks)
+        assert any("new content" in chunk.text for chunk in chunks)
+        assert any("new content" in text for call in fake.calls for text in call)
+    finally:
+        cleanup_workspace(workspace)
+        await context.session.close()
+
+
+async def test_schedule_file_embedding_disabled_and_enabled(
+    app, client, owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_id, _project_id, files = await _create_files(
+        app, client, owner, ["sched.txt"], project_name="SchedEmb"
+    )
+    file_id = files["sched.txt"]
+    await _add_chunks(app, user_id, file_id, ["sched text"])
+    fake = _FakeEmbedder()
+    monkeypatch.setattr("app.services.doc_embeddings.embed_texts", fake)
+
+    disabled = _embed_settings(app, embeddings_model="")
+    assert await schedule_file_embedding(app.state.db, disabled, user_id, file_id) is False
+    await wait_for_scheduled_embeddings()
+    chunks = await _chunks_for_file(app, file_id)
+    assert chunks and all(chunk.embedding is None for chunk in chunks)
+    assert fake.calls == []
+
+    enabled = _embed_settings(app)
+    assert await schedule_file_embedding(app.state.db, enabled, user_id, file_id) is True
+    await wait_for_scheduled_embeddings()
+    chunks_after = await _chunks_for_file(app, file_id)
+    assert chunks_after[0].embedding is not None
+    assert chunks_after[0].embedding_model == enabled.embeddings_model

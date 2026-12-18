@@ -12,6 +12,39 @@
   `docs/05-roadmap/roadmap.md` (семафор/лимиты воркеров, parser-контейнер без секретов,
   SSRF DNS pinning, наблюдаемость). Версия не повышается: изменены только документы.
 
+## [1.91.0] - 2026-12-18
+
+### Добавлено
+
+- **RAG шаг 5.4c: гибридный поиск (лексика + вектор) и авто-эмбеддинги после индексации.**
+  `services/doc_search.py::search_chunks(..., settings=None)`: при `settings is None` поведение
+  прежнее (лексика); при настроенных эмбеддингах и фрагментах текущей модели получает
+  `embed_query`, считает косинусное сходство на Python по кандидатам ≤5000 (валидные векторы
+  нужной длины/модели, битые/чужие пропускаются), объединяет с лексикой по `chunk.id`,
+  нормализует лексический score и считает `0.5 * lexical_norm + 0.5 * max(0, cosine)` с
+  порогом `cosine ≥ 0.2`; сортировка по score, лексике, `file_id`, `chunk_no`; при
+  `EmbeddingError`/выключенных эмбеддингах — warning без текстов/ключей и чистый лексический
+  результат. Скилл `search_documents` передаёт `settings`, описание в `catalog.yaml`
+  обновлено (скиллов по-прежнему 100).
+- Авто-эмбеддинги: `services/doc_embeddings.py::schedule_file_embedding` (если эмбеддинги
+  готовы, запускает `embed_file_chunks` фоновой задачей в отдельной сессии; сильные ссылки
+  на задачи, ошибки логируются и глотаются; при выключенных эмбеддингах — `False`),
+  `wait_for_scheduled_embeddings`, `cancel_scheduled_embeddings`; вызов после успешной
+  переиндексации (>0 фрагментов) в `workspace_extract._process_extraction`, `edit_file` и
+  `sandbox_export` (перезапись); отмена при shutdown в `main.py`, ожидание — в тестовой
+  фикстуре `app`.
+- Тесты: `tests/test_doc_search.py` (семантический поиск без общих слов, гибридный рейтинг,
+  `file_ids`/чужой пользователь, чужая модель/битая размерность, fallback при ошибке и
+  выключенных эмбеддингах, передача настроек скиллом); `tests/test_doc_embeddings.py`
+  (авто-эмбеддинги после `auto_extract`/`edit_file`/`sandbox_export`, повторная переиндексация,
+  ошибка провайдера не ломает извлечение, `schedule_file_embedding` вкл/выкл).
+
+### Документация
+
+- `docs/analysis/optimization-layers.md` §3.1 — шаг 5.4c отмечен, pgvector-индекс — позже,
+  дальше 5.5; `docs/03-architecture/architecture.md`, `docs/05-roadmap/roadmap.md`,
+  `docs/07-operations/operations.md` (авто-эмбеддинги + CLI бэкфилл) — состояние 1.91.0.
+
 ## [1.90.0] - 2026-12-18
 
 ### Добавлено
