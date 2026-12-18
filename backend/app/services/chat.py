@@ -536,6 +536,20 @@ async def prepare_chat(
     if rules_context:
         context.append(ProviderMessage(role="system", content=rules_context))
     resolved_user = await session.get(User, conversation.user_id)
+    try:
+        from app.services.doc_retrieval import build_documents_retrieval_context
+
+        retrieval_context = await build_documents_retrieval_context(
+            session,
+            settings,
+            conversation,
+            payload.content,
+        )
+    except Exception:  # noqa: BLE001 - retrieval must never break the chat
+        logger.warning("doc_retrieval_hook_failed")
+        retrieval_context = None
+    if retrieval_context:
+        context.append(ProviderMessage(role="system", content=retrieval_context))
     await _append_thread_tail(
         context,
         session,

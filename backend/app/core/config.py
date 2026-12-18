@@ -194,6 +194,11 @@ class Settings(BaseSettings):
     embeddings_timeout_seconds: float = 30.0
     embeddings_batch_size: int = Field(default=32, ge=1, le=128)
     embeddings_max_texts: int = 256
+    # RAG 5.5a: automatically add relevant document fragments + citation rule
+    # to the chat system context.
+    doc_retrieval_enabled: bool = True
+    doc_retrieval_max_fragments: int = Field(default=4, ge=1, le=10)
+    doc_retrieval_max_chars: int = Field(default=4000, ge=500, le=20000)
     # Model prices in RUB per 1M tokens: {"model": [input, output]}. Empty means 0.
     # NoDecode lets the validator accept an empty env value instead of failing in JSON.
     ai_prices: Annotated[dict[str, tuple[float, float]], NoDecode] = Field(default_factory=dict)
