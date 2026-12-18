@@ -934,6 +934,7 @@ export const en: TranslationCatalog = {
     viewerAnonymizedNote:
       'This is the anonymised text the AI receives. Phones, emails, cards, keys and secrets are masked.',
     viewerRedactions: 'Masked fragments: {{count}}',
+    viewerCitedLines: 'Cited lines: {{range}}',
     viewerUnavailable: 'No extracted text available for this file.',
     viewerRawTextNotice:
       'Showing the raw file text — extraction did not produce text ({{status}}).',

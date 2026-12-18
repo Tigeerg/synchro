@@ -92,6 +92,8 @@ const DOC_INNER =
   'mx-auto w-full rounded-sm bg-white p-4 text-[13px] leading-6 text-slate-800 shadow-2xl ' +
   '[&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:w-full'
 
+const MAX_CITATION_PAGE_LOADS = 5
+
 
 /**
  * Faithful DOCX preview: docx-preview renders the document with its own fonts,
@@ -137,30 +139,85 @@ function TextSheet({
   hasMore,
   loadingMore,
   onLoadMore,
+  highlight,
 }: {
   text: ExtractedText
   hasMore?: boolean
   loadingMore?: boolean
   onLoadMore?: () => void
+  highlight?: LineRange
 }): JSX.Element {
   const { t } = useTranslation()
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!highlight || !containerRef.current) {
+      return
+    }
+    const first = containerRef.current.querySelector<HTMLElement>('[data-cited="true"]')
+    first?.scrollIntoView?.({ block: 'center' })
+  }, [highlight?.start, highlight?.end, text.text])
+
+  const loadMoreButton =
+    hasMore && onLoadMore ? (
+      <div className="mt-5 flex justify-center">
+        <button
+          type="button"
+          onClick={onLoadMore}
+          disabled={loadingMore}
+          className="rounded-full border border-slate-300 px-4 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50"
+        >
+          {loadingMore ? t('attach.viewerPreviewLoading') : t('attach.viewerLoadMore')}
+        </button>
+      </div>
+    ) : null
+
+  if (!highlight) {
+    return (
+      <div className="max-h-[84vh] w-full overflow-auto rounded-sm bg-white px-8 py-7 shadow-2xl sm:px-12">
+        <pre className="whitespace-pre-wrap break-words font-sans text-[13px] leading-6 text-slate-800">
+          {text.text}
+        </pre>
+        {loadMoreButton}
+      </div>
+    )
+  }
+
+  const lines = (text.text ?? '').split('\n')
+  const start = Math.max(1, highlight.start)
+  const end = Math.min(lines.length, highlight.end)
   return (
-    <div className="max-h-[84vh] w-full overflow-auto rounded-sm bg-white px-8 py-7 shadow-2xl sm:px-12">
-      <pre className="whitespace-pre-wrap break-words font-sans text-[13px] leading-6 text-slate-800">
-        {text.text}
-      </pre>
-      {hasMore && onLoadMore ? (
-        <div className="mt-5 flex justify-center">
-          <button
-            type="button"
-            onClick={onLoadMore}
-            disabled={loadingMore}
-            className="rounded-full border border-slate-300 px-4 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50"
-          >
-            {loadingMore ? t('attach.viewerPreviewLoading') : t('attach.viewerLoadMore')}
-          </button>
-        </div>
-      ) : null}
+    <div
+      ref={containerRef}
+      className="max-h-[84vh] w-full overflow-auto rounded-sm bg-white px-4 py-5 shadow-2xl sm:px-8"
+    >
+      <div className="font-sans text-[13px] leading-6 text-slate-800">
+        {lines.map((line, index) => {
+          const lineNo = index + 1
+          const cited = lineNo >= start && lineNo <= end
+          return (
+            <div
+              key={lineNo}
+              data-line={lineNo}
+              data-cited={cited ? 'true' : undefined}
+              aria-current={cited ? 'true' : undefined}
+              className={cn(
+                'flex gap-3 rounded-sm px-1 text-[13px] leading-6 text-slate-800',
+                cited && 'bg-amber-100 ring-1 ring-inset ring-amber-300/70',
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className="w-9 shrink-0 select-none text-right font-mono text-[11px] leading-6 text-slate-400"
+              >
+                {lineNo}
+              </span>
+              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{line || ' '}</span>
+            </div>
+          )
+        })}
+      </div>
+      {loadMoreButton}
     </div>
   )
 }
@@ -311,14 +368,57 @@ export function AttachmentViewerDialog({
   // Unified zoom for both formats: the `.drawio` preview (html) and a model
   // `.svg` (image) scale the same way.
   const showZoom = isHtmlPreview || isSvgImage
+  const citedLines = initialLines && !isImage ? initialLines : undefined
+  const citedRangeLabel = citedLines
+    ? citedLines.start === citedLines.end
+      ? String(citedLines.start)
+      : `${citedLines.start}–${citedLines.end}`
+    : null
+  const textLineCount = text?.text ? text.text.split('\n').length : 0
+  const loadAttemptsRef = useRef(0)
   const rawTextNotice = rawTextStatus
     ? t('attach.viewerRawTextNotice', { status: t(`attach.status.${rawTextStatus}`) })
     : null
+  const citationBadge =
+    citedLines && citedRangeLabel ? (
+      <p
+        data-cited-lines={citedRangeLabel}
+        className="rounded-full border border-amber-300/60 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800"
+      >
+        {t('attach.viewerCitedLines', { range: citedRangeLabel })}
+      </p>
+    ) : null
 
   // Reset zoom whenever a different file is opened.
   useEffect(() => {
     setZoom(1)
   }, [file.name, open])
+
+  // Reset the automatic page-load budget for a new file/citation.
+  useEffect(() => {
+    loadAttemptsRef.current = 0
+  }, [file.name, open, initialLines?.start, initialLines?.end])
+
+  // A cited document opens directly on the Text tab once its preview is known;
+  // images and preview-less files keep their default presentation.
+  useEffect(() => {
+    if (!open) {
+      setTab('doc')
+      return
+    }
+    if (!initialLines) {
+      setTab('doc')
+      return
+    }
+    if (preview === null) {
+      return
+    }
+    if (preview.kind === 'image' || preview.kind === 'none') {
+      setTab('doc')
+      return
+    }
+    setTab('text')
+  }, [open, file.name, initialLines?.start, initialLines?.end, preview])
 
   // Lazy text: fetch when the user first opens the "Text" tab.
   useEffect(() => {
@@ -326,6 +426,31 @@ export function AttachmentViewerDialog({
       onRequestText?.()
     }
   }, [tab, hasText, loading, error, onRequestText])
+
+  // Long documents: fetch following text pages until the cited range is
+  // available (bounded), then TextSheet highlights and scrolls to it.
+  useEffect(() => {
+    if (!open || !citedLines || !hasMore || !onLoadMore || loadingMore || !hasText) {
+      return
+    }
+    if (citedLines.end <= textLineCount) {
+      return
+    }
+    if (loadAttemptsRef.current >= MAX_CITATION_PAGE_LOADS) {
+      return
+    }
+    loadAttemptsRef.current += 1
+    onLoadMore()
+  }, [
+    open,
+    citedLines?.start,
+    citedLines?.end,
+    hasMore,
+    onLoadMore,
+    loadingMore,
+    hasText,
+    textLineCount,
+  ])
 
   useEffect(() => {
     if (!open) {
@@ -459,6 +584,7 @@ export function AttachmentViewerDialog({
               <p className="text-sm text-white/70">{t('attach.viewerLoading')}</p>
             ) : hasText && text ? (
               <div className="mx-auto flex w-full max-w-[820px] flex-col items-center gap-2">
+                {citationBadge}
                 {rawTextNotice ? (
                   <p className="text-[11px] text-amber-200/90">{rawTextNotice}</p>
                 ) : text.redactions > 0 ? (
@@ -471,6 +597,7 @@ export function AttachmentViewerDialog({
                   hasMore={hasMore}
                   loadingMore={loadingMore}
                   onLoadMore={onLoadMore}
+                  highlight={citedLines}
                 />
               </div>
             ) : (
@@ -524,6 +651,7 @@ export function AttachmentViewerDialog({
           </p>
         ) : hasText && text ? (
           <div className="mx-auto flex w-full max-w-[820px] flex-col items-center gap-2">
+            {citationBadge}
             <p className="text-[11px] text-white/60">
               {rawTextNotice ?? t('attach.viewerAnonymizedNote')}
             </p>
@@ -537,6 +665,7 @@ export function AttachmentViewerDialog({
               hasMore={hasMore}
               loadingMore={loadingMore}
               onLoadMore={onLoadMore}
+              highlight={citedLines}
             />
           </div>
         ) : (

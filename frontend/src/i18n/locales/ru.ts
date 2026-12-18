@@ -934,6 +934,7 @@ export const ru = {
     viewerAnonymizedNote:
       'Показан обезличенный текст — именно его получает ИИ. Замаскированы телефоны, e-mail, карты, ключи и секреты.',
     viewerRedactions: 'Замаскировано фрагментов: {{count}}',
+    viewerCitedLines: 'Цитируемые строки: {{range}}',
     viewerUnavailable: 'Текст недоступен (файл без извлечённого текста).',
     viewerRawTextNotice:
       'Показан исходный текст файла: извлечение не выполнено ({{status}}).',

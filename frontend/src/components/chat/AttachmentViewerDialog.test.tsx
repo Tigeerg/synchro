@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
+import type { ExtractedText, LineRange } from '../../api/types'
 import { AttachmentViewerDialog, type ViewerDiagramActions } from './AttachmentViewerDialog'
 
 function renderDialog(overrides: {
@@ -241,6 +242,250 @@ describe('AttachmentViewerDialog sheet viewer (T1)', () => {
     expect(screen.getByText('Итог')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Download original' }))
     expect(onDownload).toHaveBeenCalledTimes(1)
+  })
+})
+
+function extractedText(value: string): ExtractedText {
+  return {
+    status: 'ready',
+    text: value,
+    redactions: 0,
+    policy: 'secrets',
+    meta: {},
+    error: null,
+  }
+}
+
+const citedLines = (start: number, end: number): LineRange => ({ start, end })
+
+function numberedLines(count: number): string {
+  return Array.from({ length: count }, (_, index) => `line ${index + 1}`).join('\n')
+}
+
+function installScrollMock(): ReturnType<typeof vi.fn> {
+  const spy = vi.fn()
+  Object.defineProperty(Element.prototype, 'scrollIntoView', {
+    configurable: true,
+    writable: true,
+    value: spy,
+  })
+  return spy
+}
+
+function htmlDialog(options: {
+  text?: ExtractedText | null
+  preview?: { kind: 'markdown'; text: string } | { kind: 'none' } | { kind: 'image'; url: string }
+  initialLines?: LineRange
+  file?: { name: string; mime?: string; size_bytes: number }
+  hasMore?: boolean
+  loadingMore?: boolean
+  onRequestText?: () => void
+  onLoadMore?: () => void
+}) {
+  const { text = null, preview = { kind: 'markdown', text: '# Заголовок' }, ...rest } = options
+  return (
+    <AttachmentViewerDialog
+      open
+      file={rest.file ?? { name: 'report.md', mime: 'text/markdown', size_bytes: 100 }}
+      initialLines={rest.initialLines}
+      text={text}
+      loading={false}
+      preview={preview}
+      previewLoading={false}
+      error={null}
+      hasMore={rest.hasMore}
+      loadingMore={rest.loadingMore}
+      onRequestText={rest.onRequestText}
+      onLoadMore={rest.onLoadMore}
+      onClose={() => {}}
+      onDownload={() => {}}
+    />
+  )
+}
+
+describe('AttachmentViewerDialog cited lines (5.5c)', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('opens on the Text tab, highlights the range and scrolls to the first cited line', async () => {
+    const scrollSpy = installScrollMock()
+    render(
+      htmlDialog({
+        text: extractedText(numberedLines(20)),
+        initialLines: citedLines(12, 18),
+      }),
+    )
+    await waitFor(() => {
+      expect(document.body.querySelector('[data-line="12"]')).not.toBeNull()
+    })
+    const line12 = document.body.querySelector('[data-line="12"]') as HTMLElement
+    const line18 = document.body.querySelector('[data-line="18"]') as HTMLElement
+    const line11 = document.body.querySelector('[data-line="11"]') as HTMLElement
+    const line19 = document.body.querySelector('[data-line="19"]') as HTMLElement
+    expect(line12.getAttribute('data-cited')).toBe('true')
+    expect(line12.getAttribute('aria-current')).toBe('true')
+    expect(line12.className).toContain('bg-amber-100')
+    expect(line18.getAttribute('data-cited')).toBe('true')
+    expect(line11.getAttribute('data-cited')).toBeNull()
+    expect(line19.getAttribute('data-cited')).toBeNull()
+    expect(screen.getByText('Cited lines: 12–18')).toBeTruthy()
+    await waitFor(() => expect(scrollSpy).toHaveBeenCalledWith({ block: 'center' }))
+  })
+
+  it('requests text when a citation needs the lazy text tab', async () => {
+    const onRequestText = vi.fn()
+    render(
+      htmlDialog({
+        text: null,
+        initialLines: citedLines(2, 3),
+        onRequestText,
+      }),
+    )
+    await waitFor(() => expect(onRequestText).toHaveBeenCalledTimes(1))
+  })
+
+  it('keeps the document tab and plain pre without a citation', async () => {
+    installScrollMock()
+    render(htmlDialog({ text: extractedText(numberedLines(5)) }))
+    expect(screen.getByText('Заголовок')).toBeTruthy()
+    expect(document.body.querySelector('[data-line]')).toBeNull()
+    expect(document.body.querySelector('[data-cited-lines]')).toBeNull()
+  })
+
+  it('highlights the main text for preview.kind === "none"', async () => {
+    const scrollSpy = installScrollMock()
+    render(
+      htmlDialog({
+        preview: { kind: 'none' },
+        text: extractedText(numberedLines(6)),
+        initialLines: citedLines(2, 3),
+      }),
+    )
+    await waitFor(() => {
+      expect(document.body.querySelector('[data-line="2"]')).not.toBeNull()
+    })
+    expect(
+      (document.body.querySelector('[data-line="2"]') as HTMLElement).getAttribute('data-cited'),
+    ).toBe('true')
+    expect(
+      (document.body.querySelector('[data-line="3"]') as HTMLElement).getAttribute('data-cited'),
+    ).toBe('true')
+    expect(
+      (document.body.querySelector('[data-line="1"]') as HTMLElement).getAttribute('data-cited'),
+    ).toBeNull()
+    expect(scrollSpy).toHaveBeenCalledWith({ block: 'center' })
+  })
+
+  it('ignores initialLines for images', async () => {
+    const onRequestText = vi.fn()
+    render(
+      htmlDialog({
+        file: { name: 'photo.png', mime: 'image/png', size_bytes: 100 },
+        preview: { kind: 'image', url: 'blob:test' },
+        text: extractedText(numberedLines(3)),
+        initialLines: citedLines(1, 2),
+        onRequestText,
+      }),
+    )
+    expect(screen.getByAltText('photo.png')).toBeTruthy()
+    expect(document.body.querySelector('[data-line]')).toBeNull()
+    expect(onRequestText).not.toHaveBeenCalled()
+  })
+
+  it('resets the tab and highlight when switching to a file without a citation', async () => {
+    const scrollSpy = installScrollMock()
+    const { rerender } = render(
+      htmlDialog({
+        file: { name: 'first.md', mime: 'text/markdown', size_bytes: 100 },
+        text: extractedText(numberedLines(5)),
+        initialLines: citedLines(1, 2),
+      }),
+    )
+    await waitFor(() => {
+      expect(document.body.querySelector('[data-line="1"]')).not.toBeNull()
+    })
+    rerender(
+      htmlDialog({
+        file: { name: 'second.md', mime: 'text/markdown', size_bytes: 100 },
+        text: extractedText(numberedLines(5)),
+      }),
+    )
+    await waitFor(() => {
+      expect(document.body.querySelector('[data-line]')).toBeNull()
+    })
+    expect(document.body.querySelector('[data-cited-lines]')).toBeNull()
+    expect(screen.getByText('Заголовок')).toBeTruthy()
+    expect(scrollSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('loads following text pages until the cited range appears', async () => {
+    const scrollSpy = installScrollMock()
+    const firstPage = extractedText(numberedLines(2))
+    const loaded = [...Array.from({ length: 2 }, (_, i) => `line ${i + 1}`), ...Array.from({ length: 4 }, (_, i) => `line ${i + 3}`)].join('\n')
+    const onLoadMore = vi.fn()
+    const { rerender } = render(
+      htmlDialog({
+        text: firstPage,
+        initialLines: citedLines(4, 5),
+        hasMore: true,
+        onLoadMore,
+      }),
+    )
+    await waitFor(() => expect(onLoadMore).toHaveBeenCalledTimes(1))
+    rerender(
+      htmlDialog({
+        text: extractedText(loaded),
+        initialLines: citedLines(4, 5),
+        hasMore: false,
+        onLoadMore,
+      }),
+    )
+    await waitFor(() => {
+      expect(
+        (document.body.querySelector('[data-line="4"]') as HTMLElement)?.getAttribute('data-cited'),
+      ).toBe('true')
+    })
+    expect(
+      (document.body.querySelector('[data-line="5"]') as HTMLElement).getAttribute('data-cited'),
+    ).toBe('true')
+    expect(scrollSpy).toHaveBeenCalledWith({ block: 'center' })
+  })
+
+  it('caps automatic page loads of a missing cited range', async () => {
+    const onLoadMore = vi.fn()
+    const firstPage = extractedText(numberedLines(2))
+    const { rerender } = render(
+      htmlDialog({
+        text: firstPage,
+        initialLines: citedLines(10, 12),
+        hasMore: true,
+        loadingMore: false,
+        onLoadMore,
+      }),
+    )
+    await waitFor(() => expect(onLoadMore).toHaveBeenCalledTimes(1))
+    for (let attempt = 2; attempt <= 7; attempt += 1) {
+      rerender(
+        htmlDialog({
+          text: firstPage,
+          initialLines: citedLines(10, 12),
+          hasMore: true,
+          loadingMore: true,
+          onLoadMore,
+        }),
+      )
+      rerender(
+        htmlDialog({
+          text: firstPage,
+          initialLines: citedLines(10, 12),
+          hasMore: true,
+          loadingMore: false,
+          onLoadMore,
+        }),
+      )
+    }
+    expect(onLoadMore.mock.calls.length).toBeLessThanOrEqual(5)
   })
 })
 
