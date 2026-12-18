@@ -535,6 +535,85 @@ async def create_file(
     return row
 
 
+async def _persist_file_version(
+    session: AsyncSession,
+    user: User,
+    project: Project,
+    settings: Settings,
+    source_row: WorkspaceFile,
+    staged: _StagedUpload,
+    mime: str | None,
+) -> WorkspaceFile:
+    """Quota-check, atomically store and persist the next version of a file.
+
+    The previous row and its bytes are left untouched; the new row shares the
+    logical path/name and file_group_id, increments version and points at the
+    source via replaces_id.
+    """
+    used = await _project_used_bytes(session, project.id)
+    if used + staged.size_bytes > settings.workspace_max_project_bytes:
+        await _discard_staged(staged)
+        raise PayloadTooLargeError("upload would exceed the project size limit")
+    try:
+        await _commit_staged(staged)
+    except BaseException:
+        await _discard_staged(staged)
+        raise
+    new_row = WorkspaceFile(
+        id=staged.file_id,
+        user_id=user.id,
+        project_id=project.id,
+        path=source_row.path,
+        name=source_row.name,
+        mime=mime or source_row.mime or "application/octet-stream",
+        size_bytes=staged.size_bytes,
+        sha256=staged.sha256,
+        version=source_row.version + 1,
+        file_group_id=source_row.file_group_id,
+        replaces_id=source_row.id,
+        storage_key=f"{user.id}/{project.id}/{staged.file_id}",
+        extract_status="pending" if is_extractable(source_row.name) else "unsupported",
+    )
+    session.add(new_row)
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        await to_thread.run_sync(_remove_file, staged.disk_path)
+        raise ConflictError("file version conflict; retry") from exc
+    await session.refresh(new_row)
+    return new_row
+
+
+async def create_file_version(
+    session: AsyncSession,
+    user: User,
+    project: Project,
+    settings: Settings,
+    source_row: WorkspaceFile,
+    upload_stream,
+    mime: str | None = None,
+) -> WorkspaceFile:
+    """Create the next version of an existing file from bytes/stream.
+
+    Used by skills that edit a document in place: the result is a new row in
+    the same logical group (``version+1``, ``replaces_id = source_row.id``) with
+    the same path/name; the source row and its bytes never change. Logical file
+    count stays unchanged, while the project size limit includes every version.
+    """
+    if source_row.user_id != user.id or source_row.project_id != project.id:
+        raise NotFoundError("file not found")
+    staged = await _stage_upload(settings, user.id, project.id, upload_stream)
+    try:
+        return await _persist_file_version(
+            session, user, project, settings, source_row, staged, mime
+        )
+    except BaseException:
+        await to_thread.run_sync(_remove_file, staged.tmp_path)
+        await to_thread.run_sync(_remove_file, staged.disk_path)
+        raise
+
+
 async def replace_file_version(
     session: AsyncSession,
     user: User,
@@ -569,38 +648,13 @@ async def replace_file_version(
         if staged.sha256 == current.sha256:
             await _discard_staged(staged)
             return current, False
-        used = await _project_used_bytes(session, project.id)
-        if used + staged.size_bytes > settings.workspace_max_project_bytes:
-            raise PayloadTooLargeError("upload would exceed the project size limit")
-        await _commit_staged(staged)
+        new_row = await _persist_file_version(
+            session, user, project, settings, current, staged, content_type
+        )
     except BaseException:
         await to_thread.run_sync(_remove_file, staged.tmp_path)
         await to_thread.run_sync(_remove_file, staged.disk_path)
         raise
-
-    new_row = WorkspaceFile(
-        id=staged.file_id,
-        user_id=user.id,
-        project_id=project.id,
-        path=current.path,
-        name=current.name,
-        mime=content_type or current.mime or "application/octet-stream",
-        size_bytes=staged.size_bytes,
-        sha256=staged.sha256,
-        version=current.version + 1,
-        file_group_id=current.file_group_id,
-        replaces_id=current.id,
-        storage_key=f"{user.id}/{project.id}/{staged.file_id}",
-        extract_status="pending" if is_extractable(current.name) else "unsupported",
-    )
-    session.add(new_row)
-    try:
-        await session.commit()
-    except IntegrityError as exc:
-        await session.rollback()
-        await to_thread.run_sync(_remove_file, staged.disk_path)
-        raise ConflictError("file version conflict; retry") from exc
-    await session.refresh(new_row)
     return new_row, True
 
 

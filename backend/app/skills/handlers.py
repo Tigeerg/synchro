@@ -1878,7 +1878,9 @@ async def spreadsheet_read(context: SkillContext, arguments: dict[str, Any]) -> 
 async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Create or edit an XLSX workbook with values/formulas/styles (confirm-gated).
 
-    Always produces a NEW .xlsx attachment; the source file is never modified.
+    Editing an existing workbook without a different ``filename`` creates the
+    next version of that logical file (same path/group, old versions untouched);
+    a different ``filename`` saves a new file, and no source creates a new book.
     """
     from starlette.concurrency import run_in_threadpool
 
@@ -1902,8 +1904,9 @@ async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> 
         raise SkillError(f"не более {SHEET_EDIT_MAX_OPS} операций за вызов")
     source_target = _string_arg(data, "source")
     source_row = None
+    project = None
     if source_target:
-        _project, source_row = await _find_chat_file(context, source_target)
+        project, source_row = await _find_chat_file(context, source_target)
         if source_row is None:
             raise SkillError("исходный файл не найден")
         ext = sheet_extension(source_row.name)
@@ -1913,9 +1916,13 @@ async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> 
             raise SkillError("правка поддерживается только для .xlsx")
     filename_arg = _string_arg(data, "filename")
     folder = _string_arg(data, "folder")
-    result_name = _sheet_result_filename(
-        filename_arg or (source_row.name if source_row is not None else None)
-    )
+    if source_row is not None and filename_arg is None:
+        # Editing without renaming always targets the same logical file.
+        result_name = source_row.name
+    else:
+        result_name = _sheet_result_filename(
+            filename_arg or (source_row.name if source_row is not None else None)
+        )
     settings = context.settings or get_settings()
     source_path = resolve_file_path(settings, source_row) if source_row is not None else None
     if source_path is not None and not source_path.is_file():
@@ -1933,13 +1940,64 @@ async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> 
     except SpreadsheetProcessError as exc:
         raise SkillError(str(exc)) from exc
 
-    attachment = await _store_generated_attachment(
-        context, payload_bytes, result_name, _SHEET_XLSX_MIME, folder
+    from app.models.workspace import WorkspaceFile
+
+    version_edit = source_row is not None and (
+        filename_arg is None or result_name == source_row.name
     )
+    if version_edit:
+        # Explicit edit of the same workbook: a new version in the same group.
+        # Never drop/replace the source row: old versions and attachments stay.
+        from app.services.attachments import attach_file
+        from app.services.errors import (
+            ConflictError,
+            PayloadTooLargeError,
+            ValidationError,
+        )
+        from app.services.workspace import create_file_version
+
+        assert project is not None  # _find_chat_file always returns the project
+        try:
+            result_row = await create_file_version(
+                context.session,
+                context.user,
+                project,
+                settings,
+                source_row,
+                _BytesStream(payload_bytes),
+                _SHEET_XLSX_MIME,
+            )
+        except (ConflictError, PayloadTooLargeError, ValidationError) as exc:
+            raise SkillError(str(exc)) from exc
+        attachment = await attach_file(
+            context.session, context.user, context.conversation, result_row.id, settings
+        )
+        try:
+            from app.services.workspace_extract import schedule_file_extraction
+
+            await schedule_file_extraction(
+                context.session, settings, context.user.id, project.id, result_row.id
+            )
+        except Exception:  # noqa: BLE001 - indexing must never break editing
+            pass
+    else:
+        attachment = await _store_generated_attachment(
+            context, payload_bytes, result_name, _SHEET_XLSX_MIME, folder
+        )
+        result_row = await context.session.get(WorkspaceFile, attachment.file_id)
+
     sheets_summary = summary_data.get("sheets") or []
-    verb = "Таблица обновлена" if source_row is not None else "Создана таблица"
+    if version_edit:
+        verb = "Таблица обновлена"
+    elif source_row is not None:
+        verb = "Таблица сохранена как"
+    else:
+        verb = "Создана таблица"
+    result_version = result_row.version if result_row is not None else 1
+    result_group_id = result_row.file_group_id if result_row is not None else None
+    result_replaces_id = result_row.replaces_id if result_row is not None else None
     return SkillResult(
-        summary=f"{verb}: {result_name} (листов: {len(sheets_summary)})",
+        summary=(f"{verb}: {result_name} (v{result_version}, листов: {len(sheets_summary)})"),
         payload={
             "attachment_id": str(attachment.id),
             "filename": result_name,
@@ -1947,6 +2005,10 @@ async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> 
             "sheets": sheets_summary,
             "operations": summary_data.get("operations", len(ops)),
             "size_bytes": summary_data.get("size_bytes", len(payload_bytes)),
+            "version": result_version,
+            "file_group_id": str(result_group_id) if result_group_id else None,
+            "replaces_id": str(result_replaces_id) if result_replaces_id else None,
+            "source_version_id": str(source_row.id) if source_row is not None else None,
         },
     )
 

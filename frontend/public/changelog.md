@@ -29,6 +29,44 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.98.0] - 2026-12-18
+
+### Добавлено
+
+- **Итеративные правки таблиц как версии файла (7c, 3.5.1 T4):** `spreadsheet_edit` с
+  `source` без `filename` или с тем же именем создаёт новую версию того же логического
+  `.xlsx` через `workspace.create_file_version`: та же группа `file_group_id`,
+  `version = source.version + 1`, `replaces_id = source.id`, тот же `path`/`name`/папка;
+  старые строки, байты, вложения и сообщения не меняются (`_drop_previous_generated` и
+  снимок в ветке версии не вызываются). Новый файл прикрепляется вложением к чату, в
+  фоне запускаются извлечение/индексация; `spreadsheet_read`/`spreadsheet_edit` по имени
+  видят актуальную версию (`_chat_files`/`_find_chat_file`), цикл «прочитать → изменить →
+  снова прочитать» работает. `source` с другим `filename` — «сохранить как» (новый файл
+  `v1` в своей группе), без `source` — новая книга `v1`.
+- Payload `spreadsheet_edit` дополнен `version`, `file_group_id`, `replaces_id`,
+  `source_version_id`; summary содержит `vN` (`… (v2, листов: …)`). Ошибки лимитов/
+  валидации возвращаются `SkillError` без новой строки и вложения; квоты считают байты
+  всех версий, а число логических файлов — по актуальным; списки/поиск/материалы видят
+  только актуальную версию.
+- `backend/app/services/workspace.py`: `create_file_version` (всегда новая версия, без
+  дедупликации по хешу) и общий `_persist_file_version` с `replace_file_version` (HTTP 7.6
+  без изменения поведения); `backend/app/skills/catalog.yaml` — описание
+  `spreadsheet_edit` (версии, «сохранить как», итеративный цикл).
+- Тесты: новый `backend/tests/test_spreadsheet_versions.py` — v1→v2→v3 и метаданные,
+  неизменность старых вложений/сообщений/байтов и скачивание старых версий, «сохранить
+  как» и создание без источника, лимиты без новой строки, чужой/отсутствующий источник в
+  проектном и проектном без проекта чатах, индексация и поиск/список только по актуальной
+  версии.
+
+### Документация
+
+- `docs/06-contracts/step-3.5.1-tables-design.md` §4.2/§6/§8/§9 — T4 реализован в 1.98.0,
+  версии и payload; `docs/03-architecture/architecture.md` — `create_file_version` и
+  индексация версии; `docs/04-agents/skills-internals.md`, `docs/04-agents/presets-and-team.md`,
+  `docs/06-contracts/step-2.7-design.md` §6.1 — статус 7b/7c; `docs/05-roadmap/ideas.md`
+  7.14/7.6 и `docs/05-roadmap/roadmap.md` — состояние 1.98.0; `docs/analysis/agent-skills.md`
+  — таблицы T1–T4 закрыты.
+
 ## [1.97.0] - 2026-12-18
 
 ### Добавлено

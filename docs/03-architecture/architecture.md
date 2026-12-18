@@ -535,15 +535,26 @@ Git проектов (хаб): логическое дерево файлов п
 `default_context_window`). Маршрутизация моделей — опционально (`SYNCHRO_AUTO_ROUTING`,
 модель `auto`).
 
-Таблицы (3.5.1 T1–T2, 1.81.0): сервис `services/spreadsheet.py` (чистые функции разбора
+Таблицы (3.5.1 T1–T4, 1.81.0–1.98.0): сервис `services/spreadsheet.py` (чистые функции разбора
 XLSX/CSV и применения операций openpyxl + CLI) и раннер `services/spreadsheet_runner.py`
 выполняют разбор и правку в отдельном подпроцессе с таймаутом и rlimits, без сети
 (`keep_vba=False`, `keep_links=False`, проверка ZIP и `vbaProject.bin`). Вьювер отдаёт
 JSON `/sheet` для вложений и файлов проекта (`schemas/sheet.py`), фронтенд рендерит его
 React-компонентом `SheetViewer` с fallback на прежний клиентский просмотр. Скиллы
-`spreadsheet_read` (safe) и `spreadsheet_edit` (confirm, результат — новый `.xlsx`
-вложением чата) доступны в любом чате. Подробности —
+`spreadsheet_read` (safe) и `spreadsheet_edit` (confirm; правка существующей книги по
+`source` без другого `filename` создаёт новую версию файла, «сохранить как»/без источника —
+новый `.xlsx` вложением чата) доступны в любом чате. Подробности —
 `docs/06-contracts/step-3.5.1-tables-design.md`.
+
+Итеративные правки таблиц как версии файлов (3.5.1 T4, 1.98.0): `services/workspace.py`
+получил `create_file_version` (общий `_persist_file_version` с `replace_file_version`) —
+новая строка той же группы (`version+1`, `replaces_id = source.id`, тот же
+`path`/`name`), старые строки/байты/вложения/сообщения не меняются. Ветка версии в
+`spreadsheet_edit` не вызывает `_drop_previous_generated`/снимок, прикрепляет новый файл к
+чату и ставит его в фоновую экстракцию/индексацию; `spreadsheet_read`/`spreadsheet_edit`
+по имени видят актуальную версию, списки/поиск — только её, квоты считают байты всех
+версий, а число файлов — по актуальным. Payload скилла отдаёт `version`/`file_group_id`/
+`replaces_id`/`source_version_id`, summary содержит `vN`.
 
 Превью значений формул (3.5.1 T3, 1.95.0): `services/sheet_formulas.py` — собственный
 ограниченный вычислитель без `eval`/сети/новых зависимостей (числа, строки, булевы, ссылки
@@ -607,7 +618,8 @@ SQLite/фоллбэке — Unicode-поиск по словам без учёт
 ставит `auto_extract` в фоновую задачу с отдельной сессией из bind/фабрики (сильные ссылки на
 задачи, ошибки логируются и не ломают создание файла) только для извлекаемых файлов со
 статусом не `ready`; хук вызывается в `_store_generated_attachment` (все генераторы:
-`doc_generate`, `doc_edit`, `spreadsheet_edit`, диаграммы и др.) и в `sandbox_export`
+`doc_generate`, `doc_edit`, `spreadsheet_edit` для нового файла, диаграммы и др.), в ветке
+новой версии `spreadsheet_edit` (`create_file_version`) и в `sandbox_export`
 (новая выгрузка — в фоне, перезапись готового текста — переиндексация сразу).
 `_drop_previous_generated` удаляет старую строку вместе с фрагментами, а новая получает свои.
 CLI `python -m app.reindex_documents [--limit N]` (`app/reindex_documents.py`,
