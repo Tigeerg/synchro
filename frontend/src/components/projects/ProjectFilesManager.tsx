@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceFile } from '../../api/types'
+import { useWorkspaceFileActions } from '../../hooks/useWorkspaceFileActions'
 import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
 import { formatNumber } from '../../lib/format'
 import {
@@ -21,6 +22,7 @@ import { Spinner } from '../ui/Spinner'
 import { MoveEntryDialog } from './MoveEntryDialog'
 import { WorkspaceFilePreviewer } from './WorkspaceFilePreviewer'
 import { WorkspaceFileTree } from './WorkspaceFileTree'
+import { WorkspaceFileVersionActions } from './WorkspaceFileVersionActions'
 
 type DeleteTarget =
   | { kind: 'file'; file: WorkspaceFile }
@@ -52,6 +54,7 @@ export function ProjectFilesManager({
   const { t } = useTranslation()
   const state = useWorkspaceFiles(projectId)
   const { files, folders, total, usedBytes, limits, loading, error, busy, actionError } = state
+  const versionActions = useWorkspaceFileActions(state)
 
   const [search, setSearch] = useState('')
   const [uploadFolder, setUploadFolder] = useState('')
@@ -88,10 +91,24 @@ export function ProjectFilesManager({
     if (!filesToUpload || filesToUpload.length === 0) {
       return
     }
+    versionActions.dismissNotice()
+    const known = new Map(state.files.map((item) => [item.id, item]))
     for (const file of Array.from(filesToUpload)) {
-      const ok = await state.upload(file, uploadFolder)
-      if (!ok) {
+      const outcome = await state.upload(file, uploadFolder)
+      if (!outcome.ok) {
         break
+      }
+      const uploaded = outcome.file
+      if (uploaded) {
+        const previous = known.get(uploaded.id)
+        if (uploaded.name !== file.name) {
+          versionActions.showNotice(
+            t('project.files.uploadRenamed', { name: uploaded.name }),
+          )
+        } else if (previous && (previous.version ?? 1) === (uploaded.version ?? 1)) {
+          versionActions.showNotice(t('project.files.uploadDuplicate'))
+        }
+        known.set(uploaded.id, uploaded)
       }
     }
     if (fileInputRef.current) {
@@ -345,6 +362,12 @@ export function ProjectFilesManager({
         </p>
       ) : null}
 
+      <WorkspaceFileVersionActions
+        projectId={projectId}
+        state={state}
+        actions={versionActions}
+      />
+
       <div className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface/30">
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
           {loading && files.length === 0 && folders.length === 0 ? (
@@ -383,6 +406,8 @@ export function ProjectFilesManager({
             persistKey={`project:${projectId}`}
             busy={busy}
             onDownload={(file) => void handleDownload(file)}
+            onReplace={versionActions.requestReplace}
+            onVersions={versionActions.openVersions}
             onDelete={(file) => setDeleteTarget({ kind: 'file', file })}
             onRename={(file) => openPrompt({ kind: 'rename-file', file })}
             onMove={(file) => openMove({ kind: 'file', file })}

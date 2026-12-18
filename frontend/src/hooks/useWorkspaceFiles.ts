@@ -12,6 +12,7 @@ import { isDocumentHidden } from '../lib/visibility'
 
 export type FileBusy =
   | { kind: 'upload' }
+  | { kind: 'replace'; id: string }
   | { kind: 'download'; id: string }
   | { kind: 'delete'; id: string }
   | { kind: 'extract'; id: string }
@@ -20,6 +21,19 @@ export type FileBusy =
   /** Folder operation keyed by the folder path (create, rename, delete). */
   | { kind: 'folder'; id: string }
   | null
+
+export interface UploadOutcome {
+  ok: boolean
+  file: WorkspaceFile | null
+  error: string | null
+}
+
+export interface ReplaceFileOutcome {
+  ok: boolean
+  file: WorkspaceFile | null
+  unchanged: boolean
+  error: string | null
+}
 
 export interface WorkspaceFilesState {
   files: WorkspaceFile[]
@@ -33,7 +47,9 @@ export interface WorkspaceFilesState {
   busy: FileBusy
   actionError: string | null
   reload: () => Promise<void>
-  upload: (file: File, folder: string) => Promise<boolean>
+  upload: (file: File, folder: string) => Promise<UploadOutcome>
+  /** Replace a file with a new version (or return the unchanged current row). */
+  replaceFile: (file: WorkspaceFile, replacement: File) => Promise<ReplaceFileOutcome>
   download: (file: WorkspaceFile) => Promise<Blob>
   remove: (file: WorkspaceFile) => Promise<boolean>
   extract: (file: WorkspaceFile) => Promise<boolean>
@@ -231,11 +247,59 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
   )
 
   const upload = useCallback(
-    (file: File, folder: string): Promise<boolean> =>
-      runWrite({ kind: 'upload' }, async () => {
-        await workspaceApi.upload(projectIdRef.current, file, folder || undefined)
-      }),
-    [runWrite],
+    async (file: File, folder: string): Promise<UploadOutcome> => {
+      setActionError(null)
+      lastWriteErrorRef.current = null
+      setBusy({ kind: 'upload' })
+      try {
+        const uploaded = await workspaceApi.upload(
+          projectIdRef.current,
+          file,
+          folder || undefined,
+        )
+        const reloaded = await load()
+        if (!reloaded) {
+          return { ok: false, file: uploaded, error: null }
+        }
+        return { ok: true, file: uploaded, error: null }
+      } catch (caught) {
+        const message = toUserMessage(caught)
+        lastWriteErrorRef.current = message
+        setActionError(message)
+        return { ok: false, file: null, error: message }
+      } finally {
+        setBusy(null)
+      }
+    },
+    [load],
+  )
+
+  const replaceFile = useCallback(
+    async (file: WorkspaceFile, replacement: File): Promise<ReplaceFileOutcome> => {
+      setActionError(null)
+      lastWriteErrorRef.current = null
+      setBusy({ kind: 'replace', id: file.id })
+      try {
+        const updated = await workspaceApi.replaceFile(
+          projectIdRef.current,
+          file.id,
+          replacement,
+        )
+        const unchanged =
+          updated.id === file.id &&
+          (updated.version ?? 1) === (file.version ?? 1)
+        await load()
+        return { ok: true, file: updated, unchanged, error: null }
+      } catch (caught) {
+        const message = toUserMessage(caught)
+        lastWriteErrorRef.current = message
+        setActionError(message)
+        return { ok: false, file: null, unchanged: false, error: message }
+      } finally {
+        setBusy(null)
+      }
+    },
+    [load],
   )
 
   const download = useCallback(async (file: WorkspaceFile): Promise<Blob> => {
@@ -331,6 +395,7 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
     actionError,
     reload,
     upload,
+    replaceFile,
     download,
     remove,
     extract,

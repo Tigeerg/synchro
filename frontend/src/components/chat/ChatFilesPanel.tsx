@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { triggerBlobDownload, attachmentsApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
 import type { AttachmentRead, WorkspaceFile } from '../../api/types'
+import { useWorkspaceFileActions } from '../../hooks/useWorkspaceFileActions'
 import { useWorkspaceFiles } from '../../hooks/useWorkspaceFiles'
 import { cn } from '../../lib/cn'
 import { filterAttachments, filterWorkspaceFiles } from '../../lib/chatFilesPanel'
@@ -36,6 +37,7 @@ import { FileTypeIcon } from '../ui/FileTypeIcon'
 import { Spinner } from '../ui/Spinner'
 import { WorkspaceFilePreviewer } from '../projects/WorkspaceFilePreviewer'
 import { WorkspaceFileTree } from '../projects/WorkspaceFileTree'
+import { WorkspaceFileVersionActions } from '../projects/WorkspaceFileVersionActions'
 
 /** Dragged item: a single file or a folder's whole file block. */
 interface DragPayload {
@@ -903,6 +905,7 @@ function WorkspaceFilesBody({
 }): JSX.Element {
   const { t } = useTranslation()
   const state = useWorkspaceFiles(projectId)
+  const actions = useWorkspaceFileActions(state)
   const [viewTarget, setViewTarget] = useState<WorkspaceFile | null>(null)
 
   const visibleFiles = useMemo(
@@ -978,16 +981,42 @@ function WorkspaceFilesBody({
 
   return (
     <>
-      <WorkspaceFileTree
-        files={visibleFiles}
-        folders={visibleFolders}
-        persistKey={`chat-project:${projectId}`}
-        busy={state.busy}
-        onDownload={(file) => void handleDownload(file)}
-        onView={handleView}
-        onRetry={(file) => void state.extract(file)}
-        onRefresh={() => void state.reload()}
-      />
+      <div className="space-y-2">
+        {state.actionError ? (
+          <p
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12px] leading-4 text-red-200"
+          >
+            <AlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 flex-1">{state.actionError}</span>
+            <button
+              type="button"
+              onClick={state.clearActionError}
+              aria-label={t('common.close')}
+              className="shrink-0 text-red-200/70 hover:text-red-100"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+            </button>
+          </p>
+        ) : null}
+        <WorkspaceFileVersionActions
+          projectId={projectId}
+          state={state}
+          actions={actions}
+        />
+        <WorkspaceFileTree
+          files={visibleFiles}
+          folders={visibleFolders}
+          persistKey={`chat-project:${projectId}`}
+          busy={state.busy}
+          onDownload={(file) => void handleDownload(file)}
+          onReplace={actions.requestReplace}
+          onVersions={actions.openVersions}
+          onView={handleView}
+          onRetry={(file) => void state.extract(file)}
+          onRefresh={() => void state.reload()}
+        />
+      </div>
       <WorkspaceFilePreviewer
         projectId={projectId}
         files={state.files}

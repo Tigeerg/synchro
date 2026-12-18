@@ -48,7 +48,10 @@ function makeState(over: Partial<WorkspaceFilesState> = {}): WorkspaceFilesState
     busy: null,
     actionError: null,
     reload: vi.fn().mockResolvedValue(undefined),
-    upload: vi.fn().mockResolvedValue(true),
+    upload: vi.fn().mockResolvedValue({ ok: true, file: null, error: null }),
+    replaceFile: vi
+      .fn()
+      .mockResolvedValue({ ok: true, file: null, unchanged: false, error: null }),
     download: vi.fn().mockResolvedValue(new Blob()),
     remove: vi.fn().mockResolvedValue(true),
     extract: vi.fn().mockResolvedValue(true),
@@ -230,5 +233,133 @@ describe('ProjectFilesManager', () => {
 
     // Without the reset an upload would silently recreate the stale folder.
     await waitFor(() => expect(second.upload).toHaveBeenCalledWith(file, ''))
+  })
+
+  async function chooseReplacement(name = 'report.pdf'): Promise<HTMLInputElement> {
+    fireEvent.click(screen.getByRole('button', { name: `Replace “${name}”` }))
+    const input = screen.getByLabelText('Choose a replacement file') as HTMLInputElement
+    const replacement = new File(['new content'], name, { type: 'application/pdf' })
+    fireEvent.change(input, { target: { files: [replacement] } })
+    return input
+  }
+
+  it('confirms replacement and shows the new version notice', async () => {
+    const state = makeState()
+    const updated = file({ id: 'f4', path: 'docs/report.pdf', name: 'report.pdf', version: 2 })
+    state.replaceFile = vi
+      .fn()
+      .mockResolvedValue({ ok: true, file: updated, unchanged: false, error: null })
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    await chooseReplacement()
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Replace “report.pdf”?')).toBeTruthy()
+    expect(within(dialog).getByText('The current version will be kept in history.')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Replace' }))
+
+    await waitFor(() =>
+      expect(state.replaceFile).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'f1', name: 'report.pdf' }),
+        expect.any(File),
+      ),
+    )
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Saved as a new version (v2)',
+    )
+  })
+
+  it('does not call replaceFile when the confirmation is cancelled', async () => {
+    const state = makeState()
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    await chooseReplacement()
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(state.replaceFile).not.toHaveBeenCalled()
+  })
+
+  it('reports an unchanged file when the replacement has the same hash', async () => {
+    const state = makeState()
+    const same = file({ id: 'f1', path: 'docs/report.pdf', name: 'report.pdf', version: 1 })
+    state.replaceFile = vi
+      .fn()
+      .mockResolvedValue({ ok: true, file: same, unchanged: true, error: null })
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    await chooseReplacement()
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Replace' }),
+    )
+
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'The file has not changed',
+    )
+  })
+
+  it('shows an API error when replacement fails', async () => {
+    const state = makeState()
+    state.replaceFile = vi.fn().mockResolvedValue({
+      ok: false,
+      file: null,
+      unchanged: false,
+      error: 'a file with this path already exists',
+    })
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    await chooseReplacement()
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Replace' }),
+    )
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('a file with this path already exists')
+  })
+
+  it('notes a suffixed upload name', async () => {
+    const state = makeState()
+    const suffixed = file({
+      id: 'f4',
+      path: 'docs/report (2).pdf',
+      name: 'report (2).pdf',
+    })
+    state.upload = vi
+      .fn()
+      .mockResolvedValue({ ok: true, file: suffixed, error: null })
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    const upload = new File(['other'], 'report.pdf', { type: 'application/pdf' })
+    fireEvent.change(screen.getByLabelText('Choose a file to upload'), {
+      target: { files: [upload] },
+    })
+
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Saved as “report (2).pdf”',
+    )
+  })
+
+  it('notes when the uploaded file already exists', async () => {
+    const state = makeState()
+    const existing = file({ id: 'f1', path: 'docs/report.pdf', name: 'report.pdf' })
+    state.upload = vi
+      .fn()
+      .mockResolvedValue({ ok: true, file: existing, error: null })
+    stateRef.current = state
+    render(<ProjectFilesManager projectId="p1" projectName="QA" />)
+
+    const upload = new File(['same'], 'report.pdf', { type: 'application/pdf' })
+    fireEvent.change(screen.getByLabelText('Choose a file to upload'), {
+      target: { files: [upload] },
+    })
+
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'This file already exists',
+    )
   })
 })

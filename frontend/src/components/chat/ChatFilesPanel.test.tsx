@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttachmentRead, WorkspaceFile, WorkspaceFileList } from '../../api/types'
 import i18n from '../../i18n'
@@ -12,6 +12,8 @@ const extractWorkspaceMock = vi.fn()
 const extractedTextMock = vi.fn()
 const uploadWorkspaceMock = vi.fn()
 const removeWorkspaceMock = vi.fn()
+const replaceWorkspaceMock = vi.fn()
+const fileVersionsMock = vi.fn()
 
 vi.mock('../../api/endpoints', () => ({
   triggerBlobDownload: (...args: unknown[]) => triggerDownloadMock(...args),
@@ -22,6 +24,8 @@ vi.mock('../../api/endpoints', () => ({
     remove: (...args: unknown[]) => removeWorkspaceMock(...args),
     extract: (...args: unknown[]) => extractWorkspaceMock(...args),
     extractedText: (...args: unknown[]) => extractedTextMock(...args),
+    replaceFile: (...args: unknown[]) => replaceWorkspaceMock(...args),
+    fileVersions: (...args: unknown[]) => fileVersionsMock(...args),
   },
 }))
 
@@ -71,6 +75,8 @@ beforeEach(async () => {
   extractedTextMock.mockReset()
   uploadWorkspaceMock.mockReset()
   removeWorkspaceMock.mockReset()
+  replaceWorkspaceMock.mockReset()
+  fileVersionsMock.mockReset()
 })
 
 function renderPanel(props: Parameters<typeof ChatFilesPanel>[0]): void {
@@ -301,6 +307,82 @@ describe('ChatFilesPanel workspace (chat in a project)', () => {
     expect(screen.getByRole('button', { name: /Folder “empty\/nested”/ })).toBeTruthy()
     // It is not "no files": the tree is shown.
     expect(screen.queryByText(i18n.t('project.files.emptyTitle'))).toBeNull()
+  })
+
+  it('replaces a file and opens its version history in a project chat', async () => {
+    const original = workspaceFile('f1', 'plan.md', 'docs/plan.md')
+    const updated = { ...original, id: 'f2', version: 2 }
+    listWorkspaceMock.mockResolvedValue(workspaceList([original]))
+    replaceWorkspaceMock.mockResolvedValue(updated)
+    fileVersionsMock.mockResolvedValue({
+      items: [
+        {
+          id: 'f2',
+          version: 2,
+          size_bytes: 9800,
+          sha256: 'b'.repeat(64),
+          mime: 'text/plain',
+          created_at: '2026-01-02T00:00:00Z',
+          is_current: true,
+        },
+        {
+          id: 'f1',
+          version: 1,
+          size_bytes: 9000,
+          sha256: 'a'.repeat(64),
+          mime: 'text/plain',
+          created_at: '2026-01-01T00:00:00Z',
+          is_current: false,
+        },
+      ],
+      total: 2,
+    })
+    renderPanel({
+      open: true,
+      onClose: vi.fn(),
+      projectId: 'p1',
+      attachments: [],
+      attachmentsError: null,
+      attachmentsStuck: false,
+      onReloadAttachments: vi.fn(),
+      onViewAttachment: vi.fn(),
+      onDownloadAttachment: vi.fn(),
+    })
+
+    await waitFor(() => expect(screen.getByText('plan.md')).toBeTruthy())
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: i18n.t('project.files.replaceAria', { name: 'plan.md' }),
+      }),
+    )
+    const replacement = new File(['new plan'], 'plan.md', { type: 'text/plain' })
+    fireEvent.change(screen.getByLabelText(i18n.t('project.files.replaceSelectAria')), {
+      target: { files: [replacement] },
+    })
+    const confirm = await screen.findByRole('dialog')
+    fireEvent.click(
+      within(confirm).getByRole('button', {
+        name: i18n.t('project.files.replaceConfirm'),
+      }),
+    )
+
+    await waitFor(() =>
+      expect(replaceWorkspaceMock).toHaveBeenCalledWith('p1', 'f1', replacement),
+    )
+    expect((await screen.findByRole('status')).textContent).toContain('v2')
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: i18n.t('project.files.versionsAria', { name: 'plan.md' }),
+      }),
+    )
+    await waitFor(() =>
+      expect(fileVersionsMock).toHaveBeenCalledWith('p1', 'f1', expect.anything()),
+    )
+    const versionsDialog = await screen.findByRole('dialog')
+    expect(within(versionsDialog).getByText(i18n.t('project.files.versionsTitle'))).toBeTruthy()
+    expect(await within(versionsDialog).findByText('v2')).toBeTruthy()
+    expect(within(versionsDialog).getByText('v1')).toBeTruthy()
   })
 })
 

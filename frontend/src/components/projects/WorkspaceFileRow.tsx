@@ -4,20 +4,34 @@ import { formatFileSize } from '../../lib/workspaceFiles'
 import {
   ArrowDownIcon,
   EyeIcon,
+  HistoryIcon,
   MoveIcon,
   PencilIcon,
   RefreshIcon,
+  ReplaceIcon,
   TrashIcon,
 } from '../ui/Icons'
 import { FileTypeIcon } from '../ui/FileTypeIcon'
 
 interface WorkspaceFileRowProps {
   file: WorkspaceFile
-  busyFor: 'download' | 'delete' | 'extract' | 'rename' | 'move' | 'folder' | null
+  busyFor:
+    | 'download'
+    | 'replace'
+    | 'delete'
+    | 'extract'
+    | 'rename'
+    | 'move'
+    | 'folder'
+    | null
   anyBusy: boolean
   /** Nesting level (0 = project root); exposed for tests and tooltips. */
   depth?: number
   onDownload: () => void
+  /** Explicit replacement (keeps the previous version in history). */
+  onReplace?: () => void
+  /** Version history of this file. */
+  onVersions?: () => void
   /** Pass undefined to hide the delete action (e.g. read-only file panels). */
   onDelete?: () => void
   /** Pass undefined to hide rename/move (e.g. read-only panels). */
@@ -43,6 +57,8 @@ export function WorkspaceFileRow({
   anyBusy,
   depth = 0,
   onDownload,
+  onReplace,
+  onVersions,
   onDelete,
   onRename,
   onMove,
@@ -78,6 +94,15 @@ export function WorkspaceFileRow({
       >
         {file.name}
       </button>
+
+      {file.version !== undefined && file.version > 1 ? (
+        <span
+          className="shrink-0 rounded bg-accent/10 px-1 py-0.5 text-[10px] font-medium tabular-nums text-accent-soft"
+          title={t('project.files.versionBadge', { version: file.version })}
+        >
+          {t('project.files.versionBadge', { version: file.version })}
+        </span>
+      ) : null}
 
       <span className="w-14 shrink-0 text-right text-[10px] tabular-nums text-content-muted">
         {formatFileSize(file.size_bytes)}
@@ -128,6 +153,30 @@ export function WorkspaceFileRow({
         >
           <ArrowDownIcon className="h-3.5 w-3.5" />
         </button>
+        {onReplace ? (
+          <button
+            type="button"
+            onClick={onReplace}
+            disabled={busy}
+            aria-label={t('project.files.replaceAria', { name: file.name })}
+            title={t('project.files.replace')}
+            className={ROW_ACTION}
+          >
+            <ReplaceIcon className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
+        {onVersions ? (
+          <button
+            type="button"
+            onClick={onVersions}
+            disabled={busy}
+            aria-label={t('project.files.versionsAria', { name: file.name })}
+            title={t('project.files.versions')}
+            className={ROW_ACTION}
+          >
+            <HistoryIcon className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
         {onRename ? (
           <button
             type="button"

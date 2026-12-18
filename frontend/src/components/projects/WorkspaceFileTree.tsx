@@ -14,6 +14,8 @@ interface WorkspaceFileTreeProps {
   folders: string[]
   busy: FileBusy
   onDownload: (file: WorkspaceFile) => void
+  onReplace?: (file: WorkspaceFile) => void
+  onVersions?: (file: WorkspaceFile) => void
   /** Pass undefined to hide file actions (e.g. read-only file panels). */
   onDelete?: (file: WorkspaceFile) => void
   onRename?: (file: WorkspaceFile) => void
@@ -72,7 +74,7 @@ const FOLDER_ACTION =
 function rowBusyKind(
   busy: FileBusy,
   id: string,
-): 'download' | 'delete' | 'extract' | 'rename' | 'move' | 'folder' | null {
+): 'download' | 'replace' | 'delete' | 'extract' | 'rename' | 'move' | 'folder' | null {
   if (busy && busy.kind !== 'upload' && 'id' in busy && busy.id === id) {
     return busy.kind
   }
@@ -89,6 +91,8 @@ export function WorkspaceFileTree({
   folders,
   busy,
   onDownload,
+  onReplace,
+  onVersions,
   onDelete,
   onRename,
   onMove,
@@ -137,6 +141,8 @@ export function WorkspaceFileTree({
               busyFor={rowBusyKind(busy, file.id)}
               anyBusy={anyBusy}
               onDownload={() => onDownload(file)}
+              onReplace={onReplace ? () => onReplace(file) : undefined}
+              onVersions={onVersions ? () => onVersions(file) : undefined}
               onDelete={onDelete ? () => onDelete(file) : undefined}
               onRename={onRename ? () => onRename(file) : undefined}
               onMove={onMove ? () => onMove(file) : undefined}

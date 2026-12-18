@@ -139,6 +139,7 @@ import type {
   UserSkillUpdate,
   WorkspaceFile,
   WorkspaceFileList,
+  WorkspaceFileVersion,
   AgendaToday,
   AssistantNote,
   AssistantTaskList,
@@ -1326,6 +1327,33 @@ export const workspaceApi = {
       throw await errorFromResponse(response)
     }
     return (await response.json()) as WorkspaceFile
+  },
+
+  /** Explicitly replace a file with a new version (the old version stays in history). */
+  async replaceFile(projectId: string, fileId: string, file: File): Promise<WorkspaceFile> {
+    // multipart/form-data: the browser sets the boundary, so we must not set Content-Type.
+    const form = new FormData()
+    form.append('file', file)
+    const response = await authFetch(
+      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/replace`,
+      { method: 'POST', body: form },
+    )
+    if (!response.ok) {
+      throw await errorFromResponse(response)
+    }
+    return (await response.json()) as WorkspaceFile
+  },
+
+  /** Version history of a project file (newest first; works from any id in the group). */
+  fileVersions(
+    projectId: string,
+    fileId: string,
+    signal?: AbortSignal,
+  ): Promise<{ items: WorkspaceFileVersion[]; total: number }> {
+    return request<{ items: WorkspaceFileVersion[]; total: number }>(
+      `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/versions`,
+      signalInit(signal),
+    )
   },
 
   async download(projectId: string, fileId: string, signal?: AbortSignal): Promise<Blob> {

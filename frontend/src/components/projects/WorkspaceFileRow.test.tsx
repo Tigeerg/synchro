@@ -65,4 +65,32 @@ describe('WorkspaceFileRow opening', () => {
     fireEvent.click(screen.getByRole('button', { name: /Open “notes.txt”/ }))
     expect(onView).toHaveBeenCalledTimes(1)
   })
+
+  it('shows a compact version badge only above v1', () => {
+    const view = render(
+      <WorkspaceFileRow
+        file={file({ version: 2 })}
+        busyFor={null}
+        anyBusy={false}
+        onDownload={vi.fn()}
+        onView={vi.fn()}
+        onRetry={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('v2')).toBeTruthy()
+    view.unmount()
+    render(
+      <WorkspaceFileRow
+        file={file({ version: 1 })}
+        busyFor={null}
+        anyBusy={false}
+        onDownload={vi.fn()}
+        onView={vi.fn()}
+        onRetry={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    )
+    expect(screen.queryByText('v1')).toBeNull()
+  })
 })

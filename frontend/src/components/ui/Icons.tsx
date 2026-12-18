@@ -425,6 +425,25 @@ export function DownloadIcon(props: IconProps): JSX.Element {
   )
 }
 
+export function ReplaceIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M4 7h14l-3.5-3.5" />
+      <path d="M20 17H6l3.5 3.5" />
+    </IconBase>
+  )
+}
+
+export function HistoryIcon(props: IconProps): JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M3 12a9 9 0 1 0 2.6-6.3L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M12 7v5l3 2" />
+    </IconBase>
+  )
+}
+
 export function ImageIcon(props: IconProps): JSX.Element {
   return (
     <IconBase {...props}>

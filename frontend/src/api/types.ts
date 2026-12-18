@@ -1274,6 +1274,23 @@ export interface WorkspaceFile {
   extract_error: string | null
   /** When the extracted (anonymized) text became ready. */
   extracted_at: string | null
+  /** Current logical file version (1, 2, ...); optional for old fixtures. */
+  version?: number
+  /** Shared id of all versions of this logical file. */
+  file_group_id?: string | null
+  /** Id of the previous version, if this version replaced one. */
+  replaces_id?: string | null
+}
+
+/** One entry in a project file's version history. */
+export interface WorkspaceFileVersion {
+  id: string
+  version: number
+  size_bytes: number
+  sha256: string
+  mime: string
+  created_at: string
+  is_current: boolean
 }
 
 export interface ExtractedText {

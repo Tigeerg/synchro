@@ -24,6 +24,43 @@
   чтение, официальные API в приоритете, браузер пользователя как фолбэк, лимиты, честные
   ошибки антибота). Версия не повышается: изменены только документы.
 
+## [1.97.0] - 2026-12-18
+
+### Добавлено
+
+- **Версии файлов проекта — UI (7.6b):** `WorkspaceFile` дополнен опциональными
+  `version`/`file_group_id`/`replaces_id`, добавлен тип `WorkspaceFileVersion`;
+  `workspaceApi.replaceFile(projectId, fileId, file)` (multipart `POST …/replace`) и
+  `workspaceApi.fileVersions(projectId, fileId)` (`GET …/versions`).
+- `useWorkspaceFiles`: `upload` возвращает результат с файлом ответа, добавлен
+  `replaceFile` (API + reload, признак «не изменился», ошибка в `actionError`/
+  `lastWriteError`); общий хук `useWorkspaceFileActions` и компоненты
+  `WorkspaceFileVersionActions`/`WorkspaceFileVersionsDialog` переиспользуются в
+  `ProjectFilesManager` и `ChatFilesPanel` (проектный режим).
+- В строке файла: кнопка «Заменить» (иконка + aria-label, скрытый `input[type=file]`,
+  компактный `ConfirmDialog` о сохранении текущей версии в истории) и «Версии» (диалог
+  истории: `vN`, размер, дата, бейдж «текущая», скачивание любой версии через
+  `workspaceApi.download` + `triggerBlobDownload`, закрытие по Esc/крестику/фону,
+  `role=dialog`/aria); бейдж `vN` показывается при `version > 1`.
+- Уведомления `role=status`: новая версия «Сохранено как новая версия (vN)» (версия из
+  ответа), тот же хеш — «Файл не изменился»; после обычной загрузки — «Сохранено как „…“»
+  при суффиксе и «Этот файл уже есть» при дубле (сверка с текущим списком). Ошибки — через
+  `role=alert`/`actionError`. В чате без проекта (вложения) версии не показываются.
+- i18n RU/EN для всех новых кнопок, диалога, подтверждения и уведомлений; новые иконки
+  `ReplaceIcon`/`HistoryIcon`.
+- Тесты: `ProjectFilesManager.test.tsx` (подтверждение замены и уведомление о новой версии
+  `vN`, отмена без вызова API, «Файл не изменился», ошибка API, суффикс и дубль загрузки),
+  новый `WorkspaceFileVersionsDialog.test.tsx` (список, «текущая», скачивание нужной
+  версии, закрытие, ошибка загрузки), `WorkspaceFileRow.test.tsx` (бейдж версии),
+  `ChatFilesPanel.test.tsx` (замена и история в проектном режиме).
+
+### Документация
+
+- `docs/05-roadmap/ideas.md` 7.6 — «сделано (1.97.0): бэкенд 1.96.0, UI 1.97.0»;
+  `docs/06-contracts/step-2.7-design.md` §8 — статус UI (без изменения §6.1);
+  `docs/03-architecture/design-system.md` — бейдж версии, диалог и уведомления;
+  `docs/05-roadmap/roadmap.md` — состояние 1.97.0.
+
 ## [1.96.0] - 2026-12-18
 
 ### Добавлено
