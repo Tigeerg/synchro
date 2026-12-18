@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ExtractedText, SheetViewerData } from '../../api/types'
+import type { ExtractedText, LineRange, SheetViewerData } from '../../api/types'
 import {
   buildDocumentPreview,
   compressDrawioCloud,
@@ -89,6 +89,8 @@ interface FilePreviewControllerProps {
   file: PreviewFile
   /** Stable cache key: `att:<conversationId>:<attachmentId>` or `ws:<projectId>:<fileId>`. */
   cacheKey: string
+  /** Cited line range to focus once the viewer supports line navigation (5.5c). */
+  initialLines?: LineRange
   loadBytes: () => Promise<ArrayBuffer>
   loadText: (offset: number, limit: number) => Promise<ExtractedText>
   onClose: () => void
@@ -112,6 +114,7 @@ interface FilePreviewControllerProps {
 export function FilePreviewController({
   file,
   cacheKey,
+  initialLines,
   loadBytes,
   loadText,
   onClose,
@@ -520,6 +523,7 @@ export function FilePreviewController({
     <AttachmentViewerDialog
       open
       file={{ name: file.name, mime: file.mime, size_bytes: file.size_bytes }}
+      initialLines={initialLines}
       text={text}
       loading={textLoading}
       loadingMore={textLoadingMore}

@@ -125,4 +125,72 @@ describe('Markdown file mentions', () => {
     render(<Markdown content="Просто текст про borsch.svg" />)
     expect(screen.queryByRole('button')).toBeNull()
   })
+
+  it('turns a cited file range into a clickable in-app link', () => {
+    const onOpen = vi.fn()
+    render(
+      <Markdown
+        content="Источник: договор.docx, строки 12–18."
+        fileMentions={[{ name: 'договор.docx', onOpen }]}
+      />,
+    )
+    const button = screen.getByRole('button', { name: 'договор.docx, строки 12–18' })
+    fireEvent.click(button)
+    expect(onOpen).toHaveBeenCalledWith({ start: 12, end: 18 })
+  })
+
+  it('supports a single line and short line/range labels', () => {
+    const onOpen = vi.fn()
+    render(
+      <Markdown
+        content="См. договор.docx, строка 7; ещё report.pdf, lines 3-5."
+        fileMentions={[
+          { name: 'договор.docx', onOpen },
+          { name: 'report.pdf', onOpen },
+        ]}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'договор.docx, строка 7' }))
+    expect(onOpen).toHaveBeenLastCalledWith({ start: 7, end: 7 })
+    fireEvent.click(screen.getByRole('button', { name: 'report.pdf, lines 3-5' }))
+    expect(onOpen).toHaveBeenLastCalledWith({ start: 3, end: 5 })
+  })
+
+  it('keeps plain file names clickable without a range', () => {
+    const onOpen = vi.fn()
+    render(
+      <Markdown
+        content="Файл notes.txt готов."
+        fileMentions={[{ name: 'notes.txt', onOpen }]}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'notes.txt' }))
+    expect(onOpen).toHaveBeenCalledWith(undefined)
+  })
+
+  it('does not render an unknown synchro-file link as an external anchor', () => {
+    const onOpen = vi.fn()
+    const { container } = render(
+      <Markdown
+        content="[неизвестный](synchro-file://missing.docx?from=1&to=2)"
+        fileMentions={[{ name: 'known.docx', onOpen }]}
+      />,
+    )
+    expect(screen.queryByRole('link', { name: 'неизвестный' })).toBeNull()
+    expect(container.querySelector('a[href^="synchro-file://"]')).toBeNull()
+    expect(screen.getByText('неизвестный').tagName).toBe('SPAN')
+  })
+
+  it('keeps inline-code file mentions clickable', () => {
+    const onOpen = vi.fn()
+    render(
+      <Markdown
+        content="Смотри `borsch.svg`."
+        fileMentions={[{ name: 'borsch.svg', onOpen }]}
+      />,
+    )
+    const button = screen.getByRole('button', { name: 'borsch.svg' })
+    fireEvent.click(button)
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
 })

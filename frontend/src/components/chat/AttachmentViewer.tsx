@@ -1,4 +1,4 @@
-import type { AttachmentRead } from '../../api/types'
+import type { AttachmentRead, LineRange } from '../../api/types'
 import { attachmentsApi, diagramApi } from '../../api/endpoints'
 import { ApiError } from '../../api/errors'
 import { FilePreviewController } from '../preview/FilePreviewController'
@@ -6,6 +6,7 @@ import { FilePreviewController } from '../preview/FilePreviewController'
 interface AttachmentViewerProps {
   conversationId: string
   attachment: AttachmentRead | null
+  initialLines?: LineRange
   onClose: () => void
   onDownload: (attachment: AttachmentRead) => void
 }
@@ -17,6 +18,7 @@ interface AttachmentViewerProps {
 export function AttachmentViewer({
   conversationId,
   attachment,
+  initialLines,
   onClose,
   onDownload,
 }: AttachmentViewerProps): JSX.Element {
@@ -33,6 +35,7 @@ export function AttachmentViewer({
         extractStatus: attachment.extract_status,
       }}
       cacheKey={`att:${conversationId}:${attachment.id}`}
+      initialLines={initialLines}
       loadBytes={() => attachmentsApi.download(conversationId, attachment.id).then((b) => b.arrayBuffer())}
       loadText={(offset, limit) =>
         attachmentsApi.text(conversationId, attachment.id, { offset, limit })

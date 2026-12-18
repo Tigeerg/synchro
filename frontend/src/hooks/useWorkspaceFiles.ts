@@ -79,8 +79,26 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
     setLimits(data.limits)
   }, [])
 
+  const clear = useCallback((): void => {
+    setFiles([])
+    setReportedFolders([])
+    setTotal(0)
+    setUsedBytes(0)
+    setLimits(null)
+    setError(null)
+    setLoading(false)
+  }, [])
+
+  // No project (e.g. projectless chat): keep the state empty without issuing a
+  // request for an empty project id.
   const load = useCallback(
     async (signal?: AbortSignal): Promise<boolean> => {
+      if (!projectIdRef.current) {
+        requestIdRef.current += 1
+        pollDeadlineRef.current = null
+        clear()
+        return false
+      }
       const requestId = requestIdRef.current + 1
       requestIdRef.current = requestId
       // A fresh list load re-arms the polling window (manual refresh, upload, retry).
@@ -106,14 +124,18 @@ export function useWorkspaceFiles(projectId: string): WorkspaceFilesState {
         return false
       }
     },
-    [applyList],
+    [applyList, clear],
   )
 
   useEffect(() => {
+    if (!projectId) {
+      clear()
+      return undefined
+    }
     const controller = new AbortController()
     void load(controller.signal)
     return () => controller.abort()
-  }, [load, projectId])
+  }, [clear, load, projectId])
 
   // Polls any still-pending extraction via the lightweight file-list endpoint
   // (it already carries extract_status) until a terminal status is reached, the

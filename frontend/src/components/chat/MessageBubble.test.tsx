@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { fireEvent, render } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Message } from '../../api/types'
+import type { AttachmentRead, Message, WorkspaceFile } from '../../api/types'
 import i18n from '../../i18n'
 import { MessageBubble } from './MessageBubble'
 
@@ -151,6 +151,82 @@ describe('MessageBubble message attachments', () => {
     expect(getByLabelText('Files sent with the message')).toBeDefined()
     expect(getByText('report.pdf')).toBeDefined()
     expect(getByText('notes.txt')).toBeDefined()
+  })
+})
+
+describe('MessageBubble document citations', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  function attachment(overrides: Partial<AttachmentRead> = {}): AttachmentRead {
+    return {
+      id: 'att-1',
+      file_id: 'file-1',
+      name: 'договор.docx',
+      path: 'договор.docx',
+      mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      size_bytes: 1024,
+      extract_status: 'ready',
+      message_id: null,
+      created_at: '2026-01-01T00:00:00Z',
+      ...overrides,
+    }
+  }
+
+  function workspaceFile(overrides: Partial<WorkspaceFile> = {}): WorkspaceFile {
+    return {
+      id: 'ws-1',
+      path: 'docs/договор.docx',
+      name: 'договор.docx',
+      mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      size_bytes: 2048,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+      extract_status: 'ready',
+      extract_error: null,
+      extracted_at: null,
+      ...overrides,
+    }
+  }
+
+  it('prefers a project file for a citation and passes the line range', () => {
+    const onOpenWorkspaceFile = vi.fn()
+    const onViewAttachment = vi.fn()
+    const file = workspaceFile()
+    const attachmentRow = attachment()
+    render(
+      <MessageBubble
+        message={message({
+          role: 'assistant',
+          content: 'См. договор.docx, строки 12–18.',
+        })}
+        allAttachments={[attachmentRow]}
+        workspaceFiles={[file]}
+        onViewAttachment={onViewAttachment}
+        onOpenWorkspaceFile={onOpenWorkspaceFile}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'договор.docx, строки 12–18' }))
+    expect(onOpenWorkspaceFile).toHaveBeenCalledWith(file, { start: 12, end: 18 })
+    expect(onViewAttachment).not.toHaveBeenCalled()
+  })
+
+  it('opens a chat attachment citation when no workspace files are provided', () => {
+    const onViewAttachment = vi.fn()
+    const attachmentRow = attachment({ name: 'notes.txt', path: 'notes.txt' })
+    render(
+      <MessageBubble
+        message={message({
+          role: 'assistant',
+          content: 'Смотри notes.txt, строка 3.',
+        })}
+        attachments={[attachmentRow]}
+        onViewAttachment={onViewAttachment}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'notes.txt, строка 3' }))
+    expect(onViewAttachment).toHaveBeenCalledWith(attachmentRow, { start: 3, end: 3 })
   })
 })
 

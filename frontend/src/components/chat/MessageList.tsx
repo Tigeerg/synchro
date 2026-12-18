@@ -1,6 +1,13 @@
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { AttachmentRead, BranchRead, Message, StreamToolEvent } from '../../api/types'
+import type {
+  AttachmentRead,
+  BranchRead,
+  LineRange,
+  Message,
+  StreamToolEvent,
+  WorkspaceFile,
+} from '../../api/types'
 import { branchesByParentMap } from '../../lib/branches'
 import { attachmentsByMessage } from '../../lib/attachments'
 import { CHAT_SUGGESTION_KEYS } from '../../lib/constants'
@@ -59,8 +66,12 @@ interface MessageListProps {
   /** Messages queued while a response streams; shown as pending in the feed. */
   queued?: { id: string; content: string }[]
   onCancelQueued?: (id: string) => void
-  /** Opens the file viewer for an attachment chip on a message. */
-  onViewAttachment?: (attachment: AttachmentRead) => void
+  /** Opens the file viewer for an attachment chip or citation on a message. */
+  onViewAttachment?: (attachment: AttachmentRead, range?: LineRange) => void
+  /** Project files of the chat's project, used to linkify file mentions. */
+  workspaceFiles?: WorkspaceFile[]
+  /** Opens the file viewer for a project file mention/citation. */
+  onOpenWorkspaceFile?: (file: WorkspaceFile, range?: LineRange) => void
   /** Called after a file version is restored so the chat reloads attachments. */
   onAttachmentsChanged?: () => void
   /** Attachments just sent with the optimistic message (shown immediately). */
@@ -101,6 +112,8 @@ function MessageListImpl({
   queued = [],
   onCancelQueued,
   onViewAttachment,
+  workspaceFiles,
+  onOpenWorkspaceFile,
   onAttachmentsChanged,
   pendingAttachments = [],
   readOnly = false,
@@ -213,7 +226,9 @@ function MessageListImpl({
                 attachments={byMessage[message.id]}
                 allAttachments={attachments}
                 conversationId={conversationId ?? message.conversation_id}
+                workspaceFiles={workspaceFiles}
                 onViewAttachment={onViewAttachment}
+                onOpenWorkspaceFile={onOpenWorkspaceFile}
                 onAttachmentsChanged={onAttachmentsChanged}
               />
               {branchCards}

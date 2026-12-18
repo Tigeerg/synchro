@@ -3,6 +3,9 @@ import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { rehypeSynchroHighlight, rehypeSynchroHighlightDetect } from '../../lib/rehypeHighlight'
+import type { LineRange } from '../../api/types'
+
+export type { LineRange }
 
 type RehypePlugins = Parameters<typeof ReactMarkdown>[0]['rehypePlugins']
 
@@ -15,7 +18,7 @@ const REHYPE_PLUGINS_DETECT = [rehypeSynchroHighlightDetect] as unknown as Rehyp
 /** A file name to turn into an in-app link that opens the attachment viewer. */
 export interface FileMention {
   name: string
-  onOpen: () => void
+  onOpen: (range?: LineRange) => void
 }
 
 interface MarkdownProps {
@@ -51,12 +54,50 @@ interface ParentNode {
 type AnyNode = ParentNode | TextNode | { type: string; [key: string]: unknown }
 
 const SCHEME = 'synchro-file://'
+const RANGE_SUFFIX =
+  '(?:\\s*,\\s*|\\s+)(?:[Сс]трок[аи]|[Сс]тр\\.?|[Ll]ines?|[Ll]ine)\\s*(\\d+)(?:\\s*[–—−-]\\s*(\\d+))?'
 
 /** Absolute URLs, protocol-relative URLs and in-page anchors are not ours. */
 const EXTERNAL_HREF = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function synchroFileHref(name: string, start?: number, end?: number): string {
+  const encoded = encodeURIComponent(name)
+  if (start === undefined) {
+    return `${SCHEME}${encoded}`
+  }
+  return `${SCHEME}${encoded}?from=${start}&to=${end ?? start}`
+}
+
+function parseSynchroFileHref(href: string): { name: string; range?: LineRange } | null {
+  try {
+    const rest = href.slice(SCHEME.length)
+    const queryIndex = rest.indexOf('?')
+    const encodedName = queryIndex === -1 ? rest : rest.slice(0, queryIndex)
+    const query = queryIndex === -1 ? '' : rest.slice(queryIndex + 1)
+    const name = decodeURIComponent(encodedName)
+    if (!query) {
+      return { name }
+    }
+    const params = new URLSearchParams(query)
+    const rawFrom = params.get('from')
+    if (rawFrom === null || rawFrom === '') {
+      return { name }
+    }
+    const start = Number.parseInt(rawFrom, 10)
+    const rawTo = params.get('to')
+    const parsedTo = rawTo ? Number.parseInt(rawTo, 10) : start
+    if (!Number.isFinite(start) || start <= 0) {
+      return { name }
+    }
+    const end = Number.isFinite(parsedTo) && parsedTo >= start ? parsedTo : start
+    return { name, range: { start, end } }
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -73,7 +114,10 @@ function remarkFileMentions(names: string[]) {
     if (ordered.length === 0) {
       return
     }
-    const pattern = new RegExp(`(${ordered.map(escapeRegExp).join('|')})`, 'g')
+    const pattern = new RegExp(
+      `(${ordered.map(escapeRegExp).join('|')})((?:${RANGE_SUFFIX}))?`,
+      'g',
+    )
 
     const walk = (node: AnyNode): void => {
       const children = (node as ParentNode).children
@@ -89,7 +133,7 @@ function remarkFileMentions(names: string[]) {
           if (match) {
             next.push({
               type: 'link',
-              url: `${SCHEME}${match}`,
+              url: synchroFileHref(match),
               title: null,
               children: [{ type: 'text', value: match }],
             })
@@ -109,9 +153,22 @@ function remarkFileMentions(names: string[]) {
             if (match.index > lastIndex) {
               next.push({ type: 'text', value: text.slice(lastIndex, match.index) })
             }
+            const name = match[1]
+            const rangeText = match[2]
+            let start: number | undefined
+            let end: number | undefined
+            if (rangeText) {
+              const numbers = rangeText.match(/\d+/g) ?? []
+              const first = numbers[0]
+              const second = numbers[1]
+              if (first) {
+                start = Number.parseInt(first, 10)
+                end = second ? Number.parseInt(second, 10) : start
+              }
+            }
             next.push({
               type: 'link',
-              url: `${SCHEME}${match[0]}`,
+              url: synchroFileHref(name, start, end),
               title: null,
               children: [{ type: 'text', value: match[0] }],
             })
@@ -234,19 +291,22 @@ export const Markdown = memo(function Markdown({
       a({ node, href, children, ...props }) {
         void node
         if (href && href.startsWith(SCHEME)) {
-          const name = decodeURIComponent(href.slice(SCHEME.length))
-          const mention = fileMentions.find((item) => item.name === name)
-          if (mention) {
+          const parsed = parseSynchroFileHref(href)
+          const mention = parsed
+            ? fileMentions.find((item) => item.name === parsed.name)
+            : undefined
+          if (mention && parsed) {
             return (
               <button
                 type="button"
-                onClick={mention.onOpen}
+                onClick={() => mention.onOpen(parsed.range)}
                 className="inline rounded-sm text-accent underline decoration-dotted underline-offset-2 hover:text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {children}
               </button>
             )
           }
+          return <span>{children}</span>
         }
         return (
           <a

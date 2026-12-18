@@ -1371,6 +1371,12 @@ export interface AttachmentList {
   items: AttachmentRead[]
 }
 
+/** 1-based line range cited in an assistant answer (Step 5.5b). */
+export interface LineRange {
+  start: number
+  end: number
+}
+
 /** A checkpointed snapshot of a generated file (rollback history). */
 export interface FileVersion {
   id: string

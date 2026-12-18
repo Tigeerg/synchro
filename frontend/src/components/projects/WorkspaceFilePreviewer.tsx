@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
-import type { WorkspaceFile } from '../../api/types'
+import type { LineRange, WorkspaceFile } from '../../api/types'
 import { workspaceApi } from '../../api/endpoints'
 import { imageMimeFor } from '../../lib/documentPreview'
 import { resolveRelativeFile } from '../../lib/workspaceFiles'
@@ -10,6 +10,8 @@ interface WorkspaceFilePreviewerProps {
   file: WorkspaceFile | null
   /** All project files, used to resolve relative images inside Markdown. */
   files?: WorkspaceFile[]
+  /** Cited line range to focus once line navigation is implemented (5.5c). */
+  initialLines?: LineRange
   /** Open another project file linked from the current document. */
   onOpenFile?: (file: WorkspaceFile) => void
   onClose: () => void
@@ -24,6 +26,7 @@ export function WorkspaceFilePreviewer({
   projectId,
   file,
   files = [],
+  initialLines,
   onOpenFile,
   onClose,
   onDownload,
@@ -103,6 +106,7 @@ export function WorkspaceFilePreviewer({
         path: file.path,
       }}
       cacheKey={`ws:${projectId}:${file.id}`}
+      initialLines={initialLines}
       loadBytes={() => workspaceApi.download(projectId, file.id).then((b) => b.arrayBuffer())}
       loadText={(offset, limit) => workspaceApi.extractedText(projectId, file.id, { offset, limit })}
       loadSheet={() => workspaceApi.sheet(projectId, file.id)}

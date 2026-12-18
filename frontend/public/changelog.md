@@ -18,6 +18,38 @@
   `docs/06-contracts/project-workspace-design.md` и `docs/05-roadmap/roadmap.md`. Версия не
   повышается: изменены только документы.
 
+## [1.93.0] - 2026-12-18
+
+### Добавлено
+
+- **RAG шаг 5.5b: кликабельные цитаты «файл, строки N–M» в ответах чата.** `Markdown.tsx`:
+  `FileMention.onOpen(range?)`, `remarkFileMentions` распознаёт сразу за именем файла
+  диапазон строк (`строки 12–18`, `строка 7`, `стр.`, `lines 12-18`, `line 12`; дефис/тире/
+  минус) и делает фрагмент ссылкой `synchro-file://<encoded name>?from=…&to=…` с исходным
+  текстом; рендер разбирает имя/`from`/`to`, вызывает `onOpen({start,end})` (для одной строки
+  `start == end`), неизвестное имя выводит обычным текстом (`span`), а не внешней ссылкой;
+  inline-code упоминания и обычные имена работают как раньше.
+- `MessageBubble.tsx` / `MessageList.tsx`: пропсы `workspaceFiles`, `onOpenWorkspaceFile`,
+  `onViewAttachment(attachment, range?)`; `fileMentions` объединяет файлы проекта и вложения
+  чата без дублей имён (файл проекта приоритетнее при совпадении); диапазон передаётся в
+  выбранный обработчик.
+- `ChatPage.tsx`: для проектного чата список файлов проекта загружается через
+  `useWorkspaceFiles` (пустой project id не делает запросов, обновление после reload/стрима),
+  клик по цитате файла проекта открывает `WorkspaceFilePreviewer` со списком файлов, клик по
+  цитате вложения — `AttachmentViewer`; `initialLines` прокинут через
+  `AttachmentViewer`/`WorkspaceFilePreviewer` → `FilePreviewController` →
+  `AttachmentViewerDialog` (переход к строкам — 5.5c).
+- Тесты: `Markdown.test.tsx` (диапазоны и одиночная строка, имя без строк, неизвестное имя
+  не `<a>`, inline-code), `MessageBubble.test.tsx` (проектный файл с диапазоном,
+  вложение с диапазоном), `AttachmentViewer.test.tsx`, `FilePreviewController.test.tsx`,
+  `WorkspaceFilePreviewer.test.tsx` (проброс `initialLines`).
+
+### Документация
+
+- `docs/analysis/optimization-layers.md` §3.1 — шаг 5.5b отмечен, переход к строкам — 5.5c;
+  `docs/03-architecture/design-system.md` — цитаты файлов/строк как ссылки-кнопки;
+  `docs/05-roadmap/roadmap.md` — состояние 1.93.0.
+
 ## [1.92.0] - 2026-12-18
 
 ### Добавлено

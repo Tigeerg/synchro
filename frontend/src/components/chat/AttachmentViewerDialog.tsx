@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createPortal } from 'react-dom'
 import { renderAsync } from 'docx-preview'
-import type { ExtractedText } from '../../api/types'
+import type { ExtractedText, LineRange } from '../../api/types'
 import type { DocumentPreview } from '../../lib/documentPreview'
 import { formatFileSize } from '../../lib/workspaceFiles'
 import { cn } from '../../lib/cn'
@@ -52,6 +52,8 @@ export interface ViewerDiagramActions {
 interface AttachmentViewerDialogProps {
   open: boolean
   file: ViewerFileInfo
+  /** Cited line range to focus once line navigation is implemented (5.5c). */
+  initialLines?: LineRange
   text: ExtractedText | null
   loading: boolean
   preview: DocumentPreview | null
@@ -275,6 +277,7 @@ function DiagramToolbar({
 export function AttachmentViewerDialog({
   open,
   file,
+  initialLines,
   text,
   loading,
   preview,
@@ -349,6 +352,7 @@ export function AttachmentViewerDialog({
 
   return createPortal(
     <div
+      data-initial-lines={initialLines ? `${initialLines.start}-${initialLines.end}` : undefined}
       className="fixed inset-0 z-50 flex flex-col items-center gap-3 bg-black/60 p-3 backdrop-blur-md sm:p-6"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {

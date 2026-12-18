@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { AttachmentRead, Message } from '../../api/types'
+import type { AttachmentRead, LineRange, Message, WorkspaceFile } from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatNumber, formatRub, formatTime } from '../../lib/format'
 import { useSpeechSynthesis } from '../../hooks/useSpeechSynthesis'
@@ -24,8 +24,12 @@ interface MessageBubbleProps {
   allAttachments?: AttachmentRead[]
   /** Conversation the attachments belong to (used for image thumbnails). */
   conversationId?: string
-  /** Opens the file viewer for an attachment chip. */
-  onViewAttachment?: (attachment: AttachmentRead) => void
+  /** Project files of the chat's project, used to linkify file mentions. */
+  workspaceFiles?: WorkspaceFile[]
+  /** Opens the file viewer for an attachment chip or citation. */
+  onViewAttachment?: (attachment: AttachmentRead, range?: LineRange) => void
+  /** Opens the file viewer for a project file mention/citation. */
+  onOpenWorkspaceFile?: (file: WorkspaceFile, range?: LineRange) => void
   /** Called after a file version is restored so the chat reloads attachments. */
   onAttachmentsChanged?: () => void
 }
@@ -38,7 +42,9 @@ export const MessageBubble = memo(function MessageBubble({
   attachments = [],
   allAttachments,
   conversationId,
+  workspaceFiles,
   onViewAttachment,
+  onOpenWorkspaceFile,
   onAttachmentsChanged,
 }: MessageBubbleProps): JSX.Element {
   const { t } = useTranslation()
@@ -48,18 +54,49 @@ export const MessageBubble = memo(function MessageBubble({
   const totalTokens = message.input_tokens + message.output_tokens
   const hasUsage = totalTokens > 0 || message.cost_rub > 0
 
-  // File names mentioned in an assistant reply become links that open the viewer,
-  // provided the file is actually among the message's attachments.
+  // File names mentioned in an assistant reply become links that open the viewer.
+  // Project files win when the same name exists in both the project and the chat
+  // attachments; duplicate names are registered only once.
   const fileMentions = useMemo<FileMention[]>(() => {
-    if (isUser || !onViewAttachment) {
+    if (isUser) {
       return []
     }
-    const source = allAttachments && allAttachments.length > 0 ? allAttachments : attachments
-    return source.map((attachment) => ({
-      name: attachment.name,
-      onOpen: () => onViewAttachment(attachment),
-    }))
-  }, [attachments, allAttachments, isUser, onViewAttachment])
+    const mentions: FileMention[] = []
+    const seen = new Set<string>()
+    if (onOpenWorkspaceFile && workspaceFiles && workspaceFiles.length > 0) {
+      for (const file of workspaceFiles) {
+        if (seen.has(file.name)) {
+          continue
+        }
+        seen.add(file.name)
+        mentions.push({
+          name: file.name,
+          onOpen: (range) => onOpenWorkspaceFile(file, range),
+        })
+      }
+    }
+    if (onViewAttachment) {
+      const source = allAttachments && allAttachments.length > 0 ? allAttachments : attachments
+      for (const attachment of source) {
+        if (seen.has(attachment.name)) {
+          continue
+        }
+        seen.add(attachment.name)
+        mentions.push({
+          name: attachment.name,
+          onOpen: (range) => onViewAttachment(attachment, range),
+        })
+      }
+    }
+    return mentions
+  }, [
+    attachments,
+    allAttachments,
+    isUser,
+    onOpenWorkspaceFile,
+    onViewAttachment,
+    workspaceFiles,
+  ])
 
   // Assistant messages (not pending/streaming) get a "speak" toggle that reads the
   // message aloud with the configured engine/voice; a second click stops playback.

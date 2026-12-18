@@ -245,3 +245,27 @@ describe('FilePreviewController server spreadsheet view (T1)', () => {
     expect(loadSheet).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('FilePreviewController initial citation lines', () => {
+  beforeEach(async () => {
+    clearPreviewCache()
+    await i18n.changeLanguage('en')
+  })
+
+  it('forwards initialLines to the viewer dialog', async () => {
+    render(
+      <FilePreviewController
+        file={{ id: 'f-lines', name: 'notes.txt', size_bytes: 10, extractStatus: 'ready' }}
+        cacheKey="ws:test:initial-lines"
+        initialLines={{ start: 2, end: 5 }}
+        loadBytes={() => Promise.resolve(textBytes('line one\nline two\n'))}
+        loadText={emptyText}
+        onClose={vi.fn()}
+        onDownload={vi.fn()}
+      />,
+    )
+    await waitFor(() =>
+      expect(document.body.querySelector('[data-initial-lines="2-5"]')).not.toBeNull(),
+    )
+  })
+})

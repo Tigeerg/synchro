@@ -71,4 +71,18 @@ describe('WorkspaceFilePreviewer links (BUG-045)', () => {
     expect(openLink('./missing.md')).toBe(false)
     expect(onOpenFile).not.toHaveBeenCalled()
   })
+
+  it('passes the cited line range through to FilePreviewController', () => {
+    render(
+      <WorkspaceFilePreviewer
+        projectId="p"
+        file={file('1', 'docs/README.md')}
+        files={[file('1', 'docs/README.md')]}
+        initialLines={{ start: 2, end: 5 }}
+        onClose={() => {}}
+        onDownload={() => {}}
+      />,
+    )
+    expect(captured.props?.initialLines).toEqual({ start: 2, end: 5 })
+  })
 })

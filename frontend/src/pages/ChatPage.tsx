@@ -13,6 +13,7 @@ import { PlanPanel } from '../components/chat/PlanPanel'
 import { RoleChainDialog } from '../components/chat/RoleChainDialog'
 import { AttachmentViewer } from '../components/chat/AttachmentViewer'
 import { ChatFilesPanel } from '../components/chat/ChatFilesPanel'
+import { WorkspaceFilePreviewer } from '../components/projects/WorkspaceFilePreviewer'
 import { AutomationsLauncher } from '../components/automations/AutomationsLauncher'
 import { ToolConfirmDialog } from '../components/ui/ToolConfirmDialog'
 import { ProjectPickerDialog } from '../components/chat/ProjectPickerDialog'
@@ -44,10 +45,11 @@ import { useMessages } from '../hooks/useMessages'
 import { useProject } from '../hooks/useProject'
 import { useSplitPane } from '../hooks/useSplitPane'
 import { useImageModels } from '../hooks/useImageModels'
+import { useWorkspaceFiles } from '../hooks/useWorkspaceFiles'
 import { useLanguage } from '../i18n/LanguageProvider'
 import { findPreset } from '../lib/conversations'
 import { freeAttachments } from '../lib/attachments'
-import type { AttachmentRead, Message } from '../api/types'
+import type { AttachmentRead, LineRange, Message, WorkspaceFile } from '../api/types'
 import {
   anchorScrollTop,
   chatScrollStorageKey,
@@ -114,6 +116,7 @@ export function ChatPage(): JSX.Element {
     conversation?.model,
   )
   const projectState = useProject(conversation?.project_id ?? undefined)
+  const workspaceFiles = useWorkspaceFiles(conversation?.project_id ?? '')
   const messages = useMessages(conversationId, conversationCache)
   const branchesState = useBranches(conversationId)
   // Per-chat stream manager: switching the active chat never aborts a stream
@@ -189,6 +192,13 @@ export function ChatPage(): JSX.Element {
   const saveTimerRef = useRef<number | null>(null)
   const [draft, setDraft] = useState('')
   const [viewingAttachment, setViewingAttachment] = useState<AttachmentRead | null>(null)
+  const [viewingAttachmentLines, setViewingAttachmentLines] = useState<LineRange | undefined>(
+    undefined,
+  )
+  const [citationWorkspaceFile, setCitationWorkspaceFile] = useState<WorkspaceFile | null>(null)
+  const [citationWorkspaceLines, setCitationWorkspaceLines] = useState<LineRange | undefined>(
+    undefined,
+  )
   const [roleChainOpen, setRoleChainOpen] = useState(false)
   const [branchNotice, setBranchNotice] = useState<string | null>(null)
   const [midTurnChoice, setMidTurnChoice] = useState<{
@@ -688,10 +698,10 @@ export function ChatPage(): JSX.Element {
       // These reloads target the hook's current conversation, so running them
       // even after a tab switch is harmless.
       await Promise.allSettled([reload(), refreshConversations()])
-      await Promise.allSettled([messages.reload(), attachments.reload()])
+      await Promise.allSettled([messages.reload(), attachments.reload(), workspaceFiles.reload()])
       void settledConversationId
     },
-    [attachments.reload, messages.reload, refreshConversations, reload],
+    [attachments.reload, messages.reload, refreshConversations, reload, workspaceFiles.reload],
   )
 
   const confirmations = useToolConfirmations(conversationId, async () => {
@@ -920,9 +930,42 @@ export function ChatPage(): JSX.Element {
   // Opening an attachment just shows the viewer. The files panel keeps its
   // persisted open/closed state (no forced collapse), so closing the viewer
   // returns to the same layout the user had.
-  const handleViewAttachment = useCallback((attachment: AttachmentRead): void => {
-    setViewingAttachment(attachment)
+  const handleViewAttachment = useCallback(
+    (attachment: AttachmentRead, range?: LineRange): void => {
+      setCitationWorkspaceFile(null)
+      setCitationWorkspaceLines(undefined)
+      setViewingAttachmentLines(range)
+      setViewingAttachment(attachment)
+    },
+    [],
+  )
+
+  const handleOpenWorkspaceFile = useCallback(
+    (file: WorkspaceFile, range?: LineRange): void => {
+      setViewingAttachment(null)
+      setViewingAttachmentLines(undefined)
+      setCitationWorkspaceLines(range)
+      setCitationWorkspaceFile(file)
+    },
+    [],
+  )
+
+  const handleCloseCitationWorkspaceFile = useCallback((): void => {
+    setCitationWorkspaceFile(null)
+    setCitationWorkspaceLines(undefined)
   }, [])
+
+  const handleDownloadWorkspaceFile = useCallback(
+    (file: WorkspaceFile): void => {
+      void workspaceFiles
+        .download(file)
+        .then((blob) => triggerBlobDownload(blob, file.name))
+        .catch(() => {
+          // The workspace hook surfaces the error; a failed download is non-fatal.
+        })
+    },
+    [workspaceFiles],
+  )
 
   const handleUploadAttachment = useCallback(
     async (file: File): Promise<boolean> => {
@@ -1066,9 +1109,27 @@ export function ChatPage(): JSX.Element {
       <AttachmentViewer
         conversationId={conversation.id}
         attachment={viewingAttachment}
-        onClose={() => setViewingAttachment(null)}
+        initialLines={viewingAttachmentLines}
+        onClose={() => {
+          setViewingAttachment(null)
+          setViewingAttachmentLines(undefined)
+        }}
         onDownload={handleDownloadAttachment}
       />
+      {conversation.project_id && citationWorkspaceFile ? (
+        <WorkspaceFilePreviewer
+          projectId={conversation.project_id}
+          file={citationWorkspaceFile}
+          files={workspaceFiles.files}
+          initialLines={citationWorkspaceLines}
+          onOpenFile={(file) => {
+            setCitationWorkspaceLines(undefined)
+            setCitationWorkspaceFile(file)
+          }}
+          onClose={handleCloseCitationWorkspaceFile}
+          onDownload={handleDownloadWorkspaceFile}
+        />
+      ) : null}
 
       <div
         className={cn(
@@ -1123,9 +1184,11 @@ export function ChatPage(): JSX.Element {
             model={conversation.model ?? ''}
             onBranchChanged={refreshAfterBranchChange}
             attachments={attachments.attachments}
+            workspaceFiles={workspaceFiles.files}
             queued={stream.queue}
             onCancelQueued={(id) => streams.cancelQueueItem(conversationId, id)}
-            onViewAttachment={setViewingAttachment}
+            onViewAttachment={handleViewAttachment}
+            onOpenWorkspaceFile={handleOpenWorkspaceFile}
             onAttachmentsChanged={() => void attachments.reload()}
             pendingAttachments={pendingAttachments}
             emptyTitle={isFlow ? t('flow.emptyTitle') : undefined}
