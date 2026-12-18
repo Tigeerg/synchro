@@ -163,7 +163,12 @@ def test_route_model_selects_class_and_models_with_fallbacks() -> None:
         False,
         settings,
     )
-    assert short == RouteDecision(model="cheap", task_class="cheap", reason="default_cheap")
+    assert short == RouteDecision(
+        model="cheap",
+        task_class="cheap",
+        reason="default_cheap",
+        fallback_model="strong",
+    )
 
     for conversation, content, has_attachments, reason in (
         (_conversation(research_mode=True), "short", False, "research_mode"),
@@ -268,6 +273,7 @@ def test_route_model_selects_class_and_models_with_fallbacks() -> None:
     assert cheap_restricted.model == "strong-the-only"
     assert cheap_restricted.task_class == "cheap"
     assert cheap_restricted.reason == "default_cheap"
+    assert cheap_restricted.fallback_model == "strong-the-only"
 
     # allowed_models=None allows configured settings.
     unrestricted = route_model(
@@ -279,7 +285,12 @@ def test_route_model_selects_class_and_models_with_fallbacks() -> None:
         False,
         settings,
     )
-    assert unrestricted == RouteDecision(model="cheap", task_class="cheap", reason="default_cheap")
+    assert unrestricted == RouteDecision(
+        model="cheap",
+        task_class="cheap",
+        reason="default_cheap",
+        fallback_model="strong",
+    )
 
 
 def test_route_model_never_returns_model_outside_allowed() -> None:
@@ -300,6 +311,7 @@ def test_route_model_never_returns_model_outside_allowed() -> None:
     assert decision is not None
     assert decision.model in {"allowed-1", "allowed-2"}
     assert decision.model == "allowed-1"
+    assert decision.fallback_model == "allowed-1"
 
 
 async def _create_conversation(client: httpx.AsyncClient, headers: dict) -> dict:
@@ -362,6 +374,7 @@ async def test_prepare_chat_routes_with_attachment_ids_and_existing_attachments(
             assert short.model == "cheap-model"
             assert short.routing_class == "cheap"
             assert short.routing_reason == "default_cheap"
+            assert short.routing_fallback_model == "strong-model"
 
             by_ids = await prepare_chat(
                 session,
@@ -375,6 +388,7 @@ async def test_prepare_chat_routes_with_attachment_ids_and_existing_attachments(
             assert by_ids.model == "strong-model"
             assert by_ids.routing_class == "strong"
             assert by_ids.routing_reason == "has_attachments"
+            assert by_ids.routing_fallback_model is None
 
         # Existing free chat attachment (ConversationAttachment.message_id NULL)
         # also classifies the turn as strong.
@@ -482,6 +496,7 @@ async def test_prepare_chat_logs_routing_and_keeps_off_behaviour(
             assert explicit.model == "strong-model"
             assert explicit.routing_class is None
             assert explicit.routing_reason is None
+            assert explicit.routing_fallback_model is None
 
         settings.auto_routing = False
         async with app.state.db.session_factory() as session:
@@ -498,6 +513,7 @@ async def test_prepare_chat_logs_routing_and_keeps_off_behaviour(
             assert unrouted.model == "auto"
             assert unrouted.routing_class is None
             assert unrouted.routing_reason is None
+            assert unrouted.routing_fallback_model is None
     finally:
         (
             settings.auto_routing,

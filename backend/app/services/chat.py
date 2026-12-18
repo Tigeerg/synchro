@@ -294,6 +294,9 @@ class PreparedChat:
     # routed; None for explicit models, disabled routing and branches.
     routing_class: str | None = None
     routing_reason: str | None = None
+    # Stage 9a: valid strong model to retry once if a routed cheap provider
+    # fails before content; None for strong/explicit/unrouted turns.
+    routing_fallback_model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -689,6 +692,9 @@ async def prepare_chat(
         context=context,
         routing_class=(routing_decision.task_class if routing_decision is not None else None),
         routing_reason=(routing_decision.reason if routing_decision is not None else None),
+        routing_fallback_model=(
+            routing_decision.fallback_model if routing_decision is not None else None
+        ),
     )
 
 
@@ -712,7 +718,10 @@ async def _stream_reply_impl(
     }
     if branch is not None:
         meta_data["branch_id"] = str(branch.id)
-    yield ChatEvent(kind="meta", data=meta_data)
+    # The meta event is emitted lazily with the first real content (or before
+    # the terminal error/empty outcome), so after cheap->strong escalation it
+    # reports the model that actually answered (stage 9a).
+    meta_emitted = False
 
     resolved_user = user or await session.get(User, conversation.user_id)
     owner_id = resolved_user.id if resolved_user is not None else conversation.user_id
@@ -724,6 +733,7 @@ async def _stream_reply_impl(
     input_tokens = 0
     output_tokens = 0
     cost_rub = 0.0
+    active_model = prepared.model
     response_model = prepared.model
     final_text = ""
     final_parts: list[str] = []
@@ -738,6 +748,9 @@ async def _stream_reply_impl(
     # Context-length "too long" recovery (Step 2.7.4): compacts once and replays
     # only when the provider rejects the request before any content was emitted.
     context_retried = False
+    # Stage 9a: a cheap routed turn may escalate to the strong fallback once per
+    # turn if the cheap provider fails before producing this round's content.
+    escalated_to_strong = False
     content_started = False
     pending_confirmation = False
     max_rounds = effective_tool_rounds(settings, conversation.research_mode)
@@ -747,135 +760,200 @@ async def _stream_reply_impl(
 
     for round_number in range(max_rounds):
         step_id = await agent_journal.start_step(journal_session, journal_run_id, round_number)
+        context_recovered = False
         round_pieces: list[str] = []
         round_calls: list[ToolCall] = []
         round_input = 0
         round_output = 0
         round_cost = 0.0
-        round_model = response_model
+        round_model = active_model
+        round_content_started = False
 
-        first_token_timeout = (
-            settings.ai_first_token_timeout_seconds if settings is not None else 75.0
-        )
-        stream = _provider_stream(provider, messages, prepared.model, tools)
-        iterator = stream.__aiter__()
-        first_event = True
-        started_at = time.monotonic()
-        try:
-            while True:
-                try:
-                    if first_event:
-                        # BUG-027: a provider that never emits reasoning/content
-                        # would otherwise leave the UI "thinking" for minutes.
-                        chunk = await asyncio.wait_for(
-                            iterator.__anext__(), timeout=first_token_timeout
-                        )
-                    else:
-                        chunk = await iterator.__anext__()
-                except StopAsyncIteration:
-                    break
-                except TimeoutError as exc:
-                    raise ProviderError(
-                        "провайдер не начал отвечать за "
-                        f"{int(first_token_timeout)} с — повторите запрос"
-                    ) from exc
-                if first_event:
-                    first_event = False
-                    logger.info(
-                        "chat first token latency conversation=%s seconds=%.2f",
-                        conversation.id,
-                        time.monotonic() - started_at,
-                    )
-                if chunk.model and chunk.model != "auto":
-                    # Never let a provider echo of the routing alias replace the
-                    # concrete model chosen for this turn (11a transparency).
-                    round_model = chunk.model
-                if chunk.reasoning:
-                    reasoning_emitted = True
-                    content_started = True
-                    yield ChatEvent(kind="reasoning", data={"text": chunk.reasoning})
-                if chunk.finish_reason:
-                    last_finish = chunk.finish_reason
-                if chunk.text:
-                    round_pieces.append(chunk.text)
-                    produced_chars += len(chunk.text)
-                    content_started = True
-                    # Checkpoint the partial answer at a coarse boundary, never
-                    # once per token, and before yielding so a client that closes
-                    # the stream right after a delta still has the text saved
-                    # (Stage 2.2).
-                    if (
-                        journal_session is not None
-                        and journal_run_id is not None
-                        and produced_chars - checkpoint_at >= 200
-                    ):
-                        checkpoint_at = produced_chars
-                        await agent_journal.save_partial(
-                            journal_session,
-                            journal_run_id,
-                            "".join(final_parts) + "".join(round_pieces),
-                        )
-                    yield ChatEvent(kind="delta", data={"text": chunk.text})
-                round_input = max(round_input, chunk.input_tokens)
-                round_output = max(round_output, chunk.output_tokens)
-                round_cost = max(round_cost, chunk.cost_rub)
-                round_calls.extend(chunk.tool_calls)
-        except ProviderError as exc:
-            # Context-length recovery (Step 2.7.4): only before any content started,
-            # only once per stream, and only when the failure means "too long".
-            # Branch turns are skipped: rebuilding via memory.build_context uses the
-            # main thread only and would drop the branch's own context/question.
-            if (
-                branch is None
-                and not context_retried
-                and not content_started
-                and database is not None
-                and settings is not None
-                and settings.compaction_auto
-                and is_context_length_error(str(exc))
-            ):
-                context_retried = True
-                try:
-                    compacted = await compact_conversation(
-                        database, provider, settings, conversation.id, force=True
-                    )
-                except Exception:
-                    compacted = False
-                    logger.exception(
-                        "too-long recovery: compaction failed conversation=%s",
-                        conversation.id,
-                    )
-                if compacted:
-                    await session.refresh(conversation)
+        for attempt in range(2):
+            if attempt > 0:
+                # Escalation retries inside the same journal step (no extra or
+                # unfinished step); the failed cheap attempt produced no content.
+                round_pieces = []
+                round_calls = []
+                round_input = 0
+                round_output = 0
+                round_cost = 0.0
+                round_model = active_model
+                round_content_started = False
+            first_token_timeout = (
+                settings.ai_first_token_timeout_seconds if settings is not None else 75.0
+            )
+            stream = _provider_stream(provider, messages, active_model, tools)
+            iterator = stream.__aiter__()
+            first_event = True
+            started_at = time.monotonic()
+            try:
+                while True:
                     try:
-                        messages = await _rebuild_chat_context(
-                            session, conversation, settings, prepared.model
-                        )
-                        logger.warning(
-                            "context too long; compacted and retrying once conversation=%s",
+                        if first_event:
+                            # BUG-027: a provider that never emits reasoning/content
+                            # would otherwise leave the UI "thinking" for minutes.
+                            chunk = await asyncio.wait_for(
+                                iterator.__anext__(), timeout=first_token_timeout
+                            )
+                        else:
+                            chunk = await iterator.__anext__()
+                    except StopAsyncIteration:
+                        break
+                    except TimeoutError as exc:
+                        raise ProviderError(
+                            "провайдер не начал отвечать за "
+                            f"{int(first_token_timeout)} с — повторите запрос"
+                        ) from exc
+                    if first_event:
+                        first_event = False
+                        logger.info(
+                            "chat first token latency conversation=%s seconds=%.2f",
                             conversation.id,
+                            time.monotonic() - started_at,
                         )
-                        continue
+                    if chunk.model and chunk.model != "auto":
+                        # Never let a provider echo of the routing alias replace the
+                        # concrete model chosen for this turn (11a transparency).
+                        round_model = chunk.model
+                    if not meta_emitted and (chunk.reasoning or chunk.text or chunk.tool_calls):
+                        meta_emitted = True
+                        yield ChatEvent(kind="meta", data=dict(meta_data))
+                    if chunk.reasoning:
+                        reasoning_emitted = True
+                        content_started = True
+                        round_content_started = True
+                        yield ChatEvent(kind="reasoning", data={"text": chunk.reasoning})
+                    if chunk.finish_reason:
+                        last_finish = chunk.finish_reason
+                    if chunk.text:
+                        round_content_started = True
+                        round_pieces.append(chunk.text)
+                        produced_chars += len(chunk.text)
+                        content_started = True
+                        # Checkpoint the partial answer at a coarse boundary, never
+                        # once per token, and before yielding so a client that closes
+                        # the stream right after a delta still has the text saved
+                        # (Stage 2.2).
+                        if (
+                            journal_session is not None
+                            and journal_run_id is not None
+                            and produced_chars - checkpoint_at >= 200
+                        ):
+                            checkpoint_at = produced_chars
+                            await agent_journal.save_partial(
+                                journal_session,
+                                journal_run_id,
+                                "".join(final_parts) + "".join(round_pieces),
+                            )
+                        yield ChatEvent(kind="delta", data={"text": chunk.text})
+                    if chunk.tool_calls:
+                        round_content_started = True
+                        round_calls.extend(chunk.tool_calls)
+                    round_input = max(round_input, chunk.input_tokens)
+                    round_output = max(round_output, chunk.output_tokens)
+                    round_cost = max(round_cost, chunk.cost_rub)
+            except ProviderError as exc:
+                # Context-length recovery (Step 2.7.4): only before any content
+                # started, only once per stream, and only when the failure means
+                # "too long". Branch turns are skipped: rebuilding via
+                # memory.build_context uses the main thread only and would drop
+                # the branch's own context/question.
+                if (
+                    branch is None
+                    and not context_retried
+                    and not content_started
+                    and database is not None
+                    and settings is not None
+                    and settings.compaction_auto
+                    and is_context_length_error(str(exc))
+                ):
+                    context_retried = True
+                    try:
+                        compacted = await compact_conversation(
+                            database, provider, settings, conversation.id, force=True
+                        )
                     except Exception:
+                        compacted = False
                         logger.exception(
-                            "too-long recovery: context rebuild failed conversation=%s",
+                            "too-long recovery: compaction failed conversation=%s",
                             conversation.id,
                         )
-            logger.warning("provider failed for conversation %s: %s", conversation.id, exc)
-            yield ChatEvent(
-                kind="error",
-                data={"code": "provider_error", "message": str(exc)},
-            )
-            await _attach_orphan_note(session, conversation, branch, generated_attachment_ids)
-            return
-        except Exception:
-            logger.exception("unexpected chat failure for conversation %s", conversation.id)
-            yield ChatEvent(
-                kind="error",
-                data={"code": "internal_error", "message": "Не удалось получить ответ"},
-            )
-            await _attach_orphan_note(session, conversation, branch, generated_attachment_ids)
-            return
+                    if compacted:
+                        await session.refresh(conversation)
+                        try:
+                            messages = await _rebuild_chat_context(
+                                session, conversation, settings, active_model
+                            )
+                            logger.warning(
+                                "context too long; compacted and retrying once conversation=%s",
+                                conversation.id,
+                            )
+                            context_recovered = True
+                            break
+                        except Exception:
+                            logger.exception(
+                                "too-long recovery: context rebuild failed conversation=%s",
+                                conversation.id,
+                            )
+                # Stage 9a: cheap -> strong escalation, once per turn, only for
+                # a routed cheap turn that failed before producing content and
+                # not for a context-length error (handled above).
+                if (
+                    branch is None
+                    and not escalated_to_strong
+                    and not round_content_started
+                    and prepared.routing_class == "cheap"
+                    and prepared.routing_fallback_model
+                    and not is_context_length_error(str(exc))
+                ):
+                    previous_model = active_model
+                    active_model = prepared.routing_fallback_model
+                    escalated_to_strong = True
+                    if conversation.model == previous_model:
+                        conversation.model = active_model
+                    logger.warning(
+                        "chat_escalated_to_strong",
+                        extra={
+                            "conversation_id": str(conversation.id),
+                            "from_model": previous_model,
+                            "to_model": active_model,
+                            "reason": prepared.routing_reason,
+                        },
+                    )
+                    meta_data = {**meta_data, "model": active_model}
+                    if meta_emitted:
+                        yield ChatEvent(kind="meta", data=dict(meta_data))
+                    continue
+                logger.warning("provider failed for conversation %s: %s", conversation.id, exc)
+                if not meta_emitted:
+                    meta_emitted = True
+                    yield ChatEvent(kind="meta", data=dict(meta_data))
+                yield ChatEvent(
+                    kind="error",
+                    data={"code": "provider_error", "message": str(exc)},
+                )
+                await _attach_orphan_note(session, conversation, branch, generated_attachment_ids)
+                return
+            except Exception:
+                logger.exception("unexpected chat failure for conversation %s", conversation.id)
+                if not meta_emitted:
+                    meta_emitted = True
+                    yield ChatEvent(kind="meta", data=dict(meta_data))
+                yield ChatEvent(
+                    kind="error",
+                    data={"code": "internal_error", "message": "Не удалось получить ответ"},
+                )
+                await _attach_orphan_note(session, conversation, branch, generated_attachment_ids)
+                return
+            else:
+                if not meta_emitted:
+                    meta_emitted = True
+                    yield ChatEvent(kind="meta", data=dict(meta_data))
+                break
+
+        if context_recovered:
+            continue
 
         input_tokens += round_input
         output_tokens += round_output

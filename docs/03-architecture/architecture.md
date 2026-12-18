@@ -542,8 +542,13 @@ models.dev (точное имя / префикс провайдера, кеш 24
 длину (`routing_long_chars`) → вложения → код (`code_block`) и относит ход к `cheap|strong`;
 `route_model` выбирает модель только внутри `allowed_models` (с фолбэками на
 `routing_strong_model`/`default_model`/первый доступный/текущую модель и `cheap` → `strong`),
-пишет `routing_class`/`routing_reason` в `PreparedChat` и лог `model_routing` без текста
-сообщения; ассистентское `Message.model` хранит реально выбранную модель, а не `auto`.
+пишет `routing_class`/`routing_reason`/`routing_fallback_model` в `PreparedChat` и лог
+`model_routing` без текста сообщения; ассистентское `Message.model` хранит реально выбранную
+модель, а не `auto`. Каскад 9a (1.102.0): для `cheap`-хода `RouteDecision.fallback_model`
+содержит валидную сильную модель; если дешёвый провайдер падает до начала контента (не
+«слишком длинный контекст» и не ветка), `_stream_reply_impl` один раз за ход повторяет
+тот же раунд на сильной модели (`chat_escalated_to_strong`, без лишнего шага журнала), и
+`meta`/итоговое сообщение отражают фактически ответившую модель.
 
 Таблицы (3.5.1 T1–T4, 1.81.0–1.98.0): сервис `services/spreadsheet.py` (чистые функции разбора
 XLSX/CSV и применения операций openpyxl + CLI) и раннер `services/spreadsheet_runner.py`

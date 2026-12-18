@@ -3,7 +3,8 @@
 Pure functions, no DB: classify the current turn into ``cheap`` or ``strong``
 and resolve the concrete model inside the provider scope's allowed models.
 The reason code is returned so the caller can persist/log/show the decision.
-The escalation cascade and the "Auto" UI option are a later step (11b).
+Cheap->strong escalation fallback is part of the decision (stage 9a); the "Auto"
+UI option is a later step (9b).
 """
 
 from __future__ import annotations
@@ -28,6 +29,9 @@ class RouteDecision:
     model: str
     task_class: TaskClass
     reason: str
+    # For a cheap turn: the valid strong model to escalate to if the cheap
+    # provider fails before producing content. None for strong turns.
+    fallback_model: str | None = None
 
 
 def _has_code_signal(content: str) -> bool:
@@ -108,7 +112,12 @@ def route_model(
     else:
         cheap = settings.routing_cheap_model
         selected = cheap if _is_allowed(cheap, allowed_models) else strong
-    return RouteDecision(model=selected, task_class=task_class, reason=reason)
+    return RouteDecision(
+        model=selected,
+        task_class=task_class,
+        reason=reason,
+        fallback_model=strong if task_class == "cheap" else None,
+    )
 
 
 # Alternative name kept for callers/tests that prefer a verb-style helper.
