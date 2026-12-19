@@ -1784,8 +1784,6 @@ def _sheet_result_filename(name: str | None) -> str:
 
 async def spreadsheet_read(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Read a sheet/range of an XLSX/CSV file by A1 coordinates (safe, no confirm)."""
-    from starlette.concurrency import run_in_threadpool
-
     from app.services.spreadsheet import (
         SHEET_MACRO_EXTENSIONS,
         SHEET_MAX_COLS,
@@ -1799,7 +1797,7 @@ async def spreadsheet_read(context: SkillContext, arguments: dict[str, Any]) -> 
     )
     from app.services.spreadsheet_runner import (
         SpreadsheetProcessError,
-        run_parse_sheet,
+        run_parse_sheet_async,
     )
     from app.services.workspace import resolve_file_path
 
@@ -1824,8 +1822,7 @@ async def spreadsheet_read(context: SkillContext, arguments: dict[str, Any]) -> 
     if not disk_path.is_file():
         raise SkillError("файл не найден")
     try:
-        parsed = await run_in_threadpool(
-            run_parse_sheet,
+        parsed = await run_parse_sheet_async(
             disk_path,
             row.name,
             settings,
@@ -1884,8 +1881,6 @@ async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> 
     next version of that logical file (same path/group, old versions untouched);
     a different ``filename`` saves a new file, and no source creates a new book.
     """
-    from starlette.concurrency import run_in_threadpool
-
     from app.services.spreadsheet import (
         SHEET_EDIT_MAX_OPS,
         SpreadsheetError,
@@ -1894,7 +1889,7 @@ async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> 
     )
     from app.services.spreadsheet_runner import (
         SpreadsheetProcessError,
-        run_edit_sheet,
+        run_edit_sheet_async,
     )
     from app.services.workspace import resolve_file_path
 
@@ -1930,8 +1925,7 @@ async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> 
     if source_path is not None and not source_path.is_file():
         raise SkillError("исходный файл не найден")
     try:
-        payload_bytes, summary_data = await run_in_threadpool(
-            run_edit_sheet,
+        payload_bytes, summary_data = await run_edit_sheet_async(
             source_path,
             source_row.name if source_row is not None else None,
             ops,
@@ -2110,9 +2104,7 @@ async def doc_read(context: SkillContext, arguments: dict[str, Any]) -> SkillRes
 
 async def doc_edit(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Edit a copy of an existing DOCX/PDF and store a new attachment (confirm)."""
-    from starlette.concurrency import run_in_threadpool
-
-    from app.services.document_runner import DocumentProcessError, run_edit_document
+    from app.services.document_runner import DocumentProcessError, run_edit_document_async
     from app.services.document_tools import (
         DOC_EDIT_MAX_OPS,
         DocumentTooLargeError,
@@ -2178,8 +2170,7 @@ async def doc_edit(context: SkillContext, arguments: dict[str, Any]) -> SkillRes
         prepared_ops = ops
 
     try:
-        payload_bytes, summary_data = await run_in_threadpool(
-            run_edit_document,
+        payload_bytes, summary_data = await run_edit_document_async(
             source_path,
             source_row.name,
             prepared_ops,

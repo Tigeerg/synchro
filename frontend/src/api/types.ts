@@ -1876,6 +1876,22 @@ export interface DiagnosticsPeaks {
   container_cpu_max: number
 }
 
+/** Fresh snapshot of the shared parser worker limiter (H1/H4). */
+export interface DiagnosticsWorkers {
+  at: string
+  limit: number
+  memory_limit_mb: number
+  queue_timeout_seconds: number
+  active: number
+  waiting: number
+  peak_active: number
+  peak_waiting: number
+  total: number
+  rejected: number
+  failed: number
+  warning: string | null
+}
+
 export interface DiagnosticsHistory {
   hours: number
   points: number

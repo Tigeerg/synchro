@@ -8,6 +8,7 @@ import type {
   DiagnosticsHistory,
   DiagnosticsLogService,
   DiagnosticsSnapshot,
+  DiagnosticsWorkers,
 } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { Button } from '../ui/Button'
@@ -97,6 +98,9 @@ export function AdminDiagnosticsView(): JSX.Element {
   const [snap, setSnap] = useState<DiagnosticsSnapshot | null>(null)
   const [snapLoading, setSnapLoading] = useState(true)
   const [snapError, setSnapError] = useState<string | null>(null)
+  const [workers, setWorkers] = useState<DiagnosticsWorkers | null>(null)
+  const [workersLoading, setWorkersLoading] = useState(true)
+  const [workersError, setWorkersError] = useState<string | null>(null)
 
   const [history, setHistory] = useState<DiagnosticsHistory | null>(null)
   const [histLoading, setHistLoading] = useState(true)
@@ -135,15 +139,23 @@ export function AdminDiagnosticsView(): JSX.Element {
     fetchInFlightRef.current = true
     setSnapLoading(true)
     setSnapError(null)
+    setWorkersLoading(true)
+    setWorkersError(null)
     try {
       setSnap(await adminApi.diagnostics())
       lastSnapshotAtRef.current = Date.now()
     } catch (reason: unknown) {
       const normalized = normalizeError(reason)
       setSnapError(normalized.status === 403 ? t('diagnostics.noAccessText') : toUserMessage(reason))
+    }
+    try {
+      setWorkers(await adminApi.diagnosticsWorkers())
+    } catch (reason: unknown) {
+      setWorkersError(toUserMessage(reason))
     } finally {
       fetchInFlightRef.current = false
       setSnapLoading(false)
+      setWorkersLoading(false)
     }
   }
 
@@ -480,6 +492,64 @@ export function AdminDiagnosticsView(): JSX.Element {
                 />
                 <MetricCard label={t('diagnostics.cardUptime')} value={formatUptime(snap.host.uptime_seconds)} />
               </div>
+
+              <section aria-labelledby="diagnostics-workers" className="rounded-2xl border border-line bg-elevated/[0.05]">
+                <h3 id="diagnostics-workers" className="border-b border-line px-4 py-3 text-sm font-semibold text-content">
+                  {t('diagnostics.workersTitle')}
+                </h3>
+                {workersLoading && workers == null ? (
+                  <p className="px-4 py-5 text-sm text-content-muted">{t('diagnostics.workersLoading')}</p>
+                ) : workersError ? (
+                  <p role="alert" className="px-4 py-5 text-sm text-red-200">
+                    {t('diagnostics.workersError')}: {workersError}
+                  </p>
+                ) : workers ? (
+                  <div className="space-y-3 p-4">
+                    {workers.warning ? (
+                      <div
+                        role="alert"
+                        className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+                      >
+                        {workers.warning}
+                      </div>
+                    ) : null}
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {[
+                        {
+                          label: t('diagnostics.workersActive'),
+                          value: `${workers.active} / ${workers.limit}`,
+                        },
+                        {
+                          label: t('diagnostics.workersWaiting'),
+                          value: String(workers.waiting),
+                        },
+                        {
+                          label: t('diagnostics.workersPeak'),
+                          value: String(workers.peak_active),
+                        },
+                        {
+                          label: t('diagnostics.workersRejected'),
+                          value: String(workers.rejected),
+                        },
+                      ].map((item) => (
+                        <div key={item.label} className="rounded-xl border border-line bg-app/40 px-3 py-2">
+                          <p className="text-[11px] text-content-muted">{item.label}</p>
+                          <p className="mt-0.5 text-base font-semibold tabular-nums text-content">
+                            {item.value}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-[11px] leading-4 text-content-muted">
+                      {t('diagnostics.workersLimitNote', {
+                        limit: workers.limit,
+                        memory: workers.memory_limit_mb,
+                        timeout: workers.queue_timeout_seconds,
+                      })}
+                    </p>
+                  </div>
+                ) : null}
+              </section>
 
               <section aria-labelledby="diagnostics-containers" className="rounded-2xl border border-line bg-elevated/[0.05]">
                 <h3 id="diagnostics-containers" className="border-b border-line px-4 py-3 text-sm font-semibold text-content">

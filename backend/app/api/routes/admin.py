@@ -22,6 +22,7 @@ from app.schemas.diagnostics import (
     DiagnosticsHistory,
     DiagnosticsLogs,
     DiagnosticsSnapshot,
+    DiagnosticsWorkers,
 )
 from app.schemas.invite import InviteCreate, InviteList, InviteRead, InviteUpdate
 from app.schemas.platform_providers import (
@@ -52,7 +53,13 @@ from app.services.analytics import get_analytics
 from app.services.audit import list_entries, record
 from app.services.auth import reset_user_password
 from app.services.billing_reconcile import reconcile_billing
-from app.services.diagnostics import build_bundle, build_history, build_snapshot, load_service_log
+from app.services.diagnostics import (
+    build_bundle,
+    build_history,
+    build_snapshot,
+    build_worker_warning,
+    load_service_log,
+)
 from app.services.errors import NotFoundError, SecretsUnavailableError, ValidationError
 from app.services.invites import (
     create_invite,
@@ -85,6 +92,7 @@ from app.services.server_settings import (
 )
 from app.services.skill_curation import check_catalog_integrity, skill_failure_rates
 from app.services.user_preset_access import list_preset_access, replace_preset_access
+from app.services.worker_limits import get_worker_stats
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -314,6 +322,19 @@ async def get_admin_diagnostics(
     settings: Settings = Depends(get_app_settings),
 ) -> DiagnosticsSnapshot:
     return build_snapshot(settings.diagnostics_dir, settings.diagnostics_stale_seconds)
+
+
+@router.get("/diagnostics/workers", response_model=DiagnosticsWorkers)
+async def get_admin_diagnostics_workers(
+    user: User = Depends(get_owner_user),
+    settings: Settings = Depends(get_app_settings),
+) -> DiagnosticsWorkers:
+    stats = get_worker_stats(settings)
+    return DiagnosticsWorkers(
+        at=datetime.now(UTC).isoformat(),
+        warning=build_worker_warning(stats),
+        **stats,
+    )
 
 
 @router.get("/diagnostics/history", response_model=DiagnosticsHistory)

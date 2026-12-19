@@ -56,6 +56,21 @@ class DiagnosticsSnapshot(BaseModel):
     db: DiagnosticsDb
 
 
+class DiagnosticsWorkers(BaseModel):
+    at: str
+    limit: int
+    memory_limit_mb: int
+    queue_timeout_seconds: float
+    active: int
+    waiting: int
+    peak_active: int
+    peak_waiting: int
+    total: int
+    rejected: int
+    failed: int
+    warning: str | None = None
+
+
 class DiagnosticsSample(BaseModel):
     t: str
     load1: float

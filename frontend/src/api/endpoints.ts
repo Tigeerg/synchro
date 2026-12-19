@@ -30,6 +30,7 @@ import type {
   DiagnosticsLog,
   DiagnosticsLogService,
   DiagnosticsSnapshot,
+  DiagnosticsWorkers,
   Conversation,
   ConversationList,
   ConversationUsage,
@@ -1973,6 +1974,10 @@ export const adminApi = {
 
   diagnostics(signal?: AbortSignal): Promise<DiagnosticsSnapshot> {
     return request<DiagnosticsSnapshot>('/admin/diagnostics', signalInit(signal))
+  },
+
+  diagnosticsWorkers(signal?: AbortSignal): Promise<DiagnosticsWorkers> {
+    return request<DiagnosticsWorkers>('/admin/diagnostics/workers', signalInit(signal))
   },
 
   diagnosticsHistory(

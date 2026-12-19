@@ -13,12 +13,12 @@ import logging
 import os
 import subprocess
 import sys
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from anyio import to_thread
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -28,6 +28,7 @@ from app.models.workspace import WorkspaceFile
 from app.schemas.workspace import ExtractedText
 from app.services.anonymize import DEFAULT_POLICY, anonymize
 from app.services.document_extract import is_extractable
+from app.services.worker_limits import WorkerBusyError, run_worker
 from app.services.workspace import resolve_file_path
 
 logger = logging.getLogger(__name__)
@@ -69,12 +70,12 @@ def _apply_result(row: WorkspaceFile, result: ExtractResult) -> None:
     row.extracted_at = datetime.now(UTC)
 
 
-def _posix_preexec(settings: Settings):
+def _posix_preexec(settings: Settings, mem_limit: int | None = None):
     def _apply() -> None:
         import resource
 
         cpu = max(int(settings.extract_timeout), 1)
-        mem = int(settings.extract_mem_limit)
+        mem = int(mem_limit if mem_limit is not None else settings.extract_mem_limit)
         fsize = int(settings.extract_fsize_limit)
         resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
         resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
@@ -97,6 +98,12 @@ def _extractor_backend_dir() -> Path | None:
 
 def _run_subprocess(disk_path: Path, settings: Settings, filename: str) -> ExtractResult:
     """Run the extractor module in a child interpreter and parse its output."""
+    started = time.monotonic()
+    returncode = -1
+    try:
+        input_bytes = disk_path.stat().st_size if disk_path.is_file() else 0
+    except OSError:
+        input_bytes = 0
     output_path = f"{disk_path}.extract.json"
     command = [
         sys.executable,
@@ -127,6 +134,7 @@ def _run_subprocess(disk_path: Path, settings: Settings, filename: str) -> Extra
             cwd=str(backend_dir) if backend_dir is not None else None,
             env=env,
         )
+        returncode = completed.returncode
         if completed.returncode != 0:
             return ExtractResult("failed", "extraction process exited unexpectedly")
         with open(output_path, encoding="utf-8") as handle:
@@ -140,9 +148,27 @@ def _run_subprocess(disk_path: Path, settings: Settings, filename: str) -> Extra
     except subprocess.TimeoutExpired:
         return ExtractResult("failed", "extraction timed out", timed_out=True)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
-        logger.warning("workspace_extract_subprocess_error", extra={"error": str(exc)})
+        logger.warning(
+            "workspace_extract_subprocess_error", extra={"error_type": type(exc).__name__}
+        )
         return ExtractResult("failed", "extraction failed")
     finally:
+        duration_ms = int(round((time.monotonic() - started) * 1000))
+        try:
+            output_bytes = Path(output_path).stat().st_size if Path(output_path).is_file() else 0
+        except OSError:
+            output_bytes = 0
+        logger.info(
+            "parser_worker_done",
+            extra={
+                "kind": "extract",
+                "returncode": int(returncode),
+                "duration_ms": duration_ms,
+                "bytes": int(input_bytes if input_bytes > 0 else output_bytes),
+                "input_bytes": int(input_bytes),
+                "output_bytes": int(output_bytes),
+            },
+        )
         try:
             os.remove(output_path)
         except OSError:
@@ -188,7 +214,12 @@ async def _process_extraction(
         row = await session.get(WorkspaceFile, file_id)
         if row is None:
             return None
-        await to_thread.run_sync(_run_and_store, row, settings)
+        try:
+            await run_worker(
+                settings, kind="extract", fn=_run_and_store, row=row, settings=settings
+            )
+        except WorkerBusyError as exc:
+            _apply_result(row, ExtractResult(status="failed", error=str(exc)))
         await session.commit()
         await session.refresh(row)
         status = row.extract_status

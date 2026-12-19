@@ -29,6 +29,53 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.107.0] - 2026-12-19
+
+### Добавлено
+
+- **Облачная устойчивость H1/H4 (12a): общий семафор воркеров и диагностика.**
+  - `core/config.py`: `parser_max_concurrency` (1–16, default 2),
+    `parser_queue_timeout_seconds` (1–120, default 10.0), `parser_mem_limit`
+    (768 МиБ, env `SYNCHRO_PARSER_*`); `extract_mem_limit` остаётся для извлечения.
+  - Новый `services/worker_limits.py`: `WorkerBusyError` («сервер занят обработкой файлов,
+    повторите позже»), `worker_slot` с общим на процесс/event loop `asyncio.Semaphore`,
+    ограниченным ожиданием, счётчиками waiting/active/peak/rejected и warning-логом
+    `parser_worker_busy` без путей; `run_worker` через `anyio.to_thread.run_sync` с
+    `total`/`failed`, длительностью и `parser_worker_done`; `get_worker_stats` и
+    `reset_worker_stats`.
+  - Воркеры: `spreadsheet_runner` — `run_parse_sheet_async`/`run_edit_sheet_async`,
+    `build_sheet_view` через общий лимит; `document_runner` — `run_read_document_async`/
+    `run_edit_document_async`; `_run_worker` обоих использует `parser_mem_limit` в
+    `_posix_preexec` и логирует `returncode`/`duration_ms`/`bytes` без путей;
+    `workspace_extract._process_extraction` оборачивает извлечение в
+    `run_worker(kind="extract")` и при `WorkerBusyError` помечает файл `failed` с
+    понятной ошибкой (можно переизвлечь позже), логирует размер/код/длительность.
+    Скиллы `spreadsheet_read`/`spreadsheet_edit`/`doc_edit` переведены на async-обёртки,
+    `WorkerBusyError` преобразуется в `SpreadsheetProcessError`/`DocumentProcessError` →
+    `SkillError`.
+  - Диагностика H4: `DiagnosticsWorkers` (счётчики, лимиты, `at`, `warning`),
+    `build_worker_warning`, owner-only `GET /admin/diagnostics/workers`; блок «Воркеры
+    обработки файлов» в `AdminDiagnosticsView` (активные/лимит, ожидающие, пик, отказы,
+    лимит памяти/очереди, предупреждение, обновление вместе с диагностикой), типы,
+    `adminApi.diagnosticsWorkers`, i18n RU/EN.
+  - Compose/примеры env: `backend` получил `mem_limit: ${BACKEND_MEM_LIMIT:-1536m}`,
+    `cpus: ${BACKEND_CPUS:-2.0}`, `pids_limit: 512` и проброс `SYNCHRO_PARSER_*`.
+  - Тесты: новый `backend/tests/test_worker_limits.py` (6 параллельных задач при limit=2,
+    таймаут очереди/`WorkerBusyError`, `run_worker` total/failed/peak, сброс статистики,
+    `_posix_preexec` с `parser_mem_limit` и default `extract_mem_limit`, преобразование
+    занятости в process-ошибки, `_process_extraction` busy → failed); в
+    `test_diagnostics.py` — owner-only workers endpoint, снимок/предупреждение,
+    `build_worker_warning`; новый `AdminDiagnosticsView.test.tsx`.
+
+### Документация
+
+- `docs/06-contracts/cloud-hardening-design.md` — H1/H4 выполнены (12a, 1.107.0),
+  H2a/H2b/H3 запланированы (12b/12c); `docs/07-operations/operations.md` — переменные
+  `SYNCHRO_PARSER_*`, лимиты `backend`, `/admin/diagnostics/workers`, рекомендации для
+  VPS 2 vCPU; `docs/07-operations/performance.md` — лимиты и нагрузочный сценарий;
+  `docs/03-architecture/architecture.md` — общий лимитер и диагностика; `TODO.md` —
+  H1/H4 отмечены `[x]`; `docs/05-roadmap/roadmap.md` — состояние 1.107.0.
+
 ## [1.106.0] - 2026-12-19
 
 ### Добавлено

@@ -586,6 +586,15 @@ React-компонентом `SheetViewer` с fallback на прежний кл�
 новый `.xlsx` вложением чата) доступны в любом чате. Подробности —
 `docs/06-contracts/step-3.5.1-tables-design.md`.
 
+Облачная устойчивость H1/H4 (12a, 1.107.0): воркеры таблиц, документов и извлечения
+текста проходят через общий `services/worker_limits.py` — семафор на процесс/event loop
+(`parser_max_concurrency`), ограниченную очередь с таймаутом и понятную ошибку
+`WorkerBusyError`; у таблиц/документов отдельный `parser_mem_limit` (RLIMIT_AS), у
+извлечения остаётся `extract_mem_limit`. Счётчики активных/ожидающих/пика/отказов и
+предупреждение при приближении к лимиту отдаёт owner-only
+`GET /admin/diagnostics/workers`; в compose у `backend` заданы `mem_limit`, `cpus` и
+`pids_limit`.
+
 Итеративные правки таблиц как версии файлов (3.5.1 T4, 1.98.0): `services/workspace.py`
 получил `create_file_version` (общий `_persist_file_version` с `replace_file_version`) —
 новая строка той же группы (`version+1`, `replaces_id = source.id`, тот же

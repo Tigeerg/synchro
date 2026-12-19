@@ -422,6 +422,11 @@ class Settings(BaseSettings):
     archive_max_ratio: float = 100.0
     extract_mem_limit: int = 2 * 1024 * 1024 * 1024  # 2 GiB address space
     extract_fsize_limit: int = 2 * 1024 * 1024 * 1024  # 2 GiB max written file
+    # Cloud hardening H1: shared parser worker limiter (spreadsheet/document/
+    # extraction) and a separate address-space cap for sheet/document workers.
+    parser_max_concurrency: int = Field(default=2, ge=1, le=16)
+    parser_queue_timeout_seconds: float = Field(default=10.0, ge=1.0, le=120.0)
+    parser_mem_limit: int = 768 * 1024 * 1024  # 768 MiB address space
 
     # Agent code sandbox (Step 3.2). When sandbox_url is set (compose sets it to
     # the isolated runner container), run_python executes code there over HTTP;

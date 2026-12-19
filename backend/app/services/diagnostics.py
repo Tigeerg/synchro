@@ -114,6 +114,19 @@ def build_snapshot(
         raise ValidationError("diagnostics snapshot is malformed or incomplete") from exc
 
 
+def build_worker_warning(stats: dict) -> str | None:
+    """Return a clear warning when parser workers are at/near their limit."""
+    limit = max(1, int(stats.get("limit") or 1))
+    active = int(stats.get("active") or 0)
+    waiting = int(stats.get("waiting") or 0)
+    if active >= limit or waiting >= limit:
+        return (
+            f"Воркеры обработки файлов на пределе: активных {active} из {limit}, "
+            f"ожидают {waiting}. Возможны отказы «сервер занят»."
+        )
+    return None
+
+
 def load_service_log(diagnostics_dir: str, service: str, lines: int = 200) -> tuple[str, str]:
     """Return (service, redacted tail) for one allowed service, at most 1000 lines."""
     if service not in DIAGNOSTIC_SERVICES:

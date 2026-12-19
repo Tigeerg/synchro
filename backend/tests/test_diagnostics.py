@@ -14,8 +14,15 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.services.diagnostics import _safe_read, build_snapshot, load_service_log
+from app.core.config import Settings
+from app.services.diagnostics import (
+    _safe_read,
+    build_snapshot,
+    build_worker_warning,
+    load_service_log,
+)
 from app.services.errors import NotFoundError, ValidationError
+from app.services.worker_limits import get_worker_stats, reset_worker_stats, worker_slot
 from tests.conftest import register_second_user
 
 SECRET_NEEDLE = "hunter2-hidden-secret-value"
@@ -91,9 +98,63 @@ async def test_diagnostics_requires_owner(
         "/api/v1/admin/diagnostics/history",
         "/api/v1/admin/diagnostics/bundle",
         "/api/v1/admin/diagnostics/logs/backend",
+        "/api/v1/admin/diagnostics/workers",
     ):
         response = await client.get(path, headers=second["headers"])
         assert response.status_code == 403, path
+    anonymous = await client.get("/api/v1/admin/diagnostics/workers")
+    assert anonymous.status_code == 401
+
+
+async def test_workers_diagnostics_snapshot_and_limit_warning(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    reset_worker_stats()
+    app.state.settings.parser_max_concurrency = 1
+    app.state.settings.parser_mem_limit = 512 * 1024 * 1024
+    app.state.settings.parser_queue_timeout_seconds = 7.5
+    try:
+        response = await client.get("/api/v1/admin/diagnostics/workers", headers=owner["headers"])
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["limit"] == 1
+        assert body["memory_limit_mb"] == 512
+        assert body["queue_timeout_seconds"] == 7.5
+        assert body["active"] == 0
+        assert body["waiting"] == 0
+        assert body["peak_active"] == 0
+        assert body["peak_waiting"] == 0
+        assert body["total"] == 0
+        assert body["rejected"] == 0
+        assert body["failed"] == 0
+        assert body["warning"] is None
+        assert body["at"]
+
+        async with worker_slot(app.state.settings, kind="test"):
+            busy = await client.get("/api/v1/admin/diagnostics/workers", headers=owner["headers"])
+        assert busy.status_code == 200, busy.text
+        busy_body = busy.json()
+        assert busy_body["active"] == 1
+        assert busy_body["peak_active"] == 1
+        assert busy_body["warning"]
+
+        after = await client.get("/api/v1/admin/diagnostics/workers", headers=owner["headers"])
+        assert after.json()["active"] == 0
+    finally:
+        reset_worker_stats()
+        app.state.settings.parser_max_concurrency = 2
+        app.state.settings.parser_mem_limit = 768 * 1024 * 1024
+        app.state.settings.parser_queue_timeout_seconds = 10.0
+
+
+def test_build_worker_warning_thresholds() -> None:
+    base = {"limit": 2, "active": 0, "waiting": 0}
+    assert build_worker_warning(base) is None
+    assert build_worker_warning({**base, "active": 2}) is not None
+    assert build_worker_warning({**base, "waiting": 2}) is not None
+    assert build_worker_warning({**base, "active": 1}) is None
+    stats = get_worker_stats(Settings(environment="test", parser_max_concurrency=2))
+    assert set(stats) >= {"limit", "active", "waiting", "rejected"}
 
 
 async def test_missing_directory_returns_clear_error(

@@ -14,10 +14,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
-
-from anyio import to_thread
 
 from app.core.config import Settings
 from app.services.document_tools import (
@@ -26,6 +25,7 @@ from app.services.document_tools import (
     DocumentTooLargeError,
     DocumentToolError,
 )
+from app.services.worker_limits import WorkerBusyError, run_worker
 from app.services.workspace_extract import _extractor_backend_dir, _posix_preexec
 
 logger = logging.getLogger(__name__)
@@ -52,7 +52,15 @@ def _unlink(path: Path | None) -> None:
         pass
 
 
-def _run_worker(request: dict[str, Any], settings: Settings) -> dict[str, Any]:
+def _run_worker(
+    request: dict[str, Any],
+    settings: Settings,
+    *,
+    input_bytes: int = 0,
+    output_bytes: int = 0,
+) -> dict[str, Any]:
+    started = time.monotonic()
+    returncode = -1
     request_path = _write_temp_json(request)
     result_descriptor, raw_result_path = tempfile.mkstemp(prefix="synchro-doc-out-", suffix=".json")
     os.close(result_descriptor)
@@ -65,7 +73,7 @@ def _run_worker(request: dict[str, Any], settings: Settings) -> dict[str, Any]:
             env["PYTHONPATH"] = (
                 str(backend_dir) if not existing else f"{backend_dir}{os.pathsep}{existing}"
             )
-        preexec = _posix_preexec(settings) if os.name != "nt" else None
+        preexec = _posix_preexec(settings, settings.parser_mem_limit) if os.name != "nt" else None
         worker_script = Path(__file__).with_name("document_tools.py")
         try:
             completed = subprocess.run(
@@ -82,6 +90,7 @@ def _run_worker(request: dict[str, Any], settings: Settings) -> dict[str, Any]:
                 env=env,
                 check=False,
             )
+            returncode = completed.returncode
         except subprocess.TimeoutExpired as exc:
             raise DocumentProcessError("обработка документа превысила таймаут") from exc
         except OSError as exc:
@@ -108,6 +117,22 @@ def _run_worker(request: dict[str, Any], settings: Settings) -> dict[str, Any]:
             raise DocumentProcessError("некорректный результат обработки")
         return data
     finally:
+        duration_ms = int(round((time.monotonic() - started) * 1000))
+        try:
+            result_bytes = result_path.stat().st_size if result_path.is_file() else 0
+        except OSError:
+            result_bytes = 0
+        logger.info(
+            "parser_worker_done",
+            extra={
+                "kind": "document",
+                "returncode": int(returncode),
+                "duration_ms": duration_ms,
+                "bytes": int(input_bytes if input_bytes > 0 else result_bytes),
+                "input_bytes": int(input_bytes),
+                "output_bytes": int(output_bytes if output_bytes > 0 else result_bytes),
+            },
+        )
         _unlink(request_path)
         _unlink(result_path)
 
@@ -129,7 +154,11 @@ def run_read_document(
         "limit": limit,
         "page": page,
     }
-    return _run_worker(request, settings)
+    try:
+        input_bytes = disk_path.stat().st_size if disk_path.is_file() else 0
+    except OSError:
+        input_bytes = 0
+    return _run_worker(request, settings, input_bytes=input_bytes)
 
 
 def run_edit_document(
@@ -151,7 +180,11 @@ def run_edit_document(
         "output_path": str(output_path),
     }
     try:
-        summary = _run_worker(request, settings)
+        try:
+            input_bytes = source_path.stat().st_size if source_path.is_file() else 0
+        except OSError:
+            input_bytes = 0
+        summary = _run_worker(request, settings, input_bytes=input_bytes)
         if not output_path.is_file():
             raise DocumentProcessError("результат правки не записан")
         data = output_path.read_bytes()
@@ -171,8 +204,37 @@ async def run_read_document_async(
     limit: int = DOC_READ_DEFAULT_LIMIT,
     page: int | None = None,
 ) -> dict[str, Any]:
-    return await to_thread.run_sync(
-        lambda: run_read_document(
-            disk_path, filename, settings, start=start, limit=limit, page=page
+    try:
+        return await run_worker(
+            settings,
+            kind="document",
+            fn=run_read_document,
+            disk_path=disk_path,
+            filename=filename,
+            settings=settings,
+            start=start,
+            limit=limit,
+            page=page,
         )
-    )
+    except WorkerBusyError as exc:
+        raise DocumentProcessError(str(exc)) from exc
+
+
+async def run_edit_document_async(
+    source_path: Path,
+    source_filename: str,
+    ops: Any,
+    settings: Settings,
+) -> tuple[bytes, dict[str, Any]]:
+    try:
+        return await run_worker(
+            settings,
+            kind="document",
+            fn=run_edit_document,
+            source_path=source_path,
+            source_filename=source_filename,
+            ops=ops,
+            settings=settings,
+        )
+    except WorkerBusyError as exc:
+        raise DocumentProcessError(str(exc)) from exc
