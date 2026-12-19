@@ -29,6 +29,56 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.110.0] - 2026-12-19
+
+### Добавлено
+
+- **Подтверждения C1+C2 (13a): «Разрешить для проекта/чата» и правила чата.**
+  - Новый `models/conversation_permission.py` (`ConversationToolPermission`) и миграция
+    `0090_conversation_tool_permissions` (down_revision `0089_conversation_critic_mode`):
+    `conversation_tool_permissions` с `conversation_id`/`user_id`/`skill_key`/
+    `resource_pattern`/`decision`/`expires_at`/`revoked_at`, уникальностью
+    `(conversation_id, skill_key, resource_pattern)` и индексом
+    `(conversation_id, skill_key, revoked_at)`.
+  - `services/agent_permissions.py`: `conversation_decision` (активные правила, не
+    истёкшие и не отозванные, самый длинный `resource_pattern`), `source="conversation"`,
+    `evaluate`: `critical` deny → project rule → conversation rule → `auto_approve_skills`
+    → catalog; `deny` с любого уровня побеждает, `allow` чата не расширяет `critical`;
+    `list_conversation_permissions`, `set_conversation_permission` (upsert,
+    `expires_at`, `revoked_at=None`), `revoke_conversation_permission`.
+  - API `conversations.py` (владелец чата, чужой чат `404`):
+    `GET /conversations/{id}/permissions` (активные правила), `PUT` (upsert; проверка
+    `skill_key` по каталогу, `decision` allow/ask/deny, `expires_at` необязателен),
+    `DELETE` (идемпотентно `204`). `ToolPermissionRead`/`ToolPermissionSet` получили
+    `expires_at`.
+  - `PendingToolResolve.remember: "project" | "conversation" | null`: при `approve=true`
+    и успешном CAS-захвате создаётся/обновляется `allow`-правило на весь навык —
+    `ProjectToolPermission` для проекта (без проекта `ValidationError`/`422`) или
+    `ConversationToolPermission` текущего чата (тема, скрытый чат Ассистента, проектный
+    чат); при отказе/повторе/конфликте правило не дублируется; без `remember` поведение
+    прежнее. Следующий вызов того же навыка проходит по `evaluate` как `allow`.
+  - Frontend: `PendingToolResolveInput`/`ToolRememberScope`, `resolvePendingTool` с
+    `options.remember`, `useToolConfirmations.resolve(approve, options)`;
+    `ToolConfirmDialog` получил `rememberScope`/`onApproveRemember`/`remembering` и
+    кнопку «Разрешить для проекта»/«Разрешить для этого чата» в `pending` (disabled при
+    загрузке/запоминании, скрыта без области и в терминальных статусах); `ChatPage` и
+    `AssistantChat` передают область по `conversation.project_id`; i18n RU/EN
+    `chat.toolConfirmAllowProject`/`chat.toolConfirmAllowChat`.
+  - Тесты: новый `tests/test_confirmations_ux.py` (evaluate/приоритеты/истечение/отзыв,
+    API permissions owner-only/валидация/upsert/DELETE, resolve `remember` project и
+    conversation, отсутствие дублей и правил при отказе/ошибке без проекта); frontend
+    `ToolConfirmDialog.test.tsx` и `useToolConfirmations.test.tsx` дополнены проверками
+    кнопок и передачи `remember`; обновлён ожидаемый alembic head (`0090`), убрана
+    устаревшая проверка точного head в `test_doc_embeddings.py`.
+
+### Документация
+
+- `docs/03-architecture/api-contract.md` — эндпоинты `/conversations/{id}/permissions`,
+  `remember` в resolve, приоритет правил;
+  `docs/06-contracts/tool-confirmation-lifecycle-design.md` — раздел C1+C2 (правила чата,
+  приоритет, кнопка в карточке); `TODO.md` — C1/C2 `[x]`; `docs/05-roadmap/roadmap.md` —
+  состояние 1.110.0.
+
 ## [1.109.0] - 2026-12-19
 
 ### Добавлено

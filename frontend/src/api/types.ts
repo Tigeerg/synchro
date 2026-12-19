@@ -527,6 +527,16 @@ export type ProjectUpdate = Partial<ProjectCreate>
 /** Decision of a project-scoped tool permission rule (Stage Э4.2). */
 export type ToolPermissionDecision = 'allow' | 'ask' | 'deny'
 
+/** Optional scope when approving a confirmation and remembering the rule. */
+export type ToolRememberScope = 'project' | 'conversation'
+
+/** Body of `POST /conversations/{id}/pending-tools/{pid}/resolve`. */
+export interface PendingToolResolveInput {
+  approve: boolean
+  arguments?: Record<string, unknown>
+  remember?: ToolRememberScope
+}
+
 /** One active project-scoped tool permission from `GET /projects/{id}/permissions`. */
 export interface ToolPermission {
   id: string
@@ -536,6 +546,7 @@ export interface ToolPermission {
   resource_pattern: string
   decision: ToolPermissionDecision
   created_at: string
+  expires_at?: string | null
   revoked_at: string | null
 }
 

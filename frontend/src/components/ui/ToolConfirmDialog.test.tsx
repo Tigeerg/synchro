@@ -103,6 +103,92 @@ describe('ToolConfirmDialog', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 
+  it('shows allow-for-project/chat buttons and calls onApproveRemember', () => {
+    const projectRemember = vi.fn()
+    const { unmount } = render(
+      <ToolConfirmDialog
+        open
+        skill="create_project"
+        summary="action"
+        rememberScope="project"
+        onApproveRemember={projectRemember}
+        onApprove={() => {}}
+        onReject={() => {}}
+      />,
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: i18n.t('chat.toolConfirmAllowProject') }),
+    )
+    expect(projectRemember).toHaveBeenCalledTimes(1)
+    unmount()
+
+    const chatRemember = vi.fn()
+    render(
+      <ToolConfirmDialog
+        open
+        skill="create_project"
+        summary="action"
+        rememberScope="conversation"
+        onApproveRemember={chatRemember}
+        onApprove={() => {}}
+        onReject={() => {}}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('chat.toolConfirmAllowChat') }))
+    expect(chatRemember).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByRole('button', { name: i18n.t('chat.toolConfirmAllowProject') }),
+    ).toBeNull()
+  })
+
+  it('hides remember buttons without scope, in terminal states and when disabled', () => {
+    const { rerender } = render(
+      <ToolConfirmDialog
+        open
+        skill="create_project"
+        onApprove={() => {}}
+        onReject={() => {}}
+      />,
+    )
+    expect(
+      screen.queryByRole('button', { name: i18n.t('chat.toolConfirmAllowProject') }),
+    ).toBeNull()
+    expect(screen.queryByRole('button', { name: i18n.t('chat.toolConfirmAllowChat') })).toBeNull()
+
+    rerender(
+      <ToolConfirmDialog
+        open
+        skill="create_project"
+        rememberScope="project"
+        remembering
+        onApproveRemember={() => {}}
+        onApprove={() => {}}
+        onReject={() => {}}
+      />,
+    )
+    expect(
+      (screen.getByRole('button', {
+        name: i18n.t('chat.toolConfirmAllowProject'),
+      }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+
+    rerender(
+      <ToolConfirmDialog
+        open
+        skill="create_project"
+        status="approved"
+        rememberScope="project"
+        onApproveRemember={() => {}}
+        onApprove={() => {}}
+        onReject={() => {}}
+        onDismiss={() => {}}
+      />,
+    )
+    expect(
+      screen.queryByRole('button', { name: i18n.t('chat.toolConfirmAllowProject') }),
+    ).toBeNull()
+  })
+
   it('shows an executing card without decision buttons', () => {
     render(
       <ToolConfirmDialog

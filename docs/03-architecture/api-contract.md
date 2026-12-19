@@ -421,6 +421,9 @@ type Conversation = {
 | GET | `/projects/{id}/permissions` | - | `ToolPermissionRead[]` |
 | PUT | `/projects/{id}/permissions` | `{skill_key, resource_pattern?, decision}` | `ToolPermissionRead` |
 | DELETE | `/projects/{id}/permissions` | `skill_key`, `resource_pattern?` | `204` |
+| GET | `/conversations/{id}/permissions` | - | `ToolPermissionRead[]` |
+| PUT | `/conversations/{id}/permissions` | `{skill_key, resource_pattern?, decision, expires_at?}` | `ToolPermissionRead` |
+| DELETE | `/conversations/{id}/permissions` | `skill_key`, `resource_pattern?` | `204` |
 | DELETE | `/conversations/{id}` | — | `204` |
 | PUT | `/conversations/{id}/summary` | `{summary: string \| null}` | `Conversation` |
 | PUT | `/conversations/{id}/tags/{tag_id}` | — | `Conversation` |
@@ -490,12 +493,17 @@ projection: it first replays durable events after `Last-Event-ID` (or `after`) a
 live updates. The database is the source of truth, so a client that lost a live event catches
 up by re-reading events after its last `seq` instead of keeping a wrong status.
 
-`GET|PUT|DELETE /projects/{id}/permissions` manage project-scoped tool permissions
-(owner-scoped): a `{skill_key, resource_pattern}` pair maps to `allow|ask|deny`; the most
-specific non-revoked pattern wins, and `DELETE` revokes (the row is kept for audit). The
-server evaluates the policy before a tool runs: a project decision overrides the catalog,
-otherwise `safe` → allow, `confirm` → ask, `critical` → deny; a model-supplied
-`confirm: true` is not consent.
+`GET|PUT|DELETE /projects/{id}/permissions` and `GET|PUT|DELETE /conversations/{id}/permissions`
+manage project- and conversation-scoped tool permissions (owner-scoped): a
+`{skill_key, resource_pattern}` pair maps to `allow|ask|deny`; the most specific active
+pattern wins, and `DELETE` revokes (the row is kept for audit; conversation revoke is
+idempotent `204`). `ToolPermissionRead` includes optional `expires_at`; expired and revoked
+conversation rules are ignored and omitted from the active list. Skill keys must exist in
+the catalog (`422` otherwise). The server evaluates the policy before a tool runs:
+`critical` → deny, then project rule → conversation rule → `auto_approve_skills` → catalog
+(`safe` → allow, `confirm` → ask, `critical` → deny); deny from any rule level wins, and a
+conversation `allow` cannot widen `critical`. A model-supplied `confirm: true` is not
+consent.
 
 `plan_mode` (Plan/Act, stage 9) toggles the chat's «plan first» mode via `PATCH`. While
 `true` the server adds `PLAN_MODE_INSTRUCTION` to the system context and blocks every tool
@@ -742,7 +750,7 @@ type PendingToolAction = {
 | GET | `/conversations/{id}/tool-runs` | `limit?, offset?` | `{items: ToolRun[], total: number}` |
 | GET | `/conversations/{id}/pending-tools` | `status?, limit?` | `{items: PendingToolAction[]}` |
 | GET | `/conversations/{id}/pending-tools/{pid}` | — | `PendingToolAction` |
-| POST | `/conversations/{id}/pending-tools/{pid}/resolve` | body `{approve: boolean, arguments?}` | `PendingToolAction` (or `202` while executing) |
+| POST | `/conversations/{id}/pending-tools/{pid}/resolve` | body `{approve: boolean, arguments?, remember?: "project" \| "conversation"}` | `PendingToolAction` (or `202` while executing) |
 
 Skills are enabled per agent role. `safe` skills run immediately. A `confirm` skill does
 not execute from the model's arguments: the server records a `PendingTool`, streams
@@ -752,8 +760,14 @@ idempotent: the first request claims the row atomically and executes it, a repea
 returns the stored status/result with `already_resolved=true` and never executes twice, a
 conflicting decision returns `conflict=true`, and a fresh `executing` action returns `202`
 for polling. Changed arguments are rejected with `409`. A `confirm: true` value inside the
-model's tool arguments is ignored and is not consent. `critical` skills are not executed in
-the normal tool loop. An `executing` action older than `pending_tool_stale_seconds` becomes
+model's tool arguments is ignored and is not consent. With `approve=true` and
+`remember="project"` the server stores a project `allow` rule for the skill (the chat must
+belong to a project, else `422`); `remember="conversation"` stores a chat-level `allow` rule
+(works for thematic chats, the hidden assistant chat and project chats) with `expires_at`
+empty. The rule is written only by the single winning claim and only on approval, so a
+rejected, repeated or conflicting resolve never duplicates or creates it; the next call of
+the same skill is evaluated as `allow`. `critical` skills are not executed in the normal
+tool loop. An `executing` action older than `pending_tool_stale_seconds` becomes
 `unknown`; it is not retried automatically. Tool runs are scoped to the current user, newest
 first; a foreign conversation is `404`.
 

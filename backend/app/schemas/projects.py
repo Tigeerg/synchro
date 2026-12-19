@@ -178,6 +178,7 @@ class ToolPermissionRead(BaseModel):
     resource_pattern: str
     decision: Literal["allow", "ask", "deny"]
     created_at: datetime
+    expires_at: datetime | None = None
     revoked_at: datetime | None = None
 
 
@@ -185,3 +186,4 @@ class ToolPermissionSet(BaseModel):
     skill_key: str = Field(min_length=1, max_length=64)
     resource_pattern: str = Field(default="", max_length=200)
     decision: Literal["allow", "ask", "deny"]
+    expires_at: datetime | None = None

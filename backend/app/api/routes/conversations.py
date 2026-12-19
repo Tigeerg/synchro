@@ -4,7 +4,7 @@ import json
 import logging
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.encoders import jsonable_encoder
@@ -40,7 +40,8 @@ from app.schemas.chat import (
     TurnRequest,
     UsageRead,
 )
-from app.services import agent_journal, agent_queue
+from app.schemas.projects import ToolPermissionRead, ToolPermissionSet
+from app.services import agent_journal, agent_permissions, agent_queue
 from app.services.ai.base import ChatProvider, ToolCall
 from app.services.chat import _execute_tool_call, _resolve_skills, prepare_chat, stream_reply
 from app.services.context_compaction import compact_conversation, should_compact
@@ -75,6 +76,7 @@ from app.services.provider_resolution import resolve_conversation_provider
 from app.services.tool_approval import ToolApproval, action_arguments, arguments_digest
 from app.services.usage import conversation_usage
 from app.services.workspace import current_version_condition
+from app.skills.registry import get_skill
 
 logger = logging.getLogger(__name__)
 
@@ -548,6 +550,99 @@ async def classify_message(
 class PendingToolResolve(BaseModel):
     approve: bool
     arguments: dict | None = None
+    remember: Literal["project", "conversation"] | None = None
+
+
+def _tool_permission_read(
+    row: agent_permissions.ConversationToolPermission | object,
+) -> ToolPermissionRead:
+    return ToolPermissionRead(
+        id=row.id,
+        skill_key=row.skill_key,
+        resource_pattern=row.resource_pattern,
+        decision=row.decision,
+        created_at=row.created_at,
+        expires_at=getattr(row, "expires_at", None),
+        revoked_at=row.revoked_at,
+    )
+
+
+@router.get("/{conversation_id}/permissions", response_model=list[ToolPermissionRead])
+async def list_conversation_permissions(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[ToolPermissionRead]:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    rows = await agent_permissions.list_conversation_permissions(session, conversation.id)
+    return [_tool_permission_read(row) for row in rows]
+
+
+@router.put("/{conversation_id}/permissions", response_model=ToolPermissionRead)
+async def set_conversation_permission(
+    conversation_id: uuid.UUID,
+    payload: ToolPermissionSet,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ToolPermissionRead:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    if get_skill(payload.skill_key) is None:
+        raise ValidationError(f"unknown skill_key: {payload.skill_key}")
+    row = await agent_permissions.set_conversation_permission(
+        session,
+        user,
+        conversation.id,
+        skill_key=payload.skill_key,
+        resource_pattern=payload.resource_pattern,
+        decision=payload.decision,
+        expires_at=payload.expires_at,
+    )
+    return _tool_permission_read(row)
+
+
+@router.delete("/{conversation_id}/permissions", status_code=204)
+async def revoke_conversation_permission(
+    conversation_id: uuid.UUID,
+    skill_key: str = Query(min_length=1, max_length=64),
+    resource_pattern: str = Query(default="", max_length=200),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    await agent_permissions.revoke_conversation_permission(
+        session, conversation.id, skill_key=skill_key, resource_pattern=resource_pattern
+    )
+
+
+async def _remember_pending_permission(
+    session: AsyncSession,
+    user: User,
+    conversation,
+    pending: PendingTool,
+    remember: str,
+) -> None:
+    if remember == "project":
+        project_id = conversation.project_id
+        if project_id is None:
+            raise ValidationError("conversation is not linked to a project")
+        await agent_permissions.set_permission(
+            session,
+            user,
+            project_id,
+            skill_key=pending.skill_key,
+            resource_pattern="",
+            decision="allow",
+        )
+    elif remember == "conversation":
+        await agent_permissions.set_conversation_permission(
+            session,
+            user,
+            conversation.id,
+            skill_key=pending.skill_key,
+            resource_pattern="",
+            decision="allow",
+            expires_at=None,
+        )
 
 
 async def _append_assistant_message(session: AsyncSession, conversation, text: str) -> None:
@@ -745,6 +840,8 @@ async def resolve_pending_tool(
     # Claim the row atomically: a double click, retry or concurrent request
     # must execute the action at most once. `resolved_at` is set with the final
     # status; `started_at` is the stale-execution marker.
+    if body.remember == "project" and conversation.project_id is None:
+        raise ValidationError("conversation is not linked to a project")
     now = datetime.now(UTC)
     claimed = await session.execute(
         update(PendingTool)
@@ -758,6 +855,8 @@ async def resolve_pending_tool(
     pending = await session.get(PendingTool, pending.id)
     if pending is None:
         raise NotFoundError("pending tool not found")
+    if body.remember is not None:
+        await _remember_pending_permission(session, user, conversation, pending, body.remember)
 
     try:
         allowed = {skill.key: skill for skill in _resolve_skills(conversation, settings)}

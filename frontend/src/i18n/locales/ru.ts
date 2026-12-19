@@ -671,6 +671,8 @@ export const ru = {
     toolConfirmArgs: 'Аргументы',
     toolConfirmApprove: 'Подтвердить',
     toolConfirmReject: 'Отклонить',
+    toolConfirmAllowProject: 'Разрешить для проекта',
+    toolConfirmAllowChat: 'Разрешить для этого чата',
     toolConfirmExecuting: 'Выполняется…',
     toolConfirmUnknown: 'Результат неизвестен',
     toolConfirmUnknownHint:

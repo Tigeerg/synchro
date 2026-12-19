@@ -2,6 +2,8 @@ import { authFetch, publicRequest, request } from './client'
 import { errorFromResponse } from './errors'
 import type {
   AdminAuditList,
+  PendingToolResolveInput,
+  ToolRememberScope,
   AdminAuditQuery,
   AdminPasswordResetRequest,
   AdminPasswordResetResponse,
@@ -854,17 +856,19 @@ export async function resolvePendingTool(
   conversationId: string,
   pendingToolId: string,
   approve: boolean,
-  argumentsOverride?: Record<string, unknown>,
+  options?: { remember?: ToolRememberScope; arguments?: Record<string, unknown> },
   signal?: AbortSignal,
 ): Promise<PendingToolAction> {
+  const body: PendingToolResolveInput = {
+    approve,
+    ...(options?.remember ? { remember: options.remember } : {}),
+    ...(options?.arguments ? { arguments: options.arguments } : {}),
+  }
   return request<PendingToolAction>(
     `/conversations/${encodeURIComponent(conversationId)}/pending-tools/${encodeURIComponent(pendingToolId)}/resolve`,
     {
       method: 'POST',
-      body: JSON.stringify({
-        approve,
-        ...(argumentsOverride ? { arguments: argumentsOverride } : {}),
-      }),
+      body: JSON.stringify(body),
       signal,
     },
   )

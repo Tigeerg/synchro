@@ -53,7 +53,10 @@ export interface ToolConfirmationsApi {
   error: string | null
   /** Feed a `tool` SSE event that carries `pending_tool_id`. */
   add: (event: StreamToolEvent, chatId?: string) => void
-  resolve: (approve: boolean) => Promise<void>
+  resolve: (
+    approve: boolean,
+    options?: { remember?: 'project' | 'conversation' },
+  ) => Promise<void>
   dismiss: () => void
   refresh: () => Promise<void>
 }
@@ -264,7 +267,10 @@ export function useToolConfirmations(
   )
 
   const resolve = useCallback(
-    async (approve: boolean): Promise<void> => {
+    async (
+      approve: boolean,
+      options?: { remember?: 'project' | 'conversation' },
+    ): Promise<void> => {
       const pending = actionsRef.current[0]
       if (!conversationId || !pending || pending.status !== 'pending') {
         return
@@ -272,7 +278,9 @@ export function useToolConfirmations(
       setBusy(true)
       setError(null)
       try {
-        const resolved = await resolvePendingTool(conversationId, pending.id, approve)
+        const resolved = options?.remember
+          ? await resolvePendingTool(conversationId, pending.id, approve, options)
+          : await resolvePendingTool(conversationId, pending.id, approve)
         const terminal = await waitForTerminal(resolved)
         if (conversationRef.current !== conversationId) {
           return

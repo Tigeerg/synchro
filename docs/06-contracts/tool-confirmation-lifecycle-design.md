@@ -1,13 +1,14 @@
 # Контракт жизненного цикла подтверждений инструментов
 
-> Статус: действующий, реализован в 1.52.0 · 2026-12-02.
+> Статус: действующий, реализован в 1.52.0; C1+C2 (правила чата и кнопка «Разрешить для
+> проекта/чата») добавлены в 1.110.0 · 2026-12-19.
 > Аудитория: владелец, агент, разработчик.
 > Покрывает: состояния подтверждаемого действия, API списка/получения/повторного
 > разрешения, поведение при потере ответа и падении сервера. НЕ покрывает: общую
 > модель прав инструментов и продуктовые сценарии пресетов.
 > Источники: `backend/app/models/pending_tool.py`,
 > `backend/app/api/routes/conversations.py`, `frontend/src/hooks/useToolConfirmations.ts`.
-> Владелец: lead. Обновлено: 2026-12-02.
+> Владелец: lead. Обновлено: 2026-12-19.
 
 ## 1. Смысл
 
@@ -50,8 +51,8 @@
 
 `POST /api/v1/conversations/{conversation_id}/pending-tools/{action_id}/resolve`
 
-Тело: `{approve: boolean, arguments?: object}`. Ответ — `PendingToolAction` плюс
-`already_resolved`, `conflict`.
+Тело: `{approve: boolean, arguments?: object, remember?: "project" | "conversation"}`.
+Ответ — `PendingToolAction` плюс `already_resolved`, `conflict`.
 
 Правила:
 
@@ -134,3 +135,40 @@ type PendingToolAction = {
 - потерянный ответ восстанавливается через `resolve`/`GET`;
 - ошибка и фактический результат видны;
 - `unknown` после сбоя не выдаётся за успех и не повторяется автоматически.
+
+## 8. C1+C2: «Разрешить для проекта/чата» и правила чата (1.110.0)
+
+Новая таблица `conversation_tool_permissions` (миграция `0090_conversation_tool_permissions`):
+`conversation_id`, `user_id`, `skill_key`, `resource_pattern`, `decision`
+(`allow|ask|deny`), `expires_at` (задел под C3), `revoked_at`, timestamps; уникальность
+`(conversation_id, skill_key, resource_pattern)`, индекс по
+`(conversation_id, skill_key, revoked_at)`.
+
+Политика `evaluate` (порядок): `critical` → deny; правило проекта (если чат в проекте);
+правило чата (активное, не истёкшее и не отозванное); `auto_approve_skills`; каталог
+(`confirm` → ask, иначе allow). `deny` с любого уровня побеждает; `allow` из чата не
+расширяет `critical`. Для правил используется тот же `resource_for`/`_matches` (побеждает
+самый длинный `resource_pattern`). Правила чата работают и в «Теме», и в скрытом чате
+личного «Ассистента».
+
+API (владелец чата, чужой чат → `404`): `GET /api/v1/conversations/{id}/permissions`
+(активные правила), `PUT` (upsert по `skill_key` + `resource_pattern`; `skill_key` обязан
+существовать в каталоге, иначе `ValidationError`; `decision` — allow/ask/deny;
+`expires_at` необязателен), `DELETE` (отзыв, идемпотентно `204`).
+
+`POST .../pending-tools/{pid}/resolve` принимает `remember: "project" | "conversation" |
+null`. При `approve=true` и `remember` после единственного успешного CAS-захвата
+создаётся/обновляется правило `allow` на весь навык (`resource_pattern=""`):
+`remember="project"` — `ProjectToolPermission` (если у чата нет проекта →
+`ValidationError`/`422`); `remember="conversation"` —
+`ConversationToolPermission` текущего чата с `expires_at=None`. При `approve=false`,
+повторном/конфликтном resolve правило не создаётся и не дублируется; без `remember`
+поведение прежнее.
+
+Карточка подтверждения (`ToolConfirmDialog`) в статусе `pending` показывает рядом с
+«Отклонить»/«Подтвердить» дополнительную кнопку: «Разрешить для проекта» в проектном чате
+и «Разрешить для этого чата» в теме/Ассистенте; клик одобряет действие и сохраняет
+правило. Кнопка недоступна при `loading`/`remembering` и скрыта без области и в
+терминальных статусах. `resolvePendingTool` передаёт `remember` в теле запроса; хук
+`useToolConfirmations.resolve(approve, options)` сохраняет прежнюю логику восстановления
+при потере ответа.

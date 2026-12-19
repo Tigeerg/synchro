@@ -82,6 +82,34 @@ describe('useToolConfirmations', () => {
     expect(result.current.current?.id).toBe('a2')
   })
 
+  it('passes remember scope to resolvePendingTool when approving and remembering', async () => {
+    const { result } = renderHook(() => useToolConfirmations('c1'))
+    act(() => {
+      result.current.add(event('a1'))
+    })
+    api.resolve.mockResolvedValue(action('a1', 'approved', 'done'))
+    await act(async () => {
+      await result.current.resolve(true, { remember: 'project' })
+    })
+    expect(api.resolve).toHaveBeenCalledWith('c1', 'a1', true, { remember: 'project' })
+    expect(result.current.current?.status).toBe('approved')
+
+    act(() => {
+      result.current.dismiss()
+    })
+    api.resolve.mockClear()
+    act(() => {
+      result.current.add(event('a2'))
+    })
+    api.resolve.mockResolvedValue(action('a2', 'approved', 'done'))
+    await act(async () => {
+      await result.current.resolve(true, { remember: 'conversation' })
+    })
+    expect(api.resolve).toHaveBeenCalledWith('c1', 'a2', true, {
+      remember: 'conversation',
+    })
+  })
+
   it('restores pending, executing and unknown actions after opening a chat', async () => {
     api.list.mockResolvedValue([
       action('p1', 'pending'),

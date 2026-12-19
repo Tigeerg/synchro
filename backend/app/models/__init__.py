@@ -26,6 +26,7 @@ from app.models.chat import (
     Tag,
     conversation_tags,
 )
+from app.models.conversation_permission import ConversationToolPermission
 from app.models.doc_chunk import DocChunk
 from app.models.event import Event
 from app.models.file_version import WorkspaceFileVersion
@@ -93,6 +94,7 @@ __all__ = [
     "Conversation",
     "ConversationAttachment",
     "ConversationBranch",
+    "ConversationToolPermission",
     "DeviceKey",
     "DocChunk",
     "Event",

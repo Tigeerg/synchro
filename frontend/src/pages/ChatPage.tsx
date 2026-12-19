@@ -1249,7 +1249,14 @@ export function ChatPage(): JSX.Element {
         error={confirmations.error}
         danger={confirmations.current?.skill_key === 'delete_file'}
         loading={confirmations.busy}
+        rememberScope={conversation?.project_id ? 'project' : 'conversation'}
+        remembering={confirmations.busy}
         onApprove={() => void confirmations.resolve(true)}
+        onApproveRemember={() =>
+          void confirmations.resolve(true, {
+            remember: conversation?.project_id ? 'project' : 'conversation',
+          })
+        }
         onReject={() => void confirmations.resolve(false)}
         onDismiss={confirmations.dismiss}
       />

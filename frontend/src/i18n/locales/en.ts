@@ -672,6 +672,8 @@ export const en: TranslationCatalog = {
     toolConfirmArgs: 'Arguments',
     toolConfirmApprove: 'Approve',
     toolConfirmReject: 'Reject',
+    toolConfirmAllowProject: 'Allow for this project',
+    toolConfirmAllowChat: 'Allow for this chat',
     toolConfirmExecuting: 'Running…',
     toolConfirmUnknown: 'Result unknown',
     toolConfirmUnknownHint:

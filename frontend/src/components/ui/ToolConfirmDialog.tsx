@@ -22,6 +22,11 @@ interface ToolConfirmDialogProps {
   /** Local confirmation error (network/409); not the tool result. */
   error?: string | null
   onApprove: () => void
+  /** Optional remember-scope for the extra approve-and-remember button. */
+  rememberScope?: 'project' | 'conversation' | null
+  /** Approve the action and remember an allow rule for the scope. */
+  onApproveRemember?: () => void
+  remembering?: boolean
   onReject: () => void
   /** Close a terminal/unknown card (the next action appears after this). */
   onDismiss?: () => void
@@ -46,6 +51,9 @@ export function ToolConfirmDialog({
   detail = null,
   error = null,
   onApprove,
+  rememberScope = null,
+  onApproveRemember,
+  remembering = false,
   onReject,
   onDismiss,
 }: ToolConfirmDialogProps): JSX.Element | null {
@@ -156,6 +164,18 @@ export function ToolConfirmDialog({
             </span>
           ) : status === 'pending' ? (
             <>
+              {rememberScope ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onApproveRemember?.()}
+                  disabled={loading || remembering}
+                >
+                  {rememberScope === 'project'
+                    ? t('chat.toolConfirmAllowProject')
+                    : t('chat.toolConfirmAllowChat')}
+                </Button>
+              ) : null}
               <Button variant="ghost" size="sm" onClick={onReject} disabled={loading}>
                 {t('chat.toolConfirmReject')}
               </Button>

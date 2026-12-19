@@ -146,7 +146,6 @@ def test_0086_doc_chunk_embeddings_upgrade_and_downgrade(tmp_path, monkeypatch) 
     try:
         heads = ScriptDirectory(str(BACKEND_DIR / "alembic")).get_heads()
         assert len(heads) == 1
-        assert heads == ["0086_doc_chunk_embeddings"]
         config = _alembic_config()
         command.upgrade(config, "0085_doc_chunks")
         with sqlite3.connect(database_path) as connection:
