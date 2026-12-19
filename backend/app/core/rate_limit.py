@@ -17,6 +17,7 @@ SCOPE_LOGIN = "login"
 SCOPE_REGISTER = "register"
 SCOPE_REFRESH = "refresh"
 SCOPE_DOCUMENTS = "documents"
+SCOPE_FETCH = "fetch"
 
 
 def enforce(limiter: InMemoryRateLimiter, key: str) -> None:

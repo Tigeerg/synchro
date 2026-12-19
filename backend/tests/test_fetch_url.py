@@ -8,12 +8,14 @@ import pytest
 from app.services import url_fetch as url_fetch_service
 from app.services.errors import ValidationError
 from app.services.url_fetch import (
+    PinnedNetworkBackend,
     _ensure_safe_url,
     decode_bytes,
     detect_charset,
     extract_readable_html,
     fetch_url,
     paginate_text,
+    resolve_public_host,
 )
 from app.skills.handlers import SkillContext, SkillError
 from app.skills.handlers import fetch_url as fetch_url_skill
@@ -231,6 +233,165 @@ async def test_fetch_url_rejects_private_and_non_http() -> None:
     ):
         with pytest.raises(ValidationError):
             await _ensure_safe_url(url)
+
+
+async def test_resolve_public_host_ports_and_pinning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ip = "93.184.216.34"
+    assert await resolve_public_host(f"http://{ip}/x") == (ip, ip, 80)
+    assert await resolve_public_host(f"https://{ip}/x") == (ip, ip, 443)
+    assert await resolve_public_host(f"http://{ip}:80/x") == (ip, ip, 80)
+    assert await resolve_public_host(f"https://{ip}:443/x") == (ip, ip, 443)
+    for url in (
+        f"http://{ip}:8080/",
+        f"https://{ip}:8443/",
+        f"https://{ip}:22/",
+        f"http://{ip}:443/",
+    ):
+        with pytest.raises(
+            ValidationError,
+            match="url port is not allowed; only 80 and 443 are permitted",
+        ):
+            await resolve_public_host(url)
+
+    responses = [
+        [(2, 1, 6, "", ("93.184.216.34", 0))],
+        [(2, 1, 6, "", ("10.0.0.1", 0))],
+    ]
+    calls: list[tuple] = []
+
+    class _FakeLoop:
+        async def getaddrinfo(self, host, port, *, type):
+            calls.append((host, port, type))
+            return responses.pop(0) if len(responses) > 1 else responses[0]
+
+    monkeypatch.setattr("app.services.url_fetch.asyncio.get_running_loop", lambda: _FakeLoop())
+    assert await resolve_public_host("https://example.com/page") == (
+        "example.com",
+        "93.184.216.34",
+        443,
+    )
+    assert calls == [("example.com", None, 1)]
+
+    mixed = [(2, 1, 6, "", ("93.184.216.34", 0)), (2, 1, 6, "", ("10.0.0.1", 0))]
+
+    class _MixedLoop:
+        async def getaddrinfo(self, host, port, *, type):
+            return mixed
+
+    monkeypatch.setattr("app.services.url_fetch.asyncio.get_running_loop", lambda: _MixedLoop())
+    with pytest.raises(ValidationError, match="private"):
+        await resolve_public_host("https://example.com/")
+
+
+async def test_pinned_network_backend_connects_to_pinned_ip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[str, int]] = []
+
+    async def fake_connect(
+        self,
+        host,
+        port,
+        timeout=None,  # noqa: ASYNC109 - mirrors httpcore backend signature
+        local_address=None,
+        socket_options=None,
+    ):
+        seen.append((host, port))
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr("httpcore.AnyIOBackend.connect_tcp", fake_connect)
+    backend = PinnedNetworkBackend("example.com", "93.184.216.34")
+    with pytest.raises(RuntimeError, match="stop"):
+        await backend.connect_tcp("example.com", 443)
+    assert seen == [("93.184.216.34", 443)]
+
+
+async def test_fetch_url_uses_pinned_transport_keeps_host_sni_and_no_second_dns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolved: list[str] = []
+
+    async def fake_resolve(url: str) -> tuple[str, str, int]:
+        resolved.append(url)
+        if len(resolved) > 1:
+            raise AssertionError("second DNS resolution for the same hop")
+        return "example.com", "93.184.216.34", 443
+
+    transports: list[tuple[str, str]] = []
+    requests_seen: list[httpx.Request] = []
+
+    def fake_pinned_transport(hostname: str, pinned_ip: str) -> httpx.AsyncBaseTransport:
+        transports.append((hostname, pinned_ip))
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            requests_seen.append(request)
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/plain; charset=utf-8"},
+                content=b"pinned ok",
+                request=request,
+            )
+
+        return httpx.MockTransport(handler)
+
+    monkeypatch.setattr(url_fetch_service, "resolve_public_host", fake_resolve)
+    monkeypatch.setattr(url_fetch_service, "_pinned_transport", fake_pinned_transport)
+    result = await fetch_url("https://example.com/page")
+    assert result["text"] == "pinned ok"
+    assert transports == [("example.com", "93.184.216.34")]
+    assert resolved == ["https://example.com/page"]
+    assert len(requests_seen) == 1
+    request = requests_seen[0]
+    assert request.headers["host"] == "example.com"
+    assert request.extensions.get("sni_hostname") == "example.com"
+    assert str(request.url) == "https://example.com/page"
+
+
+async def test_fetch_url_rechecks_each_redirect_hop_for_port_and_privacy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(
+            302,
+            headers={"location": "http://8.8.8.8:8080/next"},
+            request=request,
+        )
+
+    with pytest.raises(ValidationError, match="port is not allowed"):
+        await fetch_url("https://8.8.8.8/start", transport=httpx.MockTransport(handler))
+    assert seen == ["https://8.8.8.8/start"]
+
+    seen.clear()
+
+    async def public_to_private(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(
+            302,
+            headers={"location": "https://rebind.example/next"},
+            request=request,
+        )
+
+    resolve_urls: list[str] = []
+
+    async def fake_resolve(url: str) -> tuple[str, str, int]:
+        resolve_urls.append(url)
+        if len(resolve_urls) == 1:
+            return "8.8.8.8", "8.8.8.8", 443
+        raise ValidationError("url points to a private address")
+
+    monkeypatch.setattr(url_fetch_service, "resolve_public_host", fake_resolve)
+    with pytest.raises(ValidationError, match="private"):
+        await fetch_url(
+            "https://8.8.8.8/start",
+            transport=httpx.MockTransport(public_to_private),
+        )
+    assert seen == ["https://8.8.8.8/start"]
+    assert resolve_urls == ["https://8.8.8.8/start", "https://rebind.example/next"]
 
 
 async def test_fetch_url_skill_maps_payload_and_validates_arguments(

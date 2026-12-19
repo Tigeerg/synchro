@@ -152,6 +152,9 @@ class Settings(BaseSettings):
     # Generous for normal reading, but caps abuse (heavy extraction/download).
     doc_rate_limit_attempts: int = 120
     doc_rate_limit_window_seconds: int = 60
+    # Per-user budget for fetch_url/research (H3): one attempt per tool call.
+    fetch_rate_limit_requests: int = Field(default=30, ge=1, le=600)
+    fetch_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 
     # Public base URL used to build OAuth redirect URIs.
     public_base_url: str = ""

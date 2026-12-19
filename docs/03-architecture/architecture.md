@@ -657,7 +657,13 @@ PNG-скриншот-вложение (≤3 МБ); при недоступном
 http/https, публичные IP, редиректы ≤3, таймаут 15 с, лимит ~3 МБ), декодирует ответ по
 `Content-Type`/`<meta charset>` (UTF-8, windows-1251, koi8-r), извлекает читаемый текст
 HTML (заголовок + article/main, без script/style/навигации) и поддерживает пагинацию
-`offset`/`next_offset`.
+`offset`/`next_offset`. Защита от DNS rebinding и лимит (H3, 1.109.0): `resolve_public_host`
+разрешает хост один раз, разрешает только порты 80/443 и возвращает закреплённый
+публичный IP; `PinnedNetworkBackend` соединяет TCP только с ним, сохраняя Host/SNI
+исходного домена, а на каждом редиректе проверка и pin выполняются заново.
+`services/fetch_rate_limit.py` ограничивает `fetch_url`/`research` на пользователя
+(`fetch_rate_limit_requests`/`fetch_rate_limit_window_seconds`, по умолчанию 30/60 с;
+`browser_read` не лимитируется).
 
 Исследование (4.2, 1.84.0): `services/research.py` выполняет 1–4 поисковых запроса через
 переданную функцию `web_search`, нормализует/дедуплицирует `http(s)`-ссылки (≤12) и

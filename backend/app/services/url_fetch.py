@@ -18,6 +18,7 @@ import re
 import socket
 from urllib.parse import urlsplit
 
+import httpcore
 import httpx
 
 from app.services.errors import ValidationError
@@ -90,29 +91,112 @@ def _disallowed_ip(value: str) -> bool:
     return not address.is_global
 
 
-async def _ensure_safe_url(url: str) -> None:
+async def resolve_public_host(url: str) -> tuple[str, str, int]:
+    """Validate a URL and resolve its host once to a pinned public IP.
+
+    Returns ``(hostname, pinned_ip, port)``. Only http/https, no credentials,
+    and only the default port (80 for http, 443 for https) are permitted. Every
+    resolved address must be global; the first one is pinned for the TCP
+    connection so a second DNS answer cannot rebind it to a private address.
+    """
     parts = urlsplit(url)
+    scheme = (parts.scheme or "").lower()
     host = parts.hostname
-    if parts.scheme not in ("http", "https") or not host:
+    if scheme not in ("http", "https") or not host:
         raise ValidationError("url must be an http(s) address")
     if parts.username or parts.password:
         raise ValidationError("url must not contain credentials")
+    default_port = 443 if scheme == "https" else 80
     try:
-        literal = str(ipaddress.ip_address(host))
+        explicit_port = parts.port
+    except ValueError as exc:
+        raise ValidationError("url port is not allowed; only 80 and 443 are permitted") from exc
+    if explicit_port is not None and explicit_port != default_port:
+        raise ValidationError("url port is not allowed; only 80 and 443 are permitted")
+    port = default_port
+
+    try:
+        literal = ipaddress.ip_address(host)
     except ValueError:
         literal = None
     if literal is not None:
-        if _disallowed_ip(literal):
+        if _disallowed_ip(str(literal)):
             raise ValidationError("url points to a private address")
-        return
+        return host, str(literal), port
+
     loop = asyncio.get_running_loop()
     try:
         infos = await loop.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError as exc:
         raise ValidationError("url host does not resolve") from exc
+    if not infos:
+        raise ValidationError("url host does not resolve")
+    pinned_ip: str | None = None
     for info in infos:
-        if _disallowed_ip(info[4][0]):
+        address = str(info[4][0])
+        if _disallowed_ip(address):
             raise ValidationError("url points to a private address")
+        if pinned_ip is None:
+            pinned_ip = address
+    if pinned_ip is None:
+        raise ValidationError("url host does not resolve")
+    return host, pinned_ip, port
+
+
+async def _ensure_safe_url(url: str) -> None:
+    await resolve_public_host(url)
+
+
+class PinnedNetworkBackend(httpcore.AnyIOBackend):
+    """TCP network backend that connects to a pre-validated IP only.
+
+    httpcore still sees the original hostname in the request URL, so the Host
+    header, TLS SNI and certificate verification all use the domain name; only
+    the TCP socket target is replaced with the pinned IP (no second DNS lookup).
+    """
+
+    def __init__(self, hostname: str, pinned_ip: str) -> None:
+        self.hostname = hostname.rstrip(".").lower()
+        self.pinned_ip = pinned_ip
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,  # noqa: ASYNC109 - httpcore backend protocol
+        local_address: str | None = None,
+        socket_options=None,
+    ):
+        # The transport serves exactly one validated hop, so every TCP connect
+        # goes to the pinned IP even if the URL host is IDNA-normalized by httpx.
+        return await super().connect_tcp(
+            self.pinned_ip,
+            port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+
+
+class PinnedHTTPTransport(httpx.AsyncHTTPTransport):
+    """httpx async transport wired to a PinnedNetworkBackend."""
+
+    def __init__(self, hostname: str, pinned_ip: str) -> None:
+        super().__init__(trust_env=False)
+        ssl_context = self._pool._ssl_context  # noqa: SLF001 - httpcore has no public hook
+        self._pool = httpcore.AsyncConnectionPool(
+            ssl_context=ssl_context,
+            max_connections=10,
+            max_keepalive_connections=10,
+            keepalive_expiry=5.0,
+            http1=True,
+            http2=False,
+            network_backend=PinnedNetworkBackend(hostname, pinned_ip),
+        )
+
+
+def _pinned_transport(hostname: str, pinned_ip: str) -> httpx.AsyncBaseTransport:
+    return PinnedHTTPTransport(hostname, pinned_ip)
 
 
 # --- decoding -------------------------------------------------------------------
@@ -328,6 +412,63 @@ def paginate_text(
     return chunk, next_offset is not None, next_offset
 
 
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+_FETCH_HEADERS = {
+    "User-Agent": "SynchroFetch/1.0",
+    "Accept": "text/html, application/xhtml+xml, application/json, application/xml, text/*, */*",
+}
+
+
+async def _fetch_once(
+    client: httpx.AsyncClient,
+    current: str,
+    hostname: str,
+    *,
+    offset: int,
+    max_chars: int,
+) -> tuple[str, dict | str]:
+    async with client.stream(
+        "GET",
+        current,
+        headers=_FETCH_HEADERS,
+        extensions={"sni_hostname": hostname},
+    ) as response:
+        if response.status_code in _REDIRECT_STATUSES:
+            location = response.headers.get("location")
+            if not location:
+                raise ValidationError("redirect without a location")
+            return "redirect", str(httpx.URL(current).join(location))
+        if response.status_code >= 400:
+            raise ValidationError(f"remote server returned HTTP {response.status_code}")
+        raw_content_type = response.headers.get("content-type") or ""
+        base_type = raw_content_type.split(";", 1)[0].strip().lower()
+        if base_type and not base_type.startswith(_ALLOWED_PREFIXES):
+            raise ValidationError(f"unsupported content type: {base_type}")
+        buffer = bytearray()
+        async for chunk in response.aiter_bytes():
+            buffer.extend(chunk)
+            if len(buffer) > _MAX_BYTES:
+                raise ValidationError("response is too large")
+        data = bytes(buffer)
+        decoded = decode_bytes(data, raw_content_type)
+        content_type = base_type or "text/plain"
+        if content_type in _HTML_TYPES or content_type.startswith("application/xhtml"):
+            title, full_text = extract_readable_html(decoded)
+        else:
+            title, full_text = "", decoded
+        text, truncated, next_offset = paginate_text(full_text, offset=offset, max_chars=max_chars)
+        final_url = str(response.url) if response.url else current
+        return "result", {
+            "url": final_url,
+            "title": title,
+            "content_type": content_type,
+            "text": text,
+            "offset": offset,
+            "truncated": truncated,
+            "next_offset": next_offset,
+        }
+
+
 async def fetch_url(
     url: str,
     *,
@@ -335,65 +476,57 @@ async def fetch_url(
     offset: int = 0,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict:
-    """Fetch a public URL and return a structured, paginated readable result."""
+    """Fetch a public URL and return a structured, paginated readable result.
+
+    Each hop resolves and validates the target once, then (unless an explicit
+    test transport was supplied) uses a fresh pinned transport connected to the
+    validated IP with the original hostname kept for Host/SNI.
+    """
     if offset < 0:
         raise ValidationError("offset must be >= 0")
     if max_chars < 1:
         raise ValidationError("max_chars must be >= 1")
     current = url
-    async with httpx.AsyncClient(
-        timeout=_TIMEOUT,
-        follow_redirects=False,
-        transport=transport,
-    ) as client:
+    external_client: httpx.AsyncClient | None = None
+    if transport is not None:
+        external_client = httpx.AsyncClient(
+            timeout=_TIMEOUT,
+            follow_redirects=False,
+            transport=transport,
+        )
+    try:
         for _ in range(_MAX_REDIRECTS + 1):
-            await _ensure_safe_url(current)
-            async with client.stream(
-                "GET",
-                current,
-                headers={
-                    "User-Agent": "SynchroFetch/1.0",
-                    "Accept": "text/html, application/xhtml+xml, application/json, "
-                    "application/xml, text/*, */*",
-                },
-            ) as response:
-                if response.status_code in (301, 302, 303, 307, 308):
-                    location = response.headers.get("location")
-                    if not location:
-                        raise ValidationError("redirect without a location")
-                    current = str(httpx.URL(current).join(location))
-                    continue
-                if response.status_code >= 400:
-                    raise ValidationError(f"remote server returned HTTP {response.status_code}")
-                raw_content_type = response.headers.get("content-type") or ""
-                base_type = raw_content_type.split(";", 1)[0].strip().lower()
-                if base_type and not base_type.startswith(_ALLOWED_PREFIXES):
-                    raise ValidationError(f"unsupported content type: {base_type}")
-                buffer = bytearray()
-                async for chunk in response.aiter_bytes():
-                    buffer.extend(chunk)
-                    if len(buffer) > _MAX_BYTES:
-                        raise ValidationError("response is too large")
-                data = bytes(buffer)
-                decoded = decode_bytes(data, raw_content_type)
-                content_type = base_type or "text/plain"
-                if content_type in _HTML_TYPES or content_type.startswith("application/xhtml"):
-                    title, full_text = extract_readable_html(decoded)
-                else:
-                    title, full_text = "", decoded
-                text, truncated, next_offset = paginate_text(
-                    full_text, offset=offset, max_chars=max_chars
+            hostname, pinned_ip, _port = await resolve_public_host(current)
+            if external_client is not None:
+                kind, payload = await _fetch_once(
+                    external_client,
+                    current,
+                    hostname,
+                    offset=offset,
+                    max_chars=max_chars,
                 )
-                final_url = str(response.url) if response.url else current
-                return {
-                    "url": final_url,
-                    "title": title,
-                    "content_type": content_type,
-                    "text": text,
-                    "offset": offset,
-                    "truncated": truncated,
-                    "next_offset": next_offset,
-                }
+            else:
+                hop_transport = _pinned_transport(hostname, pinned_ip)
+                async with httpx.AsyncClient(
+                    timeout=_TIMEOUT,
+                    follow_redirects=False,
+                    transport=hop_transport,
+                ) as client:
+                    kind, payload = await _fetch_once(
+                        client,
+                        current,
+                        hostname,
+                        offset=offset,
+                        max_chars=max_chars,
+                    )
+            if kind == "redirect":
+                current = str(payload)
+                continue
+            assert isinstance(payload, dict)
+            return payload
+    finally:
+        if external_client is not None:
+            await external_client.aclose()
     raise ValidationError("too many redirects")
 
 

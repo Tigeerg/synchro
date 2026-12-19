@@ -4528,12 +4528,18 @@ async def browser_read(context: SkillContext, arguments: dict[str, Any]) -> Skil
 async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Fetch a public http(s) URL as readable text (SSRF-safe, with charset/paging)."""
     from app.services.errors import ValidationError
+    from app.services.fetch_rate_limit import FetchRateLimitError, enforce_fetch_rate_limit
     from app.services.url_fetch import fetch_url as fetch_public_url
 
     data = _as_object(arguments)
     url = _string_arg(data, "url", required=True)
     max_chars = _int_arg(data, "max_chars", default=6000, minimum=500, maximum=20_000)
     offset = _int_arg(data, "offset", default=0, minimum=0, maximum=10_000_000)
+    settings = context.settings or get_settings()
+    try:
+        enforce_fetch_rate_limit(context.user, settings)
+    except FetchRateLimitError as exc:
+        raise SkillError(str(exc)) from exc
     try:
         result = await fetch_public_url(url or "", max_chars=max_chars, offset=offset)
     except ValidationError as exc:
@@ -4559,6 +4565,7 @@ async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
 
 async def research(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Search the web with several queries and return sources with page excerpts."""
+    from app.services.fetch_rate_limit import FetchRateLimitError, enforce_fetch_rate_limit
     from app.services.research import ResearchError, run_research
     from app.services.web_search import WebSearchError, run_web_search
 
@@ -4580,6 +4587,10 @@ async def research(context: SkillContext, arguments: dict[str, Any]) -> SkillRes
             extra_queries.append(cleaned)
     max_sources = _int_arg(data, "max_sources", default=3, minimum=1, maximum=5)
     settings = context.settings or get_settings()
+    try:
+        enforce_fetch_rate_limit(context.user, settings)
+    except FetchRateLimitError as exc:
+        raise SkillError(str(exc)) from exc
     if not settings.web_search_ready:
         raise SkillError("веб-поиск не настроен")
 

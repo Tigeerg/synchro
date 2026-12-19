@@ -29,6 +29,52 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.109.0] - 2026-12-19
+
+### Добавлено
+
+- **Облачная устойчивость H3 (12c): SSRF pinning и персональный rate limit веб-загрузок.**
+  - `core/config.py`: `fetch_rate_limit_requests` (1–600, default 30) и
+    `fetch_rate_limit_window_seconds` (1–3600, default 60), env
+    `SYNCHRO_FETCH_RATE_LIMIT_REQUESTS`/`SYNCHRO_FETCH_RATE_LIMIT_WINDOW_SECONDS`.
+  - `services/url_fetch.py`: `resolve_public_host(url) -> (hostname, pinned_ip, port)` —
+    только http/https без credentials, порты только 80 (http) / 443 (https), один резолв
+    через `loop.getaddrinfo`, все адреса публичные (`is_global`), первый IP закрепляется.
+    `_ensure_safe_url` теперь использует ту же проверку и сохраняет прежние сообщения.
+    `PinnedNetworkBackend` (наследник `httpcore.AnyIOBackend`) в `connect_tcp` подменяет
+    TCP-цель на закреплённый IP; `PinnedHTTPTransport` (httpx) сохраняет исходный URL,
+    Host-заголовок и TLS SNI/проверку сертификата (`extensions={"sni_hostname": ...}`);
+    повторного DNS-резолва нет. На каждом редиректе (≤3, 301/302/303/307/308) новая
+    проверка и новый pinned-транспорт; приватные цели и недопустимые порты отклоняются.
+    Явный `transport` (MockTransport в тестах) используется как раньше, но валидация
+    каждого хопа сохранена.
+  - Новый `services/fetch_rate_limit.py`: ленивый процессный `InMemoryRateLimiter` из
+    `Settings`, `SCOPE_FETCH`, `FetchRateLimitError` («слишком много запросов на загрузку
+    страниц, повторите через N с»), `enforce_fetch_rate_limit(user, settings)` с ключом
+    `fetch:<user_id>`, `reset_fetch_rate_limiter()` и `set_fetch_rate_limiter_clock()`.
+  - `skills/handlers.py`: `fetch_url` и `research` вызывают `enforce_fetch_rate_limit`
+    до сети/поиска, ошибка преобразуется в `SkillError` (ход не падает, сетевые функции
+    не вызываются); внутренние `fetch_url` внутри `research` повторно не лимитируются,
+    `browser_read` не затронут.
+  - Env: `SYNCHRO_FETCH_RATE_LIMIT_*` в `.env.production.example` и `backend/.env.example`.
+  - Тесты: `tests/test_fetch_url.py` дополнен проверками портов 80/443/8080/8443/22,
+    резолва/пиннинга (первый ответ публичный, второй приватный не используется),
+    `PinnedNetworkBackend.connect_tcp` → закреплённый IP, сохранения Host/SNI и
+    отсутствия второго DNS-резолва, перепроверки редиректов; новый
+    `tests/test_fetch_rate_limit.py` — лимит 2/60 с на пользователя, независимость
+    пользователей, сброс окна инъекцией часов, тот же лимит для `research`, отсутствие
+    сетевых вызовов при отказе.
+
+### Документация
+
+- `docs/06-contracts/cloud-hardening-design.md` — H3 выполнен (12c, 1.109.0), этап H
+  (12a–12c) закрыт; `TODO.md` — H3 `[x]`, раздел H отмечен закрытым;
+  `docs/07-operations/operations.md` — `SYNCHRO_FETCH_RATE_LIMIT_*`, поведение лимита,
+  порты 80/443 и DNS pinning; `docs/03-architecture/architecture.md` — pinning и лимит;
+  `docs/05-roadmap/roadmap.md` — состояние 1.109.0 и завершение этапа H;
+  `docs/06-contracts/README.md` — статус контракта `cloud-hardening-design.md`
+  обновлён генератором.
+
 ## [1.108.0] - 2026-12-19
 
 ### Добавлено
