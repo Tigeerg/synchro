@@ -29,6 +29,38 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.104.0] - 2026-12-19
+
+### Добавлено
+
+- **Серверные правила качества ответа (10a):** в `core/config.py` добавлен флаг
+  `answer_quality_hint: bool = True` (env `SYNCHRO_ANSWER_QUALITY_HINT`). В
+  `services/chat.py` добавлены `ANSWER_QUALITY_HEADER = "Качество ответа:"` и
+  `ANSWER_QUALITY_INSTRUCTION` (6 коротких пунктов: отвечать сразу по существу без
+  шаблонных вступлений/пересказа/повторов; не выдумывать факты, числа, даты, имена и
+  ссылки; структура по необходимости; язык/единицы/точность и явные допущения; для кода —
+  минимальный рабочий фрагмент и короткое пояснение; честно сообщать об ошибках или пустом
+  результате инструментов).
+- `_append_platform_hints(context, settings=None)` после пресетов и проектов добавляет
+  системный блок `Качество ответа:` (если `settings is None` или
+  `settings.answer_quality_hint`). Вызов в `_append_thread_tail` передаёт `settings`,
+  поэтому инструкция попадает в обычные, проектные, плановые, исследовательские чаты,
+  ветки и durable-очередь (через `prepare_chat`), а также восстанавливается после сжатия
+  (`_rebuild_chat_context`) ровно один раз за запрос.
+- Тесты: новый `backend/tests/test_answer_quality.py` — наличие блока ровно один раз по
+  умолчанию, отсутствие при `answer_quality_hint=False`, восстановление после
+  `_rebuild_chat_context`, поведение `_append_platform_hints` без настроек/с флагом,
+  наличие в режимах плана и исследования.
+- Конфигурация: `SYNCHRO_ANSWER_QUALITY_HINT=true` добавлен в `.env.production.example`,
+  `backend/.env.example` и `docker-compose.yml`.
+
+### Документация
+
+- `docs/03-architecture/architecture.md` — серверные правила качества ответа;
+  `docs/07-operations/operations.md` — переменная `SYNCHRO_ANSWER_QUALITY_HINT` и
+  поведение инструкции; `docs/analysis/optimization-layers.md` §3.4 — анти-«вода» (10a),
+  критик — 10b; `docs/05-roadmap/roadmap.md` — состояние 1.104.0.
+
 ## [1.103.0] - 2026-12-19
 
 ### Добавлено

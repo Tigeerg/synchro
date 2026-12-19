@@ -203,16 +203,45 @@ PROJECT_TOOLS_HINT = (
     "- Об успехе говори только после успешного результата инструмента."
 )
 
+# Stage 10a: short server-side guardrails against formulaic openings, filler,
+# repetition and invented facts. Applied to every chat turn, including branches,
+# plan/research modes and durable queue turns.
+ANSWER_QUALITY_HEADER = "Качество ответа:"
+ANSWER_QUALITY_INSTRUCTION = (
+    "1. отвечай сразу по существу, без шаблонных вступлений («Конечно!», «Отличный "
+    "вопрос!»), без пересказа вопроса и повторов уже сказанного.\n"
+    "2. не выдумывай факты, числа, даты, имена и ссылки: если данных не хватает или не "
+    "уверен — прямо скажи об этом и укажи, что нужно уточнить или проверить.\n"
+    "3. структура по необходимости: короткий ответ — абзац; перечисления — список; "
+    "сравнения — таблица; не превращай короткий ответ в документ с заголовками.\n"
+    "4. сохраняй язык пользователя, единицы измерения и точность чисел; допущения "
+    "помечай явно.\n"
+    "5. для кода — минимальный рабочий фрагмент и короткое пояснение, что изменено.\n"
+    "6. если инструменты вернули ошибку или пустой результат — сообщи об этом честно, "
+    "не подменяй ответ догадкой."
+)
 
-def _append_platform_hints(context: list[ProviderMessage]) -> None:
+
+def _append_platform_hints(
+    context: list[ProviderMessage],
+    settings: Settings | None = None,
+) -> None:
     """Append the server-side rules every turn carries.
 
     Both the normal request and the post-compaction retry call this helper, so
     a chat whose ``system_prompt`` was stored as an old snapshot still receives
-    the current platform instructions.
+    the current platform instructions. Without settings the answer quality
+    guardrail defaults to enabled.
     """
     context.append(ProviderMessage(role="system", content=PRESET_CUSTOMIZATION_HINT))
     context.append(ProviderMessage(role="system", content=PROJECT_TOOLS_HINT))
+    if settings is None or settings.answer_quality_hint:
+        context.append(
+            ProviderMessage(
+                role="system",
+                content=ANSWER_QUALITY_HEADER + "\n" + ANSWER_QUALITY_INSTRUCTION,
+            )
+        )
 
 
 def effective_tool_rounds(settings: Settings | None, research_mode: bool) -> int:
@@ -1924,7 +1953,7 @@ async def _append_thread_tail(
                 content=PLAN_MODE_HEADER + "\n" + PLAN_MODE_INSTRUCTION,
             )
         )
-    _append_platform_hints(context)
+    _append_platform_hints(context, settings)
     for block in await _user_skill_overlays(session, user, conversation.agent_key):
         context.append(ProviderMessage(role="system", content=block))
 

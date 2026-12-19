@@ -326,6 +326,10 @@ class Settings(BaseSettings):
     routing_strong_model: str = ""
     # A message longer than this many characters is classified as "long".
     routing_long_chars: int = Field(default=1500, ge=100)
+    # Server-side answer quality rules (stage 10a): a short instruction against
+    # formulaic openings, filler and invented facts is appended to every turn.
+    # On by default; disable to save context tokens.
+    answer_quality_hint: bool = True
     # Built-in hook (v1): run the workspace tests before git_commit and block the
     # commit if they fail. Off by default.
     hooks_tests_before_commit: bool = False
