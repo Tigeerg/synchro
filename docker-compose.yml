@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
     environment:
       SYNCHRO_ENVIRONMENT: production
-      SYNCHRO_VERSION: ${SYNCHRO_VERSION:-1.105.0}
+      SYNCHRO_VERSION: ${SYNCHRO_VERSION:-1.106.0}
       SYNCHRO_DATABASE_URL: postgresql+asyncpg://synchro:${POSTGRES_PASSWORD}@db:5432/synchro
       SYNCHRO_JWT_SECRET: ${SYNCHRO_JWT_SECRET:?set SYNCHRO_JWT_SECRET in .env}
       SYNCHRO_SECRETS_KEY: ${SYNCHRO_SECRETS_KEY:-}
@@ -84,9 +84,12 @@ services:
       SYNCHRO_BUG_REPORTS_DIR: /data/bug_reports
       SYNCHRO_EXPORT_CACHE_DIR: /data/exports
       SYNCHRO_SANDBOX_URL: ${SYNCHRO_SANDBOX_URL:-http://sandbox:8090}
+      SYNCHRO_BROWSER_URL: ${SYNCHRO_BROWSER_URL:-http://browser:8100}
+      SYNCHRO_BROWSER_TIMEOUT_SECONDS: ${SYNCHRO_BROWSER_TIMEOUT_SECONDS:-20}
     networks:
       - default
       - sandbox_internal
+      - browser_net
     volumes:
       - workspace_data:/data/workspace
       - ./diagnostics:/data/diagnostics:ro
@@ -94,6 +97,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      browser:
+        condition: service_started
     expose:
       - "8000"
     healthcheck:
@@ -165,6 +170,43 @@ services:
     expose:
       - "8090"
 
+  # Read-only Playwright renderer for the browser_read skill (stage 11).
+  # Isolated on its own bridge network with internet egress; it cannot see the
+  # database, backend or sandbox. No shell/rootfs writes, hard resource limits.
+  browser:
+    build:
+      context: ./browser
+    image: synchro-browser:latest
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    cpus: "1.0"
+    pids_limit: 256
+    environment:
+      BROWSER_MAX_CONCURRENCY: ${BROWSER_MAX_CONCURRENCY:-2}
+    networks:
+      - browser_net
+    expose:
+      - "8100"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=2)",
+        ]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+
   # Optional outbound tunnel for phone access when inbound 80/443 are closed.
   # Enable with: docker compose --profile tunnel up -d
   # The public URL appears in: docker compose logs cloudflared
@@ -190,3 +232,7 @@ networks:
   # this network (no internet egress), so executed code cannot phone home.
   sandbox_internal:
     internal: true
+  # Internet-facing bridge used only by the browser renderer and backend; keeps
+  # the browser container isolated from db/backend/sandbox networks.
+  browser_net:
+    driver: bridge

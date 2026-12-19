@@ -427,6 +427,10 @@ class Settings(BaseSettings):
     # the isolated runner container), run_python executes code there over HTTP;
     # otherwise it falls back to the in-process isolated subprocess (dev/tests).
     sandbox_url: str = ""
+    # Read-only Playwright renderer service (stage 11). Empty disables the
+    # browser_read skill; compose sets it to http://browser:8100.
+    browser_url: str = ""
+    browser_timeout_seconds: int = Field(default=20, ge=5, le=60)
 
     # Server diagnostics (Step 2.11). The diagnostics_dir points at the read-only
     # directory filled by scripts/diagnostics_snapshot.py; in Docker it is mounted
@@ -535,6 +539,11 @@ class Settings(BaseSettings):
             return bool(self.searxng_url.strip())
         key, folder = self.yandex_search_credentials
         return bool(key) and bool(folder)
+
+    @property
+    def browser_ready(self) -> bool:
+        """True when the isolated browser renderer service URL is configured."""
+        return bool((self.browser_url or "").strip())
 
     @property
     def stt_ready(self) -> bool:

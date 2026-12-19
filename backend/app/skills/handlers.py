@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import csv
 import difflib
 import hashlib
@@ -4474,6 +4476,64 @@ async def create_chart(context: SkillContext, arguments: dict[str, Any]) -> Skil
     )
 
 
+async def browser_read(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Render a public page in the isolated browser and return text/errors/screenshot."""
+    from urllib.parse import urlsplit
+
+    from app.services.browser_render import BrowserError, render_page
+
+    data = _as_object(arguments)
+    url = _string_arg(data, "url", required=True, max_length=2000) or ""
+    max_chars = _int_arg(data, "max_chars", default=6000, minimum=500, maximum=20_000)
+    screenshot = bool(_bool_arg(data, "screenshot"))
+    settings = context.settings or get_settings()
+    try:
+        result = await render_page(
+            url,
+            max_chars=max_chars,
+            screenshot=screenshot,
+            settings=settings,
+        )
+    except BrowserError as exc:
+        raise SkillError(str(exc)) from exc
+
+    text = str(result.get("text") or "")
+    raw_errors = result.get("console_errors")
+    console_errors = [str(item) for item in raw_errors] if isinstance(raw_errors, list) else []
+    final_url = str(result.get("final_url") or result.get("url") or url)
+    payload: dict[str, Any] = {
+        "url": final_url,
+        "title": str(result.get("title") or ""),
+        "content": text,
+        "console_errors": console_errors,
+        "truncated": bool(result.get("truncated")),
+    }
+    suffix = ""
+    if screenshot:
+        raw_screenshot = result.get("screenshot_base64")
+        if isinstance(raw_screenshot, str) and raw_screenshot.strip():
+            try:
+                png = base64.b64decode(raw_screenshot, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise SkillError("некорректный скриншот страницы") from exc
+            if len(png) > 3 * 1024 * 1024:
+                raise SkillError("скриншот страницы больше 3 МБ")
+            if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise SkillError("скриншот страницы не в формате PNG")
+            host = urlsplit(final_url).hostname or "page"
+            safe_host = re.sub(r"[^A-Za-z0-9._-]+", "-", host).strip(".-")[:80] or "page"
+            filename = f"browser-{safe_host}.png"
+            attachment = await _store_generated_attachment(context, png, filename, "image/png")
+            payload["attachment_id"] = str(attachment.id)
+            payload["filename"] = filename
+            payload["screenshot"] = True
+            suffix = ", скриншот приложен"
+    return SkillResult(
+        summary=f"Страница открыта: {len(text)} символов{suffix}",
+        payload=payload,
+    )
+
+
 async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Fetch a public http(s) URL as readable text (SSRF-safe, with charset/paging)."""
     from app.services.errors import ValidationError
@@ -5729,6 +5789,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "create_diagram": create_diagram,
     "render_svg": render_svg,
     "create_chart": create_chart,
+    "browser_read": browser_read,
     "fetch_url": fetch_url,
     "update_plan": update_plan,
     "apply_diff": apply_diff,

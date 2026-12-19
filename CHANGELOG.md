@@ -29,6 +29,55 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.106.0] - 2026-12-19
+
+### Добавлено
+
+- **Браузер read-only: сервис `browser/` и скилл `browser_read` (11):**
+  - Новый сервис `browser/` (Python 3.12-slim, FastAPI, uvicorn, pydantic, Playwright):
+    `app.py` с `GET /health` и `POST /render` (`{url, timeout_seconds, max_text_chars,
+    want_screenshot}` → финальный `url`, `title`, `text`, `console_errors`,
+    `screenshot_base64`, `http_status`), лимиты 20/60 с и 6000/20000 символов, до 20
+    ошибок консоли по 500 символов, `inner_text("body")`, `accept_downloads=False`,
+    без кликов/ввода/форм, закрытие контекста/браузера в `finally`, семафор
+    `BROWSER_MAX_CONCURRENCY` (при занятости 503), lazy import Playwright и SSRF-проверки
+    `is_public_url_host`/`validate_render_request` (http/https, без userinfo, DNS и все
+    адреса публичные; блок `file://`/`chrome://`/`javascript:`; `page.route` пропускает
+    только публичные http/https и `data:`). `Dockerfile` ставит Chromium с зависимостями,
+    non-root, `--no-sandbox`; `requirements.txt` и `.dockerignore`.
+  - `docker-compose.yml`: сервис `browser` (`read_only`, tmpfs `/tmp` 256 МБ,
+    `no-new-privileges`, `cap_drop: ALL`, 512 МБ / 1 CPU / 256 pids, только bridge-сеть
+    `browser_net`, healthcheck `/health`); backend в `browser_net`, env
+    `SYNCHRO_BROWSER_URL`/`SYNCHRO_BROWSER_TIMEOUT_SECONDS`, `depends_on: browser
+    service_started`.
+  - Конфигурация: `browser_url: str = ""`, `browser_timeout_seconds: int = 20` (5–60),
+    свойство `browser_ready`; env в `.env.production.example`/`backend/.env.example`.
+  - `services/browser_render.py`: `BrowserError` и `render_page` — SSRF-проверка через
+    `url_fetch._ensure_safe_url`, HTTP-клиент к `{browser_url}/render`, понятные ошибки
+    (не подключён/недоступен/таймаут/503/400), обрезка текста, `truncated`,
+    `console_errors`, опциональный `screenshot_base64`.
+  - Скилл `browser_read` (`danger: safe`, `tier: base`) в `skills/catalog.yaml` и
+    `skills/handlers.py`: аргументы `url`/`max_chars`/`screenshot`, текстовый payload,
+    ошибки консоли, `truncated`; скриншот декодируется (лимит 3 МБ, PNG-сигнатура) и
+    сохраняется вложением `browser-{host}.png` (`image/png`), в payload —
+    `attachment_id`/`filename`/`screenshot`. Зарегистрирован в `HANDLERS`, добавлен в
+    `PLAN_MODE_READ_ONLY_SKILLS`; `_resolve_skills` предлагает его в каждом чате при
+    `settings.browser_ready`; при недоступном сервисе — `SkillError` без падения хода.
+  - Тесты: новый `backend/tests/test_browser_read.py` (MockTransport успех/обрезка/
+    ошибки/таймаут/сеть/пустой URL/приватный URL; скилл с текстом, ошибками и
+    скриншотом; каталог/регистрация; `_resolve_skills` и plan-mode; импорт `browser/app.py`
+    без Playwright и проверки `is_public_url_host`/`validate_render_request`); обновлены
+    ожидания `test_skills.py` (101 скилл).
+
+### Документация
+
+- `docs/03-architecture/architecture.md` — сервис `browser` и `browser_read`;
+  `docs/07-operations/operations.md` — раздел «Браузер (Playwright)» (compose, env,
+  лимиты, проверка `/health`, поведение без сервиса); `docs/04-agents/skills-internals.md`
+  — строка про `browser_read`; `docs/analysis/agent-mechanisms.md` §4.13 и таблица —
+  браузер read-only реализован (11, 1.106.0); `docs/05-roadmap/roadmap.md` — состояние
+  1.106.0.
+
 ## [1.105.0] - 2026-12-19
 
 ### Добавлено

@@ -1828,6 +1828,32 @@
     required: [title, labels, series]
     additionalProperties: false
 
+- key: browser_read
+  name: "Открыть страницу (браузер)"
+  description: "Открыть публичную http(s) страницу в изолированном браузере (Playwright) и вернуть заголовок, видимый текст после выполнения JavaScript, ошибки консоли и по желанию скриншот-вложение. Используй для JS-страниц, одностраничных приложений и проверки отображения, когда fetch_url не видит динамический контент. Только публичные http(s) адреса (защита SSRF), только чтение, без кликов, входа, форм и скачиваний."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      url:
+        type: string
+        minLength: 1
+        maxLength: 2000
+        description: "Публичный http(s) адрес"
+      max_chars:
+        type: integer
+        minimum: 500
+        maximum: 20000
+        default: 6000
+        description: "Сколько символов видимого текста вернуть (500–20000, по умолчанию 6000)"
+      screenshot:
+        type: boolean
+        default: false
+        description: "Приложить PNG-скриншот страницы"
+    required: [url]
+    additionalProperties: false
+
 - key: fetch_url
   name: "Загрузить URL"
   description: "Загрузить публичный http(s) URL и вернуть читаемый текст для ответа или исследования: для HTML — заголовок и основной текст страницы (без script/style/navigation/подвала, с приоритетом article/main; кодировки UTF-8/windows-1251/koi8-r), для JSON/XML/plain — сырой текст. Можно листать длинный текст через offset и next_offset (max_chars 500–20000, по умолчанию 6000); возвращает url (после редиректов), title, content_type, content, offset, truncated, next_offset. НЕ используй для приватных/локальных адресов (защита SSRF); без авторизации и cookies; бинарные ответы — ошибка."

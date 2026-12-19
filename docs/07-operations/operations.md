@@ -252,6 +252,41 @@ GitHub как хранилище проекта — опция, включает
 Если в старом `.env` остались `SYNCHRO_AITUNNEL_API_KEY`/`SYNCHRO_AITUNNEL_BASE_URL`,
 замените их на `SYNCHRO_AI_API_KEY`/`SYNCHRO_AI_BASE_URL`: старые имена больше не читаются.
 
+### Браузер (Playwright)
+
+Read-only браузер — отдельный сервис `browser` в `docker-compose.yml` (FastAPI +
+Playwright/Chromium), бэкенд обращается к нему по HTTP, сам Playwright в бэкенде не нужен.
+Контейнер запущен с `read_only: true`, tmpfs `/tmp` 256 МБ, `no-new-privileges`, `cap_drop:
+ALL`, лимитами `mem_limit: 512m`, `cpus: "1.0"`, `pids_limit: 256`, non-root пользователем и
+только сетью `browser_net` (bridge с интернетом, без сетей `default`/`sandbox_internal` и
+без доступа к БД/бэкенду). Бэкенд добавлен в `browser_net`, зависит от `browser` по
+`service_started` и не блокирует свой healthcheck, если браузер недоступен.
+
+```
+SYNCHRO_BROWSER_URL=http://browser:8100   # пусто — скилл browser_read выключен
+SYNCHRO_BROWSER_TIMEOUT_SECONDS=20       # 5–60, общий таймаут рендера
+BROWSER_MAX_CONCURRENCY=2                # для контейнера browser: при занятости — 503
+```
+
+Проверка сервиса (из контейнера backend, он в сети `browser_net`):
+
+```bash
+docker compose exec -T backend python -c \
+  "import urllib.request; print(urllib.request.urlopen('http://browser:8100/health', timeout=3).read().decode())"
+```
+
+`GET /health` отвечает `{"status":"ok"}`. `POST /render` принимает `{url,
+timeout_seconds, max_text_chars, want_screenshot}` и возвращает финальный `url`, `title`,
+`text`, `console_errors`, `screenshot_base64` и `http_status`; до `goto` и в
+`page.route("**/*")` проверяются http/https, отсутствие userinfo, DNS и публичность всех
+адресов (localhost/private/link-local/multicast/reserved/unspecified и `file://`,
+`chrome://`, `javascript:` блокируются; `data:` разрешён). Клики, ввод, формы и скачивания
+недоступны (`accept_downloads=False`). В чате при заданном `SYNCHRO_BROWSER_URL` появляется
+скилл `browser_read` (`danger: safe`, в plan-mode разрешён): попросите «открой страницу
+https://example.com и покажи текст/ошибки консоли/скриншот». Если сервис не подключён или
+недоступен, скилл возвращает понятную ошибку («Браузер не подключён…», «сервис браузера
+недоступен», таймаут/503), а ход чата не падает.
+
 ## 6. Обновление
 
 С ноутбука (упаковывает код, заливает и пересобирает):

@@ -168,6 +168,7 @@ PLAN_MODE_READ_ONLY_SKILLS = frozenset(
         "web_search",
         "research",
         "fetch_url",
+        "browser_read",
         "update_plan",
     }
 )
@@ -1750,6 +1751,10 @@ def _resolve_skills(
         for key in ("web_search", "research"):
             if key in catalog:
                 always.append(catalog[key])
+    # Read-only Playwright page rendering (stage 11): offered in every chat
+    # only when the isolated browser service is configured.
+    if settings is not None and settings.browser_ready and "browser_read" in catalog:
+        always.append(catalog["browser_read"])
     resolved = role_skills + tuple(always)
     if settings is not None:
         resolved = filter_skills_by_tier(resolved, settings.allowed_skill_tiers)
