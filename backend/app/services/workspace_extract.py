@@ -8,6 +8,7 @@ The API process never parses untrusted document/archive bytes itself.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from anyio import to_thread
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -28,6 +30,7 @@ from app.models.workspace import WorkspaceFile
 from app.schemas.workspace import ExtractedText
 from app.services.anonymize import DEFAULT_POLICY, anonymize
 from app.services.document_extract import is_extractable
+from app.services.parser_client import ParserUnavailableError, call_parser
 from app.services.worker_limits import WorkerBusyError, run_worker
 from app.services.workspace import resolve_file_path
 
@@ -182,6 +185,38 @@ def _run_and_store(row: WorkspaceFile, settings: Settings) -> ExtractResult:
     return result
 
 
+async def _run_parser_extract(row: WorkspaceFile, settings: Settings) -> ExtractResult:
+    """Extract text through the isolated parser container (H2b)."""
+    disk_path = resolve_file_path(settings, row)
+    try:
+        data = await to_thread.run_sync(Path(disk_path).read_bytes)
+    except OSError:
+        logger.warning("workspace_extract_read_error", extra={"error_type": "OSError"})
+        return ExtractResult("failed", "extraction failed")
+    payload = {
+        "filename": row.name,
+        "data_base64": base64.b64encode(data).decode("ascii"),
+        "max_chars": int(settings.extract_max_chars),
+        "archive_max_files": int(settings.archive_max_files),
+        "archive_max_bytes": int(settings.archive_max_bytes),
+        "archive_max_ratio": float(settings.archive_max_ratio),
+    }
+    try:
+        response = await call_parser("/extract", payload, settings, retry=True)
+    except ParserUnavailableError as exc:
+        return ExtractResult("failed", error=str(exc))
+    except Exception as exc:  # noqa: BLE001 - extraction must never crash the caller
+        logger.warning("workspace_extract_parser_error", extra={"error_type": type(exc).__name__})
+        return ExtractResult("failed", "extraction failed")
+    meta = response.get("meta")
+    return ExtractResult(
+        status=str(response.get("status") or "failed"),
+        error=response.get("error"),
+        text=response.get("text"),
+        meta=meta if isinstance(meta, dict) else {},
+    )
+
+
 async def _process_extraction(
     db: Database | _SessionDatabase,
     settings: Settings,
@@ -215,9 +250,19 @@ async def _process_extraction(
         if row is None:
             return None
         try:
-            await run_worker(
-                settings, kind="extract", fn=_run_and_store, row=row, settings=settings
-            )
+            if settings.parser_ready:
+                result = await run_worker(
+                    settings,
+                    kind="extract",
+                    fn=_run_parser_extract,
+                    row=row,
+                    settings=settings,
+                )
+                _apply_result(row, result)
+            else:
+                await run_worker(
+                    settings, kind="extract", fn=_run_and_store, row=row, settings=settings
+                )
         except WorkerBusyError as exc:
             _apply_result(row, ExtractResult(status="failed", error=str(exc)))
         await session.commit()

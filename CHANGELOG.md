@@ -29,6 +29,59 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.108.0] - 2026-12-19
+
+### Добавлено
+
+- **Облачная устойчивость H2a/H2b (12b): изолированный parser-сервис и перевод разбора.**
+  - `core/config.py`: `parser_url: str = ""` (env `SYNCHRO_PARSER_URL`, свойство
+    `parser_ready`); пусто — локальный подпроцесс (dev/тесты).
+  - Новый `services/parser_service.py` (FastAPI для контейнера `parser`): `GET /health`,
+    `POST /sheet`, `/spreadsheet` (`read`/`edit`), `/document` (`read`/`edit`),
+    `/extract`; вход — `base64` байтов (лимит 25 МБ, 413; невалидный base64/режим — 400),
+    временные файлы только в `tempfile` и удаляются в `finally`, никаких путей от клиента;
+    ошибки воркеров (`SpreadsheetProcessError`/`SpreadsheetTooLargeError`/
+    `DocumentProcessError`/`DocumentToolError`/`DocumentTooLargeError`/`WorkerBusyError`)
+    маппятся в 400/413/503 без stacktrace. Внутренний семафор
+    `PARSER_INTERNAL_CONCURRENCY` (default 2), настройки `PARSER_TIMEOUT`,
+    `PARSER_MEM_LIMIT` (default 512 МБ), `PARSER_FSIZE_LIMIT`; вызов существующих
+    воркеров с rlimits (`_posix_preexec`).
+  - Новый `services/parser_client.py`: `ParserUnavailableError` («сервис обработки файлов
+    недоступен» или detail парсера) и `call_parser(path, payload, settings, retry=...,
+    transport=...)` — POST на `SYNCHRO_PARSER_URL`, таймаут `extract_timeout + 10`; один
+    повтор для идемпотентных чтений при таймауте/сети/502–504, правки не повторяются.
+  - `spreadsheet_runner`/`document_runner`: при `parser_ready` чтение/правка идут через
+    `/sheet`, `/spreadsheet`, `/document` (вход читается в `to_thread`, общий
+    `worker_slot`/`run_worker` и счётчики работают для обоих путей), `build_sheet_view`
+    использует parser при включённом URL; при пустом URL — прежние локальные воркеры.
+    `worker_limits.run_worker` умеет выполнять и async-функции удалённого пути.
+  - `workspace_extract._process_extraction`: при `parser_ready` извлечение идёт через
+    `/extract` (байты файла), ошибка парсера даёт `ExtractResult("failed", error=...)`
+    без падения фоновой задачи; при пустом URL — прежний `_run_subprocess`.
+  - `backend/Dockerfile.parser`: `python:3.12-slim`, `antiword`/`catdoc`, зависимости
+    backend, копируются только `pyproject.toml` и `app/`, non-root пользователь, без
+    `.env`/тестов/`alembic`; `CMD uvicorn app.services.parser_service:app --port 8200`.
+  - `docker-compose.yml`: сервис `parser` (`read_only`, tmpfs `/tmp` 128m,
+    `no-new-privileges`, `cap_drop: ALL`, 512 МБ / 1 CPU / 128 pids, окружение только
+    `PARSER_*`/`TMPDIR`, healthcheck `/health`, сеть `parser_internal`); сеть
+    `parser_internal: {internal: true}` только для `backend` и `parser`; backend получил
+    сеть, `depends_on: parser`, `SYNCHRO_PARSER_URL`.
+  - Тесты: новые `backend/tests/test_parser_service.py` (health, extract, `/sheet` CSV,
+    `/spreadsheet` read/edit XLSX, `/document` read/edit DOCX, невалидный base64/413,
+    плохой режим/мусор без stacktrace, удаление временных файлов) и
+    `backend/tests/test_parser_client.py` (маршрутизация, retry/без retry, ошибки,
+    fallback без URL, `/sheet` через `build_sheet_view`, извлечение через parser и
+    фиксация ошибки); ручной `scripts/parser_load_test.py`.
+  - Env: `SYNCHRO_PARSER_URL` в `.env.production.example` и `backend/.env.example`.
+
+### Документация
+
+- `docs/06-contracts/cloud-hardening-design.md` — H2a/H2b выполнены (12b, 1.108.0),
+  H3 запланирован (12c); `docs/03-architecture/architecture.md` — parser-сервис и
+  fallback; `docs/07-operations/operations.md` — раздел «Parser (таблицы и документы)»;
+  `docs/07-operations/performance.md` — нагрузочный сценарий; `TODO.md` — H2a/H2b `[x]`;
+  `docs/05-roadmap/roadmap.md` — состояние 1.108.0.
+
 ## [1.107.0] - 2026-12-19
 
 ### Добавлено

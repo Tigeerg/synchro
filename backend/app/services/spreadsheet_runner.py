@@ -7,6 +7,8 @@ JSON handshake; temporary files are created by the parent and cleaned up.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
 import os
@@ -17,7 +19,10 @@ import time
 from pathlib import Path
 from typing import Any
 
+from anyio import to_thread
+
 from app.core.config import Settings
+from app.services.parser_client import ParserUnavailableError, call_parser
 from app.services.spreadsheet import (
     SHEET_MACRO_EXTENSIONS,
     SHEET_MAX_CELLS,
@@ -213,6 +218,70 @@ def run_edit_sheet(
         _unlink(output_path)
 
 
+def _map_parser_error(exc: ParserUnavailableError) -> Exception:
+    message = str(exc) or "сервис обработки файлов недоступен"
+    if exc.status_code == 413:
+        return SpreadsheetTooLargeError(message)
+    if exc.status_code == 400:
+        return SpreadsheetError(message)
+    return SpreadsheetProcessError(message)
+
+
+async def _parse_sheet_remote(
+    disk_path: Path,
+    filename: str,
+    settings: Settings,
+    *,
+    sheet: str | None,
+    cell_range: str | None,
+    max_sheets: int,
+    max_rows: int,
+    max_cols: int,
+    max_cells: int,
+) -> dict[str, Any]:
+    data = await to_thread.run_sync(Path(disk_path).read_bytes)
+    payload = {
+        "filename": filename,
+        "data_base64": base64.b64encode(data).decode("ascii"),
+        "sheet": sheet,
+        "cell_range": cell_range,
+        "max_sheets": max_sheets,
+        "max_rows": max_rows,
+        "max_cols": max_cols,
+        "max_cells": max_cells,
+    }
+    return await call_parser("/sheet", payload, settings, retry=True)
+
+
+async def _edit_sheet_remote(
+    source_path: Path | None,
+    source_filename: str | None,
+    ops: Any,
+    settings: Settings,
+) -> tuple[bytes, dict[str, Any]]:
+    data = b""
+    if source_path is not None:
+        data = await to_thread.run_sync(Path(source_path).read_bytes)
+    payload = {
+        "mode": "edit",
+        "filename": source_filename or "",
+        "data_base64": base64.b64encode(data).decode("ascii") if data else "",
+        "ops": ops,
+    }
+    response = await call_parser("/spreadsheet", payload, settings, retry=False)
+    encoded = response.get("data_base64")
+    summary = response.get("summary")
+    if not isinstance(encoded, str) or not isinstance(summary, dict):
+        raise ParserUnavailableError("некорректный ответ сервиса обработки файлов")
+    try:
+        output = base64.b64decode(encoded)
+    except (binascii.Error, ValueError) as exc:
+        raise ParserUnavailableError("некорректный ответ сервиса обработки файлов") from exc
+    if len(output) > SHEET_MAX_OUTPUT_BYTES:
+        raise SpreadsheetTooLargeError("результат таблицы превышает лимит размера")
+    return output, summary
+
+
 async def run_parse_sheet_async(
     disk_path: Path,
     filename: str,
@@ -226,6 +295,21 @@ async def run_parse_sheet_async(
     max_cells: int = SHEET_MAX_CELLS,
 ) -> dict[str, Any]:
     try:
+        if settings.parser_ready:
+            return await run_worker(
+                settings,
+                kind="spreadsheet",
+                fn=_parse_sheet_remote,
+                disk_path=disk_path,
+                filename=filename,
+                settings=settings,
+                sheet=sheet,
+                cell_range=cell_range,
+                max_sheets=max_sheets,
+                max_rows=max_rows,
+                max_cols=max_cols,
+                max_cells=max_cells,
+            )
         return await run_worker(
             settings,
             kind="spreadsheet",
@@ -242,6 +326,8 @@ async def run_parse_sheet_async(
         )
     except WorkerBusyError as exc:
         raise SpreadsheetProcessError(str(exc)) from exc
+    except ParserUnavailableError as exc:
+        raise _map_parser_error(exc) from exc
 
 
 async def run_edit_sheet_async(
@@ -251,6 +337,16 @@ async def run_edit_sheet_async(
     settings: Settings,
 ) -> tuple[bytes, dict[str, Any]]:
     try:
+        if settings.parser_ready:
+            return await run_worker(
+                settings,
+                kind="spreadsheet",
+                fn=_edit_sheet_remote,
+                source_path=source_path,
+                source_filename=source_filename,
+                ops=ops,
+                settings=settings,
+            )
         return await run_worker(
             settings,
             kind="spreadsheet",
@@ -262,6 +358,8 @@ async def run_edit_sheet_async(
         )
     except WorkerBusyError as exc:
         raise SpreadsheetProcessError(str(exc)) from exc
+    except ParserUnavailableError as exc:
+        raise _map_parser_error(exc) from exc
 
 
 async def build_sheet_view(file_row: Any, settings: Settings) -> dict[str, Any]:

@@ -8,10 +8,10 @@
 - [x] **H1.** Семафор и лимиты воркеров: `SYNCHRO_PARSER_MAX_CONCURRENCY` (по умолчанию 2),
       ожидание в очереди с таймаутом, отдельный лимит памяти для таблиц/документов,
       логи времени/размера/кода, `mem_limit`/`cpus` для `backend` в compose.
-- [ ] **H2a.** Parser-контейнер: внутренняя сеть без интернета, read-only, non-root,
+- [x] **H2a.** Parser-контейнер: внутренняя сеть без интернета, read-only, non-root,
       лимиты, без секретов backend; HTTP API на `sheet`/`spreadsheet`/`document`/`extract`;
       клиент в backend (`SYNCHRO_PARSER_URL`) с локальным fallback-ом.
-- [ ] **H2b.** Перевести `/sheet`, `spreadsheet_*`, `doc_read`/`doc_edit` и извлечение при
+- [x] **H2b.** Перевести `/sheet`, `spreadsheet_*`, `doc_read`/`doc_edit` и извлечение при
       загрузке на parser-контейнер; сквозные тесты, проверка отсутствия секретов/сети;
       нагрузочный прогон на 2 vCPU.
 - [ ] **H3.** SSRF: закрепить проверенный IP в `services/url_fetch.py` (DNS rebinding;

@@ -436,6 +436,9 @@ class Settings(BaseSettings):
     # browser_read skill; compose sets it to http://browser:8100.
     browser_url: str = ""
     browser_timeout_seconds: int = Field(default=20, ge=5, le=60)
+    # Isolated parser service (stage 12b, H2a/H2b). When empty, sheet/document
+    # parsing and text extraction use local isolated subprocesses in backend.
+    parser_url: str = ""
 
     # Server diagnostics (Step 2.11). The diagnostics_dir points at the read-only
     # directory filled by scripts/diagnostics_snapshot.py; in Docker it is mounted
@@ -549,6 +552,11 @@ class Settings(BaseSettings):
     def browser_ready(self) -> bool:
         """True when the isolated browser renderer service URL is configured."""
         return bool((self.browser_url or "").strip())
+
+    @property
+    def parser_ready(self) -> bool:
+        """True when the isolated parser service URL is configured."""
+        return bool((self.parser_url or "").strip())
 
     @property
     def stt_ready(self) -> bool:

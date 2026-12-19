@@ -595,6 +595,17 @@ React-компонентом `SheetViewer` с fallback на прежний кл�
 `GET /admin/diagnostics/workers`; в compose у `backend` заданы `mem_limit`, `cpus` и
 `pids_limit`.
 
+Изолированный parser (12b, 1.108.0, H2a/H2b): `services/parser_service.py` — FastAPI для
+контейнера `parser` (`/health`, `/sheet`, `/spreadsheet`, `/document`, `/extract`),
+принимает байты файла в base64 (лимит 25 МБ, ошибки 400/413/503 без stacktrace), пишет
+их только во временный каталог `tempfile` и вызывает прежние воркеры с rlimits внутри
+контейнера; собственный семафор `PARSER_INTERNAL_CONCURRENCY` (default 2) — второй рубеж.
+`services/parser_client.py` (`call_parser`) ходит в `SYNCHRO_PARSER_URL` с таймаутом
+`extract_timeout + 10`, повторяет только идемпотентные чтения один раз при
+таймауте/сети/502–504 и не повторяет правки. Раннеры таблиц/документов и
+`workspace_extract` при заданном URL идут через parser (общий семафор и счётчики
+`worker_limits` действуют для обоих путей), при пустом — прежний локальный подпроцесс.
+
 Итеративные правки таблиц как версии файлов (3.5.1 T4, 1.98.0): `services/workspace.py`
 получил `create_file_version` (общий `_persist_file_version` с `replace_file_version`) —
 новая строка той же группы (`version+1`, `replaces_id = source.id`, тот же

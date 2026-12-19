@@ -9,6 +9,7 @@ with a user-safe message and is logged without file names or paths.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import time
 import weakref
@@ -111,17 +112,22 @@ async def run_worker[T](
     fn: Callable[..., T],
     **kwargs: Any,
 ) -> T:
-    """Run a blocking worker function in a thread under the shared slot limit.
+    """Run a worker function under the shared slot limit and counters.
 
-    ``settings`` is positional-only so callers can pass ``settings=...`` through
-    to the worker function itself without a name clash.
+    Blocking functions run in an anyio worker thread; async callables (used for
+    the remote parser service path) are awaited directly. ``settings`` is
+    positional-only so callers can pass ``settings=...`` through to the worker
+    function itself without a name clash.
     """
     async with worker_slot(settings, kind=kind):
         _stats.total += 1
         started = time.monotonic()
         ok = True
         try:
-            result = await anyio.to_thread.run_sync(lambda: fn(**kwargs))
+            if inspect.iscoroutinefunction(fn):
+                result = await fn(**kwargs)
+            else:
+                result = await anyio.to_thread.run_sync(lambda: fn(**kwargs))
             ok = _result_is_ok(result)
             if not ok:
                 _stats.failed += 1

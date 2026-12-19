@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
     environment:
       SYNCHRO_ENVIRONMENT: production
-      SYNCHRO_VERSION: ${SYNCHRO_VERSION:-1.107.0}
+      SYNCHRO_VERSION: ${SYNCHRO_VERSION:-1.108.0}
       SYNCHRO_DATABASE_URL: postgresql+asyncpg://synchro:${POSTGRES_PASSWORD}@db:5432/synchro
       SYNCHRO_JWT_SECRET: ${SYNCHRO_JWT_SECRET:?set SYNCHRO_JWT_SECRET in .env}
       SYNCHRO_SECRETS_KEY: ${SYNCHRO_SECRETS_KEY:-}
@@ -86,6 +86,7 @@ services:
       SYNCHRO_SANDBOX_URL: ${SYNCHRO_SANDBOX_URL:-http://sandbox:8090}
       SYNCHRO_BROWSER_URL: ${SYNCHRO_BROWSER_URL:-http://browser:8100}
       SYNCHRO_BROWSER_TIMEOUT_SECONDS: ${SYNCHRO_BROWSER_TIMEOUT_SECONDS:-20}
+      SYNCHRO_PARSER_URL: ${SYNCHRO_PARSER_URL:-http://parser:8200}
       SYNCHRO_PARSER_MAX_CONCURRENCY: ${SYNCHRO_PARSER_MAX_CONCURRENCY:-2}
       SYNCHRO_PARSER_QUEUE_TIMEOUT_SECONDS: ${SYNCHRO_PARSER_QUEUE_TIMEOUT_SECONDS:-10}
       SYNCHRO_PARSER_MEM_LIMIT: ${SYNCHRO_PARSER_MEM_LIMIT:-805306368}
@@ -96,6 +97,7 @@ services:
       - default
       - sandbox_internal
       - browser_net
+      - parser_internal
     volumes:
       - workspace_data:/data/workspace
       - ./diagnostics:/data/diagnostics:ro
@@ -104,6 +106,8 @@ services:
       db:
         condition: service_healthy
       browser:
+        condition: service_started
+      parser:
         condition: service_started
     expose:
       - "8000"
@@ -176,6 +180,47 @@ services:
     expose:
       - "8090"
 
+  # Isolated parser for spreadsheets, documents and text extraction (stage 12b,
+  # H2). Internal-only network without internet egress, read-only rootfs,
+  # non-root, hard resource limits and no backend secrets in the environment.
+  parser:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.parser
+    image: synchro-parser:latest
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    cpus: "1.0"
+    pids_limit: 128
+    environment:
+      PARSER_INTERNAL_CONCURRENCY: ${PARSER_INTERNAL_CONCURRENCY:-2}
+      PARSER_MEM_LIMIT: ${PARSER_MEM_LIMIT:-536870912}
+      PARSER_TIMEOUT: ${PARSER_TIMEOUT:-30}
+      TMPDIR: /tmp
+    networks:
+      - parser_internal
+    expose:
+      - "8200"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8200/health', timeout=2)",
+        ]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+
   # Read-only Playwright renderer for the browser_read skill (stage 11).
   # Isolated on its own bridge network with internet egress; it cannot see the
   # database, backend or sandbox. No shell/rootfs writes, hard resource limits.
@@ -242,3 +287,7 @@ networks:
   # the browser container isolated from db/backend/sandbox networks.
   browser_net:
     driver: bridge
+  # Internal-only bridge for backend <-> parser: no internet egress, parser is
+  # reachable only from backend and cannot reach db/browser/sandbox networks.
+  parser_internal:
+    internal: true

@@ -287,6 +287,52 @@ https://example.com и покажи текст/ошибки консоли/ск�
 недоступен, скилл возвращает понятную ошибку («Браузер не подключён…», «сервис браузера
 недоступен», таймаут/503), а ход чата не падает.
 
+### Parser (таблицы и документы)
+
+Разбор/правка таблиц и документов и фоновое извлечение текста вынесены в отдельный
+контейнер `parser` (`backend/Dockerfile.parser`, `app.services.parser_service:app`).
+Образ собирается из `python:3.12-slim`, ставит системные конвертеры `antiword`/`catdoc`
+и Python-зависимости backend, копирует только `pyproject.toml` и `app/` (без `.env`,
+тестов, `alembic` и ключей) и запускается non-root пользователем `parser`. В compose
+контейнер работает с `read_only: true`, tmpfs `/tmp` 128 МБ, `no-new-privileges`,
+`cap_drop: ALL`, лимитами `mem_limit: 512m`, `cpus: "1.0"`, `pids_limit: 128`; в его
+окружении только `PARSER_INTERNAL_CONCURRENCY` (default 2 — второй рубеж
+параллельности), `PARSER_MEM_LIMIT` (default 512 МиБ, RLIMIT_AS воркеров),
+`PARSER_TIMEOUT` (default 30 с), `PARSER_FSIZE_LIMIT` и `TMPDIR=/tmp` — никаких
+`SYNCHRO_DATABASE_URL`, JWT, ключей провайдеров и других секретов backend.
+
+Сеть `parser_internal` объявлена как `internal: true` — выхода в интернет нет, в ней
+только `backend` и `parser`; `parser` недоступен для `db`, `browser`, `sandbox` и хоста.
+Backend добавлен в `parser_internal`, зависит от `parser` по `service_started` и получает:
+
+```
+SYNCHRO_PARSER_URL=http://parser:8200    # пусто = прежний локальный подпроцесс (dev/тесты)
+PARSER_INTERNAL_CONCURRENCY=2            # для контейнера parser: одновременных разборов
+PARSER_MEM_LIMIT=536870912               # RLIMIT_AS воркеров parser, 512 МиБ
+PARSER_TIMEOUT=30                        # таймаут воркера и ожидания внутреннего слота
+```
+
+`POST /sheet`, `/spreadsheet`, `/document`, `/extract` принимают JSON с `base64` байтов
+файла (лимит 25 МБ, как workspace; больше — 413), пишут вход только в `tempfile` и
+удаляют временные файлы в `finally`. Режимы только `read`/`edit`; ошибки воркеров
+возвращаются как 400/413/503 с понятным текстом без stacktrace. Backend ходит в parser
+с таймаутом `extract_timeout + 10`; чтения (`/sheet`, `read`, `/extract`) повторяются
+один раз при таймауте/сети/502–504, правки (`edit`) не повторяются. Общий семафор и
+счётчики `services/worker_limits.py` продолжают действовать вокруг обоих путей; при
+пустом `SYNCHRO_PARSER_URL` (dev/тесты) работает локальный подпроцесс, как раньше.
+
+Проверка сервиса (из контейнера backend, он в сети `parser_internal`):
+
+```bash
+docker compose exec -T backend python -c \
+  "import urllib.request; print(urllib.request.urlopen('http://parser:8200/health', timeout=3).read().decode())"
+docker compose ps parser
+docker compose logs --tail 100 parser
+```
+
+Ожидается `{"status": "ok"}`. Для ручной нагрузки скопируйте `scripts/parser_load_test.py`
+в backend и запустите (см. `docs/07-operations/performance.md`).
+
 ### Воркеры обработки файлов и лимиты backend (облачная устойчивость H1/H4)
 
 Таблицы, документы и фоновое извлечение текста делят один ограничитель параллельности

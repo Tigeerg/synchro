@@ -130,3 +130,29 @@ TLS-соединение до Cloudflare занимает около 0.67 с, п
 `parser_worker_done`/`parser_worker_busy` есть только kind/длительность/размер/код
 возврата без путей. Счётчики и предупреждение у лимита видны в
 `GET /api/v1/admin/diagnostics/workers` и в админ-диагностике.
+
+## 9. Нагрузочный сценарий parser-контейнера (12b, 1.108.0)
+
+При `SYNCHRO_PARSER_URL=http://parser:8200` весь разбор/правка и извлечение текста идут
+через контейнер `parser` (512 МБ RAM, 1 CPU, 128 pids, read-only rootfs, internal-сеть
+без интернета) с внутренним семафором `PARSER_INTERNAL_CONCURRENCY=2`; снаружи остаётся
+общий лимитер backend (`SYNCHRO_PARSER_MAX_CONCURRENCY=2`). Правки не повторяются,
+чтения повторяются один раз при таймауте/сети/502–504.
+
+Ручной прогон на VPS (не в CI): скопировать скрипт в backend-контейнер и отправить 6
+параллельных запросов на маленьком файле:
+
+```bash
+docker compose cp scripts/parser_load_test.py backend:/tmp/parser_load_test.py
+docker compose exec -T backend python /tmp/parser_load_test.py \
+  --url http://parser:8200 --endpoint extract --requests 6
+# или --endpoint sheet для CSV
+```
+
+Скрипт печатает по каждой попытке `status`, `latency_ms`, `detail` и итоговый JSON
+(`ok`, `errors`, `statuses`, `avg_latency_ms`, `max_latency_ms`, `total_ms`). Ожидаемо
+на 2 vCPU: все 6 запросов получают 200 (очередь внутри parser/backend ограничена),
+пик активных — не больше 2, память контейнера не упирается в 512 МБ; при переполнении
+очереди часть запросов получает 503 с понятным текстом «сервер занят обработкой файлов,
+повторите позже» без падения backend и OOM. Для сравнения локального пути повторить
+прогон с пустым `SYNCHRO_PARSER_URL` (только dev/тесты).
