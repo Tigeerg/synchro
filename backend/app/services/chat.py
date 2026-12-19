@@ -36,6 +36,7 @@ from app.services.ai.base import (
     ToolCall,
     ToolSpec,
 )
+from app.services.answer_critic import critique_answer
 from app.services.branches import build_branch_context
 from app.services.context_compaction import compact_conversation, is_context_length_error
 from app.services.conversations import validate_model
@@ -60,7 +61,7 @@ from app.skills.registry import (
 
 logger = logging.getLogger(__name__)
 
-EventKind = Literal["meta", "delta", "done", "error", "tool"]
+EventKind = Literal["meta", "delta", "replace", "done", "error", "tool"]
 
 # Fallback tool-round bounds when no Settings is supplied (Step 2.2.3). The
 # effective per-chat limit comes from Settings.max_tool_rounds /
@@ -220,6 +221,10 @@ ANSWER_QUALITY_INSTRUCTION = (
     "6. если инструменты вернули ошибку или пустой результат — сообщи об этом честно, "
     "не подменяй ответ догадкой."
 )
+
+# Stage 10b: terminal placeholders that are not meaningful answers to critique.
+PENDING_CONFIRMATION_TEXT = "Ожидаю подтверждения действия в интерфейсе."
+SAVED_FILES_PREFIX = "Готово. Сохранено: "
 
 
 def _append_platform_hints(
@@ -1311,10 +1316,10 @@ async def _stream_reply_impl(
         )
         saved = [name for name in names if name]
         if saved:
-            final_text = "Готово. Сохранено: " + ", ".join(saved)
+            final_text = SAVED_FILES_PREFIX + ", ".join(saved)
 
     if not final_text and pending_confirmation:
-        final_text = "Ожидаю подтверждения действия в интерфейсе."
+        final_text = PENDING_CONFIRMATION_TEXT
 
     if not final_text:
         truncated = last_finish == "length" or (reasoning_emitted and not final_text)
@@ -1349,6 +1354,48 @@ async def _stream_reply_impl(
             if missing:
                 listed = ", ".join(f"`{n}`" for n in missing)
                 final_text = f"{final_text.rstrip()}\n\nФайлы: {listed}"
+
+    # Stage 10b: second-pass answer critic. Only meaningful non-branch answers
+    # are reviewed; failure is fail-open (the original answer is kept).
+    stripped_final = final_text.strip()
+    should_critique = (
+        bool(conversation.critic_mode)
+        and branch is None
+        and bool(stripped_final)
+        and stripped_final != PENDING_CONFIRMATION_TEXT
+        and not (generated_attachment_ids and stripped_final.startswith(SAVED_FILES_PREFIX))
+    )
+    if should_critique:
+        user_message = None
+        try:
+            user_message_uuid = uuid.UUID(prepared.user_message_id)
+        except (ValueError, AttributeError, TypeError):
+            user_message_uuid = None
+        if user_message_uuid is not None:
+            user_message = await session.get(Message, user_message_uuid)
+        if user_message is not None:
+            critic_model = (settings.critic_model if settings is not None else "") or response_model
+            try:
+                outcome, critic_input, critic_output, critic_cost = await critique_answer(
+                    provider,
+                    settings,
+                    critic_model,
+                    user_message.content,
+                    final_text,
+                )
+            except Exception:
+                logger.warning(
+                    "answer_critic_failed",
+                    extra={"conversation_id": str(conversation.id)},
+                    exc_info=True,
+                )
+            else:
+                input_tokens += critic_input
+                output_tokens += critic_output
+                cost_rub += critic_cost
+                if outcome is not None and outcome.replaces and outcome.revised_text:
+                    final_text = outcome.revised_text
+                    yield ChatEvent(kind="replace", data={"text": final_text})
 
     last_sequence = (
         await session.scalar(

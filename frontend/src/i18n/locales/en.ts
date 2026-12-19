@@ -784,6 +784,10 @@ export const en: TranslationCatalog = {
     planModeHint:
       'The assistant will make a plan first and only read; changing actions run after approval',
     planModeToggle: 'Enable plan first mode',
+    criticModeEnabled: 'Answer check',
+    criticModeHint:
+      'After answering, the assistant checks facts, calculations and code and corrects the answer when needed (extra token usage)',
+    criticModeToggle: 'Enable answer check',
     flowStyleTitle: 'Response style',
     flowStylePromptTitle: 'Custom style and behaviour',
     flowStylePromptHint:

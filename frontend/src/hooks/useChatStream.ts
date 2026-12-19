@@ -548,6 +548,12 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
                 scheduleTextFlush()
               }
             },
+            onReplace: (text) => {
+              accumulated = text
+              if (runtime.runId === runId) {
+                flushText()
+              }
+            },
             onReasoning: (text) => {
               if (runtime.runId === runId) {
                 patchState(id, (current) => ({

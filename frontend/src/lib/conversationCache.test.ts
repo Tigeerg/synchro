@@ -35,6 +35,7 @@ function makeConversation(id: string): Conversation {
     image_model: null,
     research_mode: false,
     plan_mode: false,
+    critic_mode: false,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
   }

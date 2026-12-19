@@ -118,4 +118,35 @@ describe('streamChatMessage tool events', () => {
     await streamChatMessage('c1', 'hello', 'mock', { onTool }, new AbortController().signal)
     expect(onTool).not.toHaveBeenCalled()
   })
+
+  it('parses a replace event with the corrected answer', async () => {
+    authFetch.mockResolvedValueOnce(
+      sse(
+        frame('meta', { conversation_id: 'c1', user_message_id: 'u1', model: 'mock' }) +
+          frame('delta', { text: 'old answer' }) +
+          frame('replace', { text: 'fixed answer' }) +
+          frame('done', {
+            message_id: 'm1',
+            model: 'mock',
+            title: 'Chat',
+            usage: { input_tokens: 1, output_tokens: 2, cost_rub: 0 },
+          }),
+      ),
+    )
+
+    const deltas: string[] = []
+    const replacements: string[] = []
+    let completed = false
+    await streamChatMessage('c1', 'hello', 'mock', {
+      onDelta: (text) => deltas.push(text),
+      onReplace: (text) => replacements.push(text),
+      onDone: () => {
+        completed = true
+      },
+    }, new AbortController().signal)
+
+    expect(deltas).toEqual(['old answer'])
+    expect(replacements).toEqual(['fixed answer'])
+    expect(completed).toBe(true)
+  })
 })

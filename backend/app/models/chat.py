@@ -109,6 +109,11 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     plan_mode: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    # Second-pass answer critic (stage 10b): after the answer is ready, another
+    # pass checks facts/calculations/code and may replace the final text.
+    critic_mode: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     # Focus Chain (Step 4.5 upgrade): a persistent list of plan steps the agent
     # keeps updated across turns and compaction: [{text, status}].
     plan: Mapped[list | None] = mapped_column(JSON, nullable=True)

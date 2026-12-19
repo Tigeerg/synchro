@@ -37,6 +37,7 @@ function conversation(overrides: Partial<Conversation> = {}): Conversation {
     image_model: null,
     research_mode: false,
     plan_mode: true,
+    critic_mode: false,
     created_at: '',
     updated_at: '',
     ...overrides,

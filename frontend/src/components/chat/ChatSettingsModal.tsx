@@ -35,6 +35,7 @@ import {
 import { Modal } from '../ui/Modal'
 import { AutoscrollToggle } from './AutoscrollToggle'
 import { ChatProviderSelect } from './ChatProviderSelect'
+import { CriticModeToggle } from './CriticModeToggle'
 import { ResearchModeToggle } from './ResearchModeToggle'
 import { PlanModeToggle } from './PlanModeToggle'
 import { ImageModelSelect } from './ImageModelSelect'
@@ -426,6 +427,17 @@ export function ChatSettingsModal({
             enabled={!!conversation.plan_mode}
             disabled={streaming}
             onChange={(value) => void onPatch({ plan_mode: value })}
+          />
+        </SettingsSection>
+
+        <SettingsSection
+          title={t('chat.criticModeEnabled')}
+          className="rounded-xl border border-line bg-app/40 p-3"
+        >
+          <CriticModeToggle
+            enabled={!!conversation.critic_mode}
+            disabled={streaming}
+            onChange={(value) => void onPatch({ critic_mode: value })}
           />
         </SettingsSection>
 

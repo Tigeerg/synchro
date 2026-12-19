@@ -584,6 +584,8 @@ export interface Conversation {
   research_mode: boolean
   /** Plan/Act (stage 9): plan first, read-only until the plan is approved. */
   plan_mode: boolean
+  /** Second-pass answer critic (stage 10b): check and revise the answer. */
+  critic_mode: boolean
   /** Hidden system chat (e.g. the embedded assistant chat): not in the hub list. */
   hidden?: boolean
   /** Focus Chain: persistent plan of the chat. */
@@ -653,6 +655,8 @@ export interface UpdateConversationRequest {
   research_mode?: boolean
   /** Plan/Act (stage 9): plan first, read-only until the plan is approved. */
   plan_mode?: boolean
+  /** Second-pass answer critic (stage 10b): check and revise the answer. */
+  critic_mode?: boolean
   /** Hide/show a system chat in the hub list (e.g. the embedded assistant chat). */
   hidden?: boolean
   /** Files policy when moving into a project (B1-UI). */

@@ -91,6 +91,7 @@ def conversation_to_read(conversation: Conversation, message_count: int) -> Conv
         image_model=conversation.image_model,
         research_mode=conversation.research_mode,
         plan_mode=conversation.plan_mode,
+        critic_mode=conversation.critic_mode,
         hidden=conversation.hidden,
         plan=conversation.plan,
     )

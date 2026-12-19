@@ -31,6 +31,7 @@ function conversation(overrides: Partial<Conversation> = {}): Conversation {
     image_model: null,
     research_mode: false,
     plan_mode: false,
+    critic_mode: false,
     created_at: '',
     updated_at: '',
     ...overrides,
@@ -632,6 +633,57 @@ describe('ChatSettingsModal auto model selection', () => {
     const view = renderSettings({ autoRouting: false })
     const select = view.getByLabelText(i18n.t('chat.modelAria')) as HTMLSelectElement
     expect(Array.from(select.options).map((option) => option.value)).not.toContain('auto')
+  })
+})
+
+describe('ChatSettingsModal answer critic mode', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  function renderCritic(overrides: Partial<Conversation> = {}, onPatch = vi.fn(async () => true)) {
+    return render(
+      <ChatSettingsModal
+        open
+        onClose={() => {}}
+        conversation={conversation({ mode: 'standard', ...overrides })}
+        models={[model]}
+        modelsLoading={false}
+        providerProfiles={[]}
+        preset={null}
+        presets={[]}
+        projectAgents={[]}
+        catalogAgents={[]}
+        streaming={false}
+        autoScroll
+        onAutoScroll={() => {}}
+        onPatch={onPatch}
+        onSaveSummary={async () => true}
+        onCompress={async () => null}
+      />,
+    )
+  }
+
+  it('shows the answer check switch with a hint', () => {
+    const view = renderCritic()
+    expect(view.getByRole('switch', { name: i18n.t('chat.criticModeToggle') })).toBeDefined()
+    expect(view.getAllByText(i18n.t('chat.criticModeEnabled')).length).toBeGreaterThan(0)
+    expect(view.getByText(i18n.t('chat.criticModeHint'))).toBeDefined()
+  })
+
+  it('patches critic_mode when toggled', async () => {
+    const onPatch = vi.fn(async () => true)
+    const view = renderCritic({ critic_mode: false }, onPatch)
+    fireEvent.click(view.getByRole('switch', { name: i18n.t('chat.criticModeToggle') }))
+    await waitFor(() => expect(onPatch).toHaveBeenCalledWith({ critic_mode: true }))
+  })
+
+  it('reflects an enabled critic_mode state', () => {
+    const view = renderCritic({ critic_mode: true })
+    const toggle = view.getByRole('switch', {
+      name: i18n.t('chat.criticModeToggle'),
+    }) as HTMLButtonElement
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
   })
 })
 

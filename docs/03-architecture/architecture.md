@@ -564,6 +564,16 @@ models.dev (точное имя / префикс провайдера, кеш 24
 поэтому блок появляется один раз за запрос; `SYNCHRO_ANSWER_QUALITY_HINT=false` его
 отключает.
 
+Критик ответа (10b, 1.105.0): сервис `services/answer_critic.py` (`CRITIC_SYSTEM_PROMPT`,
+`parse_critic_response`, `critique_answer`) делает второй проход `provider.complete` по
+готовому ответу и вопросу пользователя. При `conversations.critic_mode` (миграция `0089`,
+по умолчанию `false`) `_stream_reply_impl` после ответа и перед сохранением ассистента
+вызывает критика моделью `settings.critic_model` или фактически ответившей моделью;
+строгий JSON `ok|issues` с необязательным `revised_answer` может заменить итоговый текст,
+отправив SSE-событие `replace` до `done`. Расход критика прибавляется к `Message`,
+`done.usage`, журналу и учёту; ошибка/невалидный JSON критика fail-open (ответ остаётся
+прежним), ветки, подтверждения, пустые ответы и заглушка файлов не проверяются.
+
 Таблицы (3.5.1 T1–T4, 1.81.0–1.98.0): сервис `services/spreadsheet.py` (чистые функции разбора
 XLSX/CSV и применения операций openpyxl + CLI) и раннер `services/spreadsheet_runner.py`
 выполняют разбор и правку в отдельном подпроцессе с таймаутом и rlimits, без сети

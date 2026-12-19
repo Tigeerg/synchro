@@ -392,6 +392,8 @@ type Conversation = {
   mode: "standard" | "flow";
   /** Plan/Act (stage 9): plan first, read-only until the plan is approved. */
   plan_mode: boolean;
+  /** Second-pass answer critic (stage 10b): check and revise the answer. */
+  critic_mode: boolean;
   /** Hidden system chat: excluded from `/conversations`, still reachable by id. */
   hidden: boolean;
   created_at: string;
@@ -405,7 +407,7 @@ type Conversation = {
 | POST | `/conversations` | `{title?, model?, system_prompt?, project_id?, agent_key?, preset_key?, provider_profile_id?, hidden?}` | `201 Conversation` |
 | GET | `/conversations/{id}` | — | `Conversation` |
 | GET | `/conversations/{id}/usage` | — | `UsageRead` |
-| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?, plan_mode?, hidden?, chat_files?, chat_file_map?}` | `Conversation` |
+| PATCH | `/conversations/{id}` | `{title?, model?, system_prompt?, project_id?, agent_key?, pinned?, archived?, provider_profile_id?, research_mode?, plan_mode?, critic_mode?, hidden?, chat_files?, chat_file_map?}` | `Conversation` |
 | GET | `/conversations/{id}/move-preview` | `project_id` | `MovePreview` |
 | POST | `/conversations/{id}/turns` | `{content, model?, attachment_ids?}` + header `Idempotency-Key?` | `202 {queue_item_id, run_id, status, queue_position}` |
 | GET | `/conversations/{id}/turns` | - | `QueueItemRead[]` |
@@ -502,6 +504,16 @@ returning a normal error tool result (persisted in `tool_runs`, no `PendingTool`
 effects). The client approves by `PATCH {plan_mode: false}` followed by a regular message
 «План утверждён — выполняй»; the server never disables the mode automatically.
 
+`critic_mode` (answer critic, stage 10b, default `false`) toggles the per-chat second-pass
+review. When `true`, after a non-branch meaningful answer the server calls the critic model
+(`SYNCHRO_CRITIC_MODEL`, or the answering model when empty) with the user's question and the
+finished answer. The critic returns strict JSON `{verdict: "ok"|"issues", issues: [...],
+revised_answer: "..."}`; only `issues` with a non-empty changed `revised_answer` replaces the
+answer. Critic token/cost usage is added to the turn's `Message`, `done.usage`, journal and
+accounting; failures are fail-open (original answer kept, no `error` event). The stored
+assistant `Message.model` remains the answering model. Branches, pending-confirmation
+placeholders, empty/error turns and generated-file-only stubs are not critiqued.
+
 `provider_profile_id` selects the API provider of a standalone chat. It is only valid
 without `project_id`: a project chat always takes the project provider and the combination
 is `422`. On create the profile must be owned and enabled, otherwise `422`. On `PATCH` a
@@ -557,6 +569,9 @@ data: {"conversation_id":"...","user_message_id":"...","model":"..."}
 event: delta
 data: {"text":"..."}
 
+event: replace
+data: {"text":"..."}
+
 event: tool
 data: {"phase":"start","skill":"search_history","status":"running"}
 
@@ -574,6 +589,10 @@ The server persists the user message before streaming and the assistant message 
 `done`. On provider failure the user message remains and `error` is sent. Tool events are
 transient: intermediate assistant/tool turns are not stored in `messages`, only the final
 assistant text is. Tool failures never abort the stream; the model receives the error text.
+`replace` (stage 10b) is sent only when the answer critic revises the finished answer and
+always before `done`; old clients that ignore unknown SSE events simply keep the streamed
+text, while the persisted assistant message and `done.usage` include the corrected answer
+and the critic's extra usage.
 
 `POST /conversations/{id}/classify-message` body `{message: string, current_task?: string}` →
 `{intent: "continue"|"branch", branch_title: string|null, confidence: number}` — пока идёт

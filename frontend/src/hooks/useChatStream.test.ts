@@ -277,6 +277,7 @@ describe('useChatStream queue', () => {
 interface StreamHandlersLike {
   onMeta?: (meta: { conversation_id: string; user_message_id: string; model: string }) => void
   onDelta?: (text: string) => void
+  onReplace?: (text: string) => void
   onTool?: (event: { phase: string; skill: string; status: string }) => void
   onDone?: (done: { message_id: string }) => void
   onError?: (error: { code: string; message: string }) => void
@@ -382,6 +383,22 @@ describe('useChatStreams manager (per-chat streams)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('replaces accumulated text when a replace event arrives', async () => {
+    const { result } = renderHook(() => useChatStreams())
+
+    await act(async () => {
+      void result.current.send(makeInput({ conversationId: 'a', content: 'A' }))
+    })
+    act(() => {
+      handlersList[0]?.onDelta?.('old ')
+      handlersList[0]?.onDelta?.('answer')
+      handlersList[0]?.onReplace?.('fixed answer')
+    })
+    expect(result.current.get('a').text).toBe('fixed answer')
+    pending[0].resolve()
+    await act(async () => {})
   })
 
   it('stop only affects the targeted chat', async () => {

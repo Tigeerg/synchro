@@ -330,6 +330,9 @@ class Settings(BaseSettings):
     # formulaic openings, filler and invented facts is appended to every turn.
     # On by default; disable to save context tokens.
     answer_quality_hint: bool = True
+    # Model for the per-chat second-pass answer critic (stage 10b). Empty uses
+    # the model that produced the answer.
+    critic_model: str = ""
     # Built-in hook (v1): run the workspace tests before git_commit and block the
     # commit if they fail. Off by default.
     hooks_tests_before_commit: bool = False

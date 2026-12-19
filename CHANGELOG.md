@@ -29,6 +29,51 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.105.0] - 2026-12-19
+
+### Добавлено
+
+- **Критик ответа — второй проход проверки и исправление (10b):**
+  - БД: `conversations.critic_mode` (bool, default `false`), миграция
+    `0089_conversation_critic_mode` (`down_revision = "0088_conversation_plan_mode"`);
+    поле в `ConversationRead`/`ConversationUpdate` и `PATCH /conversations/{id}`.
+  - Конфигурация: `critic_model: str = ""` (`SYNCHRO_CRITIC_MODEL`; пусто — модель,
+    ответившая на вопрос), проброс в `.env.production.example`, `backend/.env.example` и
+    `docker-compose.yml`.
+  - Новый сервис `services/answer_critic.py`: `CRITIC_SYSTEM_PROMPT` (независимый
+    рецензент: факты, противоречия, расчёты, код, неполнота; строгий JSON
+    `{verdict: "ok"|"issues", issues: [...], revised_answer: "..."}`),
+    `CriticOutcome` с `replaces`, устойчивый `parse_critic_response` (fenced JSON,
+    текст вокруг, проверка типов; пустой/неизменившийся `revised_answer` — только
+    замечания; мусор → `None`) и `critique_answer` с возвратом outcome и usage.
+  - `_stream_reply_impl`: при `conversation.critic_mode` (не ветка, содержательный
+    ответ, не заглушки подтверждения/файлов, не пустой/ошибочный ход) вызывает
+    `provider.complete` критика с вопросом из сообщения пользователя и готовым ответом;
+    модель — `settings.critic_model or response_model`. Ошибка/невалидный JSON —
+    fail-open с warning-логом `answer_critic_failed` без `error`. Расход критика
+    прибавляется к итоговым счётчикам (`Message`, `done.usage`, журнал, учёт). При
+    `outcome.replaces` итоговый текст заменяется, отдаётся SSE-событие `replace
+    {"text": ...}` до `done`; `Message.content` — исправленный текст, `Message.model` —
+    модель ответа. Durable-очередь использует тот же путь автоматически.
+  - Frontend: типы `ConversationRead/Update.critic_mode`; `StreamHandlers.onReplace` и
+    разбор `event: replace` в `api/stream.ts`; `useChatStream` заменяет накопленный
+    текст на новый; тумблер «Проверка ответа» (`CriticModeToggle`) в
+    `ChatSettingsModal` с `onPatch({critic_mode})`; i18n RU/EN
+    (`chat.criticModeEnabled`, `chat.criticModeHint`, `chat.criticModeToggle`).
+  - Тесты: новый `backend/tests/test_answer_critic.py` (parse-варианты, `critique_answer`,
+    интеграция замены/`ok`/сбоя/выключенного флага, пропуск ветки/подтверждения/пустого
+    ответа, PATCH персистентности, голова Alembic `0089`); frontend — `replace` в
+    `stream.test.ts`, замена текста в `useChatStream.test.ts`, тумблер в
+    `ChatSettingsModal.test.tsx`.
+
+### Документация
+
+- `docs/03-architecture/api-contract.md` — `critic_mode` в чате и SSE `replace`;
+  `docs/03-architecture/architecture.md` — `answer_critic` и интеграция;
+  `docs/07-operations/operations.md` — `SYNCHRO_CRITIC_MODEL` и работа «Проверки ответа»
+  (доп. расход); `docs/analysis/optimization-layers.md` §3.4 — reflection/критик
+  реализован точечно (10b, 1.105.0); `docs/05-roadmap/roadmap.md` — состояние 1.105.0.
+
 ## [1.104.0] - 2026-12-19
 
 ### Добавлено
