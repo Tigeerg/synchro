@@ -178,6 +178,7 @@ def test_catalog_loads_valid_skills() -> None:
         "set_role_skills",
         "set_preset_overrides",
         "apply_preset_to_chat",
+        "generate_image",
         "run_role_chain",
         "schedule_prompt",
         "cancel_automation",

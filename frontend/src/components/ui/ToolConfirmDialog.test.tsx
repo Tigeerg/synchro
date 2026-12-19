@@ -37,6 +37,83 @@ describe('ToolConfirmDialog', () => {
     expect(onReject).toHaveBeenCalledTimes(1)
   })
 
+  it('renders readable argument rows and keeps raw JSON in a closed details block', async () => {
+    await i18n.changeLanguage('en')
+    render(
+      <ToolConfirmDialog
+        open
+        skill="delete_file"
+        summary="Delete file"
+        arguments={{
+          path: 'docs/report.txt',
+          operation: 'delete',
+          confirm: true,
+          __internal: 'secret',
+        }}
+        onApprove={() => {}}
+        onReject={() => {}}
+      />,
+    )
+    expect(screen.getByText(i18n.t('chat.toolArgFile'))).toBeTruthy()
+    expect(screen.getByText('docs/report.txt')).toBeTruthy()
+    expect(screen.getByText(i18n.t('chat.toolArgOperation'))).toBeTruthy()
+    expect(screen.getByText('delete')).toBeTruthy()
+    expect(screen.queryByText(/"confirm"/)).toBeNull()
+    expect(screen.queryByText(/__internal/)).toBeNull()
+    expect(screen.queryByText('secret')).toBeNull()
+
+    const details = screen
+      .getByText(i18n.t('chat.toolConfirmDetails'))
+      .closest('details') as HTMLDetailsElement
+    expect(details).not.toBeNull()
+    expect(details.open).toBe(false)
+    expect(details.textContent).toContain('"path": "docs/report.txt"')
+  })
+
+  it('shows allow-in-this-turn button with hint and disables it while loading', async () => {
+    await i18n.changeLanguage('en')
+    const onApproveTurn = vi.fn()
+    const { rerender } = render(
+      <ToolConfirmDialog
+        open
+        skill="create_project"
+        summary="Create project"
+        tempAllowMinutes={45}
+        onApproveTurn={onApproveTurn}
+        onApprove={() => {}}
+        onReject={() => {}}
+      />,
+    )
+    const button = screen.getByRole('button', {
+      name: i18n.t('chat.toolConfirmAllowTurn'),
+    })
+    expect(button.getAttribute('title')).toContain('45')
+    expect(
+      screen.getByText(i18n.t('chat.toolConfirmAllowTurnHint', { minutes: 45 })),
+    ).toBeTruthy()
+    fireEvent.click(button)
+    expect(onApproveTurn).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <ToolConfirmDialog
+        open
+        skill="create_project"
+        summary="Create project"
+        loading
+        onApproveTurn={onApproveTurn}
+        onApprove={() => {}}
+        onReject={() => {}}
+      />,
+    )
+    expect(
+      (
+        screen.getByRole('button', {
+          name: i18n.t('chat.toolConfirmAllowTurn'),
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
+  })
+
   it('shows the actual failed result and closes a terminal card', () => {
     const onDismiss = vi.fn()
     const onApprove = vi.fn()

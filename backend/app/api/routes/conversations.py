@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request
@@ -550,7 +550,7 @@ async def classify_message(
 class PendingToolResolve(BaseModel):
     approve: bool
     arguments: dict | None = None
-    remember: Literal["project", "conversation"] | None = None
+    remember: Literal["project", "conversation", "turn"] | None = None
 
 
 def _tool_permission_read(
@@ -620,6 +620,7 @@ async def _remember_pending_permission(
     conversation,
     pending: PendingTool,
     remember: str,
+    settings: Settings,
 ) -> None:
     if remember == "project":
         project_id = conversation.project_id
@@ -642,6 +643,19 @@ async def _remember_pending_permission(
             resource_pattern="",
             decision="allow",
             expires_at=None,
+        )
+    elif remember == "turn":
+        expires_at = datetime.now(UTC) + timedelta(
+            minutes=max(1, int(settings.confirm_temp_allow_minutes))
+        )
+        await agent_permissions.set_conversation_permission(
+            session,
+            user,
+            conversation.id,
+            skill_key=pending.skill_key,
+            resource_pattern="",
+            decision="allow",
+            expires_at=expires_at,
         )
 
 
@@ -856,7 +870,9 @@ async def resolve_pending_tool(
     if pending is None:
         raise NotFoundError("pending tool not found")
     if body.remember is not None:
-        await _remember_pending_permission(session, user, conversation, pending, body.remember)
+        await _remember_pending_permission(
+            session, user, conversation, pending, body.remember, settings
+        )
 
     try:
         allowed = {skill.key: skill for skill in _resolve_skills(conversation, settings)}

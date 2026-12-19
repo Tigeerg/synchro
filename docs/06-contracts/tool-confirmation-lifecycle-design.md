@@ -51,8 +51,8 @@
 
 `POST /api/v1/conversations/{conversation_id}/pending-tools/{action_id}/resolve`
 
-Тело: `{approve: boolean, arguments?: object, remember?: "project" | "conversation"}`.
-Ответ — `PendingToolAction` плюс `already_resolved`, `conflict`.
+Тело: `{approve: boolean, arguments?: object, remember?: "project" | "conversation" |
+"turn"}`. Ответ — `PendingToolAction` плюс `already_resolved`, `conflict`.
 
 Правила:
 
@@ -157,13 +157,14 @@ API (владелец чата, чужой чат → `404`): `GET /api/v1/conve
 `expires_at` необязателен), `DELETE` (отзыв, идемпотентно `204`).
 
 `POST .../pending-tools/{pid}/resolve` принимает `remember: "project" | "conversation" |
-null`. При `approve=true` и `remember` после единственного успешного CAS-захвата
+"turn" | null`. При `approve=true` и `remember` после единственного успешного CAS-захвата
 создаётся/обновляется правило `allow` на весь навык (`resource_pattern=""`):
 `remember="project"` — `ProjectToolPermission` (если у чата нет проекта →
 `ValidationError`/`422`); `remember="conversation"` —
-`ConversationToolPermission` текущего чата с `expires_at=None`. При `approve=false`,
-повторном/конфликтном resolve правило не создаётся и не дублируется; без `remember`
-поведение прежнее.
+`ConversationToolPermission` текущего чата с `expires_at=None`; `remember="turn"` —
+такое же правило чата с `expires_at = now + confirm_temp_allow_minutes` (см. §9). При
+`approve=false`, повторном/конфликтном resolve правило не создаётся и не дублируется; без
+`remember` поведение прежнее.
 
 Карточка подтверждения (`ToolConfirmDialog`) в статусе `pending` показывает рядом с
 «Отклонить»/«Подтвердить» дополнительную кнопку: «Разрешить для проекта» в проектном чате
@@ -172,3 +173,41 @@ null`. При `approve=true` и `remember` после единственного
 терминальных статусах. `resolvePendingTool` передаёт `remember` в теле запроса; хук
 `useToolConfirmations.resolve(approve, options)` сохраняет прежнюю логику восстановления
 при потере ответа.
+
+## 9. C3–C5: «разрешить в этом ходе», читаемая карточка, ревизия confirm (1.111.0)
+
+**C3 — временное разрешение.** Настройка `confirm_temp_allow_minutes` (env
+`SYNCHRO_CONFIRM_TEMP_ALLOW_MINUTES`, 1..240, default 30). `remember="turn"` создаёт
+(или обновляет) `ConversationToolPermission` с `decision="allow"`, `resource_pattern=""` и
+`expires_at = now + minutes`; `evaluate` игнорирует истёкшие правила, поэтому тот же
+навык в этом чате не спрашивает до истечения TTL и снова спрашивает после. Правило
+создаётся только при реально одобренном действии (как `project`/`conversation`), без
+дублей при повторном resolve; отказ правило не создаёт. В карточке в статусе `pending`
+рядом с кнопками запоминания — кнопка «Разрешить в этом ходе»
+(`chat.toolConfirmAllowTurn`) с подсказкой `chat.toolConfirmAllowTurnHint`
+(`{{minutes}}`, по умолчанию 30); `ChatPage` и `AssistantChat` передают
+`onApproveTurn`/`tempAllowMinutes`, `resolvePendingTool` и хук принимают
+`remember: 'turn'`.
+
+**C4 — человеческие аргументы.** `frontend/src/lib/toolConfirmArgs.ts`:
+`describeToolArguments(arguments, t)` скрывает `confirm` и ключи `__*`, переводит
+известные ключи через словарь `chat.toolArg*` (`path`/`filename` → «Файл», `folder` →
+«Папка», `url` → «Адрес», `query` → «Запрос», `sheet` → «Лист», `cell_range`/`range` →
+«Диапазон», `operation`/`action` → «Операция», `ops` → «Изменения», `prompt`/
+`description` → «Описание», `title` → «Заголовок», `command` → «Команда», `content`/
+`body`/`text` → «Текст», `due*` → «Срок», `status` → «Статус», `amount`/`value` →
+«Значение», `project*` → «Проект» и др.), неизвестные ключи — humanize
+(`snake_case` → слова), значения-примитивы как есть, длинные строки обрезаются до
+~180 символов с «…», массивы/объекты — компактный JSON (тоже с обрезкой). Карточка
+показывает строки «Подпись: значение» в `<dl>`, а сырой JSON (без `confirm`/`__*`) — в
+сворачиваемом `<details>` «Подробнее» (`chat.toolConfirmDetails`); при пустых
+аргументах блоков нет.
+
+**C5 — ревизия confirm.** `generate_image` переведён в `danger: confirm` (платная
+операция; квоты сохраняются, пользователь может запомнить разрешение кнопками
+карточки). `update_task`, `update_note`, `update_event` остаются `confirm` (изменяют
+пользовательские данные; для серии есть «Разрешить в этом ходе» и запоминание);
+`create_task`/`create_note` остаются `safe`. Полная таблица всех confirm-скиллов и
+обоснование — `docs/04-agents/skills-internals.md` (раздел «Почему скиллы требуют
+подтверждения»); `critical`-скиллов в каталоге нет, платформенный жёсткий deny
+зарезервирован.

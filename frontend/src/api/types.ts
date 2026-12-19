@@ -528,7 +528,7 @@ export type ProjectUpdate = Partial<ProjectCreate>
 export type ToolPermissionDecision = 'allow' | 'ask' | 'deny'
 
 /** Optional scope when approving a confirmation and remembering the rule. */
-export type ToolRememberScope = 'project' | 'conversation'
+export type ToolRememberScope = 'project' | 'conversation' | 'turn'
 
 /** Body of `POST /conversations/{id}/pending-tools/{pid}/resolve`. */
 export interface PendingToolResolveInput {

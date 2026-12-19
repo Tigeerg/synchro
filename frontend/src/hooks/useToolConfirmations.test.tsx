@@ -108,6 +108,19 @@ describe('useToolConfirmations', () => {
     expect(api.resolve).toHaveBeenCalledWith('c1', 'a2', true, {
       remember: 'conversation',
     })
+
+    act(() => {
+      result.current.dismiss()
+    })
+    api.resolve.mockClear()
+    act(() => {
+      result.current.add(event('a3'))
+    })
+    api.resolve.mockResolvedValue(action('a3', 'approved', 'done'))
+    await act(async () => {
+      await result.current.resolve(true, { remember: 'turn' })
+    })
+    expect(api.resolve).toHaveBeenCalledWith('c1', 'a3', true, { remember: 'turn' })
   })
 
   it('restores pending, executing and unknown actions after opening a chat', async () => {

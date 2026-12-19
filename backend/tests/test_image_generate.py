@@ -748,6 +748,8 @@ async def _conversation(app, owner: dict, *, image_model: str | None) -> SkillCo
 async def test_generate_image_is_registered_and_always_available(app, owner: dict) -> None:
     assert "generate_image" in HANDLERS
     assert get_handler("generate_image") is generate_image
+    skill_row = next(skill for skill in load_skills() if skill.key == "generate_image")
+    assert skill_row.danger == "confirm"
     assert any(skill.key == "generate_image" for skill in load_skills())
     context = await _conversation(app, owner, image_model=None)
     skills = _resolve_skills(context.conversation)

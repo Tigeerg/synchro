@@ -1,6 +1,11 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PendingToolStatus } from '../../api/types'
+import {
+  DEFAULT_CONFIRM_TEMP_ALLOW_MINUTES,
+  describeToolArguments,
+  isHiddenArgumentKey,
+} from '../../lib/toolConfirmArgs'
 import { Button } from './Button'
 
 interface ToolConfirmDialogProps {
@@ -26,6 +31,9 @@ interface ToolConfirmDialogProps {
   rememberScope?: 'project' | 'conversation' | null
   /** Approve the action and remember an allow rule for the scope. */
   onApproveRemember?: () => void
+  /** Approve the action and allow the skill temporarily in this turn. */
+  onApproveTurn?: () => void
+  tempAllowMinutes?: number
   remembering?: boolean
   onReject: () => void
   /** Close a terminal/unknown card (the next action appears after this). */
@@ -53,24 +61,31 @@ export function ToolConfirmDialog({
   onApprove,
   rememberScope = null,
   onApproveRemember,
+  onApproveTurn,
+  tempAllowMinutes = DEFAULT_CONFIRM_TEMP_ALLOW_MINUTES,
   remembering = false,
   onReject,
   onDismiss,
 }: ToolConfirmDialogProps): JSX.Element | null {
   const { t } = useTranslation()
 
+  const argRows = useMemo(
+    () => describeToolArguments(toolArguments, (key) => t(key)),
+    [toolArguments, t],
+  )
+
   const argsText = useMemo(() => {
-    if (!toolArguments || Object.keys(toolArguments).length === 0) {
+    if (!toolArguments) {
       return ''
     }
-    // Drop the scaffolding `confirm` flag — it is added by the resolver, not the
-    // action the user is approving.
-    const { confirm: _confirm, ...rest } = toolArguments
-    if (Object.keys(rest).length === 0) {
+    const cleaned = Object.fromEntries(
+      Object.entries(toolArguments).filter(([key]) => !isHiddenArgumentKey(key)),
+    )
+    if (Object.keys(cleaned).length === 0) {
       return ''
     }
     try {
-      return JSON.stringify(rest, null, 2)
+      return JSON.stringify(cleaned, null, 2)
     } catch {
       return ''
     }
@@ -146,15 +161,39 @@ export function ToolConfirmDialog({
               {detail}
             </pre>
           ) : null}
+          {argRows.length > 0 ? (
+            <div>
+              <p className="text-[11px] uppercase tracking-wide text-content-muted">
+                {t('chat.toolConfirmArgs')}
+              </p>
+              <dl className="mt-1 space-y-1 text-sm leading-5">
+                {argRows.map((row) => (
+                  <div key={row.key} className="flex gap-2">
+                    <dt className="shrink-0 text-content-muted after:content-[':']">
+                      {row.label}
+                    </dt>
+                    <dd className="min-w-0 whitespace-pre-wrap break-words text-content">
+                      {row.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : null}
           {argsText ? (
             <details className="group">
               <summary className="cursor-pointer select-none text-[11px] uppercase tracking-wide text-content-muted">
-                {t('chat.toolConfirmArgs')}
+                {t('chat.toolConfirmDetails')}
               </summary>
               <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-muted/60 px-3 py-2 font-mono text-xs leading-5 text-content">
                 {argsText}
               </pre>
             </details>
+          ) : null}
+          {status === 'pending' && onApproveTurn ? (
+            <p className="text-[11px] leading-4 text-content-muted">
+              {t('chat.toolConfirmAllowTurnHint', { minutes: tempAllowMinutes })}
+            </p>
           ) : null}
         </div>
         <div className="flex justify-end gap-2 border-t border-line px-3 py-2">
@@ -164,6 +203,17 @@ export function ToolConfirmDialog({
             </span>
           ) : status === 'pending' ? (
             <>
+              {onApproveTurn ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onApproveTurn()}
+                  disabled={loading || remembering}
+                  title={t('chat.toolConfirmAllowTurnHint', { minutes: tempAllowMinutes })}
+                >
+                  {t('chat.toolConfirmAllowTurn')}
+                </Button>
+              ) : null}
               {rememberScope ? (
                 <Button
                   variant="secondary"

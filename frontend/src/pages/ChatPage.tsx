@@ -25,6 +25,7 @@ import { ArrowDownIcon } from '../components/ui/Icons'
 import { Button } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
 import { useAutoScroll } from '../hooks/useAutoScroll'
+import { DEFAULT_CONFIRM_TEMP_ALLOW_MINUTES } from '../lib/toolConfirmArgs'
 import { useBranches } from '../hooks/useBranches'
 import { useChatStreams } from '../hooks/useChatStream'
 import { useToolConfirmations } from '../hooks/useToolConfirmations'
@@ -1257,6 +1258,8 @@ export function ChatPage(): JSX.Element {
             remember: conversation?.project_id ? 'project' : 'conversation',
           })
         }
+        onApproveTurn={() => void confirmations.resolve(true, { remember: 'turn' })}
+        tempAllowMinutes={DEFAULT_CONFIRM_TEMP_ALLOW_MINUTES}
         onReject={() => void confirmations.resolve(false)}
         onDismiss={confirmations.dismiss}
       />

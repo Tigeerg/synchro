@@ -357,6 +357,125 @@ async def test_resolve_remember_conversation_allows_next_call_and_does_not_dupli
         assert (decision.decision, decision.source) == ("allow", "conversation")
 
 
+async def test_resolve_remember_turn_sets_ttl_and_expires(
+    app, client: httpx.AsyncClient, owner: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation = await _create_conversation(client, owner["headers"])
+    chat_id = uuid.UUID(conversation["id"])
+    pending_id = await _pending_create_project(app, owner, chat_id)
+
+    async def handler(context, arguments):
+        return SkillResult(summary="turn allowed", payload={})
+
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    url = f"/api/v1/conversations/{chat_id}/pending-tools/{pending_id}/resolve"
+    minutes = app.state.settings.confirm_temp_allow_minutes
+    before = datetime.now(UTC)
+    response = await client.post(
+        url,
+        json={"approve": True, "remember": "turn"},
+        headers=owner["headers"],
+    )
+    after = datetime.now(UTC)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "approved"
+    assert await _count_rows(app, ConversationToolPermission) == 1
+
+    async with app.state.db.session_factory() as session:
+        row = await session.scalar(
+            select(ConversationToolPermission).where(
+                ConversationToolPermission.conversation_id == chat_id
+            )
+        )
+        assert row is not None
+        assert (row.skill_key, row.resource_pattern, row.decision) == (
+            "create_project",
+            "",
+            "allow",
+        )
+        assert row.expires_at is not None
+        expires = row.expires_at
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)
+        assert before + timedelta(minutes=minutes) - timedelta(seconds=5) <= expires
+        assert expires <= after + timedelta(minutes=minutes) + timedelta(seconds=5)
+
+        conv = await session.get(Conversation, chat_id)
+        assert conv is not None
+        skill = get_skill("create_project")
+        assert skill is not None
+        active = await evaluate(session, conv, skill, {}, app.state.settings)
+        assert (active.decision, active.source) == ("allow", "conversation")
+        assert len(await list_conversation_permissions(session, chat_id)) == 1
+
+        row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await session.commit()
+        expired = await evaluate(session, conv, skill, {}, app.state.settings)
+        assert (expired.decision, expired.source) == ("ask", "catalog")
+        assert await list_conversation_permissions(session, chat_id) == []
+
+    repeated = await client.post(
+        url,
+        json={"approve": True, "remember": "turn"},
+        headers=owner["headers"],
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["already_resolved"] is True
+    assert await _count_rows(app, ConversationToolPermission) == 1
+
+    # A rejected confirmation never creates a temporary rule.
+    plain = await _create_conversation(client, owner["headers"])
+    plain_id = uuid.UUID(plain["id"])
+    plain_pending = await _pending_create_project(app, owner, plain_id)
+    rejected = await client.post(
+        f"/api/v1/conversations/{plain_id}/pending-tools/{plain_pending}/resolve",
+        json={"approve": False, "remember": "turn"},
+        headers=owner["headers"],
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "rejected"
+    assert await _count_rows(app, ConversationToolPermission) == 1
+
+
+async def test_generate_image_is_confirm_and_rules_apply(app, owner) -> None:
+    skill = get_skill("generate_image")
+    assert skill is not None
+    assert skill.danger == "confirm"
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        assert user is not None
+        conversation = Conversation(user_id=user.id, model="test-model", project_id=None)
+        session.add(conversation)
+        await session.commit()
+
+        asked = await evaluate(session, conversation, skill, {"prompt": "cat"}, None)
+        assert (asked.decision, asked.source) == ("ask", "catalog")
+
+        await set_conversation_permission(
+            session,
+            user,
+            conversation.id,
+            skill_key="generate_image",
+            resource_pattern="",
+            decision="allow",
+        )
+        allowed = await evaluate(session, conversation, skill, {"prompt": "cat"}, None)
+        assert (allowed.decision, allowed.source) == ("allow", "conversation")
+
+        await set_conversation_permission(
+            session,
+            user,
+            conversation.id,
+            skill_key="dangerous_tool",
+            resource_pattern="",
+            decision="allow",
+        )
+        critical = await evaluate(
+            session, conversation, _skill("dangerous_tool", "critical"), {}, None
+        )
+        assert (critical.decision, critical.source) == ("deny", "critical")
+
+
 async def test_resolve_remember_project_and_validation(
     app, client: httpx.AsyncClient, owner: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

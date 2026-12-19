@@ -55,7 +55,7 @@ export interface ToolConfirmationsApi {
   add: (event: StreamToolEvent, chatId?: string) => void
   resolve: (
     approve: boolean,
-    options?: { remember?: 'project' | 'conversation' },
+    options?: { remember?: 'project' | 'conversation' | 'turn' },
   ) => Promise<void>
   dismiss: () => void
   refresh: () => Promise<void>
@@ -269,7 +269,7 @@ export function useToolConfirmations(
   const resolve = useCallback(
     async (
       approve: boolean,
-      options?: { remember?: 'project' | 'conversation' },
+      options?: { remember?: 'project' | 'conversation' | 'turn' },
     ): Promise<void> => {
       const pending = actionsRef.current[0]
       if (!conversationId || !pending || pending.status !== 'pending') {

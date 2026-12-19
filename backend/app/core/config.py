@@ -291,6 +291,9 @@ class Settings(BaseSettings):
     pending_tool_stale_seconds: int = Field(default=1800, ge=1)
     # Maximum rows returned by the pending-tools list endpoint.
     pending_tool_list_limit: int = Field(default=100, ge=1, le=200)
+    # C3: TTL of a "remember for this turn" allow rule stored after approving a
+    # confirm action (minutes, 1..240).
+    confirm_temp_allow_minutes: int = Field(default=30, ge=1, le=240)
     # Agent execution journal (Stage 1.1, draft contract
     # docs/06-contracts/agent-execution-core-design.md). Off by default: without
     # it the chat behaves exactly as before. When on, the tool loop records runs,

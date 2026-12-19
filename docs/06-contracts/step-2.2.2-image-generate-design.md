@@ -17,7 +17,7 @@
   хранилище вложений, как `doc_generate`). Никаких путей из ввода; лимиты размера.
 
 ## Скил `generate_image` (function calling, 2.2)
-`catalog.yaml` (danger: safe):
+`catalog.yaml` (danger: confirm — платная операция, C5 1.111.0; ранее было safe):
 ```json
 { "prompt": "string", "size": "1024x1024"?, "model": "string?" }
 ```

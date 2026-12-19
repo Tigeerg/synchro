@@ -29,6 +29,60 @@
   через `opencode serve`/папку/экспорт, конфигурация с подтверждением; задачи S1–S3 и
   OC0–OC2 в `TODO.md`). Версия не повышается: изменены только документы.
 
+## [1.111.0] - 2026-12-19
+
+### Добавлено
+
+- **Подтверждения C3–C5 (13b): «разрешить в этом ходе», читаемые аргументы и ревизия confirm.**
+  - C3: `confirm_temp_allow_minutes` (env `SYNCHRO_CONFIRM_TEMP_ALLOW_MINUTES`, 1–240,
+    default 30); `PendingToolResolve.remember` расширен значением `"turn"`; для него
+    создаётся/обновляется `ConversationToolPermission` с `decision="allow"`,
+    `resource_pattern=""` и `expires_at = now + minutes`. Правило пишется только при
+    реально одобренном действии (без дублей при повторном resolve и без создания при
+    отказе), истёкшее правило игнорируется `evaluate`, после TTL навык снова спрашивает.
+  - Frontend C3: `ToolRememberScope` включает `'turn'`; `ToolConfirmDialog` получил
+    `onApproveTurn`/`tempAllowMinutes` и кнопку «Разрешить в этом ходе» с подсказкой
+    `chat.toolConfirmAllowTurnHint` (`{{minutes}}`), disabled при loading/remembering;
+    `ChatPage` и `AssistantChat` передают кнопку и TTL 30 мин; `resolvePendingTool` и
+    `useToolConfirmations.resolve` пробрасывают `remember: 'turn'`.
+  - C4: новый `frontend/src/lib/toolConfirmArgs.ts` — `describeToolArguments(arguments, t)`:
+    словарь известных ключей (`path`/`filename` → «Файл», `folder` → «Папка», `url` →
+    «Адрес», `query` → «Запрос», `sheet` → «Лист», `cell_range`/`range` → «Диапазон»,
+    `operation`/`action` → «Операция», `ops` → «Изменения», `prompt`/`description` →
+    «Описание», `title` → «Заголовок», `command` → «Команда», `content`/`body`/`text` →
+    «Текст», `due*` → «Срок», `status` → «Статус», `amount`/`value` → «Значение»,
+    `project*` → «Проект» и др.), humanize неизвестных ключей, обрезка длинных строк до
+    ~180 символов с «…», компактный JSON для массивов/объектов; `confirm` и `__*`
+    скрываются. Карточка показывает человеческие строки в `<dl>`, сырой JSON — в
+    сворачиваемом `<details>` «Подробнее» (`chat.toolConfirmDetails`); при пустых
+    аргументах блоков нет. i18n RU/EN `chat.toolArg*`.
+  - C5: `generate_image` переведён в `danger: confirm` (платная операция; описание
+    дополнено предупреждением; квоты сохранены), `update_task`/`update_note`/
+    `update_event` оставлены `confirm`, `create_task`/`create_note` — `safe`. В
+    `docs/04-agents/skills-internals.md` добавлен раздел «Почему скиллы требуют
+    подтверждения» с таблицей всех 33 confirm-скиллов и обоснованием; отмечено, что
+    `critical` в каталоге пуст и зарезервирован.
+  - Env/compose: `SYNCHRO_CONFIRM_TEMP_ALLOW_MINUTES` в `.env.production.example`,
+    `backend/.env.example`, `docker-compose.yml`.
+  - Тесты: `test_confirmations_ux.py` — `remember="turn"` создаёт правило с
+    `expires_at ≈ now+minutes`, `evaluate` → allow, после истечения → ask, повторный
+    resolve не дублирует, отказ правило не создаёт; `generate_image` — `confirm`,
+    `evaluate` ask → allow по правилу чата, `critical` остаётся deny. Обновлены
+    `test_skills.py` (набор confirm включает `generate_image`) и
+    `test_image_generate.py` (проверка `danger == "confirm"`). Frontend: новый
+    `toolConfirmArgs.test.ts`, дополнены `ToolConfirmDialog.test.tsx` (человеческие
+    строки, JSON в закрытом `<details>`, кнопка «в этом ходе») и
+    `useToolConfirmations.test.tsx` (`remember: 'turn'`).
+
+### Документация
+
+- `docs/03-architecture/api-contract.md` — `remember: "turn"` и читаемая карточка;
+  `docs/06-contracts/tool-confirmation-lifecycle-design.md` — раздел C3–C5;
+  `docs/06-contracts/step-2.2.2-image-generate-design.md` — `generate_image` теперь
+  `confirm`; `docs/04-agents/skills-internals.md` — раздел с таблицей confirm-скиллов;
+  `docs/07-operations/operations.md` — `SYNCHRO_CONFIRM_TEMP_ALLOW_MINUTES`; `TODO.md` —
+  C3/C4/C5 `[x]`, блок C закрыт; `docs/05-roadmap/roadmap.md` — состояние 1.111.0.
+
 ## [1.110.0] - 2026-12-19
 
 ### Добавлено

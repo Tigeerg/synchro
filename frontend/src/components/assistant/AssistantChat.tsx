@@ -5,6 +5,7 @@ import { conversationsApi } from '../../api/endpoints'
 import { streamChatMessage } from '../../api/stream'
 import { toUserMessage } from '../../api/errors'
 import { fetchChatMessages } from '../../lib/chatExport'
+import { DEFAULT_CONFIRM_TEMP_ALLOW_MINUTES } from '../../lib/toolConfirmArgs'
 import { cn } from '../../lib/cn'
 import { useToolConfirmations } from '../../hooks/useToolConfirmations'
 import { Button } from '../ui/Button'
@@ -224,6 +225,8 @@ export function AssistantChat({
           remember: conversation?.project_id ? 'project' : 'conversation',
         })
       }
+      onApproveTurn={() => void confirmations.resolve(true, { remember: 'turn' })}
+      tempAllowMinutes={DEFAULT_CONFIRM_TEMP_ALLOW_MINUTES}
       onReject={() => void confirmations.resolve(false)}
       onDismiss={confirmations.dismiss}
     />

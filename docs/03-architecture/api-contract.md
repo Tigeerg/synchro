@@ -750,7 +750,7 @@ type PendingToolAction = {
 | GET | `/conversations/{id}/tool-runs` | `limit?, offset?` | `{items: ToolRun[], total: number}` |
 | GET | `/conversations/{id}/pending-tools` | `status?, limit?` | `{items: PendingToolAction[]}` |
 | GET | `/conversations/{id}/pending-tools/{pid}` | — | `PendingToolAction` |
-| POST | `/conversations/{id}/pending-tools/{pid}/resolve` | body `{approve: boolean, arguments?, remember?: "project" \| "conversation"}` | `PendingToolAction` (or `202` while executing) |
+| POST | `/conversations/{id}/pending-tools/{pid}/resolve` | body `{approve: boolean, arguments?, remember?: "project" \| "conversation" \| "turn"}` | `PendingToolAction` (or `202` while executing) |
 
 Skills are enabled per agent role. `safe` skills run immediately. A `confirm` skill does
 not execute from the model's arguments: the server records a `PendingTool`, streams
@@ -764,10 +764,16 @@ model's tool arguments is ignored and is not consent. With `approve=true` and
 `remember="project"` the server stores a project `allow` rule for the skill (the chat must
 belong to a project, else `422`); `remember="conversation"` stores a chat-level `allow` rule
 (works for thematic chats, the hidden assistant chat and project chats) with `expires_at`
-empty. The rule is written only by the single winning claim and only on approval, so a
-rejected, repeated or conflicting resolve never duplicates or creates it; the next call of
-the same skill is evaluated as `allow`. `critical` skills are not executed in the normal
-tool loop. An `executing` action older than `pending_tool_stale_seconds` becomes
+empty; `remember="turn"` stores the same chat-level `allow` rule with
+`expires_at = now + confirm_temp_allow_minutes` (`SYNCHRO_CONFIRM_TEMP_ALLOW_MINUTES`,
+default 30, 1..240): the skill is silently allowed in that chat until expiry and asks
+again afterwards. The rule is written only by the single winning claim and only on
+approval, so a rejected, repeated or conflicting resolve never duplicates or creates it;
+the next call of the same skill is evaluated as `allow`. The confirmation card shows
+readable argument rows (`chat.toolArg*`) with raw JSON under `chat.toolConfirmDetails`
+and offers «Разрешить в этом ходе» (`chat.toolConfirmAllowTurn`, with the TTL hint) next to
+the project/chat remember buttons. `critical` skills are not executed in the normal tool
+loop. An `executing` action older than `pending_tool_stale_seconds` becomes
 `unknown`; it is not retried automatically. Tool runs are scoped to the current user, newest
 first; a foreign conversation is `404`.
 
