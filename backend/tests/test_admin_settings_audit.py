@@ -432,7 +432,7 @@ def test_0052_server_settings_audit_upgrade_and_downgrade(tmp_path, monkeypatch)
         script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
         heads = script.get_heads()
         assert len(heads) == 1
-        assert len(heads[0]) <= 32
+        assert len(heads[0]) <= 63
 
         command.upgrade(config, "0051_stt_usage")
         with sqlite3.connect(database_path) as connection:

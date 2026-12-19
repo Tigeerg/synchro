@@ -83,7 +83,7 @@ def test_0046_user_platform_access_upgrade_and_downgrade(tmp_path, monkeypatch) 
         script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
         heads = script.get_heads()
         assert len(heads) == 1
-        assert len(heads[0]) <= 32
+        assert len(heads[0]) <= 63
 
         command.upgrade(config, "0045_platform_providers")
 

@@ -8,7 +8,7 @@
 > модель прав инструментов и продуктовые сценарии пресетов.
 > Источники: `backend/app/models/pending_tool.py`,
 > `backend/app/api/routes/conversations.py`, `frontend/src/hooks/useToolConfirmations.ts`.
-> Владелец: lead. Обновлено: 2026-12-19.
+> Владелец: lead. Обновлено: 2026-12-19. Включено в 2.0.0 (C1–C5, 1.110.0–1.111.0).
 
 ## 1. Смысл
 

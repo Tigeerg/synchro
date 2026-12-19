@@ -890,7 +890,7 @@ def test_0040_profile_category_models_upgrade_and_downgrade(tmp_path, monkeypatc
 
         heads = ScriptDirectory(str(BACKEND_DIR / "alembic")).get_heads()
         assert len(heads) == 1
-        assert len(heads[0]) <= 32
+        assert len(heads[0]) <= 63
 
         command.upgrade(config, "head")
 
@@ -941,13 +941,13 @@ def test_0042_image_usage_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
             connection.commit()
 
         # Revision id must stay within Postgres' identifier limit; the project
-        # convention caps revisions at 32 chars.
+        # convention caps revisions at 63 chars.
         from alembic.script import ScriptDirectory
 
         script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
         heads = script.get_heads()
         assert len(heads) == 1
-        assert len(heads[0]) <= 32
+        assert len(heads[0]) <= 63
 
         command.upgrade(config, "head")
 
@@ -1017,13 +1017,13 @@ def test_0043_image_usage_conversation_upgrade_and_downgrade(tmp_path, monkeypat
             connection.commit()
 
         # Revision id must stay within Postgres' identifier limit; the project
-        # convention caps revisions at 32 chars.
+        # convention caps revisions at 63 chars.
         from alembic.script import ScriptDirectory
 
         script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
         heads = script.get_heads()
         assert len(heads) == 1
-        assert len(heads[0]) <= 32
+        assert len(heads[0]) <= 63
 
         command.upgrade(config, "head")
 
@@ -1086,13 +1086,13 @@ def test_0044_invites_upgrade_and_downgrade(tmp_path, monkeypatch) -> None:
             connection.commit()
 
         # Revision id must stay within Postgres' identifier limit; the project
-        # convention caps revisions at 32 chars.
+        # convention caps revisions at 63 chars.
         from alembic.script import ScriptDirectory
 
         script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
         heads = script.get_heads()
         assert len(heads) == 1
-        assert len(heads[0]) <= 32
+        assert len(heads[0]) <= 63
 
         command.upgrade(config, "head")
 
@@ -1187,14 +1187,14 @@ def test_0050_invite_code_encrypted_upgrade_and_downgrade(tmp_path, monkeypatch)
         command.upgrade(config, "0049_provider_billing")
 
         # Revision id must stay within Postgres' identifier limit; the project
-        # convention caps revisions at 32 chars. The single head is now
+        # convention caps revisions at 63 chars. The single head is now
         # ``0050_invite_code_encrypted``.
         from alembic.script import ScriptDirectory
 
         script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
         heads = script.get_heads()
         assert len(heads) == 1
-        assert len(heads[0]) <= 32
+        assert len(heads[0]) <= 63
 
         command.upgrade(config, "head")
 
@@ -1251,13 +1251,13 @@ def test_0041_profile_category_defaults_upgrade_and_downgrade(tmp_path, monkeypa
             connection.commit()
 
         # Revision id must stay within Postgres' identifier limit; the project
-        # convention caps provider-profile revisions at 32 chars.
+        # convention caps provider-profile revisions at 63 chars.
         from alembic.script import ScriptDirectory
 
         script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
         heads = script.get_heads()
         assert len(heads) == 1
-        assert len(heads[0]) <= 32
+        assert len(heads[0]) <= 63
 
         command.upgrade(config, "head")
 
@@ -1294,7 +1294,7 @@ def test_0045_platform_providers_upgrade_and_downgrade(tmp_path, monkeypatch) ->
     get_settings.cache_clear()
 
     # Revision id must stay within Postgres' identifier limit; the project
-    # convention caps revisions at 32 chars.
+    # convention caps revisions at 63 chars.
     from alembic.script import ScriptDirectory
 
     try:
@@ -1302,7 +1302,7 @@ def test_0045_platform_providers_upgrade_and_downgrade(tmp_path, monkeypatch) ->
         script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
         heads = script.get_heads()
         assert len(heads) == 1
-        assert len(heads[0]) <= 32
+        assert len(heads[0]) <= 63
 
         command.upgrade(config, "0044_invites")
 
@@ -1408,13 +1408,13 @@ def test_0047_user_preset_access_upgrade_and_downgrade(tmp_path, monkeypatch) ->
             connection.commit()
 
         # Revision id must stay within Postgres' identifier limit; the project
-        # convention caps revisions at 32 chars.
+        # convention caps revisions at 63 chars.
         from alembic.script import ScriptDirectory
 
         script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
         heads = script.get_heads()
         assert len(heads) == 1
-        assert len(heads[0]) <= 32
+        assert len(heads[0]) <= 63
 
         command.upgrade(config, "head")
 
@@ -1499,7 +1499,7 @@ def test_0048_platform_provider_categories_upgrade_and_downgrade(tmp_path, monke
             connection.commit()
 
         # Revision id must stay within Postgres' identifier limit; the project
-        # convention caps revisions at 32 chars. The single head is
+        # convention caps revisions at 63 chars. The single head is
         # ``0049_provider_billing``, which the parallel billing task chains
         # after this migration (0048). Upgrading to ``head`` therefore runs
         # this migration too, exercising the columns below.
@@ -1508,7 +1508,7 @@ def test_0048_platform_provider_categories_upgrade_and_downgrade(tmp_path, monke
         script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
         heads = script.get_heads()
         assert len(heads) == 1
-        assert len(heads[0]) <= 32
+        assert len(heads[0]) <= 63
 
         command.upgrade(config, "head")
 

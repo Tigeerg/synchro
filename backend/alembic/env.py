@@ -4,7 +4,7 @@ import asyncio
 import os
 from logging.config import fileConfig
 
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
@@ -14,7 +14,9 @@ from app.models import Base
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep application loggers (and pytest's caplog handler) alive when the
+    # environment is configured programmatically in tests or tooling.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 settings = get_settings()
 
@@ -65,6 +67,28 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _ensure_version_table_width(connection: Connection) -> None:
+    """Widen ``alembic_version.version_num`` for revision ids longer than 32 chars.
+
+    Alembic's default version table uses VARCHAR(32), while recent revision ids
+    (for example ``0090_conversation_tool_permissions``) are longer. SQLite
+    ignores VARCHAR lengths; PostgreSQL needs the column widened before the
+    first migration writes the new revision id.
+    """
+    if connection.dialect.name != "postgresql":
+        return
+    connection.execute(
+        text(
+            "CREATE TABLE IF NOT EXISTS alembic_version ("
+            "version_num VARCHAR(64) NOT NULL, "
+            "CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))"
+        )
+    )
+    connection.execute(
+        text("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(64)")
+    )
+
+
 def do_run_migrations(connection: Connection) -> None:
     context.configure(
         connection=connection,
@@ -74,6 +98,7 @@ def do_run_migrations(connection: Connection) -> None:
         render_as_batch=connection.dialect.name == "sqlite",
     )
     with context.begin_transaction():
+        _ensure_version_table_width(connection)
         context.run_migrations()
 
 
