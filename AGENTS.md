@@ -74,6 +74,9 @@
   (идеи 2.6, 2.7, 7.3).
 - [docs/analysis/openclaw.md](docs/analysis/openclaw.md) — разбор OpenClaw («Коготь») и Cline:
   локальный gateway, каналы, память, скиллы, кейс секретаря (обещания/сводка), что подсмотреть.
+- [docs/analysis/openjarvis.md](docs/analysis/openjarvis.md) — разбор OpenJarvis (Stanford):
+  локальный персональный ИИ-агент, пять примитивов, learning loop по трассам и локальная
+  модель как исполнитель; что взять Synchro (идеи 7.22 и 5.4, задачи L0–L3 и LM1–LM3).
 - [docs/analysis/optimization-layers.md](docs/analysis/optimization-layers.md) — уровни
   оптимизации ИИ-системы (RAG, роутинг, semantic cache, CoT/reflection, квантование,
   LoRA/дистилляция, мультиагентные паттерны): суть, наличие, как интегрировать.
