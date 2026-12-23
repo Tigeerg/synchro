@@ -495,32 +495,25 @@ def is_vision_model(model: str, settings: Settings) -> bool:
     return any(hint in lowered for hint in _VISION_ID_HINTS)
 
 
-async def _load_message_images(
-    session: AsyncSession, settings: Settings, message_id: uuid.UUID
+async def _read_image_rows(
+    settings: Settings,
+    rows: Sequence[tuple[ConversationAttachment, WorkspaceFile]],
 ) -> list[str]:
-    """Read image attachments bound to a message as ``data:`` URLs for the model.
-
-    Only image MIME types are read; each file is capped so a chat request never
-    balloons. Failures (missing file, too big, unreadable) are skipped silently.
-    """
+    """Turn attachment/file rows into bounded ``data:`` image URLs."""
     from starlette.concurrency import run_in_threadpool
 
     from app.services.workspace import resolve_file_path
 
-    rows = (
-        await session.execute(
-            select(ConversationAttachment, WorkspaceFile)
-            .join(WorkspaceFile, WorkspaceFile.id == ConversationAttachment.file_id)
-            .where(ConversationAttachment.message_id == message_id)
-            .order_by(ConversationAttachment.created_at)
-        )
-    ).all()
     images: list[str] = []
+    seen_files: set[uuid.UUID] = set()
     for _attachment, file_row in rows:
         if len(images) >= _MAX_IMAGE_ATTACHMENTS:
             break
         if (file_row.mime or "") not in _IMAGE_MIMES:
             continue
+        if file_row.id in seen_files:
+            continue
+        seen_files.add(file_row.id)
         try:
             path = resolve_file_path(settings, file_row)
             data = await run_in_threadpool(path.read_bytes)
@@ -531,6 +524,65 @@ async def _load_message_images(
         encoded = base64.b64encode(data).decode("ascii")
         images.append(f"data:{file_row.mime};base64,{encoded}")
     return images
+
+
+async def _load_message_images(
+    session: AsyncSession, settings: Settings, message_id: uuid.UUID
+) -> list[str]:
+    """Read image attachments bound to a message as ``data:`` URLs for the model.
+
+    Only image MIME types are read; each file is capped so a chat request never
+    balloons. Failures (missing file, too big, unreadable) are skipped silently.
+    """
+    rows = (
+        await session.execute(
+            select(ConversationAttachment, WorkspaceFile)
+            .join(WorkspaceFile, WorkspaceFile.id == ConversationAttachment.file_id)
+            .where(ConversationAttachment.message_id == message_id)
+            .order_by(ConversationAttachment.created_at)
+        )
+    ).all()
+    return await _read_image_rows(settings, rows)
+
+
+async def _load_recent_images(
+    session: AsyncSession,
+    settings: Settings,
+    conversation: Conversation,
+    through_sequence: int,
+    *,
+    max_messages: int = 4,
+) -> list[str]:
+    """Images attached to recent user messages of this conversation.
+
+    Follow-ups like «фото выше» have no fresh attachment on the current turn;
+    without this fallback the model loses sight of the picture attached a
+    message earlier and may invent a "cannot read image" answer.
+    """
+    recent_ids = (
+        select(Message.id)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.role == MessageRole.user,
+            Message.branch_id.is_(None),
+            Message.sequence <= through_sequence,
+        )
+        .order_by(Message.sequence.desc())
+        .limit(max_messages)
+    )
+    rows = (
+        await session.execute(
+            select(ConversationAttachment, WorkspaceFile)
+            .join(WorkspaceFile, WorkspaceFile.id == ConversationAttachment.file_id)
+            .join(Message, Message.id == ConversationAttachment.message_id)
+            .where(
+                ConversationAttachment.conversation_id == conversation.id,
+                ConversationAttachment.message_id.in_(recent_ids),
+            )
+            .order_by(Message.sequence.desc(), ConversationAttachment.created_at.desc())
+        )
+    ).all()
+    return await _read_image_rows(settings, rows)
 
 
 async def build_project_rules_context(
@@ -803,6 +855,8 @@ async def prepare_chat(
     # model supports images; otherwise tell the model the images exist but are
     # not visible, so it stops claiming the attachment "did not arrive".
     images = await _load_message_images(session, settings, user_message.id)
+    if not images:
+        images = await _load_recent_images(session, settings, conversation, user_message.sequence)
     if images:
         if not is_vision_model(model, settings) and conversation.mode == CONVERSATION_MODE_FLOW:
             # Legacy Flow chats may be pinned to an old non-vision model that the

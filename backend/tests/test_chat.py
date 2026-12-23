@@ -1167,3 +1167,76 @@ async def test_persistent_answer_repetition_is_bounded_and_flagged(
     assert saved is not None
     assert saved.content.count("Пишу. Приветствие.") == 1
     assert "модель начала повторяться" in saved.content
+
+
+async def test_followup_turn_keeps_recent_image_without_reattachment(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    """«фото выше» without a new attachment still sends the previous image to vision."""
+    import base64
+
+    from app.models.chat import Conversation
+    from app.schemas.chat import ChatRequest
+    from app.services.chat import prepare_chat
+
+    png_first = b"\x89PNG\r\n\x1a\n" + b"first-image-bytes"
+    png_second = b"\x89PNG\r\n\x1a\n" + b"second-image-bytes"
+    settings = app.state.settings
+    previous_vision_models = settings.vision_models
+    settings.vision_models = ["deepseek-v4.1-flash-1214"]
+    try:
+        created = await create_conversation(client, owner["headers"])
+
+        async def upload(filename: str, data: bytes) -> None:
+            response = await client.post(
+                f"/api/v1/conversations/{created['id']}/attachments/upload",
+                files={"file": (filename, data, "image/png")},
+                headers=owner["headers"],
+            )
+            assert response.status_code == 201, response.text
+
+        await upload("first.png", png_first)
+        async with app.state.db.session_factory() as session:
+            conversation = await session.get(Conversation, uuid.UUID(created["id"]))
+            conversation.mode = "flow"
+            await session.commit()
+            first = await prepare_chat(
+                session,
+                settings,
+                conversation,
+                ChatRequest(content="что на фото?"),
+                allowed_models=["deepseek-v4.1-flash-1214"],
+                default_model="deepseek-v4.1-flash-1214",
+            )
+            first_user = [item for item in first.context if item.role == "user"][-1]
+            assert len(first_user.images) == 1
+
+            # Follow-up with no attachment: the previous message's image must
+            # still be attached to the latest user turn.
+            followup = await prepare_chat(
+                session,
+                settings,
+                conversation,
+                ChatRequest(content="что это за икра? фото выше"),
+                allowed_models=["deepseek-v4.1-flash-1214"],
+                default_model="deepseek-v4.1-flash-1214",
+            )
+            followup_user = [item for item in followup.context if item.role == "user"][-1]
+            assert len(followup_user.images) == 1
+            assert base64.b64encode(png_first).decode("ascii") in followup_user.images[0]
+
+            # A fresh attachment on the new turn takes precedence over older ones.
+            await upload("second.png", png_second)
+            fresh = await prepare_chat(
+                session,
+                settings,
+                conversation,
+                ChatRequest(content="а теперь это?"),
+                allowed_models=["deepseek-v4.1-flash-1214"],
+                default_model="deepseek-v4.1-flash-1214",
+            )
+            fresh_user = [item for item in fresh.context if item.role == "user"][-1]
+            assert len(fresh_user.images) == 1
+            assert base64.b64encode(png_second).decode("ascii") in fresh_user.images[0]
+    finally:
+        settings.vision_models = previous_vision_models
