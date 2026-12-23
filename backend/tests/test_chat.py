@@ -45,11 +45,14 @@ def test_vision_model_detection() -> None:
     from app.core.config import Settings
     from app.services.chat import is_vision_model
 
-    settings = Settings(vision_models=["my-vision-model"])
+    settings = Settings(vision_models=["my-vision-model", "deepseek-v4.1-flash"])
     assert is_vision_model("my-vision-model", settings)
     assert is_vision_model("qwen2-vl-7b", settings)
     assert not is_vision_model("deepseek-v4-flash", settings)
     assert not is_vision_model("", settings)
+    # Versioned checkpoints of a configured vision model inherit vision.
+    assert is_vision_model("deepseek-v4.1-flash-1214", settings)
+    assert not is_vision_model("deepseek-v4.1-flash-embedding", settings)
 
 
 def test_openai_serialize_message_includes_image_parts() -> None:

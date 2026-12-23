@@ -47,7 +47,7 @@ from app.services.context_compaction import (
 from app.services.conversations import validate_model
 from app.services.errors import PayloadTooLargeError
 from app.services.memory import build_context
-from app.services.provider_models import _VISION_ID_HINTS
+from app.services.provider_models import _VISION_ID_HINTS, is_configured_vision_model
 from app.services.quotas import check_quota
 from app.services.skills_executors import available_executors_for_skill
 from app.services.tool_approval import ToolApproval, action_arguments
@@ -479,12 +479,15 @@ VISION_UNAVAILABLE_NOTE = (
 
 
 def is_vision_model(model: str, settings: Settings) -> bool:
-    """Whether ``model`` accepts image input (vision/multimodal)."""
+    """Whether ``model`` accepts image input (vision/multimodal).
+
+    Explicit `settings.vision_models` entries cover their versioned checkpoints
+    too (e.g. `deepseek-v4.1-flash` -> `deepseek-v4.1-flash-1214`).
+    """
     lowered = (model or "").lower()
     if not lowered:
         return False
-    configured = {item.strip().lower() for item in settings.vision_models if item.strip()}
-    if lowered in configured:
+    if is_configured_vision_model(lowered, settings.vision_models):
         return True
     return any(hint in lowered for hint in _VISION_ID_HINTS)
 

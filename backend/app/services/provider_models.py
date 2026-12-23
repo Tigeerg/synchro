@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import Sequence
 from urllib.parse import urlsplit
@@ -411,6 +412,28 @@ _VISION_ID_HINTS = (
     "qwen2-vl",
     "minicpm-v",
 )
+# Versioned checkpoint suffixes of a configured vision model (e.g.
+# `deepseek-v4.1-flash` -> `deepseek-v4.1-flash-1214`). Keeps vision working
+# when a provider switches the default to a newer checkpoint of the same family.
+_VISION_CHECKPOINT_RE = re.compile(r"^(?:\d{4}|latest|\d{4}-\d{2}-\d{2})$")
+
+
+def is_configured_vision_model(model: str, vision_models: Sequence[str]) -> bool:
+    """True when ``model`` matches an explicit vision model or its checkpoint."""
+    lowered = (model or "").strip().lower()
+    if not lowered:
+        return False
+    for raw in vision_models or ():
+        base = str(raw or "").strip().lower()
+        if not base:
+            continue
+        if lowered == base:
+            return True
+        if lowered.startswith(base + "-"):
+            suffix = lowered[len(base) + 1 :]
+            if _VISION_CHECKPOINT_RE.match(suffix):
+                return True
+    return False
 
 
 def _apply_vision_markup(
@@ -426,7 +449,6 @@ def _apply_vision_markup(
     conservative id hint is the last resort. Image-generation models
     (``outputs == ["image"]``) are never treated as image inputs.
     """
-    configured = {model_id.strip().lower() for model_id in vision_models if model_id.strip()}
     authoritative = authoritative or set()
 
     for item in items:
@@ -435,7 +457,7 @@ def _apply_vision_markup(
         if item.outputs and "image" in item.outputs:
             continue
         lowered = item.id.lower()
-        if lowered in configured:
+        if is_configured_vision_model(item.id, vision_models):
             if "image" not in item.inputs:
                 item.inputs = [*item.inputs, "image"]
             continue
