@@ -26,6 +26,8 @@ class ToolRunRead(BaseModel):
     skill_key: str
     arguments: dict[str, Any]
     result: str | None
+    summary: str | None = None
+    detail: str | None = None
     status: str
     error: str | None
     created_at: datetime

@@ -343,12 +343,14 @@ function mapRunToolEvent(payload: Record<string, unknown>): StreamToolEvent | nu
     return null
   }
   const summary = typeof payload.summary === 'string' ? payload.summary : null
+  const callId = typeof payload.call_id === 'string' ? payload.call_id : null
   const pendingToolId = typeof payload.pending_tool_id === 'string' ? payload.pending_tool_id : null
   const rawArguments = payload.arguments
   return {
     phase,
     skill,
     status,
+    ...(callId ? { callId } : {}),
     ...(summary ? { summary } : {}),
     ...(pendingToolId ? { pendingToolId } : {}),
     ...(isRecord(rawArguments) ? { arguments: rawArguments } : {}),

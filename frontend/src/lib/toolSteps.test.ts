@@ -56,4 +56,17 @@ describe('buildSteps', () => {
     const step = buildSteps([tool({ skill: 'web_search', phase: 'done', status: 'ok' })])[0]
     expect(step).toEqual({ skill: 'web_search', status: 'ok' })
   })
+
+  it('keeps repeated calls of the same skill as separate steps when callId is set', () => {
+    const tools = [
+      tool({ skill: 'run_python', phase: 'start', status: 'running', callId: 'c1' }),
+      tool({ skill: 'run_python', phase: 'done', status: 'ok', callId: 'c1', summary: '1' }),
+      tool({ skill: 'run_python', phase: 'start', status: 'running', callId: 'c2' }),
+      tool({ skill: 'run_python', phase: 'done', status: 'ok', callId: 'c2', summary: '2' }),
+    ]
+    expect(buildSteps(tools)).toEqual([
+      { callId: 'c1', skill: 'run_python', status: 'ok', summary: '1' },
+      { callId: 'c2', skill: 'run_python', status: 'ok', summary: '2' },
+    ])
+  })
 })

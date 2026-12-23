@@ -3,6 +3,8 @@ import type { StreamToolEvent } from '../api/types'
 export type ToolStepStatus = 'running' | 'ok' | 'error' | 'pending'
 
 export interface ToolStep {
+  /** Stable id of this exact tool call (when available). */
+  callId?: string
   skill: string
   status: ToolStepStatus
   summary?: string
@@ -10,25 +12,31 @@ export interface ToolStep {
 }
 
 /**
- * Collapse a stream of tool start/done events into one compact step per skill,
- * preserving first-appearance order. The last event for a skill carries the
- * final status and summary; a start that never receives a done stays "running".
+ * Collapse a stream of tool start/done events into steps.
+ *
+ * Events with a `callId` are tracked per exact call, so the same skill called
+ * several times in a row produces separate steps (OpenCode-style parts). Old
+ * servers without `call_id` keep the legacy per-skill grouping.
  */
 export function buildSteps(tools: readonly StreamToolEvent[]): ToolStep[] {
   const order: string[] = []
-  const bySkill = new Map<string, StreamToolEvent>()
+  const byKey = new Map<string, StreamToolEvent>()
   for (const event of tools) {
-    if (!bySkill.has(event.skill)) {
-      order.push(event.skill)
+    const key = event.callId ?? event.skill
+    if (!byKey.has(key)) {
+      order.push(key)
     }
-    bySkill.set(event.skill, event)
+    byKey.set(key, event)
   }
-  return order.map((skill) => {
-    const event = bySkill.get(skill)
+  return order.map((key) => {
+    const event = byKey.get(key)
     if (!event) {
-      return { skill, status: 'running' }
+      return { skill: key, status: 'running' }
     }
     const step: ToolStep = { skill: event.skill, status: event.status }
+    if (event.callId) {
+      step.callId = event.callId
+    }
     if (event.summary) {
       step.summary = event.summary
     }

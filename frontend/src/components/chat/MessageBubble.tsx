@@ -1,6 +1,12 @@
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { AttachmentRead, LineRange, Message, WorkspaceFile } from '../../api/types'
+import type {
+  AttachmentRead,
+  LineRange,
+  Message,
+  StreamToolEvent,
+  WorkspaceFile,
+} from '../../api/types'
 import { cn } from '../../lib/cn'
 import { formatNumber, formatRub, formatTime } from '../../lib/format'
 import { useSpeechSynthesis } from '../../hooks/useSpeechSynthesis'
@@ -10,6 +16,7 @@ import { speechLocale } from '../../lib/speech'
 import { ArrowUpRightIcon, BranchIcon, SparklesIcon, SpeakerIcon, SpeakerOffIcon } from '../ui/Icons'
 import { Markdown, type FileMention } from './Markdown'
 import { MessageAttachments } from './MessageAttachments'
+import { StepsProgress } from './StepsProgress'
 
 interface MessageBubbleProps {
   message: Message
@@ -97,6 +104,22 @@ export const MessageBubble = memo(function MessageBubble({
     onViewAttachment,
     workspaceFiles,
   ])
+
+  // Saved tool steps (message parts) are shown exactly like the live stream:
+  // repeated calls of the same skill stay separate, status/summary/detail live
+  // in history after reload.
+  const savedSteps = useMemo<StreamToolEvent[]>(
+    () =>
+      (message.steps ?? []).map((step) => ({
+        phase: 'done' as const,
+        skill: step.skill,
+        status: step.status,
+        callId: step.id,
+        ...(step.summary ? { summary: step.summary } : {}),
+        ...(step.detail ? { detail: step.detail } : {}),
+      })),
+    [message.steps],
+  )
 
   // Assistant messages (not pending/streaming) get a "speak" toggle that reads the
   // message aloud with the configured engine/voice; a second click stops playback.
@@ -193,6 +216,15 @@ export const MessageBubble = memo(function MessageBubble({
         <SparklesIcon className="h-4 w-4" />
       </div>
       <div className="min-w-0 flex-1">
+        {savedSteps.length > 0 ? (
+          <div className="px-0.5">
+            <StepsProgress
+              tools={savedSteps}
+              running={false}
+              id={`msg-steps-${message.id}`}
+            />
+          </div>
+        ) : null}
         <div className="px-0.5">
           <Markdown content={message.content} fileMentions={fileMentions} />
         </div>

@@ -242,6 +242,16 @@ class ConversationList(BaseModel):
     total: int
 
 
+class MessageStepRead(BaseModel):
+    """One persisted tool step (an OpenCode-style message part)."""
+
+    id: uuid.UUID
+    skill: str
+    status: Literal["running", "ok", "error", "pending"]
+    summary: str | None = None
+    detail: str | None = None
+
+
 class MessageRead(ORMModel):
     id: uuid.UUID
     conversation_id: uuid.UUID
@@ -253,6 +263,7 @@ class MessageRead(ORMModel):
     output_tokens: int
     cost_rub: float
     created_at: datetime
+    steps: list[MessageStepRead] = Field(default_factory=list)
 
 
 class MessageList(BaseModel):

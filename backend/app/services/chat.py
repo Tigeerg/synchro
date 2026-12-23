@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -38,7 +39,11 @@ from app.services.ai.base import (
 )
 from app.services.answer_critic import critique_answer
 from app.services.branches import build_branch_context
-from app.services.context_compaction import compact_conversation, is_context_length_error
+from app.services.context_compaction import (
+    compact_conversation,
+    is_context_length_error,
+    should_compact,
+)
 from app.services.conversations import validate_model
 from app.services.errors import PayloadTooLargeError
 from app.services.memory import build_context
@@ -66,8 +71,8 @@ EventKind = Literal["meta", "delta", "replace", "done", "error", "tool"]
 # Fallback tool-round bounds when no Settings is supplied (Step 2.2.3). The
 # effective per-chat limit comes from Settings.max_tool_rounds /
 # research_max_tool_rounds; these defaults mirror the config defaults.
-DEFAULT_MAX_TOOL_ROUNDS = 60
-DEFAULT_RESEARCH_MAX_TOOL_ROUNDS = 80
+DEFAULT_MAX_TOOL_ROUNDS = 200
+DEFAULT_RESEARCH_MAX_TOOL_ROUNDS = 250
 MAX_TOOL_SUMMARY_CHARS = 200
 MAX_TOOL_MESSAGE_CHARS = 100_000
 # Large tool results are written to the chat's sandbox workspace and the model
@@ -76,6 +81,11 @@ MAX_TOOL_MESSAGE_CHARS = 100_000
 TOOL_OFFLOAD_CHARS = 8_000
 TOOL_OFFLOAD_HEAD = 3_000
 TOOL_OFFLOAD_TAIL = 1_500
+# Long agent loops: keep the newest full tool results and prune older ones once
+# the context approaches the model window (OpenCode-style pruning).
+TOOL_PRUNE_KEEP_RECENT = 4
+TOOL_PRUNE_MAX_CHARS = 1_200
+LOOP_COMPACTION_MAX_ATTEMPTS = 2
 MAX_RAW_ARGUMENTS_CHARS = 1_000
 
 # Skills whose result is a saved artifact. After one of them runs we ask the
@@ -231,6 +241,11 @@ TOOL_PROGRESS_HINT = (
     "Перед каждым следующим шагом (после результата инструмента) обязательно напиши "
     "пользователю 1–2 коротких предложения: что уже сделано и что делаешь дальше. "
     "Не ограничивайся только вызовом инструмента без текста; в конце дай итоговый ответ."
+)
+PLAN_STEPS_HINT = (
+    "Планирование шагов: для задач из 3+ шагов веди план через update_plan "
+    "(pending/in_progress/done), обновляй статусы по мере выполнения и держи один "
+    "текущий шаг in_progress."
 )
 
 # Stage 10b: terminal placeholders that are not meaningful answers to critique.
@@ -814,6 +829,9 @@ async def _stream_reply_impl(
     allowed_skills = _resolve_skills(conversation, settings)
     allowed = {skill.key: skill for skill in allowed_skills}
     tools = _tool_specs(allowed_skills)
+    # Tool runs recorded during this turn are bound to the assistant message
+    # after it is saved (persisted message parts, OpenCode-style).
+    session.info["turn_tool_run_ids"] = []
 
     messages = list(prepared.context)
     input_tokens = 0
@@ -850,9 +868,85 @@ async def _stream_reply_impl(
     # message once it is committed so they never stay free composer chips.
     generated_attachment_ids: set[uuid.UUID] = set()
 
+    if "update_plan" in allowed:
+        messages.append(ProviderMessage(role="system", content=PLAN_STEPS_HINT))
+    # Index where this turn's dynamic messages (assistant/tool/system hints)
+    # begin inside ``messages``; preserved across mid-loop compaction/rebuild.
+    dynamic_start = len(messages)
+    loop_context_limit = 0
+    if settings is not None:
+        try:
+            from app.services.context_window import resolve_conversation_context_limit
+
+            loop_context_limit = await resolve_conversation_context_limit(
+                session, conversation, settings
+            )
+        except Exception:  # noqa: BLE001 - context estimate is best-effort
+            loop_context_limit = 0
+    loop_compaction_attempts = 0
+
     for round_number in range(max_rounds):
         step_id = await agent_journal.start_step(journal_session, journal_run_id, round_number)
         context_recovered = False
+
+        # OpenCode-style context hygiene inside a long tool loop: prune older
+        # tool outputs first, then proactively compact the saved history when
+        # the estimated context approaches the configured safety threshold.
+        if loop_context_limit > 0:
+            estimated = _estimate_messages_tokens(messages)
+            if estimated >= int(loop_context_limit * 0.55):
+                pruned = _prune_old_tool_outputs(messages)
+                if pruned:
+                    logger.info(
+                        "tool_outputs_pruned",
+                        extra={
+                            "conversation_id": str(conversation.id),
+                            "pruned": pruned,
+                            "estimated_tokens": estimated,
+                        },
+                    )
+                    estimated = _estimate_messages_tokens(messages)
+            if (
+                settings is not None
+                and database is not None
+                and branch is None
+                and settings.compaction_auto
+                and loop_compaction_attempts < LOOP_COMPACTION_MAX_ATTEMPTS
+                and should_compact(estimated, loop_context_limit, settings)
+                # Only compact mid-loop after several tool results of THIS turn
+                # have accumulated; after one call the pre-turn route compaction
+                # is still fresh and folding the current user message again is
+                # pointless.
+                and sum(1 for item in messages[dynamic_start:] if item.role == "tool") >= 3
+            ):
+                loop_compaction_attempts += 1
+                try:
+                    compacted = await compact_conversation(
+                        database, provider, settings, conversation.id, force=False
+                    )
+                except Exception:
+                    compacted = False
+                    logger.exception("mid-loop compaction failed conversation=%s", conversation.id)
+                if compacted:
+                    try:
+                        await session.refresh(conversation)
+                        rebuilt = await _rebuild_chat_context(
+                            session, conversation, settings, active_model
+                        )
+                        dynamic = list(messages[dynamic_start:])
+                        _prune_old_tool_outputs(dynamic, keep_recent=2, max_chars=900)
+                        messages = [*rebuilt, *dynamic]
+                        dynamic_start = len(rebuilt)
+                        logger.warning(
+                            "context compacted mid-loop conversation=%s attempt=%s",
+                            conversation.id,
+                            loop_compaction_attempts,
+                        )
+                    except Exception:
+                        logger.exception(
+                            "mid-loop context rebuild failed conversation=%s",
+                            conversation.id,
+                        )
         round_pieces: list[str] = []
         round_calls: list[ToolCall] = []
         round_input = 0
@@ -991,11 +1085,14 @@ async def _stream_reply_impl(
                             conversation.id,
                         )
                     if compacted:
-                        await session.refresh(conversation)
                         try:
-                            messages = await _rebuild_chat_context(
+                            dynamic = list(messages[dynamic_start:])
+                            rebuilt = await _rebuild_chat_context(
                                 session, conversation, settings, active_model
                             )
+                            _prune_old_tool_outputs(dynamic, keep_recent=2, max_chars=900)
+                            messages = [*rebuilt, *dynamic]
+                            dynamic_start = len(rebuilt)
                             logger.warning(
                                 "context too long; compacted and retrying once conversation=%s",
                                 conversation.id,
@@ -1210,7 +1307,12 @@ async def _stream_reply_impl(
         for call_index, call in enumerate(calls):
             yield ChatEvent(
                 kind="tool",
-                data={"phase": "start", "skill": call.name, "status": "running"},
+                data={
+                    "phase": "start",
+                    "skill": call.name,
+                    "status": "running",
+                    "call_id": call.id,
+                },
             )
             journal_call_id = await agent_journal.record_call_proposed(
                 journal_session,
@@ -1227,7 +1329,12 @@ async def _stream_reply_impl(
                 journal_session,
                 journal_run_id,
                 "tool",
-                {"phase": "start", "skill": call.name, "status": "running"},
+                {
+                    "phase": "start",
+                    "skill": call.name,
+                    "status": "running",
+                    "call_id": call.id,
+                },
             )
             try:
                 outcome = await _execute_tool_call(
@@ -1268,6 +1375,7 @@ async def _stream_reply_impl(
                     "phase": "done",
                     "skill": call.name,
                     "status": outcome.status,
+                    "call_id": call.id,
                     "summary": outcome.summary[:500],
                 },
             )
@@ -1289,6 +1397,7 @@ async def _stream_reply_impl(
                     "phase": "done",
                     "skill": call.name,
                     "status": outcome.status,
+                    "call_id": call.id,
                     "summary": outcome.summary[:MAX_TOOL_SUMMARY_CHARS],
                     **detail,
                     **(
@@ -1555,6 +1664,16 @@ async def _stream_reply_impl(
         accrue_user_totals(resolved_user, input_tokens, output_tokens, cost_rub)
     await session.commit()
     await session.refresh(assistant)
+    # Persist the turn's tool steps as parts of the assistant message so the
+    # step timeline is restored on reload, like OpenCode message parts.
+    from app.models.tool_run import ToolRun
+
+    turn_run_ids = session.info.pop("turn_tool_run_ids", None)
+    if isinstance(turn_run_ids, list) and turn_run_ids:
+        await session.execute(
+            update(ToolRun).where(ToolRun.id.in_(turn_run_ids)).values(message_id=assistant.id)
+        )
+        await session.commit()
     # Step 0.35.0 binding: files a skill generated during the reply belong to
     # the assistant message, not to the composer. Runs after the message commit
     # so the target id exists; idempotent and conversation-scoped.
@@ -1945,6 +2064,52 @@ def _plan_context(conversation: Conversation) -> str:
         "Текущий план чата (Focus Chain). Держи статусы актуальными через update_plan "
         "(pending/in_progress/done):\n" + "\n".join(lines)
     )
+
+
+def _estimate_messages_tokens(messages: Sequence[ProviderMessage]) -> int:
+    """Deterministic char-based token estimate for the in-flight tool loop."""
+    chars = 0
+    for message in messages:
+        chars += len(message.content) + 12
+        for call in message.tool_calls:
+            chars += len(call.name) + len(call.arguments) + 12
+    return max(1, chars // 4 + len(messages) * 8)
+
+
+_TOOL_OUTPUT_PATH_RE = re.compile(r"tool-output/[A-Za-z0-9_.-]+")
+
+
+def _prune_old_tool_outputs(
+    messages: list[ProviderMessage],
+    *,
+    keep_recent: int = TOOL_PRUNE_KEEP_RECENT,
+    max_chars: int = TOOL_PRUNE_MAX_CHARS,
+) -> int:
+    """Shorten older tool results in-place, keeping recent ones verbatim.
+
+    Preserves the offloaded file path (``tool-output/...``) so the model can
+    still read details with ``read_file``. Returns the number of pruned results.
+    """
+    indexes = [index for index, message in enumerate(messages) if message.role == "tool"]
+    if len(indexes) <= keep_recent:
+        return 0
+    pruned = 0
+    for index in indexes[:-keep_recent]:
+        message = messages[index]
+        if len(message.content) <= max_chars:
+            continue
+        match = _TOOL_OUTPUT_PATH_RE.search(message.content)
+        reference = f"; полный вывод: {match.group(0)}" if match else ""
+        messages[index] = replace(
+            message,
+            content=(
+                message.content[:max_chars]
+                + f"\n…[результат шага сокращён для контекста{reference}; "
+                f"было {len(message.content)} символов]…"
+            ),
+        )
+        pruned += 1
+    return pruned
 
 
 async def _offload_tool_content(
@@ -2561,6 +2726,7 @@ async def _execute_tool_call(
             )
 
     content = _serialize_result(result)
+    detail = _detail_from_payload(skill.key, result.payload)
     await _persist(
         session,
         user,
@@ -2569,13 +2735,15 @@ async def _execute_tool_call(
         arguments=arguments,
         status="ok",
         result=content,
+        summary=result.summary,
+        detail=detail,
     )
     return ToolOutcome(
         status="ok",
         content=content,
         summary=result.summary,
         attachment_ids=_attachment_ids_from_payload(result.payload),
-        detail=_detail_from_payload(skill.key, result.payload),
+        detail=detail,
     )
 
 
@@ -2605,6 +2773,8 @@ async def _handle_device_skill_result(
             arguments=arguments,
             status="ok",
             result=content,
+            summary="Выполнено на устройстве",
+            detail=content,
         )
         return ToolOutcome(
             status="ok", content=content, summary="Выполнено на устройстве", detail=content
@@ -2633,6 +2803,7 @@ async def _record_error(
         arguments=arguments,
         status="error",
         error=error,
+        summary=error[:300],
     )
     return ToolOutcome(status="error", content=content, summary=error)
 
@@ -2647,11 +2818,13 @@ async def _persist(
     status: str,
     result: str | None = None,
     error: str | None = None,
+    summary: str | None = None,
+    detail: str | None = None,
 ) -> None:
     if user is None:
         return
     try:
-        await record_tool_run(
+        run = await record_tool_run(
             session,
             user_id=user.id,
             conversation_id=conversation.id,
@@ -2660,7 +2833,12 @@ async def _persist(
             status=status,
             result=result,
             error=error,
+            summary=summary,
+            detail=detail,
         )
+        collector = session.info.get("turn_tool_run_ids")
+        if isinstance(collector, list):
+            collector.append(run.id)
     except Exception:
         logger.exception("failed to persist tool run for conversation %s", conversation.id)
 

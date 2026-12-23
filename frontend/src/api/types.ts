@@ -678,6 +678,15 @@ export interface UpdateConversationRequest {
 
 export type ChatFilesStrategy = 'root' | 'chat_folder' | 'sort'
 
+/** One persisted tool step (an OpenCode-style message part). */
+export interface MessageStep {
+  id: string
+  skill: string
+  status: 'running' | 'ok' | 'error' | 'pending'
+  summary?: string | null
+  detail?: string | null
+}
+
 export interface Message {
   id: string
   conversation_id: string
@@ -689,6 +698,7 @@ export interface Message {
   output_tokens: number
   cost_rub: number
   created_at: string
+  steps?: MessageStep[]
 }
 
 export interface MessageList {
@@ -1246,6 +1256,8 @@ export interface StreamToolEvent {
   phase: StreamToolPhase
   skill: string
   status: StreamToolStatus
+  /** Provider/tool-call id: separates repeated calls of the same skill. */
+  callId?: string
   summary?: string
   detail?: string
   /** Set for a confirm-gated call awaiting the user's decision. */

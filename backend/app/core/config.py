@@ -382,8 +382,8 @@ class Settings(BaseSettings):
     # default max_tool_rounds caps how many tool rounds a normal chat may use;
     # research chats (conversations.research_mode) get the higher
     # research_max_tool_rounds so the assistant can run several web searches.
-    max_tool_rounds: int = 60
-    research_max_tool_rounds: int = 80
+    max_tool_rounds: int = 200
+    research_max_tool_rounds: int = 250
 
     # Periodic safe cleanup of Flow chat memory (BUG-005, variant A). A background
     # task started in the FastAPI lifespan walks every FLOW chat and calls the

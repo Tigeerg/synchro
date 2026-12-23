@@ -75,10 +75,13 @@ export function StepsProgress({ tools, running, id = 'stream-progress' }: StepsP
         hidden={!open}
         className="mt-1.5 space-y-1.5 rounded-lg border border-line bg-elevated/[0.04] px-2.5 py-2"
       >
-        {steps.map((step) => {
+        {steps.map((step, index) => {
           const name = nameOf(step.skill)
           return (
-            <li key={step.skill} className="flex min-w-0 items-start gap-2 text-xs">
+            <li
+              key={step.callId ?? `${step.skill}-${index}`}
+              className="flex min-w-0 items-start gap-2 text-xs"
+            >
               <span
                 aria-hidden="true"
                 className={cn(

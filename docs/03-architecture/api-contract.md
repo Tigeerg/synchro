@@ -554,6 +554,13 @@ returns zeros.
 ## Messages and streaming
 
 ```ts
+type MessageStep = {
+  id: string;
+  skill: string;
+  status: "running" | "ok" | "error" | "pending";
+  summary?: string | null;
+  detail?: string | null;
+};
 type Message = {
   id: string;
   conversation_id: string;
@@ -565,6 +572,8 @@ type Message = {
   output_tokens: number;
   cost_rub: number;
   created_at: string;
+  /** Persisted tool steps (assistant messages only). */
+  steps?: MessageStep[];
 };
 ```
 
@@ -598,16 +607,22 @@ data: {"code":"provider_error","message":"..."}
 ```
 
 The server persists the user message before streaming and the assistant message before
-`done`. On provider failure the user message remains and `error` is sent. Tool events are
-transient: intermediate assistant/tool turns are not stored in `messages`. Interim progress
-notes written by the model between tool steps are streamed as `delta`, separated by a blank
-line, and kept in the same final assistant message, so the streamed text and the saved
-history are identical. A turn may use up to `max_tool_rounds` tool rounds (default 60;
-research chats `research_max_tool_rounds`, default 80). After each tool result the server
-asks the model for a short step report; if the round budget is exhausted while tool calls are
-still being requested, one final tool-free completion produces the answer from the collected
-information (error code `tool_rounds_exhausted` only if that also fails). Tool failures never
-abort the stream; the model receives the error text.
+`done`. On provider failure the user message remains and `error` is sent. Intermediate
+assistant/tool turns are not stored as raw `messages`, but each tool call is persisted as a
+step part of the final assistant message (returned in `MessageRead.steps` with `id`, `skill`,
+`status`, `summary`, `detail`) and restored after reload. Tool events include `call_id` so
+repeated calls of the same skill stay separate steps. Interim progress notes written by the
+model between tool steps are streamed as `delta`, separated by a blank line, and kept in the
+same final assistant message, so the streamed text and the saved history are identical. A
+turn may use up to `max_tool_rounds` tool rounds (default 200; research chats
+`research_max_tool_rounds`, default 250). On long loops the server prunes older tool outputs
+(keeping the latest full results and `tool-output/...` paths) and proactively compacts the
+saved history near the context threshold, preserving the current turn's dynamic steps. After
+each tool result the server asks the model for a short step report; if the round budget is
+exhausted while tool calls are still being requested, one final tool-free completion
+produces the answer from the collected information (error code `tool_rounds_exhausted` only
+if that also fails). Tool failures never abort the stream; the model receives the error
+text.
 `replace` (stage 10b) is sent when the finished text is revised before `done` (the answer
 critic's corrected answer, or the final file list appended after the last delta / for a
 file-only reply); old clients that ignore unknown SSE events simply keep the streamed text,
@@ -742,6 +757,8 @@ type ToolRun = {
   skill_key: string;
   arguments: Record<string, unknown>;
   result: string | null;
+  summary: string | null;
+  detail: string | null;
   status: "ok" | "error" | "pending";
   error: string | null;
   created_at: string;

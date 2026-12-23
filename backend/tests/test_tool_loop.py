@@ -22,6 +22,29 @@ from app.skills.registry import Skill
 from tests.conftest import register_second_user
 
 
+def test_prune_old_tool_outputs_keeps_recent_and_file_reference() -> None:
+    from app.services.chat import (
+        _estimate_messages_tokens,
+        _prune_old_tool_outputs,
+    )
+
+    old_output = "x" * 3000 + "\nполный текст в tool-output/run_python-abcd1234.txt, если нужно"
+    messages = [
+        ProviderMessage(role="tool", content=old_output, tool_call_id="c1", name="run_python"),
+        ProviderMessage(role="tool", content="y" * 3000, tool_call_id="c2", name="run_python"),
+        ProviderMessage(role="tool", content="z" * 50, tool_call_id="c3", name="run_python"),
+        ProviderMessage(role="tool", content="w" * 50, tool_call_id="c4", name="run_python"),
+    ]
+    before = _estimate_messages_tokens(messages)
+    assert _prune_old_tool_outputs(messages, keep_recent=2, max_chars=200) == 2
+    assert "tool-output/run_python-abcd1234.txt" in messages[0].content
+    assert len(messages[0].content) < 500
+    assert len(messages[1].content) < 500
+    assert messages[2].content == "z" * 50
+    assert messages[3].content == "w" * 50
+    assert _estimate_messages_tokens(messages) < before
+
+
 def parse_sse(text: str) -> list[tuple[str, dict]]:
     events: list[tuple[str, dict]] = []
     for block in text.strip().split("\n\n"):
@@ -107,12 +130,15 @@ async def test_mock_calls_time_tool_and_persists_only_final_text(
 
     tool_events = [data for name, data in events if name == "tool"]
     assert len(tool_events) == 2
-    assert tool_events[0] == {
+    start_event = dict(tool_events[0])
+    assert start_event.pop("call_id")
+    assert start_event == {
         "phase": "start",
         "skill": "get_current_time",
         "status": "running",
     }
     assert tool_events[1]["phase"] == "done"
+    assert tool_events[1]["call_id"] == tool_events[0]["call_id"]
     assert tool_events[1]["skill"] == "get_current_time"
     assert tool_events[1]["status"] == "ok"
     assert "UTC" in tool_events[1]["summary"]
@@ -129,6 +155,12 @@ async def test_mock_calls_time_tool_and_persists_only_final_text(
     assert [item["role"] for item in items] == ["user", "assistant"]
     assert items[1]["content"] == streamed
     assert all("tool" not in item["role"] for item in items)
+    # Tool steps are persisted as message parts and restored after reload.
+    steps = items[1]["steps"]
+    assert len(steps) == 1
+    assert steps[0]["skill"] == "get_current_time"
+    assert steps[0]["status"] == "ok"
+    assert "UTC" in steps[0]["summary"]
 
     runs = await tool_runs(client, owner["headers"], conversation["id"])
     assert runs["total"] == 1
@@ -362,6 +394,17 @@ async def test_run_python_supports_multi_round_iteration(
     runs = await tool_runs(client, owner["headers"], conversation["id"])
     assert runs["total"] == 2
     assert [name for name, _ in events][-1] == "done"
+    # Repeated calls of the same skill are separate persisted message parts.
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    steps = messages.json()["items"][1]["steps"]
+    assert [(step["skill"], step["status"]) for step in steps] == [
+        ("run_python", "ok"),
+        ("run_python", "ok"),
+    ]
+    assert steps[0]["id"] != steps[1]["id"]
 
 
 async def test_unknown_skill_is_reported_without_breaking_chat(

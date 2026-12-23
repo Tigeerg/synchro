@@ -132,10 +132,10 @@ async def list_branch_messages(
             select(Message).where(Message.branch_id == branch.id).order_by(Message.sequence.asc())
         )
     )
-    return MessageList(
-        items=[MessageRead.model_validate(item) for item in rows],
-        has_more=False,
-    )
+    from app.services.messages import attach_message_steps
+
+    items = [MessageRead.model_validate(item) for item in rows]
+    return MessageList(items=await attach_message_steps(session, items), has_more=False)
 
 
 async def merge_branch(

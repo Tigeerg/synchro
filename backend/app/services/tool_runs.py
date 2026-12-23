@@ -12,6 +12,8 @@ from app.schemas.skills import ToolRunList, ToolRunRead
 
 MAX_RESULT_CHARS = 4_000
 MAX_ERROR_CHARS = 2_000
+MAX_SUMMARY_CHARS = 500
+MAX_DETAIL_CHARS = 4_000
 
 
 def _bound(value: str | None, limit: int) -> str | None:
@@ -32,6 +34,8 @@ async def record_tool_run(
     status: str,
     result: str | None = None,
     error: str | None = None,
+    summary: str | None = None,
+    detail: str | None = None,
 ) -> ToolRun:
     run = ToolRun(
         user_id=user_id,
@@ -39,6 +43,8 @@ async def record_tool_run(
         skill_key=skill_key,
         arguments=arguments,
         result=_bound(result, MAX_RESULT_CHARS),
+        summary=_bound(summary, MAX_SUMMARY_CHARS),
+        detail=_bound(detail, MAX_DETAIL_CHARS),
         status=status,
         error=_bound(error, MAX_ERROR_CHARS),
         completed_at=datetime.now(UTC) if status in {"ok", "error"} else None,

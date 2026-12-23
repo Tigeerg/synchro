@@ -118,10 +118,10 @@ def test_effective_tool_rounds_selection() -> None:
     assert effective_tool_rounds(settings, False) == settings.max_tool_rounds
     assert effective_tool_rounds(settings, True) == DEFAULT_RESEARCH_MAX_TOOL_ROUNDS
     assert effective_tool_rounds(settings, True) == settings.research_max_tool_rounds
-    assert DEFAULT_MAX_TOOL_ROUNDS == 60
-    assert DEFAULT_RESEARCH_MAX_TOOL_ROUNDS == 80
-    assert settings.max_tool_rounds == 60
-    assert settings.research_max_tool_rounds == 80
+    assert DEFAULT_MAX_TOOL_ROUNDS == 200
+    assert DEFAULT_RESEARCH_MAX_TOOL_ROUNDS == 250
+    assert settings.max_tool_rounds == 200
+    assert settings.research_max_tool_rounds == 250
     # Fallbacks when no Settings is supplied.
     assert effective_tool_rounds(None, False) == DEFAULT_MAX_TOOL_ROUNDS
     assert effective_tool_rounds(None, True) == DEFAULT_RESEARCH_MAX_TOOL_ROUNDS
