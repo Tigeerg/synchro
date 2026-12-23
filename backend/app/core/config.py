@@ -523,7 +523,7 @@ class Settings(BaseSettings):
     web_search_enabled: bool = True
     web_search_provider: Literal["searxng", "yandex", "none"] = "searxng"
     web_search_max_results: int = 5
-    web_search_timeout_seconds: float = 20.0
+    web_search_timeout_seconds: float = 12.0
     # Self-hosted SearXNG JSON API base URL (internal Docker network).
     searxng_url: str = "http://searxng:8080"
     # Yandex Search API v2 fallback; credentials default to the SpeechKit

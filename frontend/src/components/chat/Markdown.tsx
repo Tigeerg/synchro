@@ -2,6 +2,9 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
 import { rehypeSynchroHighlight, rehypeSynchroHighlightDetect } from '../../lib/rehypeHighlight'
 import { splitMarkdownBlocks } from '../../lib/streaming'
 import type { LineRange } from '../../api/types'
@@ -13,8 +16,14 @@ type RehypePlugins = Parameters<typeof ReactMarkdown>[0]['rehypePlugins']
 // Markdown-level highlighting uses one shared grammar registry (all 190
 // languages, so ` ```powershell `/` ```dockerfile ` get tokens too). A plugin
 // instance is a plain function; the expensive `lowlight` setup happens once.
-const REHYPE_PLUGINS = [rehypeSynchroHighlight] as unknown as RehypePlugins
-const REHYPE_PLUGINS_DETECT = [rehypeSynchroHighlightDetect] as unknown as RehypePlugins
+// KaTeX renders $...$ / $$...$$ formulas (Synchro answers often use them for
+// math tasks). KaTeX runs before our syntax highlighter so code blocks are
+// still highlighted normally.
+const REHYPE_PLUGINS = [rehypeKatex, rehypeSynchroHighlight] as unknown as RehypePlugins
+const REHYPE_PLUGINS_DETECT = [
+  rehypeKatex,
+  rehypeSynchroHighlightDetect,
+] as unknown as RehypePlugins
 
 /** A file name to turn into an in-app link that opens the attachment viewer. */
 export interface FileMention {
@@ -312,7 +321,7 @@ export const Markdown = memo(function Markdown({
 }: MarkdownProps): JSX.Element {
   const names = useMemo(() => fileMentions.map((m) => m.name), [fileMentions])
   const remarkPlugins = useMemo(
-    () => [remarkGfm, remarkFileMentions(names)],
+    () => [remarkGfm, remarkMath, remarkFileMentions(names)],
     [names],
   )
   // `detect` highlights fenced blocks that carry no language, which is why

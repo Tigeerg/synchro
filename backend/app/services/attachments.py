@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -150,6 +150,44 @@ async def attach_file(
         raise ConflictError("this file is already attached") from exc
     await session.refresh(attachment)
     return _to_read(attachment, file_row)
+
+
+async def supersede_unbound_version_attachments(
+    session: AsyncSession,
+    user: User,
+    conversation: Conversation,
+    file_row: WorkspaceFile,
+) -> int:
+    """Remove stale unbound attachments of older versions of the same logical file.
+
+    When one turn creates v1 and then edits it to v2 (e.g. two spreadsheet_edit
+    calls), both unbound chips would otherwise be bound to the same assistant
+    message and the user sees two identical budget.xlsx attachments. Older
+    attachments that are already bound to a previous message stay untouched as
+    history; only unbound chips in this chat are superseded.
+    """
+    group_id = getattr(file_row, "file_group_id", None)
+    if group_id is None:
+        return 0
+    stale_ids = (
+        await session.scalars(
+            select(ConversationAttachment.id)
+            .join(WorkspaceFile, WorkspaceFile.id == ConversationAttachment.file_id)
+            .where(
+                ConversationAttachment.conversation_id == conversation.id,
+                ConversationAttachment.user_id == user.id,
+                ConversationAttachment.message_id.is_(None),
+                WorkspaceFile.file_group_id == group_id,
+                WorkspaceFile.id != file_row.id,
+            )
+        )
+    ).all()
+    if stale_ids:
+        await session.execute(
+            delete(ConversationAttachment).where(ConversationAttachment.id.in_(stale_ids))
+        )
+        await session.commit()
+    return len(stale_ids)
 
 
 async def detach_attachment(

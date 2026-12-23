@@ -661,3 +661,40 @@ async def test_version_edit_reindexes_and_search_lists_see_current_only(app, own
         assert len(listed.payload["items"]) == 1
         assert listed.payload["items"][0]["name"] == "ledger.xlsx"
         assert listed.payload["items"][0]["sha256"] == v2_row.sha256
+
+
+async def test_two_edits_in_one_turn_keep_only_latest_unbound_attachment(
+    app, client, owner
+) -> None:
+    async with _projectless_context(app, owner, "Dedup") as (context, hidden):
+        conversation_id = context.conversation.id
+        first = await spreadsheet_edit(
+            context,
+            {
+                "confirm": True,
+                "filename": "budget.xlsx",
+                "ops": [
+                    _cell_ops("A1", "Статья"),
+                    _cell_ops("B1", "План"),
+                    {"op": "rename_sheet", "sheet": "Sheet", "name": "Бюджет"},
+                ],
+            },
+        )
+        assert first.payload is not None
+        assert await _attachments_count(app, conversation_id) == 1
+
+        second = await spreadsheet_edit(
+            context,
+            {
+                "confirm": True,
+                "source": "budget.xlsx",
+                "ops": [{"op": "set_style", "sheet": "Бюджет", "range": "A1:B1", "bold": True}],
+            },
+        )
+        assert second.payload is not None and second.payload["version"] == 2
+        # The stale unbound v1 chip is superseded: the user sees one file.
+        assert await _attachments_count(app, conversation_id) == 1
+        file_id = await _file_id_for_attachment(app, second.payload["attachment_id"])
+        async with app.state.db.session_factory() as session:
+            row = await session.get(WorkspaceFile, file_id)
+            assert row is not None and row.version == 2

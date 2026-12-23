@@ -2230,6 +2230,13 @@ async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> 
         attachment = await attach_file(
             context.session, context.user, context.conversation, result_row.id, settings
         )
+        # Keep one visible attachment for the latest version in this turn; older
+        # unbound chips from earlier spreadsheet_edit calls are superseded.
+        from app.services.attachments import supersede_unbound_version_attachments
+
+        await supersede_unbound_version_attachments(
+            context.session, context.user, context.conversation, result_row
+        )
         try:
             from app.services.workspace_extract import schedule_file_extraction
 
@@ -4788,22 +4795,78 @@ async def browser_read(context: SkillContext, arguments: dict[str, Any]) -> Skil
 
 
 async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
-    """Fetch a public http(s) URL as readable text (SSRF-safe, with charset/paging)."""
+    """Fetch public http(s) URL(s) as readable text (SSRF-safe, charset/paging).
+
+    Single `url` keeps the historical payload shape. `urls` (2–5 addresses)
+    fetches pages concurrently in one tool round and returns `{results: [...]}`.
+    """
     from app.services.errors import ValidationError
     from app.services.fetch_rate_limit import FetchRateLimitError, enforce_fetch_rate_limit
     from app.services.url_fetch import fetch_url as fetch_public_url
 
     data = _as_object(arguments)
-    url = _string_arg(data, "url", required=True)
+    raw_urls = data.get("urls")
+    url = _string_arg(data, "url")
     max_chars = _int_arg(data, "max_chars", default=6000, minimum=500, maximum=20_000)
     offset = _int_arg(data, "offset", default=0, minimum=0, maximum=10_000_000)
     settings = context.settings or get_settings()
+
+    def consume_limit() -> None:
+        try:
+            enforce_fetch_rate_limit(context.user, settings)
+        except FetchRateLimitError as exc:
+            raise SkillError(str(exc)) from exc
+
+    if raw_urls is not None:
+        if url:
+            raise SkillError("укажи либо url, либо urls — не оба сразу")
+        if not isinstance(raw_urls, list) or not raw_urls:
+            raise SkillError("urls должен быть непустым массивом строк (1–5)")
+        if len(raw_urls) > 5:
+            raise SkillError("urls: не более 5 адресов за один вызов")
+        urls: list[str] = []
+        for item in raw_urls:
+            if not isinstance(item, str) or not item.strip():
+                raise SkillError("каждый элемент urls должен быть непустой строкой")
+            if len(item) > 2000:
+                raise SkillError("url длиннее 2000 символов")
+            urls.append(item.strip())
+        for _ in urls:
+            consume_limit()
+
+        async def fetch_one(item_url: str) -> dict[str, Any]:
+            try:
+                result = await fetch_public_url(item_url, max_chars=max_chars, offset=offset)
+            except ValidationError as exc:
+                return {"url": item_url, "error": str(exc)}
+            except Exception as exc:  # noqa: BLE001 - one URL must not break the batch
+                return {"url": item_url, "error": f"ошибка загрузки: {type(exc).__name__}"}
+            text = str(result.get("text") or "")
+            return {
+                "url": result.get("url") or item_url,
+                "title": result.get("title") or "",
+                "content_type": result.get("content_type") or "text/plain",
+                "content": text,
+                "offset": result.get("offset", offset),
+                "truncated": bool(result.get("truncated")),
+                "next_offset": result.get("next_offset"),
+                "error": None,
+            }
+
+        items = await asyncio.gather(*(fetch_one(item_url) for item_url in urls))
+        ok = sum(1 for item in items if not item.get("error"))
+        if ok == 0:
+            raise SkillError(str(items[0].get("error") or "не удалось загрузить страницы"))
+        return SkillResult(
+            summary=f"Загружено страниц: {ok}/{len(items)}",
+            payload={"results": items},
+        )
+
+    if not url:
+        raise SkillError("нужен url или urls")
+    consume_limit()
     try:
-        enforce_fetch_rate_limit(context.user, settings)
-    except FetchRateLimitError as exc:
-        raise SkillError(str(exc)) from exc
-    try:
-        result = await fetch_public_url(url or "", max_chars=max_chars, offset=offset)
+        result = await fetch_public_url(url, max_chars=max_chars, offset=offset)
     except ValidationError as exc:
         raise SkillError(str(exc)) from exc
     text = str(result.get("text") or "")

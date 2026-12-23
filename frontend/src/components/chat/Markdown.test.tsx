@@ -73,6 +73,21 @@ describe('Markdown links', () => {
   })
 })
 
+describe('Markdown math rendering', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('renders inline and block LaTeX formulas with KaTeX', () => {
+    const { container } = render(
+      <Markdown content={'Вероятность $\\frac{13}{28}$.\n\n$$\nP = \\frac{10+3}{28}\n$$'} />,
+    )
+    expect(container.querySelector('.katex')).not.toBeNull()
+    expect(container.querySelector('.katex-display')).not.toBeNull()
+    expect(container.querySelectorAll('.katex').length).toBeGreaterThanOrEqual(2)
+  })
+})
+
 describe('Markdown code highlighting', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en')

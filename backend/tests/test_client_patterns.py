@@ -22,6 +22,7 @@ from openpyxl import Workbook, load_workbook
 from app.core.config import Settings
 from app.models.chat import Conversation
 from app.models.user import User
+from app.services import url_fetch as url_fetch_service
 from app.services.ai.base import ProviderMessage
 from app.services.attachments import attach_file, get_or_create_attachments_project
 from app.services.chat import (
@@ -40,6 +41,9 @@ from app.skills.handlers import (
     _find_chat_file,
     read_chat_file,
     set_chat_preset,
+)
+from app.skills.handlers import (
+    fetch_url as fetch_url_skill,
 )
 from tests.conftest import TEST_SECRET
 
@@ -346,3 +350,49 @@ async def test_fetch_url_network_error_returns_clear_validation_error() -> None:
     message = str(caught.value)
     assert "не удалось загрузить страницу" in message
     assert "не удалось выполнить инструмент" not in message
+
+
+async def test_fetch_url_batch_fetches_multiple_urls_in_one_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_fetch(url: str, *, max_chars: int = 6000, offset: int = 0, **kwargs):
+        if url.endswith("/broken"):
+            raise Exception("boom")
+        return {
+            "url": url,
+            "title": f"Title {url.rsplit('/', 1)[-1]}",
+            "content_type": "text/html",
+            "text": f"body for {url}",
+            "offset": offset,
+            "truncated": False,
+            "next_offset": None,
+        }
+
+    monkeypatch.setattr(url_fetch_service, "fetch_url", fake_fetch)
+    context = SkillContext(session=None, user=None, conversation=None)
+    result = await fetch_url_skill(
+        context,
+        {
+            "urls": ["https://example.org/a", "https://example.org/b"],
+            "max_chars": 1200,
+            "offset": 0,
+        },
+    )
+    assert result.summary == "Загружено страниц: 2/2"
+    assert result.payload is not None
+    items = result.payload["results"]
+    assert [item["title"] for item in items] == ["Title a", "Title b"]
+    assert all(item["error"] is None for item in items)
+
+    # One failed page keeps the successful ones and marks only its error.
+    partial = await fetch_url_skill(
+        context,
+        {"urls": ["https://example.org/a", "https://example.org/broken"]},
+    )
+    assert partial.summary == "Загружено страниц: 1/2"
+    assert partial.payload is not None
+    assert partial.payload["results"][1]["error"]
+    with pytest.raises(SkillError, match="не более 5|urls"):
+        await fetch_url_skill(context, {"urls": ["https://e.org/"] * 6})
+    with pytest.raises(SkillError, match="либо url, либо urls"):
+        await fetch_url_skill(context, {"url": "https://e.org/", "urls": ["https://e.org/"]})

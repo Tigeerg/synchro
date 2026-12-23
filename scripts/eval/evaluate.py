@@ -1,0 +1,410 @@
+"""Deterministic outcome + trajectory evaluation for the Synchro benchmark.
+
+This is the "level 0/1" evaluation from the methodology: exact checks for
+facts/constraints/code/files and trajectory checks over tool calls, errors and
+attachments. Use it together with an LLM-as-a-judge for open-ended quality;
+never rely on a single stochastic run (repeat 3x, report p50/p95).
+
+Usage:
+  python scripts/eval/evaluate.py \\
+      --synchro _scratch/bench/synchro/result_2.7.json \\
+      --synchro-xlsx _scratch/bench/synchro/budget_2.7.xlsx \\
+      --opencode _scratch/bench/opencode_cli/result.json \\
+      --opencode-xlsx .../budget.xlsx
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from openpyxl import load_workbook
+
+
+def _has_number(text: str, number: str) -> bool:
+    # Match 3 925 500 / 3 925 500 ₽ / 3925500 with optional spaces/nbsp.
+    parts = re.findall(r"\d+", number)
+    pattern = r"\D*".join(re.escape(part) for part in parts)
+    return re.search(pattern, text) is not None
+
+
+def _lower(text: str) -> str:
+    return text.replace("\xa0", " ").replace("\u202f", " ").casefold()
+
+
+def _has_any(text: str, patterns: list[str]) -> bool:
+    return any(re.search(p, text, re.IGNORECASE | re.MULTILINE) for p in patterns)
+
+
+def _check_calc(answer: str) -> tuple[bool, list[str]]:
+    low = _lower(answer)
+    required = [
+        "3 925 500",
+        "19 529,85",
+        "2 975 000",
+        "214 500",
+        "736 000",
+        "1 304 000",
+        "1 167 500",
+        "1 454 000",
+    ]
+    missing = [number for number in required if not _has_number(low, number)]
+    if not _has_any(low, [r"вывод"]):
+        missing.append("3 вывода")
+    ok = not missing
+    return ok, missing or ["all numbers + conclusions"]
+
+
+def _check_kp(answer: str) -> tuple[bool, list[str]]:
+    low = _lower(answer)
+    missing: list[str] = []
+    for number in ["360 000", "120 000", "60 000", "540 000"]:
+        if not _has_number(low, number):
+            missing.append(number)
+    if not _has_any(low, [r"10\s+рабоч", r"14\s+дн"]):
+        missing.append("сроки 10/14")
+    if "[компания]" not in low or "[контакты]" not in low:
+        missing.append("плейсхолдеры")
+    if not (
+        _has_any(low, [r"что предлагаем|предложение"])
+        and _has_any(low, [r"состав|стоимость"])
+        and _has_any(low, [r"услови|сроки|поставк"])
+    ):
+        missing.append("3 смысловые раздела")
+    body = re.split(r"\n---\s*\n", answer, maxsplit=1)[0]
+    words = len(body.split())
+    if not 140 <= words <= 320:
+        missing.append(f"объём {words} слов")
+    meta_tail = re.search(
+        r"(объём\s*[—–:-]\s*~?\d*\s*слов|ровно\s+3\s+раздела|название\s+вашей\s+компании\s+и\s+контакты\s+не\s+придумывал)",
+        low,
+    )
+    if meta_tail:
+        missing.append("служебный мета-комментарий в конце")
+    return not missing, missing or ["numbers, placeholders, 3 sections, length, no meta tail"]
+
+
+def _extract_code(answer: str) -> str:
+    blocks = re.findall(r"```python\n(.*?)```", answer, re.DOTALL)
+    return next((block for block in blocks if "def normalize_phone" in block), "")
+
+
+def _check_code(answer: str) -> tuple[bool, list[str]]:
+    code = _extract_code(answer)
+    if not code:
+        return False, ["no python code block with normalize_phone"]
+    namespace: dict[str, Any] = {}
+    try:
+        exec(compile(code, "<eval-code>", "exec"), namespace)  # noqa: S102 - eval of own benchmark answer
+        func = namespace.get("normalize_phone")
+        if not callable(func):
+            return False, ["normalize_phone is not defined"]
+        valid = {
+            "8 (999) 123-45-67": "+79991234567",
+            "+7 999 123 45 67": "+79991234567",
+            "9991234567": "+79991234567",
+            "7-999-123-45-67": "+79991234567",
+        }
+        failed: list[str] = []
+        for value, expected in valid.items():
+            try:
+                if func(value) != expected:
+                    failed.append(f"valid {value!r} -> {func(value)!r}")
+            except Exception as exc:  # noqa: BLE001
+                failed.append(f"valid {value!r} raised {type(exc).__name__}")
+        for value in [
+            "",
+            "   ",
+            "abc",
+            "12345",
+            "+1 999 123 45 67",
+            "8 999 123 45 678",
+            "+7 999 123-45-6a",
+        ]:
+            try:
+                result = func(value)
+                failed.append(f"invalid {value!r} accepted: {result!r}")
+            except ValueError:
+                pass
+            except Exception as exc:  # noqa: BLE001
+                failed.append(f"invalid {value!r} raised {type(exc).__name__}")
+        return not failed, failed or ["8 hidden cases"]
+    except Exception as exc:  # noqa: BLE001
+        return False, [f"code execution failed: {type(exc).__name__}: {exc}"]
+
+
+def _check_research(answer: str) -> tuple[bool, list[str]]:
+    low = _lower(answer)
+    missing: list[str] = []
+    if "3.15.3" not in low:
+        missing.append("Python 3.15.3")
+    if not _has_any(low, [r"8\s+декабря\s+2026", r"dec\.?\s*8,?\s*2026"]):
+        missing.append("дата 8 декабря 2026")
+    if "810" not in low or not _has_any(low, [r"ленив|lazy"]):
+        missing.append("PEP 810 lazy imports")
+    if not _has_any(low, [r"frozendict|814"]):
+        missing.append("frozendict/PEP 814")
+    changes = 0
+    for pattern in (r"810", r"frozendict|814", r"utf-8|686", r"sentinel|661", r"tachyon|799", r"798"):
+        if re.search(pattern, low):
+            changes += 1
+    if changes < 3:
+        missing.append("минимум 3 изменения из What's New")
+    links = set(re.findall(r"https?://[^\s)\]>]+", answer))
+    if not any("python.org" in link for link in links):
+        missing.append("ссылки python.org")
+    if len(links) < 2:
+        missing.append("минимум 2 ссылки")
+    return not missing, missing or ["version, date, 3 changes, python.org links"]
+
+
+def _check_prob(answer: str) -> tuple[bool, list[str]]:
+    # Normalize LaTeX decimal/percent forms: 46{,}43\% -> 46,43%.
+    cleaned = answer.replace("{,}", ",").replace("\\%", "%").replace("\\,", " ")
+    low = _lower(cleaned)
+    missing: list[str] = []
+    if not _has_any(low, [r"13\s*/\s*28", r"\\frac\{13\}\{28\}"]):
+        missing.append("13/28")
+    if not _has_any(low, [r"46[,.]43", r"46[,.]4"]):
+        missing.append("46,43%")
+    if not _has_any(low, [r"48[,.]72"]):
+        missing.append("48,72%")
+    if not _has_any(low, [r"50[,.]55"]):
+        missing.append("50,55%")
+    if not _has_any(low, [r"sqrt\s*\{?\s*41", r"√\s*41"]):
+        missing.append("√41")
+    if not _has_any(
+        low,
+        [
+            r"нет\s+цел",
+            r"не\s+существует",
+            r"недостижим",
+            r"нельзя",
+            r"не\s+имеет",
+            r"не\s+является\s+цел",
+        ],
+    ):
+        missing.append("вывод: целого решения нет")
+    return not missing, missing or ["13/28, %, inverse no integer"]
+
+
+def _check_xlsx_file(path: str | Path | None) -> tuple[bool, list[str]]:
+    if not path:
+        return False, ["xlsx artifact path not provided"]
+    file_path = Path(path)
+    if not file_path.is_file():
+        return False, [f"xlsx file missing: {file_path}"]
+    try:
+        workbook = load_workbook(file_path, data_only=False)
+    except Exception as exc:  # noqa: BLE001
+        return False, [f"xlsx open failed: {exc}"]
+    sheet = workbook.active
+    missing: list[str] = []
+    if "Бюджет" not in workbook.sheetnames:
+        missing.append("лист «Бюджет»")
+    if sheet.max_row < 5 or sheet.max_column < 4:
+        missing.append("таблица 5×4")
+    else:
+        expected = {
+            "A1": "Статья",
+            "B1": "План",
+            "C1": "Факт",
+            "D1": "Отклонение",
+            "A2": "Аренда",
+            "A3": "Маркетинг",
+            "A4": "Зарплаты",
+            "D2": "=C2-B2",
+            "D3": "=C3-B3",
+            "D4": "=C4-B4",
+        }
+        for address, value in expected.items():
+            actual = sheet[address].value
+            if isinstance(value, str) and value.startswith("="):
+                # Formula may have spaces and absolute refs; normalize.
+                if re.sub(r"\s+", "", str(actual or "")) != value:
+                    missing.append(f"{address}: {value}")
+            elif str(actual).strip() != value:
+                missing.append(f"{address}: {value}")
+        numbers = {"B2": 120000, "C2": 125000, "B3": 80000, "C3": 74000, "B4": 450000, "C4": 462000}
+        for address, value in numbers.items():
+            if sheet[address].value != value:
+                missing.append(f"{address}={value}")
+        totals = {"B5": "SUM(B2:B4)", "C5": "SUM(C2:C4)", "D5": "SUM(D2:D4)"}
+        for address, formula in totals.items():
+            actual = re.sub(r"\s+", "", str(sheet[address].value or "")).upper()
+            if actual not in {f"={formula}", f"=SUM({formula[4:-1]})"}:
+                missing.append(f"{address} Итого")
+    if not sheet["A1"].font.bold:
+        missing.append("жирный заголовок")
+    widths = {col: dim.width for col, dim in sheet.column_dimensions.items() if dim.width}
+    if len(widths) < 4:
+        missing.append("ширина колонок A–D")
+    return not missing, missing or ["sheet, values, formulas, totals, bold, widths"]
+
+
+def _check_trajectory(task_id: str, task: dict[str, Any], side: str) -> tuple[bool, list[str]]:
+    notes: list[str] = []
+    ok = True
+    if side == "synchro":
+        errors = task.get("errors") or []
+        if errors:
+            ok = False
+            notes.append(f"stream errors: {errors}")
+        tools = [str(name) for name in (task.get("tool_names") or [])]
+        if task_id == "xlsx":
+            attachments = task.get("attachments") or []
+            names = [a.get("name") for a in attachments if isinstance(a, dict)]
+            if len(names) > 1:
+                ok = False
+                notes.append(f"duplicate attachments: {names}")
+            edit_count = tools.count("spreadsheet_edit")
+            if edit_count == 0:
+                ok = False
+                notes.append("spreadsheet_edit not called")
+            if edit_count > 2:
+                ok = False
+                notes.append(f"too many spreadsheet_edit calls: {edit_count}")
+        if task_id == "research":
+            if not any(name in tools for name in ("fetch_url", "web_search", "browser_read", "research")):
+                ok = False
+                notes.append("no web tool called")
+            if len(tools) > 6:
+                ok = False
+                notes.append(f"too many tool calls: {len(tools)}")
+        return ok, notes or [f"tools={tools}"]
+    # OpenCode CLI result schema (tool_calls may be empty in older exports).
+    if task.get("returncode", 0) != 0:
+        ok = False
+        notes.append(f"returncode={task.get('returncode')}")
+    if task_id == "xlsx" and "budget.xlsx" not in (task.get("created_files") or []):
+        ok = False
+        notes.append("budget.xlsx not created")
+    return ok, notes or ["ok"]
+
+
+CHECKS = {
+    "calc": lambda task, xlsx: _check_calc(task.get("answer") or task.get("answer", "")),
+    "kp": lambda task, xlsx: _check_kp(task.get("answer") or ""),
+    "code": lambda task, xlsx: _check_code(task.get("answer") or ""),
+    "research": lambda task, xlsx: _check_research(task.get("answer") or ""),
+    "prob": lambda task, xlsx: _check_prob(task.get("answer") or ""),
+    "xlsx": lambda task, xlsx: _check_xlsx_file(xlsx),
+}
+
+
+def _normalize_side(
+    tasks: list[dict[str, Any]],
+    side: str,
+) -> list[dict[str, Any]]:
+    if side == "synchro":
+        return list(tasks)
+    # OpenCode result format.
+    out = []
+    for item in tasks:
+        out.append(
+            {
+                "task_id": item.get("task_id"),
+                "answer": item.get("answer") or "",
+                "elapsed_seconds": item.get("elapsed_seconds"),
+                "input_tokens": item.get("input_tokens", 0),
+                "output_tokens": item.get("output_tokens", 0),
+                "reasoning_tokens": item.get("reasoning_tokens", 0),
+                "cache_read_tokens": item.get("cache_read_tokens", 0),
+                "cost": item.get("cost", 0),
+                "tool_names": [t.get("tool") for t in item.get("tool_calls") or []],
+                "attachments": [],
+                "errors": [],
+                "created_files": item.get("created_files") or [],
+                "returncode": item.get("returncode", 0),
+            }
+        )
+    return out
+
+
+def evaluate_side(
+    side: str,
+    tasks: list[dict[str, Any]],
+    xlsx_path: str | None,
+) -> dict[str, Any]:
+    rows = []
+    passed = 0
+    for task in _normalize_side(tasks, side):
+        task_id = str(task.get("task_id") or task.get("id"))
+        check = CHECKS.get(task_id)
+        if check is None:
+            continue
+        outcome_ok, details = check(task, xlsx_path)
+        traj_ok, traj_notes = _check_trajectory(task_id, task, side)
+        if outcome_ok:
+            passed += 1
+        rows.append(
+            {
+                "task_id": task_id,
+                "outcome_ok": outcome_ok,
+                "outcome_details": details,
+                "trajectory_ok": traj_ok,
+                "trajectory_notes": traj_notes,
+                "elapsed_seconds": task.get("elapsed_seconds"),
+                "cost": task.get("cost", task.get("usage", {}).get("cost_rub")),
+                "input_tokens": task.get("input_tokens", task.get("usage", {}).get("input_tokens")),
+                "output_tokens": task.get("output_tokens", task.get("usage", {}).get("output_tokens")),
+            }
+        )
+    return {
+        "side": side,
+        "outcome_passed": passed,
+        "outcome_total": len(rows),
+        "trajectory_passed": sum(1 for r in rows if r["trajectory_ok"]),
+        "rows": rows,
+    }
+
+
+def print_summary(report: dict[str, Any]) -> None:
+    for side, result in report.items():
+        print(
+            f"== {side}: outcome {result['outcome_passed']}/{result['outcome_total']}, "
+            f"trajectory {result['trajectory_passed']}/{result['outcome_total']} =="
+        )
+        for row in result["rows"]:
+            status = "PASS" if row["outcome_ok"] and row["trajectory_ok"] else "FAIL"
+            print(
+                f"  {row['task_id']:9} {status}  "
+                f"time={row['elapsed_seconds']} cost={row['cost']} "
+                f"in={row['input_tokens']} out={row['output_tokens']}"
+            )
+            if not row["outcome_ok"]:
+                print(f"    outcome: {row['outcome_details']}")
+            if not row["trajectory_ok"]:
+                print(f"    trajectory: {row['trajectory_notes']}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--synchro")
+    parser.add_argument("--synchro-xlsx")
+    parser.add_argument("--opencode")
+    parser.add_argument("--opencode-xlsx")
+    parser.add_argument("--json-out")
+    args = parser.parse_args()
+    report: dict[str, Any] = {}
+    if args.synchro:
+        data = json.loads(Path(args.synchro).read_text(encoding="utf-8"))
+        report["synchro"] = evaluate_side("synchro", data.get("tasks") or [], args.synchro_xlsx)
+    if args.opencode:
+        data = json.loads(Path(args.opencode).read_text(encoding="utf-8"))
+        report["opencode"] = evaluate_side(
+            "opencode", data.get("tasks") or [], args.opencode_xlsx
+        )
+    print_summary(report)
+    if args.json_out:
+        Path(args.json_out).write_text(
+            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

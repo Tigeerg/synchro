@@ -569,6 +569,18 @@ that completion is empty it appends an explicit «Ответ не завершё
 (BR-0033/0034). The effective per-turn limit is never shown as a bare progress-only
 assistant message.
 
+Post-benchmark improvements (2.7.0): `fetch_url` accepts `urls` (1–5 addresses)
+in addition to `url` and fetches them concurrently, returning `{results: [...]}` with
+per-URL errors (`url` keeps the legacy single-page payload); `web_search` is not
+required when an explicit domain is present. `web_search_timeout_seconds` defaults
+to 12 s. `spreadsheet_edit` expects all operations (data, formulas, styles,
+widths, sheet rename) in one call; when a new version is attached, older unbound
+attachments of the same file group are removed (`supersede_unbound_version_attachments`)
+so the chat shows one current file. Answer quality rules forbid meta-commentary after
+the result. The web client renders `$...$`/`$$...$$` math via `remark-math` +
+`rehype-katex`. Eval harness: `scripts/eval/tasks.json` + `evaluate.py` (deterministic
+outcome and trajectory checks) — see `scripts/eval/README.md`.
+
 Tool payload scoping (2.6.0): the provider receives a compact subset of resolved
 tools — core skills plus groups triggered by the last user messages (files/code,
 office/spreadsheet, web, ssh/server, presets, chat/project admin, diagrams/images)
