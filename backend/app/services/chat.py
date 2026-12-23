@@ -66,8 +66,8 @@ EventKind = Literal["meta", "delta", "replace", "done", "error", "tool"]
 # Fallback tool-round bounds when no Settings is supplied (Step 2.2.3). The
 # effective per-chat limit comes from Settings.max_tool_rounds /
 # research_max_tool_rounds; these defaults mirror the config defaults.
-DEFAULT_MAX_TOOL_ROUNDS = 8
-DEFAULT_RESEARCH_MAX_TOOL_ROUNDS = 12
+DEFAULT_MAX_TOOL_ROUNDS = 60
+DEFAULT_RESEARCH_MAX_TOOL_ROUNDS = 80
 MAX_TOOL_SUMMARY_CHARS = 200
 MAX_TOOL_MESSAGE_CHARS = 100_000
 # Large tool results are written to the chat's sandbox workspace and the model
@@ -223,6 +223,16 @@ ANSWER_QUALITY_INSTRUCTION = (
     "не подменяй ответ догадкой."
 )
 
+# Progress reporting between tool steps: the user must see what the agent is
+# doing instead of a silent frozen spinner during a multi-step task.
+TOOL_PROGRESS_HEADER = "Отчёт по шагам:"
+TOOL_PROGRESS_HINT = (
+    "Если для ответа нужны инструменты, работай по шагам и не молчи между ними. "
+    "Перед каждым следующим шагом (после результата инструмента) обязательно напиши "
+    "пользователю 1–2 коротких предложения: что уже сделано и что делаешь дальше. "
+    "Не ограничивайся только вызовом инструмента без текста; в конце дай итоговый ответ."
+)
+
 # Stage 10b: terminal placeholders that are not meaningful answers to critique.
 PENDING_CONFIRMATION_TEXT = "Ожидаю подтверждения действия в интерфейсе."
 SAVED_FILES_PREFIX = "Готово. Сохранено: "
@@ -241,6 +251,9 @@ def _append_platform_hints(
     """
     context.append(ProviderMessage(role="system", content=PRESET_CUSTOMIZATION_HINT))
     context.append(ProviderMessage(role="system", content=PROJECT_TOOLS_HINT))
+    context.append(
+        ProviderMessage(role="system", content=TOOL_PROGRESS_HEADER + "\n" + TOOL_PROGRESS_HINT)
+    )
     if settings is None or settings.answer_quality_hint:
         context.append(
             ProviderMessage(
@@ -817,7 +830,13 @@ async def _stream_reply_impl(
     continuation_retries = 0
     malformed_tool_retries = 0
     last_finish: str | None = None
-    reasoning_emitted = False
+    truncated = False
+    rounds_exhausted = False
+    final_answer_complete = False
+    # Interim reports produced before tool calls are persisted in the same
+    # assistant message as the final answer, so the text streamed to the user is
+    # exactly the text saved in history (no jump/reflow after the turn ends).
+    needs_transcript_separator = False
     # Context-length "too long" recovery (Step 2.7.4): compacts once and replays
     # only when the provider rejects the request before any content was emitted.
     context_retried = False
@@ -841,6 +860,12 @@ async def _stream_reply_impl(
         round_cost = 0.0
         round_model = active_model
         round_content_started = False
+        # Per-round flag: a reasoning-only final round is a real output-limit
+        # truncation; reasoning from an earlier tool round must not turn an
+        # exhausted tool-round turn into "reasoning hit the limit" (BR-0028..31).
+        round_reasoning = False
+        round_text_started = False
+        round_leading_separator = ""
 
         for attempt in range(2):
             if attempt > 0:
@@ -853,6 +878,9 @@ async def _stream_reply_impl(
                 round_cost = 0.0
                 round_model = active_model
                 round_content_started = False
+                round_reasoning = False
+                round_text_started = False
+                round_leading_separator = ""
             first_token_timeout = (
                 settings.ai_first_token_timeout_seconds if settings is not None else 75.0
             )
@@ -893,7 +921,7 @@ async def _stream_reply_impl(
                         meta_emitted = True
                         yield ChatEvent(kind="meta", data=dict(meta_data))
                     if chunk.reasoning:
-                        reasoning_emitted = True
+                        round_reasoning = True
                         content_started = True
                         round_content_started = True
                         yield ChatEvent(kind="reasoning", data={"text": chunk.reasoning})
@@ -901,6 +929,14 @@ async def _stream_reply_impl(
                         last_finish = chunk.finish_reason
                     if chunk.text:
                         round_content_started = True
+                        if not round_text_started:
+                            # Separate an interim report from the previous step
+                            # exactly as it will be stored in history.
+                            if needs_transcript_separator and "".join(final_parts).strip():
+                                round_leading_separator = "\n\n"
+                                yield ChatEvent(kind="delta", data={"text": "\n\n"})
+                            needs_transcript_separator = False
+                            round_text_started = True
                         round_pieces.append(chunk.text)
                         produced_chars += len(chunk.text)
                         content_started = True
@@ -917,7 +953,9 @@ async def _stream_reply_impl(
                             await agent_journal.save_partial(
                                 journal_session,
                                 journal_run_id,
-                                "".join(final_parts) + "".join(round_pieces),
+                                "".join(final_parts)
+                                + round_leading_separator
+                                + "".join(round_pieces),
                             )
                         yield ChatEvent(kind="delta", data={"text": chunk.text})
                     if chunk.tool_calls:
@@ -1046,9 +1084,12 @@ async def _stream_reply_impl(
         if not calls:
             round_text = "".join(round_pieces)
             if round_text.strip():
-                final_parts.append(round_text)
+                final_parts.append(round_leading_separator + round_text)
+                needs_transcript_separator = False
             final_text = "".join(final_parts).strip()
-            truncated = last_finish == "length" or (reasoning_emitted and not final_text)
+            truncated = last_finish in {"length", "max_tokens"} or (
+                round_reasoning and not final_text
+            )
             # Claude-style continuation: a partial answer cut by the output limit
             # is continued from the breakpoint instead of being discarded/errored.
             if (
@@ -1113,11 +1154,15 @@ async def _stream_reply_impl(
                     )
                 )
                 continue
+            final_answer_complete = bool(final_text)
             break
         if round_number + 1 >= max_rounds:
-            if round_pieces:
-                final_parts.append("".join(round_pieces))
+            round_text = "".join(round_pieces)
+            if round_text.strip():
+                final_parts.append(round_leading_separator + round_text)
             final_text = "".join(final_parts).strip()
+            rounds_exhausted = True
+            truncated = last_finish in {"length", "max_tokens"}
             break
 
         # A long tool call (e.g. create_diagram with many nodes) can be cut by the
@@ -1146,10 +1191,18 @@ async def _stream_reply_impl(
             )
             continue
 
+        round_text = "".join(round_pieces)
+        if round_text.strip():
+            # Keep the model's progress note ("проверил файл, теперь считаю
+            # итоги") in the final assistant message instead of discarding it
+            # after the tool call.
+            final_parts.append(round_leading_separator + round_text)
+            needs_transcript_separator = True
+
         messages.append(
             ProviderMessage(
                 role="assistant",
-                content="".join(round_pieces),
+                content=round_text,
                 tool_calls=tuple(calls),
             )
         )
@@ -1271,6 +1324,20 @@ async def _stream_reply_impl(
         if pending_confirmation:
             break
 
+        # Ask for a short step report after the tool result. If the model
+        # already wrote a note in the same round it is kept above; this nudge
+        # also covers silent tool-only rounds so the user always sees progress.
+        messages.append(
+            ProviderMessage(
+                role="system",
+                content=(
+                    "После результата инструмента коротко напиши пользователю (1–2 "
+                    "предложения): что уже сделано и что делаешь дальше. Затем при "
+                    "необходимости вызови следующий инструмент или дай финальный ответ."
+                ),
+            )
+        )
+
         if file_failed:
             # The file skill errored (e.g. SVG sanitizer). Never let the model
             # claim an attachment that does not exist: retry or say it failed.
@@ -1300,6 +1367,47 @@ async def _stream_reply_impl(
                 )
             )
 
+    # Tool-round budget can run out while the model is still investigating
+    # (BR-0028..31). Give it one final tool-free completion to answer from what
+    # it already has instead of failing with the misleading "reasoning hit the
+    # output limit" error. Interim step reports stay in the same message.
+    if not final_answer_complete and not pending_confirmation and (rounds_exhausted or truncated):
+        final_messages = [
+            *messages,
+            ProviderMessage(
+                role="system",
+                content=(
+                    "Лимит шагов с инструментами исчерпан. Не вызывай инструменты. "
+                    "Дай пользователю финальный ответ по существу на основе уже собранной "
+                    "информации; если данных не хватает — честно скажи, чего именно."
+                ),
+            ),
+        ]
+        try:
+            final_result = await provider.complete(final_messages, active_model)
+        except Exception as exc:  # noqa: BLE001 - final answer is best-effort
+            logger.warning(
+                "final answer after exhausted rounds failed conversation=%s: %s",
+                conversation.id,
+                exc,
+            )
+        else:
+            input_tokens += int(final_result.input_tokens or 0)
+            output_tokens += int(final_result.output_tokens or 0)
+            cost_rub += float(final_result.cost_rub or 0.0)
+            final_answer = str(final_result.text or "").strip()
+            if final_answer:
+                if not meta_emitted:
+                    meta_emitted = True
+                    yield ChatEvent(kind="meta", data=dict(meta_data))
+                separator = "\n\n" if final_text else ""
+                yield ChatEvent(kind="delta", data={"text": separator + final_answer})
+                final_parts.append(separator + final_answer)
+                final_text = "".join(final_parts).strip()
+                final_answer_complete = True
+                truncated = False
+                rounds_exhausted = False
+
     # If reasoning swallowed the whole output budget but a file was produced,
     # still deliver the result instead of a "truncated" error: the artifact is
     # what the user asked for. Name the saved files.
@@ -1318,24 +1426,31 @@ async def _stream_reply_impl(
         saved = [name for name in names if name]
         if saved:
             final_text = SAVED_FILES_PREFIX + ", ".join(saved)
+            if not meta_emitted:
+                meta_emitted = True
+                yield ChatEvent(kind="meta", data=dict(meta_data))
+            yield ChatEvent(kind="replace", data={"text": final_text})
 
     if not final_text and pending_confirmation:
         final_text = PENDING_CONFIRMATION_TEXT
 
     if not final_text:
-        truncated = last_finish == "length" or (reasoning_emitted and not final_text)
-        yield ChatEvent(
-            kind="error",
-            data={
-                "code": "truncated" if truncated else "empty_response",
-                "message": (
-                    "Ответ прерван: размышление модели упёрлось в лимит вывода, "
-                    "финальный ответ не сформирован. Сократите вопрос или повторите позже."
-                    if truncated
-                    else "Модель вернула пустой ответ"
-                ),
-            },
-        )
+        if truncated:
+            code = "truncated"
+            message = (
+                "Ответ прерван: размышление модели упёрлось в лимит вывода, "
+                "финальный ответ не сформирован. Сократите вопрос или повторите позже."
+            )
+        elif rounds_exhausted:
+            code = "tool_rounds_exhausted"
+            message = (
+                "Достигнут лимит шагов выполнения инструментов, финальный ответ не "
+                "сформирован. Напишите «продолжи», чтобы я продолжил с этого места."
+            )
+        else:
+            code = "empty_response"
+            message = "Модель вернула пустой ответ"
+        yield ChatEvent(kind="error", data={"code": code, "message": message})
         await _attach_orphan_note(session, conversation, branch, generated_attachment_ids)
         return
 
@@ -1355,6 +1470,12 @@ async def _stream_reply_impl(
             if missing:
                 listed = ", ".join(f"`{n}`" for n in missing)
                 final_text = f"{final_text.rstrip()}\n\nФайлы: {listed}"
+                if not meta_emitted:
+                    meta_emitted = True
+                    yield ChatEvent(kind="meta", data=dict(meta_data))
+                # Keep the live stream identical to the persisted message: the
+                # file names were appended after the last delta.
+                yield ChatEvent(kind="replace", data={"text": final_text})
 
     # Stage 10b: second-pass answer critic. Only meaningful non-branch answers
     # are reviewed; failure is fail-open (the original answer is kept).

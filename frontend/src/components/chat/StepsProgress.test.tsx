@@ -28,24 +28,23 @@ describe('StepsProgress', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('is collapsed by default: shows the title and count, hides the step list', () => {
+  it('is expanded by default so the user sees the steps in progress', () => {
     render(<StepsProgress tools={tools} running={false} />)
     expect(screen.getByText('Progress')).toBeDefined()
     expect(screen.getByText('1 step')).toBeDefined()
-    const list = document.getElementById('stream-progress-list')
-    expect(list).not.toBeNull()
-    expect(list?.hasAttribute('hidden')).toBe(true)
-  })
-
-  it('expands on click and reveals the steps and their statuses', () => {
-    render(<StepsProgress tools={tools} running={false} />)
-    const button = screen.getByRole('button', { expanded: false })
-    fireEvent.click(button)
-    expect(button.getAttribute('aria-expanded')).toBe('true')
     const list = screen.getByRole('list')
+    expect(list.hasAttribute('hidden')).toBe(false)
     expect(within(list).getByText('Web search')).toBeDefined()
     expect(within(list).getByText('Done')).toBeDefined()
-    expect(within(list).getByText('— 3 results')).toBeDefined()
+    expect(within(list).getByText(/3 results/)).toBeDefined()
+  })
+
+  it('collapses on click and hides the step list', () => {
+    render(<StepsProgress tools={tools} running={false} />)
+    const button = screen.getByRole('button', { expanded: true })
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(document.getElementById('stream-progress-list')?.hasAttribute('hidden')).toBe(true)
   })
 
   it('shows a running status while a step is in progress', () => {
@@ -59,7 +58,6 @@ describe('StepsProgress', () => {
   it('shows an error status for failed steps', () => {
     const failed: StreamToolEvent[] = [event({ skill: 'web_search', phase: 'done', status: 'error' })]
     render(<StepsProgress tools={failed} running={false} />)
-    fireEvent.click(screen.getByRole('button', { expanded: false }))
     expect(within(screen.getByRole('list')).getByText('Error')).toBeDefined()
   })
 
@@ -68,7 +66,6 @@ describe('StepsProgress', () => {
       event({ skill: 'run_python', phase: 'done', status: 'ok', summary: 'exit 0' }),
     ]
     render(<StepsProgress tools={sandbox} running={false} />)
-    fireEvent.click(screen.getByRole('button', { expanded: false }))
     expect(within(screen.getByRole('list')).getByText('sandbox')).toBeDefined()
   })
 
@@ -77,7 +74,6 @@ describe('StepsProgress', () => {
       event({ skill: 'run_python', phase: 'done', status: 'ok', summary: 'exit 0', detail: '42' }),
     ]
     render(<StepsProgress tools={sandbox} running={false} />)
-    fireEvent.click(screen.getByRole('button', { expanded: false }))
     expect(screen.getByText('42')).toBeDefined()
   })
 })

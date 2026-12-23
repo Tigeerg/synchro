@@ -18,14 +18,22 @@ class Database:
 
     def __init__(self, settings: Settings) -> None:
         connect_args: dict[str, object] = {}
-        if settings.database_url.startswith("sqlite"):
+        is_sqlite = settings.database_url.startswith("sqlite")
+        if is_sqlite:
             connect_args["check_same_thread"] = False
+        pool_kwargs: dict[str, object] = {}
+        if not is_sqlite:
+            # The single-process backend serves many concurrent requests and
+            # background extraction/summary tasks. Keep headroom and fail fast
+            # instead of queueing health checks for 30+ seconds on pool timeout.
+            pool_kwargs.update(pool_size=10, max_overflow=20, pool_timeout=20)
 
         self.engine: AsyncEngine = create_async_engine(
             settings.database_url,
             echo=settings.database_echo,
-            pool_pre_ping=not settings.database_url.startswith("sqlite"),
+            pool_pre_ping=not is_sqlite,
             connect_args=connect_args,
+            **pool_kwargs,
         )
         self.session_factory = async_sessionmaker(
             self.engine,

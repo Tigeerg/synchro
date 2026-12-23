@@ -1059,6 +1059,8 @@ export const en: TranslationCatalog = {
       alreadyAttached: 'Already attached',
       loading: 'Loading files…',
     },
+    retry: 'Retry',
+    retryAria: 'Retry processing “{{name}}”',
     status: {
       pending: 'Preparing',
       ready: 'Ready',

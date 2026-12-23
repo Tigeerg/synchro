@@ -64,6 +64,31 @@ async def test_build_docx_returns_valid_docx() -> None:
     assert document.paragraphs[0].text == "Отчёт"
 
 
+async def test_build_docx_renders_markdown_table_as_real_table() -> None:
+    from docx import Document
+
+    content = "Итоги:\n\n| Имя | Сумма |\n| --- | ---: |\n| Алиса | 100 |\n| Боб | 250 |\n\nКонец."
+    document = Document(BytesIO(_build_docx("Отчёт", content)))
+    assert len(document.tables) == 1
+    table = document.tables[0]
+    assert table.cell(0, 0).text == "Имя"
+    assert table.cell(0, 1).text == "Сумма"
+    assert table.cell(1, 1).text == "100"
+    assert table.cell(2, 0).text == "Боб"
+    assert any("Конец." in paragraph.text for paragraph in document.paragraphs)
+
+
+async def test_build_pdf_renders_markdown_table() -> None:
+    from pypdf import PdfReader
+
+    content = "| Name | Sum |\n| --- | --- |\n| Alice | 100 |"
+    data = _build_pdf("Report", content)
+    reader = PdfReader(BytesIO(data))
+    text = "\n".join(page.extract_text() or "" for page in reader.pages)
+    assert "Alice" in text
+    assert "100" in text
+
+
 async def test_build_xlsx_returns_valid_xlsx_with_bold_header() -> None:
     from openpyxl import load_workbook
 

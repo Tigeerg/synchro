@@ -121,6 +121,33 @@ def test_xlsx_extract_from_extensionless_blob(tmp_path: Path) -> None:
     assert "Alice" in result["text"]
 
 
+def test_xlsx_extract_lists_and_samples_every_sheet(tmp_path: Path) -> None:
+    """A multi-sheet book must expose a sheet manifest and a fair sample of every
+    tab instead of letting the first sheet consume the whole character budget."""
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    first = workbook.active
+    first.title = "Лист1"
+    for index in range(1, 30):
+        first.append([f"A{index}", "данные первого листа " * 3])
+    for number in range(2, 5):
+        sheet = workbook.create_sheet(f"Лист{number}")
+        for index in range(1, 30):
+            sheet.append([f"S{number}-{index}", "данные " * 3])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    file = _write(tmp_path, "book.xlsx", buffer.getvalue())
+
+    result = extract_file(file, ExtractLimits(2000, 100, 104_857_600, 100.0))
+    text = result["text"]
+    assert "Листы книги (4)" in text
+    for number in range(1, 5):
+        assert f"Лист{number}" in text
+    assert "A1" in text and "S2-1" in text and "S3-1" in text and "S4-1" in text
+    assert "spreadsheet_read" in text
+
+
 @pytest.mark.parametrize("ext", [".txt", ".md", ".csv"])
 def test_text_extract_is_ready(tmp_path: Path, ext: str) -> None:
     file = _write(tmp_path, f"note{ext}", b"line one\nline two\n")

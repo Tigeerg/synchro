@@ -10,6 +10,8 @@ interface AttachChipsProps {
   detachingId: string | null
   onDetach: (attachmentId: string) => void
   onDownload?: (attachment: AttachmentRead) => void
+  onRetry?: (attachmentId: string) => void
+  retryingId?: string | null
 }
 
 export function AttachChips({
@@ -17,6 +19,8 @@ export function AttachChips({
   detachingId,
   onDetach,
   onDownload,
+  onRetry,
+  retryingId = null,
 }: AttachChipsProps): JSX.Element | null {
   const { t } = useTranslation()
   if (attachments.length === 0) {
@@ -28,8 +32,11 @@ export function AttachChips({
         {attachments.map((attachment) => {
           const pending = attachment.extract_status === 'pending'
           const unsupported = attachment.extract_status === 'none'
+          const failed = attachment.extract_status === 'failed'
           const busy = detachingId === attachment.id
+          const retrying = retryingId === attachment.id
           const label = t('attach.detachAria', { name: attachment.name })
+          const retryLabel = t('attach.retryAria', { name: attachment.name })
           return (
             <li key={attachment.id} className="max-w-full">
               <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-accent/25 bg-accent/10 py-0.5 pl-2 pr-0.5 text-xs leading-4 text-content">
@@ -68,6 +75,19 @@ export function AttachChips({
                     className="h-5 w-5 shrink-0 rounded-md"
                   >
                     <DownloadIcon className="h-3 w-3" />
+                  </Button>
+                ) : null}
+                {failed && onRetry ? (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => onRetry(attachment.id)}
+                    disabled={busy || retrying}
+                    aria-label={retryLabel}
+                    title={retryLabel}
+                    className="h-5 shrink-0 rounded-md px-1.5 text-[10px] font-medium text-accent-soft"
+                  >
+                    {t('attach.retry')}
                   </Button>
                 ) : null}
                 <Button

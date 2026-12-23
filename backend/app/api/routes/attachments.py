@@ -9,7 +9,6 @@ from urllib.parse import quote
 from anyio import to_thread
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Depends,
     File,
     HTTPException,
@@ -41,6 +40,7 @@ from app.schemas.attachment import (
     AttachmentRead,
     FileVersionList,
     FileVersionRead,
+    normalize_extract_status,
 )
 from app.schemas.sheet import SheetViewerResponse
 from app.schemas.workspace import ExtractedText, WorkspaceFileList, WorkspaceLimits
@@ -73,10 +73,10 @@ from app.services.workspace import (
 )
 from app.services.workspace_extract import (
     TEXT_CACHE_CONTROL,
-    auto_extract,
     build_extracted_text,
     extracted_text_etag,
     page_extracted_text,
+    schedule_file_extraction,
     schedule_reconcile,
 )
 from app.skills.diagrams import render_drawio_xml, render_svg_diagram
@@ -194,7 +194,6 @@ async def upload_attachment(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),
-    background_tasks: BackgroundTasks = BackgroundTasks,
 ) -> AttachmentRead:
     # Upload lands in the chat's project, or in the hidden system project when
     # the chat has no project, then the file is attached to the chat.
@@ -221,10 +220,64 @@ async def upload_attachment(
         folder,
     )
     if is_extractable(row.name) and row.extract_status != "ready":
-        background_tasks.add_task(
-            auto_extract, request.app.state.db, settings, user.id, project.id, row.id
-        )
+        # Fire-and-forget background task: it must NOT be tied to the HTTP
+        # response (BackgroundTasks previously kept the upload response open
+        # while parsing/summarising and could leave files stuck in "Готовится").
+        await schedule_file_extraction(request.app.state.db, settings, user.id, project.id, row.id)
     return await attach_file(session, user, conversation, row.id, settings)
+
+
+@router.post(
+    "/{conversation_id}/attachments/{attachment_id}/retry-extract",
+    response_model=AttachmentRead,
+)
+async def retry_attachment_extraction(
+    conversation_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> AttachmentRead:
+    """Re-run background text extraction for a failed/pending attachment."""
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    attachment = await session.scalar(
+        select(ConversationAttachment).where(
+            ConversationAttachment.id == attachment_id,
+            ConversationAttachment.conversation_id == conversation.id,
+            ConversationAttachment.user_id == user.id,
+        )
+    )
+    if attachment is None:
+        raise NotFoundError("attachment not found")
+    file_row = await session.get(WorkspaceFile, attachment.file_id)
+    if file_row is None or file_row.user_id != user.id:
+        raise NotFoundError("file not found")
+    if not is_extractable(file_row.name):
+        raise ValidationError("этот файл не поддерживает извлечение текста")
+    if file_row.extract_status == "extracting":
+        # A live extraction may be running or stale; reconciliation owns stale
+        # rows. Restarting immediately could duplicate work.
+        pass
+    elif file_row.extract_status != "ready":
+        await schedule_file_extraction(
+            request.app.state.db, settings, user.id, file_row.project_id, file_row.id
+        )
+    payload = await list_attachments(session, user, conversation)
+    for item in payload:
+        if item.id == attachment.id:
+            return item
+    return AttachmentRead(
+        id=attachment.id,
+        file_id=file_row.id,
+        name=file_row.name,
+        path=file_row.path,
+        mime=file_row.mime,
+        size_bytes=file_row.size_bytes,
+        extract_status=normalize_extract_status(file_row.extract_status),
+        created_at=attachment.created_at,
+        message_id=attachment.message_id,
+    )
 
 
 @router.get("/{conversation_id}/attachments/{attachment_id}/download")

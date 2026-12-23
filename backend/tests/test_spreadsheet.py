@@ -546,8 +546,8 @@ async def test_spreadsheet_read_truncates_to_cell_limit(fctx) -> None:
     context, hidden = fctx
     workbook = Workbook()
     sheet = workbook.active
-    for row in range(1, 120):
-        for col in range(1, 40):
+    for row in range(1, 160):
+        for col in range(1, 50):
             sheet.cell(row=row, column=col, value=row * col)
     buffer = BytesIO()
     workbook.save(buffer)
@@ -557,6 +557,22 @@ async def test_spreadsheet_read_truncates_to_cell_limit(fctx) -> None:
     assert result.payload["truncated"] is True
     assert result.payload["sheet_truncated"] is True
     assert len(result.payload["cells"]) == SHEET_READ_MAX_CELLS
+
+
+async def test_spreadsheet_read_supports_large_row_ranges(fctx) -> None:
+    context, hidden = fctx
+    workbook = Workbook()
+    sheet = workbook.active
+    for row in range(1, 1501):
+        sheet.cell(row=row, column=1, value=row)
+    buffer = BytesIO()
+    workbook.save(buffer)
+    await _store_xlsx(context, hidden, "rows.xlsx", buffer.getvalue())
+
+    result = await spreadsheet_read(context, {"file": "rows.xlsx", "range": "A1:A1500"})
+    assert result.payload["truncated"] is False
+    assert len(result.payload["cells"]) == 1500
+    assert result.payload["cells"][-1]["value"] == 1500
 
 
 async def test_spreadsheet_read_rejects_xlsm(fctx) -> None:

@@ -502,7 +502,11 @@ conversation rules are ignored and omitted from the active list. Skill keys must
 the catalog (`422` otherwise). The server evaluates the policy before a tool runs:
 `critical` → deny, then project rule → conversation rule → `auto_approve_skills` → catalog
 (`safe` → allow, `confirm` → ask, `critical` → deny); deny from any rule level wins, and a
-conversation `allow` cannot widen `critical`. A model-supplied `confirm: true` is not
+conversation `allow` cannot widen `critical`. `auto_approve_skills` (`SYNCHRO_AUTO_APPROVE_SKILLS`)
+defaults to routine workspace/tracker actions (`run_python`, `write_file`, `edit_file`,
+`apply_diff`, `doc_edit`, `spreadsheet_edit`, `update_task`, `complete_task`, `update_event`,
+`update_note`); destructive, external (SSH/git), paid and config-changing tools remain
+confirm-gated unless explicitly allowed by a rule. A model-supplied `confirm: true` is not
 consent.
 
 `plan_mode` (Plan/Act, stage 9) toggles the chat's «plan first» mode via `PATCH`. While
@@ -595,12 +599,20 @@ data: {"code":"provider_error","message":"..."}
 
 The server persists the user message before streaming and the assistant message before
 `done`. On provider failure the user message remains and `error` is sent. Tool events are
-transient: intermediate assistant/tool turns are not stored in `messages`, only the final
-assistant text is. Tool failures never abort the stream; the model receives the error text.
-`replace` (stage 10b) is sent only when the answer critic revises the finished answer and
-always before `done`; old clients that ignore unknown SSE events simply keep the streamed
-text, while the persisted assistant message and `done.usage` include the corrected answer
-and the critic's extra usage.
+transient: intermediate assistant/tool turns are not stored in `messages`. Interim progress
+notes written by the model between tool steps are streamed as `delta`, separated by a blank
+line, and kept in the same final assistant message, so the streamed text and the saved
+history are identical. A turn may use up to `max_tool_rounds` tool rounds (default 60;
+research chats `research_max_tool_rounds`, default 80). After each tool result the server
+asks the model for a short step report; if the round budget is exhausted while tool calls are
+still being requested, one final tool-free completion produces the answer from the collected
+information (error code `tool_rounds_exhausted` only if that also fails). Tool failures never
+abort the stream; the model receives the error text.
+`replace` (stage 10b) is sent when the finished text is revised before `done` (the answer
+critic's corrected answer, or the final file list appended after the last delta / for a
+file-only reply); old clients that ignore unknown SSE events simply keep the streamed text,
+while the persisted assistant message and `done.usage` include the corrected answer and the
+critic's extra usage.
 
 `POST /conversations/{id}/classify-message` body `{message: string, current_task?: string}` →
 `{intent: "continue"|"branch", branch_title: string|null, confidence: number}` — пока идёт
@@ -679,11 +691,18 @@ Git-зеркало проекта материализуется из логич
 | GET | `/conversations/{id}/attachments` | — | `{items: AttachmentRead[]}` |
 | POST | `/conversations/{id}/attachments` | `{file_id}` | `201 AttachmentRead` |
 | POST | `/conversations/{id}/attachments/upload` | multipart `file` | `201 AttachmentRead` |
+| POST | `/conversations/{id}/attachments/{aid}/retry-extract` | — | `AttachmentRead` (re-schedules background extraction for a failed/pending file) |
 | DELETE | `/conversations/{id}/attachments/{aid}` | — | `204` |
 | GET | `/conversations/{id}/attachments/versions` | — | `{items: FileVersion[]}` |
 | POST | `/conversations/{id}/attachments/versions/{vid}/restore` | — | `201 AttachmentRead` |
 | GET | `/conversations/{id}/attachments/{aid}/export` | `format=png\|pdf`, `scale` | attachment (PNG/PDF) |
 | GET | `/conversations/{id}/attachments/{aid}/sheet` | — | `SheetViewerResponse` (XLSX/CSV, 3.5.1 T1) |
+
+Загрузка вложения возвращает ответ сразу после сохранения файла: извлечение текста,
+конспект и индексация идут в фоне (`schedule_file_extraction`), без удержания
+DB-соединения на время парсера/LLM. При длительной подготовке файл остаётся `pending` и
+подхватывается сверкой (`reconcile_stuck_extractions`, включая зависшие `extracting`);
+`retry-extract` повторно запускает подготовку.
 
 `.../sheet` (Step 3.5.1 T1) — структурированный read-only просмотр таблицы для `.xlsx`
 (openpyxl) и `.csv`. Ответ: `{filename, format, truncated, sheets: [{name, rows, cols,
@@ -752,7 +771,10 @@ type PendingToolAction = {
 | GET | `/conversations/{id}/pending-tools/{pid}` | — | `PendingToolAction` |
 | POST | `/conversations/{id}/pending-tools/{pid}/resolve` | body `{approve: boolean, arguments?, remember?: "project" \| "conversation" \| "turn"}` | `PendingToolAction` (or `202` while executing) |
 
-Skills are enabled per agent role. `safe` skills run immediately. A `confirm` skill does
+Skills are enabled per agent role. `safe` skills run immediately. A `confirm` skill in the
+default auto-approve list (`run_python`, `write_file`, `edit_file`, `apply_diff`, `doc_edit`,
+`spreadsheet_edit` и обновление задач/событий/заметок) тоже выполняется без диалога; явное
+правило чата/проекта `ask`/`deny` это переопределяет. Остальные `confirm` skills do
 not execute from the model's arguments: the server records a `PendingTool`, streams
 `pending_tool_id`, and waits for the user. The list/get endpoints restore pending dialogs
 after a reload and expose stored results; they are owner/conversation scoped. Resolve is

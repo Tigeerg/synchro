@@ -379,7 +379,9 @@ async def test_plan_mode_off_restores_confirm_path(app, client, owner) -> None:
         conv = await session.get(Conversation, uuid.UUID(conversation["id"]))
         assert user is not None and conv is not None
         allowed = {skill.key: skill for skill in load_skills()}
-        for index, name in enumerate(("spreadsheet_edit", "doc_edit")):
+        # Guarded (not default auto-approved) confirm skills still ask after
+        # Plan mode is turned off.
+        for index, name in enumerate(("create_project", "generate_image")):
             outcome = await _execute_tool_call(
                 session,
                 user,

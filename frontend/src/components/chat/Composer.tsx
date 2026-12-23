@@ -35,6 +35,8 @@ interface ComposerProps {
   attachments?: AttachmentRead[]
   detachingId?: string | null
   onDetach?: (attachmentId: string) => void
+  onRetryAttachment?: (attachmentId: string) => void
+  retryingAttachmentId?: string | null
   onDownloadAttachment?: (attachment: AttachmentRead) => void
   /** Uploads a File to the project and attaches it. If absent (or no project), drag & drop is rejected. */
   onUploadAttachment?: (file: File) => Promise<boolean>
@@ -73,6 +75,8 @@ export function Composer({
   attachments = [],
   detachingId = null,
   onDetach,
+  onRetryAttachment,
+  retryingAttachmentId = null,
   onDownloadAttachment,
   onUploadAttachment,
   attachUploadError = null,
@@ -153,16 +157,19 @@ export function Composer({
   function handleDragOver(event: DragEvent<HTMLDivElement>): void {
     // Must preventDefault on dragover so the browser allows a drop.
     event.preventDefault()
+    event.stopPropagation()
   }
 
   function handleDragEnter(event: DragEvent<HTMLDivElement>): void {
     event.preventDefault()
+    event.stopPropagation()
     dragDepthRef.current += 1
     setDragActive(true)
   }
 
   function handleDragLeave(event: DragEvent<HTMLDivElement>): void {
     event.preventDefault()
+    event.stopPropagation()
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
     if (dragDepthRef.current === 0) {
       setDragActive(false)
@@ -218,6 +225,10 @@ export function Composer({
 
   function handleDrop(event: DragEvent<HTMLDivElement>): void {
     event.preventDefault()
+    // Keep the drop inside the composer: ChatPage has a page-wide drop handler
+    // for files dropped elsewhere, and bubbling caused the same file to be
+    // uploaded twice (409 conflicts). Stop here so only one handler uploads.
+    event.stopPropagation()
     dragDepthRef.current = 0
     setDragActive(false)
     handleFileDrop(event.dataTransfer.files)
@@ -423,6 +434,8 @@ export function Composer({
               detachingId={detachingId}
               onDetach={onDetach ?? (() => {})}
               onDownload={onDownloadAttachment}
+              onRetry={onRetryAttachment}
+              retryingId={retryingAttachmentId}
             />
           ) : null}
         </div>

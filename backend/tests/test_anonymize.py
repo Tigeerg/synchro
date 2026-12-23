@@ -121,3 +121,23 @@ def test_indices_increment_across_same_type() -> None:
 def test_invalid_policy_raises() -> None:
     with pytest.raises(ValueError):
         anonymize("a@b.com", "nonsense")  # type: ignore[arg-type]
+
+
+def test_email_detector_is_linear_on_long_unbroken_text() -> None:
+    """A 50k-letter token used to take seconds (quadratic email regex) and
+    freeze the single backend event loop; it must now finish instantly."""
+    import time
+
+    started = time.perf_counter()
+    text, count = anonymize("a" * 50_000, "pii")
+    elapsed = time.perf_counter() - started
+    assert elapsed < 0.5
+    assert count == 0
+    assert len(text) == 50_000
+
+
+def test_email_and_phone_are_still_redacted() -> None:
+    text, count = anonymize("user.name+tag@example.com, +7 999 123-45-67")
+    assert "[EMAIL_1]" in text
+    assert "[PHONE_1]" in text
+    assert count == 2

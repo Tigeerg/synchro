@@ -719,3 +719,30 @@ async def test_projectless_chat_files_are_scoped(
         f"/api/v1/conversations/{chat_a['id']}/attachments/files", headers=owner["headers"]
     )
     assert any(f["id"] == created.json()["file_id"] for f in files_a.json()["items"])
+
+
+async def test_retry_extract_endpoint_schedules_failed_attachment(
+    client: httpx.AsyncClient, owner: dict, app, ws: str
+) -> None:
+    chat = (await client.post("/api/v1/conversations", json={}, headers=owner["headers"])).json()
+    created = await upload_attachment(client, owner["headers"], chat["id"])
+    assert created.status_code == 201, created.text
+    body = created.json()
+    await _set_extract(app, body["file_id"], "failed", None)
+
+    retried = await client.post(
+        f"/api/v1/conversations/{chat['id']}/attachments/{body['id']}/retry-extract",
+        headers=owner["headers"],
+    )
+    assert retried.status_code == 200, retried.text
+    payload = retried.json()
+    assert payload["id"] == body["id"]
+    assert payload["name"] == FILE_NAME
+    assert payload["extract_status"] in {"pending", "ready", "failed"}
+
+    foreign = await register_second_user(client)
+    denied = await client.post(
+        f"/api/v1/conversations/{chat['id']}/attachments/{body['id']}/retry-extract",
+        headers=foreign["headers"],
+    )
+    assert denied.status_code == 404

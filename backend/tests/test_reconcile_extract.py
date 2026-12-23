@@ -121,19 +121,35 @@ async def test_fresh_pending_not_reconciled(
     assert db_row.extract_status == "pending"
 
 
-async def test_atomic_claim_skips_claimed_file(
+async def test_atomic_claim_skips_fresh_claimed_file(
     client: httpx.AsyncClient, owner: dict, app, ws: str
 ) -> None:
-    """A second pass must not touch a file already claimed (extracting): this is
-    the DB-level guard against concurrent reconciliation double-processing."""
+    """A live extraction (fresh ``extracting``) must not be double-processed by
+    reconciliation: the DB-level guard stays intact within the grace window."""
     project = await create_project(client, owner["headers"])
     row = await _upload(client, owner["headers"], project["id"], "note.txt", b"claimed")
-    await _set_stuck(app.state.db, row["id"], extract_status="extracting")
+    await _set_stuck(app.state.db, row["id"], extract_status="extracting", age=5)
 
     result = await reconcile_stuck_extractions(app.state.db, app.state.settings)
     assert result.claimed == 0
     db_row = await _file_row(app.state.db, row["id"])
     assert db_row.extract_status == "extracting"
+
+
+async def test_stale_extracting_file_is_reclaimed(
+    client: httpx.AsyncClient, owner: dict, app, ws: str
+) -> None:
+    """An ``extracting`` row left behind by a crashed/lost background task is
+    reclaimed after the grace window instead of staying stuck forever."""
+    project = await create_project(client, owner["headers"])
+    row = await _upload(client, owner["headers"], project["id"], "note.txt", b"reclaim")
+    await _set_stuck(app.state.db, row["id"], extract_status="extracting")
+
+    result = await reconcile_stuck_extractions(app.state.db, app.state.settings)
+    assert result.claimed == 1
+    assert result.extract_ready == 1
+    db_row = await _file_row(app.state.db, row["id"])
+    assert db_row.extract_status == "ready"
 
 
 async def test_reconcile_idempotent_double_run(

@@ -1139,6 +1139,13 @@ export const attachmentsApi = {
     }
     return (await response.json()) as AttachmentRead
   },
+
+  retryExtract(conversationId: string, attachmentId: string): Promise<AttachmentRead> {
+    return request<AttachmentRead>(
+      `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}/retry-extract`,
+      { method: 'POST' },
+    )
+  },
 }
 
 /**

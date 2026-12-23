@@ -11,7 +11,6 @@ import type {
 import { branchesByParentMap } from '../../lib/branches'
 import { attachmentsByMessage } from '../../lib/attachments'
 import { CHAT_SUGGESTION_KEYS } from '../../lib/constants'
-import { streamContentMode } from '../../lib/streaming'
 import { AlertIcon, ChevronLeftIcon, SparklesIcon } from '../ui/Icons'
 import { Spinner } from '../ui/Spinner'
 import { Button } from '../ui/Button'
@@ -284,25 +283,17 @@ function MessageListImpl({
                   }
                 />
                 {tools.length > 0 ? <StepsProgress tools={tools} running={streaming} id="stream-progress" /> : null}
-                {streamText ? (
-                  <div>
-                    {streamContentMode(streaming, streamText) === 'plain' ? (
-                      <p className="whitespace-pre-wrap break-words text-[0.955rem] leading-[1.75] text-content">
-                        {streamText}
-                      </p>
-                    ) : (
-                      <Markdown content={streamText} />
-                    )}
-                    {streaming ? (
-                      <span
-                        className="ml-0.5 inline-block h-4 w-[2px] animate-caret bg-accent-soft align-text-bottom"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                  </div>
-                ) : streamError || stopped || runStage === 'queued' ? null : (
+              </div>
+              {streamText ? (
+                <div className="px-0.5">
+                  <Markdown content={streamText} />
+                </div>
+              ) : streamError || stopped || runStage === 'queued' ? null : (
+                <div className="px-0.5">
                   <TypingIndicator />
-                )}
+                </div>
+              )}
+              <div className="space-y-2 px-0.5 py-0.5">
 
                 {streamError ? (
                   <div

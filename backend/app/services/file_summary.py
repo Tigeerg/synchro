@@ -33,8 +33,9 @@ _SYSTEM = (
     "Ты — аналитик документов (subagent). Разбираешь один файл за проход и делаешь "
     "структурированный конспект на русском: тип документа и о чём он; ключевые факты, "
     "цифры, суммы, даты и сроки; стороны/участники; принятые решения и обязательства; "
-    "риски и спорные места; что можно попросить сделать дальше. Без воды и без выдумок: "
-    "если данных нет — не придумывай."
+    "риски и спорные места; что можно попросить сделать дальше. Для таблиц обязательно "
+    "перечисли листы/разделы и ключевые итоги. Без воды и без выдумок: если данных нет — "
+    "не придумывай."
 )
 
 
@@ -144,6 +145,8 @@ async def summarize_workspace_file(
     user_id,
     project_id,
     file_id,
+    *,
+    reclaim_extracting: bool = False,
 ) -> str | None:
     """Best-effort background summary of one file (never raises).
 
@@ -151,7 +154,15 @@ async def summarize_workspace_file(
     or ``None`` if the file is not eligible or was already claimed. Claims the
     file atomically (BUG-019) so the upload path and reconciliation never run two
     summaries for the same file at once; also lets a ``failed`` summary be retried.
+
+    The LLM calls run with the database session closed: a multi-chunk document
+    summary can take minutes and must not hold a pool connection (which
+    previously froze the whole backend when several uploads were summarised at
+    once). The result is persisted in a fresh short session.
     """
+    claimable = ["none", "pending", "failed"]
+    if reclaim_extracting:
+        claimable.append("extracting")
     async with db.session_factory() as session:
         row = await session.scalar(
             select(WorkspaceFile).where(
@@ -169,7 +180,7 @@ async def summarize_workspace_file(
             update(WorkspaceFile)
             .where(
                 WorkspaceFile.id == file_id,
-                WorkspaceFile.summary_status.in_(["none", "pending", "failed"]),
+                WorkspaceFile.summary_status.in_(claimable),
             )
             .values(summary_status="extracting", summary_updated_at=datetime.now(UTC))
         )
@@ -203,13 +214,24 @@ async def summarize_workspace_file(
             row.summary_updated_at = datetime.now(UTC)
             await session.commit()
             return "skipped"
-
         model = settings.file_summary_model or resolved.default_model or settings.default_model
-        usage_out: list[tuple[int, int, float]] = []
-        try:
-            summary = await summarize_text(resolved.provider, model, text, usage_out=usage_out)
-        except Exception:  # noqa: BLE001 - summarisation must never crash the task
-            logger.exception("file_summary_failed", extra={"file_id": str(file_id)})
+        provider = resolved.provider
+
+    # Session closed before the (potentially long) LLM summary calls.
+    usage_out: list[tuple[int, int, float]] = []
+    failed = False
+    summary = ""
+    try:
+        summary = await summarize_text(provider, model, text, usage_out=usage_out)
+    except Exception:  # noqa: BLE001 - summarisation must never crash the task
+        failed = True
+        logger.exception("file_summary_failed", extra={"file_id": str(file_id)})
+
+    async with db.session_factory() as session:
+        row = await session.get(WorkspaceFile, file_id)
+        if row is None:
+            return None
+        if failed:
             row.summary = None
             row.summary_status = "failed"
         else:

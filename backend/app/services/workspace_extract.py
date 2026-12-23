@@ -19,6 +19,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from anyio import to_thread
 from sqlalchemy import and_, or_, select, update
@@ -51,6 +52,16 @@ class ExtractResult:
     text: str | None = None
     meta: dict | None = None
     timed_out: bool = False
+
+
+@dataclass(frozen=True)
+class _ExtractFileRef:
+    """Detached workspace-file identity used by the worker (no open DB session)."""
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    project_id: uuid.UUID
+    name: str
 
 
 def _apply_result(row: WorkspaceFile, result: ExtractResult) -> None:
@@ -185,7 +196,13 @@ def _run_and_store(row: WorkspaceFile, settings: Settings) -> ExtractResult:
     return result
 
 
-async def _run_parser_extract(row: WorkspaceFile, settings: Settings) -> ExtractResult:
+def _extract_local(row: Any, settings: Settings) -> ExtractResult:
+    """Run the local extractor worker without touching the database."""
+    disk_path = resolve_file_path(settings, row)
+    return _run_subprocess(disk_path, settings, row.name)
+
+
+async def _run_parser_extract(row: Any, settings: Settings) -> ExtractResult:
     """Extract text through the isolated parser container (H2b)."""
     disk_path = resolve_file_path(settings, row)
     try:
@@ -223,6 +240,8 @@ async def _process_extraction(
     user_id,
     project_id,
     file_id,
+    *,
+    reclaim_extracting: bool = False,
 ) -> str | None:
     """Atomically claim and run extraction for one file (BUG-019).
 
@@ -231,15 +250,25 @@ async def _process_extraction(
     pass or a duplicate schedule sees ``extracting`` and returns ``None`` instead
     of re-parsing. Returns the final status (``ready``/``failed``) or ``None``
     when the file was not claimed / no longer exists. Never deletes user data.
+
+    No database session/connection is held while the parser or provider network
+    calls run: a short session claims the row, then the worker runs detached and
+    a fresh short session persists the result. This prevents a slow parser/LLM
+    call from exhausting the connection pool for the whole backend.
     """
+    claimable = ["pending", "failed"]
+    if reclaim_extracting:
+        # Reconciliation may reclaim a row left in "extracting" by a lost task
+        # (grace window already checked by the caller).
+        claimable.append("extracting")
     async with db.session_factory() as session:
         claimed = await session.execute(
             update(WorkspaceFile)
             .where(
                 WorkspaceFile.id == file_id,
-                # Allow retrying a previous "failed" file (manual retry), while
-                # still releasing duplicate concurrent schedules.
-                WorkspaceFile.extract_status.in_(["pending", "failed"]),
+                # Allow retrying a previous "failed"/stale "extracting" file,
+                # while still releasing duplicate concurrent schedules.
+                WorkspaceFile.extract_status.in_(claimable),
             )
             .values(extract_status="extracting", extract_error=None)
         )
@@ -249,45 +278,65 @@ async def _process_extraction(
         row = await session.get(WorkspaceFile, file_id)
         if row is None:
             return None
-        try:
-            if settings.parser_ready:
-                result = await run_worker(
-                    settings,
-                    kind="extract",
-                    fn=_run_parser_extract,
-                    row=row,
-                    settings=settings,
-                )
-                _apply_result(row, result)
-            else:
-                await run_worker(
-                    settings, kind="extract", fn=_run_and_store, row=row, settings=settings
-                )
-        except WorkerBusyError as exc:
-            _apply_result(row, ExtractResult(status="failed", error=str(exc)))
+        ref = _ExtractFileRef(
+            id=row.id,
+            user_id=row.user_id,
+            project_id=row.project_id,
+            name=row.name,
+        )
+
+    # Session is closed: the worker may wait on the parser/LLM for a long time.
+    try:
+        if settings.parser_ready:
+            result = await run_worker(
+                settings,
+                kind="extract",
+                fn=_run_parser_extract,
+                row=ref,
+                settings=settings,
+            )
+        else:
+            result = await run_worker(
+                settings,
+                kind="extract",
+                fn=_extract_local,
+                row=ref,
+                settings=settings,
+            )
+    except WorkerBusyError as exc:
+        result = ExtractResult(status="failed", error=str(exc))
+    except Exception:  # noqa: BLE001 - extraction must never leave "extracting" forever
+        logger.exception("workspace_extract_worker_failed", extra={"file_id": str(file_id)})
+        result = ExtractResult(status="failed", error="extraction failed")
+
+    async with db.session_factory() as session:
+        row = await session.get(WorkspaceFile, file_id)
+        if row is None:
+            return None
+        _apply_result(row, result)
         await session.commit()
         await session.refresh(row)
         status = row.extract_status
-        # RAG step 5.1: refresh document fragments after extraction (including
-        # failed/empty outcomes, which must clear stale chunks). Indexing errors
-        # are logged and never break extraction/saving.
-        chunk_count = 0
+        owner_id = row.user_id
+
+    # RAG step 5.1: refresh document fragments after extraction (including
+    # failed/empty outcomes, which must clear stale chunks). Indexing errors
+    # are logged and never break extraction/saving.
+    chunk_count = 0
+    try:
+        from app.services.doc_chunks import reindex_file_chunks
+
+        chunk_count = await reindex_file_chunks(db, owner_id, file_id)
+    except Exception:  # noqa: BLE001 - indexing must not break extraction
+        logger.exception("doc_chunks_reindex_hook_failed", extra={"file_id": str(file_id)})
+    if chunk_count > 0:
         try:
-            from app.services.doc_chunks import reindex_file_chunks
+            from app.services.doc_embeddings import schedule_file_embedding
 
-            chunk_count = await reindex_file_chunks(db, row.user_id, file_id)
-        except Exception:  # noqa: BLE001 - indexing must not break extraction
-            logger.exception("doc_chunks_reindex_hook_failed", extra={"file_id": str(file_id)})
-        if chunk_count > 0:
-            try:
-                from app.services.doc_embeddings import schedule_file_embedding
-
-                await schedule_file_embedding(db, settings, row.user_id, file_id)
-            except Exception:  # noqa: BLE001 - embeddings must not break extraction
-                logger.exception(
-                    "doc_embeddings_schedule_hook_failed", extra={"file_id": str(file_id)}
-                )
-        return status
+            await schedule_file_embedding(db, settings, owner_id, file_id)
+        except Exception:  # noqa: BLE001 - embeddings must not break extraction
+            logger.exception("doc_embeddings_schedule_hook_failed", extra={"file_id": str(file_id)})
+    return status
 
 
 @dataclass
@@ -460,11 +509,11 @@ async def reconcile_stuck_extractions(
                 .where(
                     or_(
                         and_(
-                            WorkspaceFile.extract_status == "pending",
+                            WorkspaceFile.extract_status.in_(["pending", "extracting"]),
                             WorkspaceFile.updated_at < cutoff,
                         ),
                         and_(
-                            WorkspaceFile.summary_status == "pending",
+                            WorkspaceFile.summary_status.in_(["pending", "extracting"]),
                             WorkspaceFile.summary_updated_at < cutoff,
                         ),
                     )
@@ -476,9 +525,16 @@ async def reconcile_stuck_extractions(
 
     from app.services.file_summary import summarize_workspace_file
 
-    for file_id, user_id, project_id, extract_status, _summary_status in rows:
-        if extract_status == "pending":
-            status = await _process_extraction(db, settings, user_id, project_id, file_id)
+    for file_id, user_id, project_id, extract_status, summary_status in rows:
+        if extract_status in ("pending", "extracting"):
+            status = await _process_extraction(
+                db,
+                settings,
+                user_id,
+                project_id,
+                file_id,
+                reclaim_extracting=extract_status == "extracting",
+            )
             if status == _FINAL:
                 result.claimed += 1
                 result.extract_ready += 1
@@ -493,7 +549,14 @@ async def reconcile_stuck_extractions(
                 result.extract_failed += 1
         else:
             # extract is already done; only the summary is stuck.
-            summary_ok = await summarize_workspace_file(db, settings, user_id, project_id, file_id)
+            summary_ok = await summarize_workspace_file(
+                db,
+                settings,
+                user_id,
+                project_id,
+                file_id,
+                reclaim_extracting=summary_status == "extracting",
+            )
             _tally_summary(result, summary_ok)
             if summary_ok:
                 result.claimed += 1

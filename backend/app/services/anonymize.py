@@ -17,7 +17,13 @@ _POLICIES = frozenset(("secrets", "pii", "strict"))
 
 # Type stamp used in placeholders; distinct from the policy, matches the frozen
 # contract placeholders.
-_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# Bounded quantifiers matter here: an unbounded local/domain part is quadratic
+# on long unbroken tokens (e.g. extracted RTF/DOCX runs without spaces) and can
+# block the single backend event loop for minutes. RFC lengths cap local/domain
+# parts; the lookbehind keeps matches from starting inside a longer token.
+_EMAIL = re.compile(
+    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}"
+)
 _PHONE = re.compile(r"(?<!\d)(?:\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}(?!\d)")
 _CARD = re.compile(r"(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)")
 _PASSPORT = re.compile(r"(?<!\d)\d{4}\s\d{6}(?!\d)")

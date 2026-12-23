@@ -204,7 +204,7 @@ def _extract_pdf(path: Path) -> tuple[str, int]:
     return "\n".join(pages), len(reader.pages)
 
 
-def _extract_xlsx(path: Path) -> str:
+def _extract_xlsx(path: Path, max_chars: int) -> str:
     # openpyxl validates the *file extension* when given a path, but workspace
     # files are stored as extension-less UUID blobs — read the bytes and hand
     # openpyxl a file-like object so it detects the format by content (BUG-026).
@@ -213,13 +213,86 @@ def _extract_xlsx(path: Path) -> str:
     from openpyxl import load_workbook
 
     workbook = load_workbook(BytesIO(path.read_bytes()), read_only=True, data_only=True)
-    parts: list[str] = []
-    for sheet in workbook.worksheets:
+    sheets = list(workbook.worksheets)
+    if not sheets:
+        workbook.close()
+        return ""
+
+    # First pass: collect bounded per-sheet text and dimensions so every sheet
+    # gets a fair share of the character budget (BR-0018..0020: one huge first
+    # sheet used to consume the whole limit, hiding all other tabs).
+    raw_sheets: list[dict] = []
+    for sheet in sheets:
+        row_count = 0
+        col_count = 0
+        lines: list[str] = []
+        stored_chars = 0
+        # Keep a generous per-sheet ceiling while reading; the final fair-share
+        # budget is applied after dimensions are known.
+        read_cap = max(4_000, max_chars)
         for row in sheet.iter_rows(values_only=True):
+            row_count += 1
             cells = [str(v) for v in row if v is not None]
-            if cells:
-                parts.append("\t".join(cells))
+            if not cells:
+                continue
+            col_count = max(col_count, len(row))
+            if stored_chars < read_cap:
+                line = "\t".join(cells)
+                lines.append(line)
+                stored_chars += len(line) + 1
+        raw_sheets.append(
+            {
+                "name": sheet.title,
+                "rows": row_count,
+                "cols": col_count or (int(sheet.max_column or 0) if sheet.max_column else 0),
+                "lines": lines,
+            }
+        )
     workbook.close()
+
+    manifest = "Листы книги ({count}): {items}".format(
+        count=len(raw_sheets),
+        items="; ".join(
+            f"{item['name']} ({item['rows']} строк × {max(1, item['cols'])} колонок)"
+            for item in raw_sheets
+        ),
+    )
+    count = max(1, len(raw_sheets))
+    # Compact overview of every tab first: the chat context only keeps the
+    # first ~20k chars of an attachment, so every sheet must be visible there
+    # (not just in the full 200k extracted text).
+    preview_width = max(40, min(220, (max_chars // 4) // count))
+    overview_rows: list[str] = []
+    for item in raw_sheets:
+        preview = " | ".join(item["lines"][:3])
+        if len(preview) > preview_width:
+            preview = preview[:preview_width].rstrip() + "…"
+        overview_rows.append(f"- {item['name']}: {preview or '(пусто)'}")
+    overview = "Первые строки каждого листа:\n" + "\n".join(overview_rows)
+
+    budget = max(800, max_chars - len(manifest) - len(overview) - 64)
+    per_sheet_chars = max(160, budget // count)
+    parts: list[str] = [manifest, overview]
+    for item in raw_sheets:
+        header = (
+            f"\n=== Лист: {item['name']} "
+            f"(строк: {item['rows']}, колонок: {max(1, item['cols'])}) ===\n"
+        )
+        allowance = max(80, per_sheet_chars - len(header) - 140)
+        selected: list[str] = []
+        used = 0
+        for line in item["lines"]:
+            if used + len(line) + 1 > allowance:
+                break
+            selected.append(line)
+            used += len(line) + 1
+        block = header + "\n".join(selected)
+        if len(selected) < item["rows"]:
+            block += (
+                f"\n…показаны первые {len(selected)} из {item['rows']} строк; "
+                f'полный лист читай через spreadsheet_read(sheet="{item["name"]}", range=...)'
+            )
+        parts.append(block)
     return "\n".join(parts)
 
 
@@ -422,7 +495,7 @@ def extract_file(path: Path, limits: ExtractLimits, filename: str | None = None)
         elif ext == _DOCX_TEXT:
             text = _extract_docx(path)
         elif ext == _XLSX_TEXT:
-            text = _extract_xlsx(path)
+            text = _extract_xlsx(path, limits.max_chars)
         elif ext == _PPTX_TEXT:
             text = _extract_pptx(path, limits)
         elif ext in _ODF_TEXT:

@@ -41,7 +41,12 @@ SHEET_MAX_SHEETS = 20
 SHEET_MAX_ROWS = 500
 SHEET_MAX_COLS = 100
 SHEET_MAX_CELLS = 20_000
-SHEET_READ_MAX_CELLS = 2_000
+# The model reads one sheet/range per spreadsheet_read call; 2000 cells was too
+# small for wide 500-row ranges (10 sheets x 3800 rows were effectively hidden).
+SHEET_READ_MAX_CELLS = 5_000
+# The model can request a range of up to this many rows per call (viewer keeps
+# its smaller 500-row default; large 3800-row sheets are read in 2 calls).
+SHEET_READ_MAX_ROWS = 2_000
 SHEET_MAX_COMMENT_CHARS = 500
 SHEET_MAX_CELL_VALUE_CHARS = 2_000
 SHEET_MAX_MERGED = 1_000

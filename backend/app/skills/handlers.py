@@ -696,14 +696,66 @@ _DG_MAX_BYTES = 5 * 1024 * 1024
 _DG_FALLBACK_NAME = "документ"
 
 
+def _split_markdown_row(line: str) -> list[str]:
+    raw = line.strip()
+    if raw.startswith("|"):
+        raw = raw[1:]
+    if raw.endswith("|"):
+        raw = raw[:-1]
+    return [cell.strip() for cell in raw.split("|")]
+
+
+def _is_markdown_separator(line: str) -> bool:
+    cells = _split_markdown_row(line)
+    return bool(cells) and all(
+        re.fullmatch(r":?-{2,}:?", cell.strip()) is not None for cell in cells
+    )
+
+
+def _markdown_table_at(lines: list[str], index: int) -> tuple[list[list[str]], int] | None:
+    """Return (rows, next_index) when a GFM pipe table starts at ``index``."""
+    if "|" not in lines[index]:
+        return None
+    if index + 1 >= len(lines) or not _is_markdown_separator(lines[index + 1]):
+        return None
+    rows = [_split_markdown_row(lines[index])]
+    cursor = index + 2
+    while cursor < len(lines):
+        line = lines[cursor].strip()
+        if not line or "|" not in line:
+            break
+        rows.append(_split_markdown_row(line))
+        cursor += 1
+    return rows, cursor
+
+
 def _build_docx(title: str, content: str) -> bytes:
     from docx import Document
 
     document = Document()
     document.add_heading(title, level=0)
-    for raw_line in content.splitlines():
+    lines = content.splitlines()
+    index = 0
+    while index < len(lines):
+        raw_line = lines[index]
         line = raw_line.strip()
         if not line:
+            index += 1
+            continue
+        table_data = _markdown_table_at(lines, index)
+        if table_data is not None:
+            rows, index = table_data
+            column_count = max(len(row) for row in rows)
+            table = document.add_table(rows=len(rows), cols=column_count)
+            table.style = "Table Grid"
+            for row_index, row in enumerate(rows):
+                for column_index in range(column_count):
+                    cell = table.cell(row_index, column_index)
+                    cell.text = row[column_index] if column_index < len(row) else ""
+                    if row_index == 0:
+                        for paragraph in cell.paragraphs:
+                            for run in paragraph.runs:
+                                run.bold = True
             continue
         if line.startswith(("- ", "* ", "• ")):
             document.add_paragraph(line[2:].strip(), style="List Bullet")
@@ -711,6 +763,7 @@ def _build_docx(title: str, content: str) -> bytes:
             document.add_heading(line[2:].strip(), level=1)
         else:
             document.add_paragraph(line)
+        index += 1
     buffer = BytesIO()
     document.save(buffer)
     return buffer.getvalue()
@@ -754,10 +807,11 @@ def _build_xlsx(content: str) -> bytes:
 def _build_pdf(title: str, content: str) -> bytes:
     from xml.sax.saxutils import escape
 
+    from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     buffer = BytesIO()
     document = SimpleDocTemplate(
@@ -772,14 +826,43 @@ def _build_pdf(title: str, content: str) -> bytes:
     body = ParagraphStyle("dg-body", parent=styles["BodyText"], spaceAfter=6)
     bullet = ParagraphStyle("dg-bullet", parent=styles["Bullet"], spaceAfter=6)
     story: list[Any] = [Paragraph(escape(title), styles["Title"]), Spacer(1, 8 * mm)]
-    for raw_line in content.splitlines():
+    lines = content.splitlines()
+    index = 0
+    while index < len(lines):
+        raw_line = lines[index]
         line = raw_line.strip()
         if not line:
+            index += 1
+            continue
+        table_data = _markdown_table_at(lines, index)
+        if table_data is not None:
+            rows, index = table_data
+            column_count = max(len(row) for row in rows)
+            data = [
+                [
+                    Paragraph(escape(row[column] if column < len(row) else ""), body)
+                    for column in range(column_count)
+                ]
+                for row in rows
+            ]
+            table = Table(data, repeatRows=1)
+            table.setStyle(
+                TableStyle(
+                    [
+                        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.whitesmoke),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ]
+                )
+            )
+            story.append(table)
+            story.append(Spacer(1, 4 * mm))
             continue
         if line.startswith(("- ", "* ", "• ")):
             story.append(Paragraph(escape("• " + line[2:].strip()), bullet))
         else:
             story.append(Paragraph(escape(line), body))
+        index += 1
     document.build(story)
     return buffer.getvalue()
 
@@ -1787,9 +1870,9 @@ async def spreadsheet_read(context: SkillContext, arguments: dict[str, Any]) -> 
     from app.services.spreadsheet import (
         SHEET_MACRO_EXTENSIONS,
         SHEET_MAX_COLS,
-        SHEET_MAX_ROWS,
         SHEET_MAX_SHEETS,
         SHEET_READ_MAX_CELLS,
+        SHEET_READ_MAX_ROWS,
         SHEET_VIEWER_EXTENSIONS,
         SpreadsheetError,
         SpreadsheetTooLargeError,
@@ -1829,7 +1912,7 @@ async def spreadsheet_read(context: SkillContext, arguments: dict[str, Any]) -> 
             sheet=sheet_name,
             cell_range=cell_range,
             max_sheets=SHEET_MAX_SHEETS,
-            max_rows=SHEET_MAX_ROWS,
+            max_rows=SHEET_READ_MAX_ROWS,
             max_cols=SHEET_MAX_COLS,
             max_cells=SHEET_READ_MAX_CELLS,
         )

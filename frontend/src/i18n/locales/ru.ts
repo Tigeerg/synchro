@@ -1059,6 +1059,8 @@ export const ru = {
       alreadyAttached: 'Уже прикреплён',
       loading: 'Загружаем файлы…',
     },
+    retry: 'Повторить',
+    retryAria: 'Повторить обработку «{{name}}»',
     status: {
       pending: 'Готовится',
       ready: 'Готов',

@@ -18,8 +18,9 @@ export interface ConversationAttachmentsState {
   /** True when polling stopped while an attachment was still pending (stuck). */
   pendingStuck: boolean
   attach: (fileId: string) => Promise<boolean>
-  upload: (file: File) => Promise<boolean>
+  upload: (file: File, onError?: (message: string) => void) => Promise<boolean>
   detach: (attachmentId: string) => Promise<boolean>
+  retryExtract: (attachmentId: string) => Promise<boolean>
   reload: () => Promise<void>
   clearError: () => void
 }
@@ -121,7 +122,7 @@ export function useConversationAttachments(
   )
 
   const upload = useCallback(
-    async (file: File): Promise<boolean> => {
+    async (file: File, onError?: (message: string) => void): Promise<boolean> => {
       if (!conversationId) {
         return false
       }
@@ -131,6 +132,31 @@ export function useConversationAttachments(
         const created = await attachmentsApi.upload(conversationId, file)
         setAttachments((current) =>
           current.some((item) => item.id === created.id) ? current : [...current, created],
+        )
+        return true
+      } catch (caught) {
+        const message = toUserMessage(caught)
+        setError(message)
+        onError?.(message)
+        return false
+      } finally {
+        setAttachingId(null)
+      }
+    },
+    [conversationId],
+  )
+
+  const retryExtract = useCallback(
+    async (attachmentId: string): Promise<boolean> => {
+      if (!conversationId) {
+        return false
+      }
+      setError(null)
+      setAttachingId(`retry:${attachmentId}`)
+      try {
+        const updated = await attachmentsApi.retryExtract(conversationId, attachmentId)
+        setAttachments((current) =>
+          current.map((item) => (item.id === updated.id ? updated : item)),
         )
         return true
       } catch (caught) {
@@ -180,6 +206,7 @@ export function useConversationAttachments(
     attach,
     upload,
     detach,
+    retryExtract,
     reload,
     clearError,
   }

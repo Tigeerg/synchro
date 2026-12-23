@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Annotated
 
@@ -199,7 +200,14 @@ async def list_image_models(
 
     aitunnel_prices: dict[str, float] = {}
     if aitunnel:
-        aitunnel_prices = await fetch_aitunnel_image_prices()
+        # Release the read transaction before best-effort network discovery: a
+        # slow/hanging catalog endpoint must not keep a DB connection checked out
+        # or stall the picker for tens of seconds.
+        await session.commit()
+        try:
+            aitunnel_prices = await asyncio.wait_for(fetch_aitunnel_image_prices(), timeout=8.0)
+        except (TimeoutError, Exception):  # noqa: BLE001 - prices are best-effort
+            aitunnel_prices = {}
 
     if profile is not None:
         if aitunnel:

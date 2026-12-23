@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { rehypeSynchroHighlight, rehypeSynchroHighlightDetect } from '../../lib/rehypeHighlight'
+import { splitMarkdownBlocks } from '../../lib/streaming'
 import type { LineRange } from '../../api/types'
 
 export type { LineRange }
@@ -35,6 +36,10 @@ interface MarkdownProps {
    */
   openLink?: (href: string) => boolean
 }
+
+// Stable empty default so `useMemo` dependencies do not change on every render
+// (otherwise block memoisation during streaming would be defeated).
+const EMPTY_FILE_MENTIONS: FileMention[] = []
 
 // Minimal mdast node types (avoid pulling @types/mdast into the bundle deps).
 interface TextNode {
@@ -264,9 +269,43 @@ function MarkdownImage({
   return <img src={shown} alt={alt ?? ''} onError={() => setFailed(true)} />
 }
 
+type RemarkPlugins = Parameters<typeof ReactMarkdown>[0]['remarkPlugins']
+
+interface MarkdownBlockProps {
+  content: string
+  remarkPlugins: RemarkPlugins
+  rehypePlugins: RehypePlugins
+  urlTransform: (url: string) => string
+  components: Components
+}
+
+/**
+ * One top-level markdown block. Memoised by content so during streaming the
+ * already finished blocks are not re-parsed on every flush; only the growing
+ * last block re-renders. The rendered markup is identical to the final message.
+ */
+const MarkdownBlock = memo(function MarkdownBlock({
+  content,
+  remarkPlugins,
+  rehypePlugins,
+  urlTransform,
+  components,
+}: MarkdownBlockProps): JSX.Element {
+  return (
+    <ReactMarkdown
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={rehypePlugins}
+      urlTransform={urlTransform}
+      components={components}
+    >
+      {content}
+    </ReactMarkdown>
+  )
+})
+
 export const Markdown = memo(function Markdown({
   content,
-  fileMentions = [],
+  fileMentions = EMPTY_FILE_MENTIONS,
   resolveImage,
   detectCode = false,
   openLink,
@@ -334,16 +373,20 @@ export const Markdown = memo(function Markdown({
     [fileMentions, resolveImage, openLink],
   )
 
+  const blocks = useMemo(() => splitMarkdownBlocks(content), [content])
+
   return (
     <div className="markdown">
-      <ReactMarkdown
-        remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins}
-        urlTransform={urlTransform}
-        components={components}
-      >
-        {content}
-      </ReactMarkdown>
+      {blocks.map((block, index) => (
+        <MarkdownBlock
+          key={index}
+          content={block}
+          remarkPlugins={remarkPlugins}
+          rehypePlugins={rehypePlugins}
+          urlTransform={urlTransform}
+          components={components}
+        />
+      ))}
     </div>
   )
 })

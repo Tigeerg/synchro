@@ -17,7 +17,9 @@ interface StepsProgressProps {
 export function StepsProgress({ tools, running, id = 'stream-progress' }: StepsProgressProps): JSX.Element | null {
   const { t } = useTranslation()
   const { skills } = useWorkspace()
-  const [open, setOpen] = useState(false)
+  // Expanded by default: the user should always see which steps the agent is
+  // taking (and that it is working) instead of a frozen spinner.
+  const [open, setOpen] = useState(true)
   const steps = useMemo(() => buildSteps(tools), [tools])
 
   if (steps.length === 0) {

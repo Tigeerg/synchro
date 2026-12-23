@@ -95,6 +95,15 @@ async def test_evaluate_conversation_rules_priority_expiry_and_revoke(app, owner
 
         base = await evaluate(session, plain, confirm_skill, {}, None)
         assert (base.decision, base.source) == ("ask", "catalog")
+        # Routine confirm tools are auto-approved by default settings; guarded
+        # ones (e.g. create_project here) still ask. Explicit rules override.
+        routine = await evaluate(session, plain, _skill("doc_edit", "confirm"), {}, None)
+        assert (routine.decision, routine.source) == ("ask", "catalog")
+        if app.state.settings.auto_approve_skills:
+            routine = await evaluate(
+                session, plain, _skill("doc_edit", "confirm"), {}, app.state.settings
+            )
+            assert (routine.decision, routine.source) == ("allow", "auto_approve")
 
         await set_conversation_permission(
             session,

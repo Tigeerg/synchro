@@ -987,11 +987,10 @@ export function ChatPage(): JSX.Element {
   const handleUploadAttachment = useCallback(
     async (file: File): Promise<boolean> => {
       setAttachUploadError(null)
-      const ok = await attachments.upload(file)
-      if (!ok && attachments.error) {
-        setAttachUploadError(attachments.error)
-      }
-      return ok
+      // Use the callback instead of reading attachments.error from this stale
+      // closure: the state set after the failed await was not visible here, so
+      // upload failures used to be silently swallowed.
+      return await attachments.upload(file, (message) => setAttachUploadError(message))
     },
     [attachments, setAttachUploadError],
   )
@@ -1016,6 +1015,9 @@ export function ChatPage(): JSX.Element {
 
   const handleChatDrop = useCallback(
     (event: DragEvent<HTMLDivElement>): void => {
+      if (event.defaultPrevented) {
+        return
+      }
       event.preventDefault()
       chatDragDepthRef.current = 0
       setChatDragActive(false)
@@ -1293,6 +1295,14 @@ export function ChatPage(): JSX.Element {
           (attachment) => !pendingAttachments.some((pending) => pending.id === attachment.id),
         )}
         detachingId={attachments.detachingId}
+        onRetryAttachment={(attachmentId) => {
+          void attachments.retryExtract(attachmentId)
+        }}
+        retryingAttachmentId={
+          attachments.attachingId?.startsWith('retry:')
+            ? attachments.attachingId.slice('retry:'.length)
+            : null
+        }
         onDetach={(attachmentId) => {
           void attachments.detach(attachmentId)
         }}

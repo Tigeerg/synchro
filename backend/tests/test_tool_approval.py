@@ -275,6 +275,11 @@ async def test_approved_device_skill_runs_after_resolve(app, owner, client) -> N
             self.sent.append(message)
             self.event.set()
 
+    # This test pins the consent dialog for run_python; routine workspace tools
+    # are auto-approved by default, so exclude it from the default list here.
+    app.state.settings.auto_approve_skills = [
+        item for item in app.state.settings.auto_approve_skills if item != "run_python"
+    ]
     fake = _Socket()
     await _add_online_device(app, owner, ["skill.run"], fake)
     await _bind_user_skill(app, owner, executors=["device"], agent_key="developer")
@@ -551,6 +556,11 @@ async def test_model_confirm_cannot_reach_the_device_route(app, owner, monkeypat
     await _bind_user_skill(app, owner, executors=["device"])
     skill = _device_run_python_skill()
 
+    # Exercise the confirm gate itself: run_python is in the default routine
+    # auto-approve list, so remove it for this simulation of a gated skill.
+    app.state.settings.auto_approve_skills = [
+        item for item in app.state.settings.auto_approve_skills if item != "run_python"
+    ]
     dispatched: list[str] = []
 
     async def fake_dispatch(*args, **kwargs):

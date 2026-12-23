@@ -505,3 +505,138 @@ async def test_mock_tool_loop_is_bounded_to_one_tool_round(
     assert len([name for name, _ in events if name == "tool"]) == 2
     runs = await tool_runs(client, owner["headers"], conversation["id"])
     assert runs["total"] == 1
+
+
+class _ProgressProvider:
+    """Emits an interim report with the tool call, then the final answer."""
+
+    name = "scripted-progress"
+
+    async def stream(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> AsyncIterator[ProviderChunk]:
+        if not any(item.role == "tool" for item in messages):
+            yield ProviderChunk(
+                text="Сначала проверю данные.",
+                tool_calls=(ToolCall(id="p1", name="probe_skill", arguments="{}"),),
+                model=model,
+            )
+        else:
+            yield ProviderChunk(text="Готово: всё проверено.", model=model)
+        yield ProviderChunk(input_tokens=2, output_tokens=1, model=model)
+
+    async def complete(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> ProviderResult:
+        raise AssertionError("complete is not used in the normal tool loop")
+
+
+class _ExhaustedProvider:
+    """Always asks for another tool call; ``complete`` gives the final answer."""
+
+    name = "scripted-exhausted"
+
+    def __init__(self) -> None:
+        self.complete_calls = 0
+        self.final_calls = 0
+
+    async def stream(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> AsyncIterator[ProviderChunk]:
+        done = sum(1 for item in messages if item.role == "tool")
+        yield ProviderChunk(
+            text=f"Шаг {done + 1}: проверяю.",
+            tool_calls=(ToolCall(id=f"e{done + 1}", name="probe_skill", arguments="{}"),),
+            model=model,
+        )
+        yield ProviderChunk(input_tokens=2, output_tokens=1, model=model)
+
+    async def complete(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> ProviderResult:
+        self.complete_calls += 1
+        if any("Лимит шагов" in item.content for item in messages):
+            self.final_calls += 1
+        return ProviderResult(
+            text="Итог: всё готово.",
+            input_tokens=3,
+            output_tokens=2,
+            cost_rub=0.0,
+            model=model,
+        )
+
+
+def _probe_monkeypatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def handler(context, arguments):
+        return SkillResult(summary="probe ok", payload={"status": "ok"})
+
+    skill = Skill(
+        key="probe_skill",
+        name="Probe",
+        description="Probe",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+
+
+async def test_interim_progress_text_is_streamed_and_persisted(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _probe_monkeypatch(monkeypatch)
+    app.state.provider = _ProgressProvider()
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "проверь")
+    streamed = "".join(data["text"] for name, data in events if name == "delta")
+    assert streamed == "Сначала проверю данные.\n\nГотово: всё проверено."
+
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    items = messages.json()["items"]
+    assert items[1]["content"] == streamed
+
+
+async def test_exhausted_tool_rounds_gives_final_tool_free_answer(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _probe_monkeypatch(monkeypatch)
+    provider = _ExhaustedProvider()
+    app.state.provider = provider
+    previous_rounds = app.state.settings.max_tool_rounds
+    app.state.settings.max_tool_rounds = 2
+    try:
+        conversation = await create_plain_conversation(client, owner["headers"])
+        events = await stream_message(client, owner["headers"], conversation["id"], "сделай")
+    finally:
+        app.state.settings.max_tool_rounds = previous_rounds
+
+    names = [name for name, _ in events]
+    assert "error" not in names
+    assert names[-1] == "done"
+    streamed = "".join(data["text"] for name, data in events if name == "delta")
+    assert "Шаг 1: проверяю." in streamed
+    assert "Шаг 2: проверяю." in streamed
+    assert streamed.endswith("\n\nИтог: всё готово.")
+    assert provider.final_calls == 1
+
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    items = messages.json()["items"]
+    assert items[1]["content"] == streamed

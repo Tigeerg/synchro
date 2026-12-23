@@ -283,7 +283,26 @@ class Settings(BaseSettings):
     # (e.g. git_commit in a sandboxed workspace). Empty by default: every
     # `confirm` skill waits for the UI approval. The server mints the handler's
     # `confirm` flag; the model cannot supply consent.
-    auto_approve_skills: Annotated[list[str], NoDecode] = Field(default_factory=lambda: [])
+    # Routine workspace/sandbox/tracker actions run without a confirmation
+    # dialog; destructive, external (SSH/git) and paid actions stay confirm-gated.
+    # An explicit project/chat "ask" or "deny" rule still overrides this list.
+    auto_approve_skills: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: [
+            "run_python",
+            "write_file",
+            "edit_file",
+            "apply_diff",
+            "doc_edit",
+            "spreadsheet_edit",
+            "create_task",
+            "update_task",
+            "complete_task",
+            "create_event",
+            "update_event",
+            "create_note",
+            "update_note",
+        ]
+    )
     # A pending tool claimed as `executing` longer than this is treated as
     # `unknown` (the server may have crashed mid-action). It is never retried
     # automatically: the external command might already have run. Must exceed
@@ -363,8 +382,8 @@ class Settings(BaseSettings):
     # default max_tool_rounds caps how many tool rounds a normal chat may use;
     # research chats (conversations.research_mode) get the higher
     # research_max_tool_rounds so the assistant can run several web searches.
-    max_tool_rounds: int = 8
-    research_max_tool_rounds: int = 12
+    max_tool_rounds: int = 60
+    research_max_tool_rounds: int = 80
 
     # Periodic safe cleanup of Flow chat memory (BUG-005, variant A). A background
     # task started in the FastAPI lifespan walks every FLOW chat and calls the
