@@ -125,28 +125,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             logger.info("automation_scheduler_started")
 
-        # One best-effort reconciliation pass on startup for files stuck in
-        # "pending" (BUG-019): a lost BackgroundTasks job or a crashed summary
-        # must not leave files stuck forever. Never crashes startup.
-        from app.services.workspace_extract import reconcile_stuck_extractions
+        # One best-effort reconciliation pass for files stuck in
+        # "pending"/"extracting" (BUG-019): a lost job or crashed summary must
+        # not leave files stuck forever. Run it in the background, never awaited
+        # in lifespan: parsing + LLM summaries can take minutes and would keep
+        # uvicorn from accepting /health (deploy healthcheck failure).
+        from app.services.workspace_extract import run_reconcile_guarded
 
-        try:
-            startup_result = await reconcile_stuck_extractions(database, app_settings)
-            if startup_result.claimed or startup_result.extract_failed:
-                logger.info(
-                    "startup_reconcile_done",
-                    extra={
-                        "claimed": startup_result.claimed,
-                        "extract_ready": startup_result.extract_ready,
-                        "extract_failed": startup_result.extract_failed,
-                        "summary_ready": startup_result.summary_ready,
-                        "summary_failed": startup_result.summary_failed,
-                    },
-                )
-        except Exception:  # noqa: BLE001 - startup must never fail because of reconcile
-            logger.exception("startup_reconcile_failed")
+        reconcile_task = asyncio.create_task(
+            run_reconcile_guarded(database, app_settings, limit=20, reason="startup"),
+            name="startup_reconcile",
+        )
+        logger.info("startup_reconcile_scheduled")
 
         yield
+        if reconcile_task is not None:
+            reconcile_task.cancel()
+            try:
+                await reconcile_task
+            except asyncio.CancelledError:
+                pass
         if flow_cleanup_task is not None:
             flow_cleanup_task.cancel()
             try:
