@@ -237,10 +237,9 @@ ANSWER_QUALITY_INSTRUCTION = (
 # doing instead of a silent frozen spinner during a multi-step task.
 TOOL_PROGRESS_HEADER = "Отчёт по шагам:"
 TOOL_PROGRESS_HINT = (
-    "Если для ответа нужны инструменты, работай по шагам и не молчи между ними. "
-    "Перед каждым следующим шагом (после результата инструмента) обязательно напиши "
-    "пользователю 1–2 коротких предложения: что уже сделано и что делаешь дальше. "
-    "Не ограничивайся только вызовом инструмента без текста; в конце дай итоговый ответ."
+    "Если для ответа нужны инструменты, работай по шагам. Перед следующим шагом можно "
+    "коротко (1 предложение) написать, что уже сделано и что дальше; не дублируй одно "
+    "и то же и не пиши длинных рассуждений. В конце обязательно дай итоговый ответ."
 )
 PLAN_STEPS_HINT = (
     "Планирование шагов: для задач из 3+ шагов веди план через update_plan "
@@ -850,7 +849,14 @@ async def _stream_reply_impl(
     owner_id = resolved_user.id if resolved_user is not None else conversation.user_id
     allowed_skills = _resolve_skills(conversation, settings)
     allowed = {skill.key: skill for skill in allowed_skills}
-    tools = _tool_specs(allowed_skills)
+    # Only send the tools relevant to this chat/turn with compact descriptions;
+    # keep every resolved skill executable server-side (role/allowlist rules are
+    # unchanged). This cuts the base prompt from ~17k to a few thousand tokens
+    # on plain chats and shortens multi-step loops.
+    provider_skills = select_provider_skills(
+        allowed_skills, conversation, prepared.context, settings
+    )
+    tools = _provider_tool_specs(provider_skills)
     # Tool runs recorded during this turn are bound to the assistant message
     # after it is saved (persisted message parts, OpenCode-style).
     session.info["turn_tool_run_ids"] = []
@@ -1533,9 +1539,8 @@ async def _stream_reply_impl(
             ProviderMessage(
                 role="system",
                 content=(
-                    "После результата инструмента коротко напиши пользователю (1–2 "
-                    "предложения): что уже сделано и что делаешь дальше. Затем при "
-                    "необходимости вызови следующий инструмент или дай финальный ответ."
+                    "Продолжай: вызови следующий инструмент или дай финальный ответ. "
+                    "Промежуточный текст — не более 1 короткого предложения."
                 ),
             )
         )
@@ -2143,7 +2148,11 @@ def _resolve_skills(
     # (including Flow) once configured. It is billed per request by Yandex Cloud,
     # so it only appears when ready.
     if settings is not None and settings.web_search_ready:
-        for key in ("web_search", "research"):
+        # fetch_url is the cheap/fast path for known URLs (official docs, etc.);
+        # browser_read stays for JS-heavy pages and research/web_search for open
+        # queries. Expose all four together so the model does not fall back to
+        # the slower browser or fail without a way to read a named site.
+        for key in ("web_search", "research", "fetch_url"):
             if key in catalog:
                 always.append(catalog[key])
     # Read-only Playwright page rendering (stage 11): offered in every chat
@@ -2173,6 +2182,222 @@ def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:
             parameters=skill.input_schema,
         )
         for skill in skills
+    )
+
+
+# --- provider tool scoping (performance) --------------------------------------
+#
+# A plain chat resolves ~54 tools (~50k chars of schemas = ~12.5k tokens) even
+# for a one-line question. We keep all of them executable server-side but send
+# the model only the core set plus groups triggered by the recent user messages
+# (or role skills, which are always included). Descriptions/schema texts are
+# shortened for the provider only; the catalog keeps full text for the admin UI.
+_PROVIDER_CORE_SKILLS = frozenset(
+    {
+        "get_chat_settings",
+        "update_plan",
+        "run_subagent",
+        "read_skill_resource",
+        "ui_interaction_design",
+        "list_files",
+        "send_file",
+        "search_history",
+    }
+)
+
+_PROVIDER_TOOL_GROUPS: dict[str, frozenset[str]] = {
+    "files": frozenset(
+        {
+            "find_files",
+            "search_files",
+            "search_documents",
+            "read_lines",
+            "edit_file",
+            "create_folder",
+            "move_file",
+            "read_chat_file",
+            "delete_file",
+            "read_file",
+            "write_file",
+            "run_python",
+        }
+    ),
+    "office": frozenset(
+        {
+            "doc_generate",
+            "doc_edit",
+            "doc_read",
+            "spreadsheet_read",
+            "spreadsheet_edit",
+        }
+    ),
+    "web": frozenset({"web_search", "research", "browser_read", "fetch_url"}),
+    "ssh": frozenset({"ssh_list", "ssh_run", "ssh_write_file", "ssh_daemon", "server_setup"}),
+    "presets": frozenset(
+        {
+            "list_user_presets",
+            "get_user_preset",
+            "create_user_preset",
+            "update_user_preset",
+            "add_user_role",
+            "set_role_skills",
+            "set_preset_overrides",
+            "apply_preset_to_chat",
+            "run_role_chain",
+        }
+    ),
+    "chat_admin": frozenset(
+        {
+            "get_chat_settings",
+            "rename_chat",
+            "set_chat_preset",
+            "set_chat_model",
+            "set_chat_pinned",
+            "set_chat_archived",
+            "list_presets",
+            "list_skills",
+            "list_models",
+            "list_projects",
+            "list_project_chats",
+            "create_project",
+            "move_chat_to_project",
+        }
+    ),
+    "diagrams": frozenset(
+        {
+            "generate_image",
+            "create_diagram",
+            "render_svg",
+            "create_drawio",
+            "webapp_generate",
+        }
+    ),
+}
+
+_PROVIDER_GROUP_PATTERNS: dict[str, re.Pattern[str]] = {
+    "files": re.compile(
+        r"(?iu)(?:\b(?:файл\w*|папк\w*|вложени\w*|прикреп\w*|скача\w*|скачат\w*|загруз\w*|"
+        r"сохран\w*|переимен\w*|перенес\w*|удал\w*|прочита\w*|прочти\w*|код\w*|python|"
+        r"скрипт\w*|программ\w*|функци\w*|запуст\w*|выполн\w*|тест\w*|assert|regex|"
+        r"регулярк\w*|csv|txt|md)\b|```)"
+    ),
+    "office": re.compile(
+        r"(?iu)(?:excel|xlsx|docx|doc_edit|doc_read|\bpdf\b|\bword\b|ворд|презентац\w*|"
+        r"pptx|ячейк\w*|формул\w*|книг[аиуе]\b|столбец\w*|документ\w*|отч[её]т\w*|"
+        r"\bфайл\w*|создай.*файл|сгенерируй.*файл|markdown|html)"
+    ),
+    "web": re.compile(
+        r"(?iu)(?:web|интернет\w*|поиск\w*|найд[ииу]\w*|найти|источник\w*|ссылк\w*|"
+        r"https?://|www\.|официальн\w*|сайт\w*|актуальн\w*|новост\w*|исслед\w*|"
+        r"стать[яию]\w*|страниц\w*|[a-z0-9-]+\.(?:ru|org|com|net|io|gov))"
+    ),
+    "ssh": re.compile(
+        r"(?iu)(?:ssh|сервер\w*|vps|nginx|docker|systemd|депло\w*|разверн\w*|"
+        r"хостинг\w*|логи\b|бэкап\w*|backup)"
+    ),
+    "presets": re.compile(
+        r"(?iu)(?:пресет\w*|preset\w*|\bрол[иья]\b|\bролей\b|скилл\w*|навык\w*|skill\w*|"
+        r"шаблон\w*|оркестр\w*|цепочк\w*|субагент\w*)"
+    ),
+    "chat_admin": re.compile(
+        r"(?iu)(?:переимен\w*|название чата|закреп\w*|архив\w*|смени.*модел\w*|"
+        r"выбери.*модел\w*|какая модель|какие модели|настройк.*чат\w*|"
+        r"настройк.*проект\w*|создай проект\w*|перенес.*чат\w*|список чатов|"
+        r"мои проект\w*|найди.*истори\w*|поиск.*истори\w*|история.*чат\w*)"
+    ),
+    "diagrams": re.compile(
+        r"(?iu)(?:картинк\w*|изображен\w*|нарисуй|схем\w*|диаграм\w*|drawio|svg|"
+        r"\bграфик\w*|chart\w*|веб-прилож\w*|webapp|лендинг\w*|сайт\w*|презентац\w*)"
+    ),
+}
+
+_TOOL_DESC_LIMIT = 240
+_TOOL_PARAM_DESC_LIMIT = 110
+
+
+def _compact_text(text: str, limit: int) -> str:
+    """Shorten a tool/schema description for the provider payload."""
+    cleaned = " ".join((text or "").split())
+    if len(cleaned) <= limit:
+        return cleaned
+    cut = cleaned[:limit]
+    best = max((cut.rfind(sep) for sep in (". ", "! ", "? ")), default=-1)
+    if best >= 60:
+        return cut[: best + 1].strip()
+    space = cut.rfind(" ")
+    if space > 0:
+        cut = cut[:space]
+    return cut.rstrip(" ,;:-") + "…"
+
+
+def _compact_schema(value: Any) -> Any:
+    """Recursively cap verbose parameter descriptions in a tool JSON schema."""
+    if isinstance(value, dict):
+        result: dict[str, Any] = {}
+        for key, item in value.items():
+            if key == "description" and isinstance(item, str):
+                result[key] = _compact_text(item, _TOOL_PARAM_DESC_LIMIT)
+            else:
+                result[key] = _compact_schema(item)
+        return result
+    if isinstance(value, list):
+        return [_compact_schema(item) for item in value]
+    return value
+
+
+def _provider_tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:
+    """Provider-facing tool specs with compact descriptions (full text stays in catalog)."""
+    return tuple(
+        ToolSpec(
+            name=skill.key,
+            description=_compact_text(skill.description, _TOOL_DESC_LIMIT),
+            parameters=_compact_schema(skill.input_schema),
+        )
+        for skill in skills
+    )
+
+
+def select_provider_skills(
+    skills: Sequence[Skill],
+    conversation: Conversation,
+    context: Sequence[ProviderMessage],
+    settings: Settings | None = None,
+) -> tuple[Skill, ...]:
+    """Choose which resolved tools to send to the model on this turn.
+
+    Role skills and the small core set are always included; chat-management
+    groups are added only when the latest user messages (or attachments /
+    research mode) mention them. Unclassified skills are kept.
+    """
+    try:
+        role_keys = {skill.key for skill in skills_for_agent(conversation.agent_key)}
+    except RuntimeError:
+        role_keys = set()
+    user_messages = [message.content for message in context if message.role == "user"][-3:]
+    attachment_context = any(
+        message.role == "system"
+        and (
+            "Файлы проекта:" in message.content
+            or "Файлы чата" in message.content
+            or "Вложения" in message.content
+        )
+        for message in context
+    )
+    haystack = "\n".join(user_messages)
+    active_groups: set[str] = set()
+    if conversation.research_mode:
+        active_groups.add("web")
+    if attachment_context:
+        active_groups.update({"files", "office"})
+    for group, pattern in _PROVIDER_GROUP_PATTERNS.items():
+        if pattern.search(haystack):
+            active_groups.add(group)
+    active_skill_keys: set[str] = set(_PROVIDER_CORE_SKILLS) | set(role_keys)
+    for group in active_groups:
+        active_skill_keys.update(_PROVIDER_TOOL_GROUPS.get(group, frozenset()))
+    classified = _PROVIDER_CORE_SKILLS.union(*_PROVIDER_TOOL_GROUPS.values())
+    return tuple(
+        skill for skill in skills if skill.key in active_skill_keys or skill.key not in classified
     )
 
 

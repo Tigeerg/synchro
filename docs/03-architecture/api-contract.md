@@ -569,6 +569,18 @@ that completion is empty it appends an explicit «Ответ не завершё
 (BR-0033/0034). The effective per-turn limit is never shown as a bare progress-only
 assistant message.
 
+Tool payload scoping (2.6.0): the provider receives a compact subset of resolved
+tools — core skills plus groups triggered by the last user messages (files/code,
+office/spreadsheet, web, ssh/server, presets, chat/project admin, diagrams/images)
+and role skills; all resolved tools stay executable server-side. Descriptions and
+schema descriptions are shortened for the provider only. `fetch_url` is resolved
+alongside `web_search`/`research`/`browser_read` when web search is ready and is the
+preferred path for known URLs; its network errors surface as a clear `SkillError`.
+`set_chat_preset` accepts exact keys, Russian preset names and aliases;
+`spreadsheet_edit` resolves a guessed sheet name on single-sheet workbooks
+(including rename in the same call); `_find_chat_file` matches case/slash variants
+and lists available files in the not-found error.
+
 Progressive disclosure for user skills (2.3.0): `UserSkill` accepts/returns
 `resources: {path: text}` with paths under `references/`, `scripts/` or `assets/`
 (≤20 files, ≤100 KB each; traversal rejected). The skill overlay lists the available

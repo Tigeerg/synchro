@@ -687,6 +687,12 @@ def _resolve_sheet(workbook: Any, op: dict[str, Any], *, required: bool = False)
         raise SpreadsheetError("имя листа должно быть непустой строкой")
     cleaned = name.strip()
     if cleaned not in workbook.sheetnames:
+        # Models often guess the openpyxl default "Sheet" for a newly created
+        # workbook (ours is "Лист1") or an alias for the only sheet. With a
+        # single-sheet workbook the target is unambiguous, so resolve it there;
+        # multi-sheet books still require the exact name.
+        if len(workbook.sheetnames) == 1:
+            return workbook.worksheets[0]
         raise SpreadsheetError(f"лист не найден: {cleaned}")
     return workbook[cleaned]
 
@@ -951,12 +957,19 @@ def apply_ops_bytes(
                 if not isinstance(old_name, str) or not old_name.strip():
                     raise SpreadsheetError(f"операция {index}: rename_sheet требует sheet")
                 old_name = old_name.strip()
-                if old_name not in workbook.sheetnames:
+                if old_name in workbook.sheetnames:
+                    target_sheet = workbook[old_name]
+                elif len(workbook.sheetnames) == 1:
+                    # Single-sheet book: accept a guessed default alias such as
+                    # "Sheet" (openpyxl) for the only real sheet.
+                    target_sheet = workbook.worksheets[0]
+                    old_name = target_sheet.title
+                else:
                     raise SpreadsheetError(f"операция {index}: лист не найден: {old_name}")
                 new_name = validate_sheet_name(op.get("name"))
                 if new_name != old_name and new_name in workbook.sheetnames:
                     raise SpreadsheetError(f"операция {index}: лист «{new_name}» уже существует")
-                workbook[old_name].title = new_name
+                target_sheet.title = new_name
 
             elif name == "set_column_width":
                 ws = _resolve_sheet(workbook, op)

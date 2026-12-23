@@ -497,28 +497,36 @@ async def fetch_url(
     try:
         for _ in range(_MAX_REDIRECTS + 1):
             hostname, pinned_ip, _port = await resolve_public_host(current)
-            if external_client is not None:
-                kind, payload = await _fetch_once(
-                    external_client,
-                    current,
-                    hostname,
-                    offset=offset,
-                    max_chars=max_chars,
-                )
-            else:
-                hop_transport = _pinned_transport(hostname, pinned_ip)
-                async with httpx.AsyncClient(
-                    timeout=_TIMEOUT,
-                    follow_redirects=False,
-                    transport=hop_transport,
-                ) as client:
+            try:
+                if external_client is not None:
                     kind, payload = await _fetch_once(
-                        client,
+                        external_client,
                         current,
                         hostname,
                         offset=offset,
                         max_chars=max_chars,
                     )
+                else:
+                    hop_transport = _pinned_transport(hostname, pinned_ip)
+                    async with httpx.AsyncClient(
+                        timeout=_TIMEOUT,
+                        follow_redirects=False,
+                        transport=hop_transport,
+                    ) as client:
+                        kind, payload = await _fetch_once(
+                            client,
+                            current,
+                            hostname,
+                            offset=offset,
+                            max_chars=max_chars,
+                        )
+            except (httpx.HTTPError, OSError) as exc:
+                # Network failures must reach the model as a clear SkillError
+                # message instead of the generic "не удалось выполнить
+                # инструмент" (17 such errors in client chats).
+                raise ValidationError(
+                    "не удалось загрузить страницу: сайт не ответил или недоступен"
+                ) from exc
             if kind == "redirect":
                 current = str(payload)
                 continue

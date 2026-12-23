@@ -307,14 +307,72 @@ async def rename_chat(context: SkillContext, arguments: dict[str, Any]) -> Skill
     return SkillResult(summary=f"заголовок чата: {title}", payload={"title": title})
 
 
+_PRESET_ALIASES: dict[str, str] = {
+    "research": "research_learning",
+    "learning": "research_learning",
+    "research_and_learning": "research_learning",
+    "research_learning": "research_learning",
+    "исследование": "research_learning",
+    "обучение": "research_learning",
+    "исследование_и_обучение": "research_learning",
+    "исследование и обучение": "research_learning",
+    "учёба": "research_learning",
+    "учеба": "research_learning",
+    "personal": "personal_assistant",
+    "ассистент": "personal_assistant",
+    "личный_ассистент": "personal_assistant",
+    "бухгалтерия": "accounting",
+    "документы": "documents",
+    "юристы": "legal",
+    "право": "legal",
+    "разработка": "software_development",
+    "маркетинг": "marketing_sales",
+    "продажи": "marketing_sales",
+    "найм": "hiring_team",
+    "финансы": "personal_finance",
+    "инженерия": "engineering_cad",
+    "дизайн": "design_visual",
+}
+
+
+def _resolve_preset_key(raw: str) -> str | None:
+    """Accept exact keys, localized preset names and common client aliases."""
+    from app.catalog.loader import load_presets
+
+    key = (raw or "").strip()
+    if get_preset(key) is not None:
+        return key
+    presets = load_presets()
+    lowered = key.casefold()
+    for preset in presets:
+        if (preset.name or "").casefold() == lowered:
+            return preset.key
+    alias = _PRESET_ALIASES.get(lowered) or _PRESET_ALIASES.get(re.sub(r"\s+", "_", lowered))
+    if alias and get_preset(alias) is not None:
+        return alias
+    normalized = re.sub(r"[^a-zа-яё0-9]+", "_", lowered).strip("_")
+    if normalized:
+        for preset in presets:
+            if preset.key == normalized:
+                return preset.key
+            name_norm = re.sub(r"[^a-zа-яё0-9]+", "_", preset.name.casefold()).strip("_")
+            if name_norm == normalized:
+                return preset.key
+    return None
+
+
 async def set_chat_preset(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    from app.catalog.loader import load_presets
+
     data = _as_object(arguments)
     key = _string_arg(data, "preset_key", required=True)
-    if get_preset(key) is None:
-        raise SkillError(f"unknown preset key: {key}")
-    context.conversation.preset_key = key
+    resolved = _resolve_preset_key(key or "")
+    if resolved is None:
+        available = ", ".join(preset.key for preset in load_presets())
+        raise SkillError(f"unknown preset key: {key}. Доступные ключи: {available}")
+    context.conversation.preset_key = resolved
     await context.session.commit()
-    return SkillResult(summary=f"пресет чата: {key}", payload={"preset_key": key})
+    return SkillResult(summary=f"пресет чата: {resolved}", payload={"preset_key": resolved})
 
 
 async def set_chat_model(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
@@ -1479,17 +1537,66 @@ async def _chat_files(context: SkillContext):
     return project, list(rows)
 
 
+def _normalize_file_ref(value: str) -> str:
+    """Case/slash-insensitive file reference for model-supplied names."""
+    cleaned = (value or "").strip().replace("\\", "/").lstrip("/")
+    # Models sometimes copy an internal chat-<uuid>/ prefix from another tool.
+    cleaned = re.sub(r"^chat-[0-9a-fA-F-]+/", "", cleaned)
+    return cleaned.casefold()
+
+
 async def _find_chat_file(context: SkillContext, target: str):
     """Resolve ``target`` (name or user-facing path) among THIS chat's files.
 
-    Returns ``(project, row)``; ``row`` is ``None`` when not found.
+    Exact matches win; then a case/slash-insensitive fallback compares names,
+    relative paths and basenames (34 "файл не найден" tool errors in client
+    chats came from plausible filename variants). Returns ``(project, row)``;
+    ``row`` is ``None`` when not found.
     """
     project, rows = await _chat_files(context)
     prefix = _chat_prefix(context)
     for row in rows:
         if row.name == target or row.path == target or _strip_prefix(row.path, prefix) == target:
             return project, row
+    wanted = _normalize_file_ref(target)
+    if not wanted:
+        return project, None
+    matches: list[tuple[str, Any]] = []
+    for row in rows:
+        rel = _strip_prefix(row.path, prefix)
+        variants = {
+            _normalize_file_ref(row.name),
+            _normalize_file_ref(rel),
+            _normalize_file_ref(row.path),
+        }
+        basename = _normalize_file_ref(row.name.rsplit("/", 1)[-1])
+        if wanted in variants or wanted == basename:
+            matches.append((rel, row))
+            continue
+        if any(
+            variant.endswith("/" + wanted) or wanted.endswith("/" + variant) for variant in variants
+        ):
+            matches.append((rel, row))
+    if matches:
+        # Prefer the shallowest relative path when the same basename repeats.
+        matches.sort(key=lambda item: (item[0].count("/"), len(item[0]), item[0]))
+        return project, matches[0][1]
     return project, None
+
+
+async def _chat_file_missing_message(context: SkillContext, target: str) -> str:
+    """Actionable "not found" error listing what actually exists in this chat."""
+    project, rows = await _chat_files(context)
+    prefix = _chat_prefix(context)
+    names = [_strip_prefix(row.path, prefix) for row in rows[:12]]
+    if names:
+        listed = ", ".join(names)
+        more = f" и ещё {len(rows) - len(names)}" if len(rows) > len(names) else ""
+        return (
+            f"файл не найден: {target}. Доступные файлы: {listed}{more}. "
+            "Сверь точное имя (list_files) и повтори."
+        )
+    return f"файл не найден: {target}. В этом чате пока нет файлов."
 
 
 async def list_files(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
@@ -1682,7 +1789,7 @@ async def read_lines(context: SkillContext, arguments: dict[str, Any]) -> SkillR
         raise SkillError("end должен быть не меньше start")
     _project, row = await _find_chat_file(context, target)
     if row is None:
-        raise SkillError("файл не найден")
+        raise SkillError(await _chat_file_missing_message(context, target))
     text = row.anonymized_text or row.extracted_text or ""
     lines = text.splitlines()
     end = min(end, len(lines))
@@ -1716,7 +1823,7 @@ async def edit_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
 
     _project, row = await _find_chat_file(context, target)
     if row is None:
-        raise SkillError("файл не найден")
+        raise SkillError(await _chat_file_missing_message(context, target))
     if expected_sha and expected_sha != row.sha256:
         raise SkillError("файл изменился с момента чтения — перечитайте его и повторите правку")
     settings = context.settings or get_settings()
@@ -1808,7 +1915,7 @@ async def move_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
             raise SkillError(f"недопустимое имя файла: {exc}") from exc
     project, row = await _find_chat_file(context, target)
     if row is None:
-        raise SkillError("файл не найден")
+        raise SkillError(await _chat_file_missing_message(context, target))
     prefix = _chat_prefix(context)
     name = new_name or row.name
     rel = f"{folder}/{name}" if folder else name
@@ -1863,7 +1970,7 @@ async def read_chat_file(context: SkillContext, arguments: dict[str, Any]) -> Sk
         raise SkillError("name or path is required")
     project, row = await _find_chat_file(context, target)
     if row is None:
-        raise SkillError("файл не найден")
+        raise SkillError(await _chat_file_missing_message(context, target))
     content = row.anonymized_text or row.summary or ""
     source = "anonymized_text" if row.anonymized_text else ("summary" if row.summary else None)
     truncated = len(content) > _FILE_READ_MAX_CHARS
@@ -1899,7 +2006,7 @@ async def delete_file(context: SkillContext, arguments: dict[str, Any]) -> Skill
         raise SkillError("name or path is required")
     project, row = await _find_chat_file(context, target)
     if row is None:
-        raise SkillError("файл не найден")
+        raise SkillError(await _chat_file_missing_message(context, target))
     old_path = row.path
     settings = context.settings or get_settings()
     await delete_workspace_file(context.session, context.user, settings, project.id, row.id)
@@ -1961,7 +2068,7 @@ async def spreadsheet_read(context: SkillContext, arguments: dict[str, Any]) -> 
     cell_range = _string_arg(data, "range")
     _project, row = await _find_chat_file(context, target)
     if row is None:
-        raise SkillError("файл не найден")
+        raise SkillError(await _chat_file_missing_message(context, target))
     ext = sheet_extension(row.name)
     if ext in SHEET_MACRO_EXTENSIONS:
         if ext in {".xlsm", ".xlsb"}:
@@ -2057,7 +2164,10 @@ async def spreadsheet_edit(context: SkillContext, arguments: dict[str, Any]) -> 
     if source_target:
         project, source_row = await _find_chat_file(context, source_target)
         if source_row is None:
-            raise SkillError("исходный файл не найден")
+            raise SkillError(
+                "исходный файл не найден. "
+                + await _chat_file_missing_message(context, source_target)
+            )
         ext = sheet_extension(source_row.name)
         if ext in {".xlsm", ".xlsb"}:
             raise SkillError("макросы не поддерживаем: правка файлов с макросами запрещена")
@@ -2215,7 +2325,7 @@ async def doc_read(context: SkillContext, arguments: dict[str, Any]) -> SkillRes
     page = _optional_int(data, "page", minimum=1, maximum=1_000_000)
     _project, row = await _find_chat_file(context, target)
     if row is None:
-        raise SkillError("файл не найден")
+        raise SkillError(await _chat_file_missing_message(context, target))
     try:
         validate_document_extension(row.name)
     except DocumentToolError as exc:
