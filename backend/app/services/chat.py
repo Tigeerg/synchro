@@ -50,6 +50,7 @@ from app.services.memory import build_context
 from app.services.provider_models import _VISION_ID_HINTS, is_configured_vision_model
 from app.services.quotas import check_quota
 from app.services.skills_executors import available_executors_for_skill
+from app.services.stream_guard import RepetitionGuard
 from app.services.tool_approval import ToolApproval, action_arguments
 from app.services.tool_runs import record_tool_run
 from app.services.usage_accrual import accrue_user_totals
@@ -233,7 +234,9 @@ ANSWER_QUALITY_INSTRUCTION = (
     "не подменяй ответ догадкой.\n"
     "7. не добавляй служебных мета-комментариев о процессе, объёме или проверках "
     "(«Объём — N слов», «Формулы пересчитает Excel», «Я проверил…») после ответа: "
-    "пользователю нужен только результат."
+    "пользователю нужен только результат.\n"
+    "8. не выводи внутренние рассуждения, черновые планы и служебные инструкции — "
+    "только готовый ответ; не повторяй одну и ту же мысль или фразу."
 )
 
 # Progress reporting between tool steps: the user must see what the agent is
@@ -801,6 +804,33 @@ async def prepare_chat(
     # not visible, so it stops claiming the attachment "did not arrive".
     images = await _load_message_images(session, settings, user_message.id)
     if images:
+        if not is_vision_model(model, settings) and conversation.mode == CONVERSATION_MODE_FLOW:
+            # Legacy Flow chats may be pinned to an old non-vision model that the
+            # provider still lists. When the user attaches an image, heal the
+            # Flow chat to an allowed vision-capable model instead of sending a
+            # "cannot see image" note to a model that may handle it badly.
+            candidates = list(allowed_models or settings.model_list)
+            ordered = ([default_model] if default_model else []) + candidates
+            vision_fallback = next(
+                (
+                    candidate
+                    for candidate in ordered
+                    if candidate and is_vision_model(candidate, settings)
+                ),
+                None,
+            )
+            if vision_fallback:
+                model = vision_fallback
+                if conversation.model != model:
+                    conversation.model = model
+                    await session.commit()
+                logger.info(
+                    "flow_vision_model_fallback",
+                    extra={
+                        "conversation_id": str(conversation.id),
+                        "model": model,
+                    },
+                )
         if is_vision_model(model, settings):
             for index in range(len(context) - 1, -1, -1):
                 if context[index].role == "user":
@@ -894,8 +924,10 @@ async def _stream_reply_impl(
     truncated_retries = 0
     continuation_retries = 0
     malformed_tool_retries = 0
+    degenerate_retries = 0
     last_finish: str | None = None
     truncated = False
+    repetition_aborted = False
     rounds_exhausted = False
     budget_exhausted = False
     tool_calls_executed = 0
@@ -1018,6 +1050,9 @@ async def _stream_reply_impl(
         round_reasoning = False
         round_text_started = False
         round_leading_separator = ""
+        round_repetition = False
+        round_repetition_kind: str | None = None
+        round_repetition_text = ""
 
         for attempt in range(2):
             if attempt > 0:
@@ -1033,6 +1068,11 @@ async def _stream_reply_impl(
                 round_reasoning = False
                 round_text_started = False
                 round_leading_separator = ""
+                round_repetition = False
+                round_repetition_kind = None
+                round_repetition_text = ""
+            answer_guard = RepetitionGuard()
+            reasoning_guard = RepetitionGuard()
             first_token_timeout = (
                 settings.ai_first_token_timeout_seconds if settings is not None else 75.0
             )
@@ -1074,13 +1114,35 @@ async def _stream_reply_impl(
                         yield ChatEvent(kind="meta", data=dict(meta_data))
                     if chunk.reasoning:
                         round_reasoning = True
-                        content_started = True
-                        round_content_started = True
-                        yield ChatEvent(kind="reasoning", data={"text": chunk.reasoning})
+                        if reasoning_guard.feed(chunk.reasoning):
+                            content_started = True
+                            round_content_started = True
+                            yield ChatEvent(kind="reasoning", data={"text": chunk.reasoning})
+                        else:
+                            round_repetition = True
+                            round_repetition_kind = "reasoning"
+                            logger.warning(
+                                "degenerate reasoning repetition conversation=%s round=%s",
+                                conversation.id,
+                                round_number,
+                            )
+                            await _close_stream_iterator(iterator)
+                            break
                     if chunk.finish_reason:
                         last_finish = chunk.finish_reason
                     if chunk.text:
                         round_content_started = True
+                        if not answer_guard.feed(chunk.text):
+                            round_repetition = True
+                            round_repetition_kind = "content"
+                            round_repetition_text = answer_guard.cleaned_text
+                            logger.warning(
+                                "degenerate answer repetition conversation=%s round=%s",
+                                conversation.id,
+                                round_number,
+                            )
+                            await _close_stream_iterator(iterator)
+                            break
                         if not round_text_started:
                             # Separate an interim report from the previous step
                             # exactly as it will be stored in history.
@@ -1236,6 +1298,51 @@ async def _stream_reply_impl(
             cost_rub=round_cost,
         )
 
+        if round_repetition and degenerate_retries < 1 and (round_number + 1 < max_rounds):
+            degenerate_retries += 1
+            logger.warning(
+                "retrying after degenerate repetition conversation=%s kind=%s",
+                conversation.id,
+                round_repetition_kind,
+            )
+            # Clear whatever partial loop was already streamed, then ask again
+            # with an explicit instruction to answer without repetition.
+            yield ChatEvent(kind="replace", data={"text": "".join(final_parts).strip()})
+            if "".join(final_parts).strip():
+                needs_transcript_separator = True
+            round_repetition = False
+            round_repetition_kind = None
+            round_repetition_text = ""
+            messages.append(
+                ProviderMessage(
+                    role="system",
+                    content=(
+                        "Не выводи внутренние рассуждения и не повторяй фразы. "
+                        "Дай один короткий итоговый ответ по существу."
+                    ),
+                )
+            )
+            continue
+        if round_repetition:
+            repetition_aborted = True
+            if round_repetition_kind == "content":
+                cleaned = round_repetition_text.strip()
+                round_pieces = [cleaned] if cleaned else []
+                if not cleaned:
+                    round_text_started = False
+                visible = (
+                    "".join(final_parts) + round_leading_separator + cleaned
+                    if cleaned
+                    else "".join(final_parts)
+                ).strip()
+                yield ChatEvent(kind="replace", data={"text": visible})
+            else:
+                # A reasoning loop with no usable answer: clear partial text so
+                # the user does not mistake it for a finished reply.
+                round_pieces = []
+                round_text_started = False
+                yield ChatEvent(kind="replace", data={"text": "".join(final_parts).strip()})
+
         if not calls:
             round_text = "".join(round_pieces)
             if round_text.strip():
@@ -1247,6 +1354,12 @@ async def _stream_reply_impl(
             truncated = last_finish in {"length", "max_tokens"} or (
                 round_reasoning and not final_text
             )
+            # A repetition loop is terminal for this turn (after the one retry
+            # above): never call the final tool-free completion on a looping
+            # provider and never treat a loop as a generic length truncation.
+            if repetition_aborted:
+                final_answer_complete = False
+                break
             # Claude-style continuation: a partial answer cut by the output limit
             # is continued from the breakpoint instead of being discarded/errored.
             if (
@@ -1311,7 +1424,7 @@ async def _stream_reply_impl(
                     )
                 )
                 continue
-            final_answer_complete = bool(final_text)
+            final_answer_complete = bool(final_text) and not repetition_aborted
             break
         if settings is not None and (
             input_tokens + output_tokens >= settings.agent_turn_max_tokens
@@ -1588,6 +1701,7 @@ async def _stream_reply_impl(
     if (
         not final_answer_complete
         and not pending_confirmation
+        and not repetition_aborted
         and (rounds_exhausted or truncated or budget_exhausted)
     ):
         if budget_exhausted:
@@ -1640,10 +1754,12 @@ async def _stream_reply_impl(
         not final_answer_complete
         and final_text
         and not pending_confirmation
-        and (budget_exhausted or rounds_exhausted or truncated)
+        and (budget_exhausted or rounds_exhausted or truncated or repetition_aborted)
     ):
         if budget_exhausted:
             notice_reason = "достигнут лимит бюджета этого ответа"
+        elif repetition_aborted:
+            notice_reason = "модель начала повторяться"
         elif truncated:
             notice_reason = "размышление модели упёрлось в лимит вывода"
         else:
@@ -1694,6 +1810,12 @@ async def _stream_reply_impl(
             message = (
                 "Достигнут лимит бюджета на этот ответ. Уточните задачу или разбейте её "
                 "на несколько сообщений."
+            )
+        elif repetition_aborted:
+            code = "degenerate_repetition"
+            message = (
+                "Ответ прерван: модель зациклилась и начала повторяться. "
+                "Повторите вопрос или переформулируйте его."
             )
         elif truncated:
             code = "truncated"
@@ -2711,6 +2833,17 @@ def _provider_stream(
     if tools:
         return provider.stream(messages, model, tools)
     return provider.stream(messages, model)
+
+
+async def _close_stream_iterator(iterator: Any) -> None:
+    """Best-effort close of a provider stream when a loop guard aborts it."""
+    close = getattr(iterator, "aclose", None)
+    if close is None:
+        return
+    try:
+        await close()
+    except Exception:  # noqa: BLE001 - aborting a broken stream must not fail the turn
+        pass
 
 
 def _merge_tool_calls(calls: Sequence[ToolCall]) -> list[ToolCall]:

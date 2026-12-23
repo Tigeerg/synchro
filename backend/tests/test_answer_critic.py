@@ -537,4 +537,8 @@ def test_alembic_head_includes_conversation_critic_mode() -> None:
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
-    assert script.get_heads() == ["0090_conversation_tool_permissions"]
+    heads = script.get_heads()
+    assert len(heads) == 1
+    chain = {revision.revision for revision in script.iterate_revisions(heads[0], "base")}
+    assert "0089_conversation_critic_mode" in chain
+    assert "0090_conversation_tool_permissions" in chain

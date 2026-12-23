@@ -809,3 +809,361 @@ async def test_reasoning_truncation_is_not_reported_as_empty_response(
     assert errors, "expected an error event"
     assert errors[-1].data["code"] == "truncated"
     assert "лимит вывода" in errors[-1].data["message"]
+
+
+def test_repetition_guard_detects_degenerate_loop_but_not_normal_text() -> None:
+    from app.services.stream_guard import RepetitionGuard, find_repetition_cut
+
+    normal = (
+        "Привет! Это обычный ответ с разными предложениями. Вот список: один, два, три. Готово."
+    )
+    assert find_repetition_cut(normal) is None
+    assert find_repetition_cut("Одинаковая строка\n" * 8) is not None
+
+    looping = "Пишу. Приветствие. " * 20
+    cut = find_repetition_cut(looping)
+    assert cut is not None
+    assert cut <= 40
+
+    guard = RepetitionGuard()
+    results = [guard.feed("Пишу. Приветствие. ") for _ in range(10)]
+    assert results[:3] == [True, True, True]
+    assert not any(results[3:])
+    assert guard.triggered
+    assert guard.cleaned_text.count("Пишу. Приветствие.") == 1
+
+
+async def test_degenerate_answer_is_broken_and_retried(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    """A model stuck on repeating one phrase must not flood the answer."""
+    from sqlalchemy import select
+
+    from app.models.chat import Conversation, Message
+    from app.services.chat import PreparedChat, stream_reply
+
+    conversation = await create_conversation(client, owner["headers"])
+
+    class RepeatingProvider:
+        name = "test-repeat"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def stream(self, messages, model, tools=()):
+            self.calls += 1
+            if self.calls == 1:
+                for _ in range(30):
+                    yield ProviderChunk(text="Пишу. Приветствие. ", model=model)
+                yield ProviderChunk(
+                    input_tokens=10,
+                    output_tokens=60,
+                    model=model,
+                    finish_reason="stop",
+                )
+            else:
+                yield ProviderChunk(text="Готовый ответ.", model=model)
+                yield ProviderChunk(
+                    input_tokens=10,
+                    output_tokens=5,
+                    model=model,
+                    finish_reason="stop",
+                )
+
+    provider = RepeatingProvider()
+    async with app.state.db.session_factory() as session:
+        row = await session.get(Conversation, uuid.UUID(str(conversation["id"])))
+        prepared = PreparedChat(
+            conversation_id=str(row.id),
+            user_message_id="00000000-0000-0000-0000-000000000000",
+            model="test-model",
+            title="T",
+            context=[],
+        )
+        events = [
+            event
+            async for event in stream_reply(
+                session, provider, row, prepared, settings=app.state.settings
+            )
+        ]
+
+    assert provider.calls == 2
+    streamed = "".join(
+        str(event.data.get("text") or "") for event in events if event.kind == "delta"
+    )
+    # The loop is cut off after a few copies, not streamed thirty times.
+    assert streamed.count("Пишу. Приветствие.") <= 3
+    replaces = [str(event.data.get("text") or "") for event in events if event.kind == "replace"]
+    assert "" in replaces
+    assert not [event for event in events if event.kind == "error"]
+
+    async with app.state.db.session_factory() as session:
+        saved = await session.scalar(
+            select(Message)
+            .where(Message.conversation_id == uuid.UUID(str(conversation["id"])))
+            .where(Message.role == "assistant")
+            .order_by(Message.sequence.desc())
+            .limit(1)
+        )
+    assert saved is not None
+    assert saved.content == "Готовый ответ."
+
+
+async def test_degenerate_reasoning_loop_is_broken_and_retried(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    """A model looping in its reasoning stream is stopped before it floods the UI."""
+    from sqlalchemy import select
+
+    from app.models.chat import Conversation, Message
+    from app.services.chat import PreparedChat, stream_reply
+
+    conversation = await create_conversation(client, owner["headers"])
+
+    class ReasoningLoopProvider:
+        name = "test-reasoning-loop"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def stream(self, messages, model, tools=()):
+            self.calls += 1
+            if self.calls == 1:
+                for _ in range(30):
+                    yield ProviderChunk(reasoning="Пишу. Приветствие. ", model=model)
+                yield ProviderChunk(text="неверный ответ", model=model)
+                yield ProviderChunk(input_tokens=10, output_tokens=60, model=model)
+            else:
+                yield ProviderChunk(text="Чистый ответ.", model=model)
+                yield ProviderChunk(
+                    input_tokens=10,
+                    output_tokens=5,
+                    model=model,
+                    finish_reason="stop",
+                )
+
+    provider = ReasoningLoopProvider()
+    async with app.state.db.session_factory() as session:
+        row = await session.get(Conversation, uuid.UUID(str(conversation["id"])))
+        prepared = PreparedChat(
+            conversation_id=str(row.id),
+            user_message_id="00000000-0000-0000-0000-000000000000",
+            model="test-model",
+            title="T",
+            context=[],
+        )
+        events = [
+            event
+            async for event in stream_reply(
+                session, provider, row, prepared, settings=app.state.settings
+            )
+        ]
+
+    assert provider.calls == 2
+    reasoning_stream = "".join(
+        str(event.data.get("text") or "") for event in events if event.kind == "reasoning"
+    )
+    assert reasoning_stream.count("Пишу. Приветствие.") <= 3
+    assert not [event for event in events if event.kind == "error"]
+    replaces = [str(event.data.get("text") or "") for event in events if event.kind == "replace"]
+    assert "" in replaces
+
+    async with app.state.db.session_factory() as session:
+        saved = await session.scalar(
+            select(Message)
+            .where(Message.conversation_id == uuid.UUID(str(conversation["id"])))
+            .where(Message.role == "assistant")
+            .order_by(Message.sequence.desc())
+            .limit(1)
+        )
+    assert saved is not None
+    assert saved.content == "Чистый ответ."
+
+
+async def test_stale_conversation_model_falls_back_to_allowed_default(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    """A chat pinned to an old model no longer offered by the provider heals on the next turn."""
+    from app.models.chat import Conversation
+    from app.schemas.chat import ChatRequest
+    from app.services.chat import prepare_chat
+
+    created = await create_conversation(client, owner["headers"])
+    settings = app.state.settings
+    async with app.state.db.session_factory() as session:
+        conversation = await session.get(Conversation, uuid.UUID(created["id"]))
+        conversation.model = "deepseek-v4-flash-0731"
+        await session.commit()
+        prepared = await prepare_chat(
+            session,
+            settings,
+            conversation,
+            ChatRequest(content="что это за икра?"),
+            allowed_models=["deepseek-v4.1-flash-1214"],
+            default_model="deepseek-v4.1-flash-1214",
+        )
+        assert prepared.model == "deepseek-v4.1-flash-1214"
+        await session.refresh(conversation)
+        assert conversation.model == "deepseek-v4.1-flash-1214"
+
+
+async def test_prepare_chat_passes_image_to_vision_model_and_warns_text_model(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    """The full prepare_chat path attaches images for vision and adds the note otherwise."""
+    from app.models.chat import Conversation
+    from app.schemas.chat import ChatRequest
+    from app.services.chat import prepare_chat
+
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    settings = app.state.settings
+    previous_vision_models = settings.vision_models
+    settings.vision_models = ["deepseek-v4.1-flash-1214"]
+
+    async def upload(conversation_id: str) -> None:
+        response = await client.post(
+            f"/api/v1/conversations/{conversation_id}/attachments/upload",
+            files={"file": ("ikra.png", png, "image/png")},
+            headers=owner["headers"],
+        )
+        assert response.status_code == 201, response.text
+
+    try:
+        vision_conv = await create_conversation(client, owner["headers"])
+        await upload(vision_conv["id"])
+        async with app.state.db.session_factory() as session:
+            conversation = await session.get(Conversation, uuid.UUID(vision_conv["id"]))
+            prepared = await prepare_chat(
+                session,
+                settings,
+                conversation,
+                ChatRequest(content="что это за икра?"),
+                allowed_models=["deepseek-v4.1-flash-1214"],
+                default_model="deepseek-v4.1-flash-1214",
+            )
+        user_messages = [item for item in prepared.context if item.role == "user"]
+        assert user_messages[-1].images
+        assert user_messages[-1].images[0].startswith("data:image/png;base64,")
+
+        text_conv = await create_conversation(client, owner["headers"])
+        await upload(text_conv["id"])
+        async with app.state.db.session_factory() as session:
+            conversation = await session.get(Conversation, uuid.UUID(text_conv["id"]))
+            prepared_text = await prepare_chat(
+                session,
+                settings,
+                conversation,
+                ChatRequest(content="что это за икра?"),
+                allowed_models=["test-model-2"],
+                default_model="test-model-2",
+            )
+        assert any(
+            "не поддерживает работу с изображениями" in item.content
+            for item in prepared_text.context
+        )
+        assert not any(item.images for item in prepared_text.context)
+    finally:
+        settings.vision_models = previous_vision_models
+
+
+async def test_flow_with_image_heals_stale_non_vision_model(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    """A Flow chat on an old text model switches to an allowed vision model on image input."""
+    from app.models.chat import Conversation
+    from app.schemas.chat import ChatRequest
+    from app.services.chat import prepare_chat
+
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    settings = app.state.settings
+    previous_vision_models = settings.vision_models
+    settings.vision_models = ["deepseek-v4.1-flash-1214"]
+    try:
+        created = await create_conversation(client, owner["headers"])
+        upload = await client.post(
+            f"/api/v1/conversations/{created['id']}/attachments/upload",
+            files={"file": ("ikra.png", png, "image/png")},
+            headers=owner["headers"],
+        )
+        assert upload.status_code == 201, upload.text
+        async with app.state.db.session_factory() as session:
+            conversation = await session.get(Conversation, uuid.UUID(created["id"]))
+            conversation.mode = "flow"
+            conversation.model = "deepseek-v4-flash-0731"
+            await session.commit()
+            prepared = await prepare_chat(
+                session,
+                settings,
+                conversation,
+                ChatRequest(content="что это за икра?"),
+                allowed_models=["deepseek-v4.1-flash-1214"],
+                default_model="deepseek-v4.1-flash-1214",
+            )
+            assert prepared.model == "deepseek-v4.1-flash-1214"
+            await session.refresh(conversation)
+            assert conversation.model == "deepseek-v4.1-flash-1214"
+        user_messages = [item for item in prepared.context if item.role == "user"]
+        assert user_messages[-1].images
+        assert not any(
+            "не поддерживает работу с изображениями" in item.content for item in prepared.context
+        )
+    finally:
+        settings.vision_models = previous_vision_models
+
+
+async def test_persistent_answer_repetition_is_bounded_and_flagged(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    """If the retry also loops, the saved answer contains one copy plus an explicit notice."""
+    from sqlalchemy import select
+
+    from app.models.chat import Conversation, Message
+    from app.services.chat import PreparedChat, stream_reply
+
+    conversation = await create_conversation(client, owner["headers"])
+
+    class AlwaysRepeatingProvider:
+        name = "test-always-repeat"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def stream(self, messages, model, tools=()):
+            self.calls += 1
+            for _ in range(40):
+                yield ProviderChunk(text="Пишу. Приветствие. ", model=model)
+            yield ProviderChunk(input_tokens=10, output_tokens=60, model=model)
+
+    provider = AlwaysRepeatingProvider()
+    async with app.state.db.session_factory() as session:
+        row = await session.get(Conversation, uuid.UUID(str(conversation["id"])))
+        prepared = PreparedChat(
+            conversation_id=str(row.id),
+            user_message_id="00000000-0000-0000-0000-000000000000",
+            model="test-model",
+            title="T",
+            context=[],
+        )
+        events = [
+            event
+            async for event in stream_reply(
+                session, provider, row, prepared, settings=app.state.settings
+            )
+        ]
+
+    assert provider.calls == 2
+    streamed = "".join(
+        str(event.data.get("text") or "") for event in events if event.kind == "delta"
+    )
+    assert streamed.count("Пишу. Приветствие.") <= 6
+    async with app.state.db.session_factory() as session:
+        saved = await session.scalar(
+            select(Message)
+            .where(Message.conversation_id == uuid.UUID(str(conversation["id"])))
+            .where(Message.role == "assistant")
+            .order_by(Message.sequence.desc())
+            .limit(1)
+        )
+    assert saved is not None
+    assert saved.content.count("Пишу. Приветствие.") == 1
+    assert "модель начала повторяться" in saved.content

@@ -30,7 +30,6 @@ from app.services.file_versions import _BytesStream
 from app.services.workspace import create_file, delete_file
 from app.services.workspace_extract import (
     ExtractResult,
-    _apply_result,
     _process_extraction,
     auto_extract,
 )
@@ -240,13 +239,10 @@ async def test_failed_extraction_clears_stale_chunks(app, client, owner, monkeyp
         file_row.extract_status = "pending"
         await session.commit()
 
-    def fake_run_and_store(row, settings) -> None:
-        _apply_result(
-            row,
-            ExtractResult(status="failed", error="boom", text=None, meta={}),
-        )
+    def fake_extract_local(row, settings) -> ExtractResult:
+        return ExtractResult(status="failed", error="boom", text=None, meta={})
 
-    monkeypatch.setattr("app.services.workspace_extract._run_and_store", fake_run_and_store)
+    monkeypatch.setattr("app.services.workspace_extract._extract_local", fake_extract_local)
     status = await _process_extraction(
         app.state.db, app.state.settings, user_id, project_id, file_id
     )

@@ -581,6 +581,13 @@ the result. The web client renders `$...$`/`$$...$$` math via `remark-math` +
 `rehype-katex`. Eval harness: `scripts/eval/tasks.json` + `evaluate.py` (deterministic
 outcome and trajectory checks) — see `scripts/eval/README.md`.
 
+Repetition guard (2.7.2): the SSE stream may emit an extra `replace` event when a
+provider starts repeating an answer or reasoning phrase; the server closes the
+provider stream, clears the partial loop (keeping only the clean prefix) and retries
+once with a no-repetition instruction. If the model loops again without any usable
+answer, the stream ends with `error` code `degenerate_repetition` instead of flooding
+the chat. The stored assistant message contains only the cleaned final text.
+
 Tool payload scoping (2.6.0): the provider receives a compact subset of resolved
 tools — core skills plus groups triggered by the last user messages (files/code,
 office/spreadsheet, web, ssh/server, presets, chat/project admin, diagrams/images)
