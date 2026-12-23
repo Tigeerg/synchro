@@ -5,6 +5,7 @@ import type {
   BranchRead,
   LineRange,
   Message,
+  MessagePart,
   StreamToolEvent,
   WorkspaceFile,
 } from '../../api/types'
@@ -18,6 +19,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { BranchCard } from './BranchCard'
 import { Markdown } from './Markdown'
 import { MessageBubble } from './MessageBubble'
+import { MessageParts } from './MessageParts'
 import { StepsProgress } from './StepsProgress'
 import { TypingIndicator } from './TypingIndicator'
 import { ActivityIndicator } from './ActivityIndicator'
@@ -35,6 +37,8 @@ interface MessageListProps {
   optimisticPending?: boolean
   streaming: boolean
   streamText: string
+  /** Ordered live parts (text + tool steps), matching saved message parts. */
+  parts?: MessagePart[]
   /** `queued` while the durable turn waits for a worker on the server. */
   runStage?: 'queued' | null
   /** Model's separate reasoning/thinking stream (shown collapsed). */
@@ -91,6 +95,7 @@ function MessageListImpl({
   optimisticPending = true,
   streaming,
   streamText,
+  parts = [],
   runStage = null,
   reasoning = '',
   tool,
@@ -282,9 +287,17 @@ function MessageListImpl({
                             : t('chat.activityWorking')
                   }
                 />
-                {tools.length > 0 ? <StepsProgress tools={tools} running={streaming} id="stream-progress" /> : null}
+                {parts.length === 0 && tools.length > 0 ? (
+                  <StepsProgress tools={tools} running={streaming} id="stream-progress" />
+                ) : null}
               </div>
-              {streamText ? (
+              {parts.length > 0 ? (
+                <MessageParts
+                  parts={parts}
+                  idPrefix="stream-parts"
+                  running={streaming}
+                />
+              ) : streamText ? (
                 <div className="px-0.5">
                   <Markdown content={streamText} />
                 </div>

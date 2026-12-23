@@ -8,6 +8,7 @@ import type {
   AgentRunEvent,
   AgentRunsConfig,
   Message,
+  MessagePart,
   StreamToolEvent,
 } from '../api/types'
 import i18n from '../i18n'
@@ -46,6 +47,8 @@ export interface ChatStreamData {
   reasoning: string
   tool: StreamToolEvent | null
   tools: StreamToolEvent[]
+  /** Ordered live parts (text + tool steps), matching the saved message parts. */
+  parts: MessagePart[]
   optimisticUser: Message | null
   /** True once the server acknowledged the user message (meta event). */
   acknowledged: boolean
@@ -99,6 +102,7 @@ interface InternalState {
   reasoning: string
   tool: StreamToolEvent | null
   tools: StreamToolEvent[]
+  parts: MessagePart[]
   optimisticUser: Message | null
   acknowledged: boolean
   error: string | null
@@ -130,12 +134,36 @@ interface ChatRuntime {
   resuming: boolean
 }
 
+function appendLiveText(parts: MessagePart[], text: string): void {
+  if (!text) {
+    return
+  }
+  const last = parts[parts.length - 1]
+  if (last?.type === 'text') {
+    last.text = `${last.text ?? ''}${text}`
+  } else {
+    parts.push({ type: 'text', text })
+  }
+}
+
+function appendLiveTool(parts: MessagePart[], event: StreamToolEvent): void {
+  parts.push({
+    type: 'tool',
+    tool_run_id: event.callId ?? null,
+    skill: event.skill,
+    status: event.status,
+    ...(event.summary ? { summary: event.summary } : {}),
+    ...(event.detail ? { detail: event.detail } : {}),
+  })
+}
+
 const INITIAL_STATE: InternalState = {
   streaming: false,
   text: '',
   reasoning: '',
   tool: null,
   tools: [],
+  parts: [],
   optimisticUser: null,
   acknowledged: false,
   error: null,
@@ -483,6 +511,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
         reasoning: '',
         tool: null,
         tools: [],
+        parts: [],
         optimisticUser,
         acknowledged: false,
         error: null,
@@ -496,15 +525,18 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
       let completed = false
       let streamError: string | null = null
       let wasStopped = false
+      const liveParts: MessagePart[] = []
 
       const flushText = (): void => {
         cancelFlush(runtime)
         if (runtime.runId !== runId) {
           return
         }
-        patchState(id, (current) =>
-          current.text === accumulated ? current : { ...current, text: accumulated },
-        )
+        patchState(id, (current) => ({
+          ...current,
+          text: accumulated,
+          parts: liveParts.length > 0 ? liveParts.map((part) => ({ ...part })) : current.parts,
+        }))
       }
 
       const scheduleTextFlush = (): void => {
@@ -516,9 +548,11 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
           if (runtime.runId !== runId) {
             return
           }
-          patchState(id, (current) =>
-            current.text === accumulated ? current : { ...current, text: accumulated },
-          )
+          patchState(id, (current) => ({
+            ...current,
+            text: accumulated,
+            parts: liveParts.length > 0 ? liveParts.map((part) => ({ ...part })) : current.parts,
+          }))
         }, STREAM_RENDER_INTERVAL_MS)
       }
 
@@ -546,11 +580,19 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
             },
             onDelta: (text) => {
               accumulated += text
+              appendLiveText(liveParts, text)
               if (runtime.runId === runId) {
                 scheduleTextFlush()
               }
             },
             onReplace: (text) => {
+              if (text.startsWith(accumulated)) {
+                appendLiveText(liveParts, text.slice(accumulated.length))
+              } else {
+                const toolParts = liveParts.filter((part) => part.type === 'tool')
+                liveParts.length = 0
+                liveParts.push(...toolParts, { type: 'text', text })
+              }
               accumulated = text
               if (runtime.runId === runId) {
                 flushText()
@@ -565,11 +607,14 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
               }
             },
             onTool: (event) => {
+              appendLiveTool(liveParts, event)
               if (runtime.runId === runId) {
+                flushText()
                 patchState(id, (current) => ({
                   ...current,
                   tools: [...current.tools, event],
                   tool: event,
+                  parts: liveParts.map((part) => ({ ...part })),
                 }))
                 if (event.pendingToolId) {
                   input.onPendingTool?.(event)
@@ -646,6 +691,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
             reasoning: completed && !streamError ? '' : current.reasoning,
             tool: completed && !streamError ? null : current.tool,
             tools: completed && !streamError ? [] : current.tools,
+            parts: completed && !streamError ? [] : current.parts,
           }))
         }
 
@@ -724,6 +770,8 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
       let runError: string | null = null
       let wasStopped = false
       let pollTimer: number | null = null
+      const runTextPart: MessagePart = { type: 'text', text: '' }
+      const runParts: MessagePart[] = []
 
       const persist = (): void => {
         writeActiveRun(userIdRef.current, conversationId, {
@@ -750,8 +798,18 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
         // A later partial snapshot never shrinks the shown text.
         if (run.partial_text) {
           const nextText = run.partial_text
+          runTextPart.text = nextText
+          if (runParts.length === 0 || runParts[0] !== runTextPart) {
+            runParts.unshift(runTextPart)
+          }
           patchState(conversationId, (current) =>
-            current.text === nextText ? current : { ...current, text: nextText },
+            current.text === nextText
+              ? current
+              : {
+                  ...current,
+                  text: nextText,
+                  parts: runParts.map((part) => ({ ...part })),
+                },
           )
         }
         if (TERMINAL_RUN_STATUSES.has(run.status)) {
@@ -781,10 +839,12 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
         if (event.type === 'tool') {
           const tool = mapRunToolEvent(event.payload)
           if (tool) {
+            appendLiveTool(runParts, tool)
             patchState(conversationId, (current) => ({
               ...current,
               tools: [...current.tools, tool],
               tool,
+              parts: runParts.map((part) => ({ ...part })),
             }))
             if (tool.pendingToolId) {
               params.onPendingTool?.(tool)
@@ -907,6 +967,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
           reasoning: completed && !runError ? '' : current.reasoning,
           tool: completed && !runError ? null : current.tool,
           tools: completed && !runError ? [] : current.tools,
+          parts: completed && !runError ? [] : current.parts,
         }))
       }
     },
@@ -966,6 +1027,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
         reasoning: '',
         tool: null,
         tools: [],
+        parts: [],
         optimisticUser,
         acknowledged: false,
         error: null,
