@@ -39,6 +39,7 @@ def user_skill_to_read(skill: UserSkill) -> UserSkillRead:
         user_role_key=skill.user_role_key,
         tool_allowlist=list(skill.tool_allowlist or []),
         executors=list(skill.executors or []),
+        resources=dict(skill.resources or {}),
         enabled=skill.enabled,
         created_at=skill.created_at,
         updated_at=skill.updated_at,
@@ -151,6 +152,7 @@ async def create_user_skill(
         tool_allowlist=validated_allowlist or None,
         enabled=payload.enabled,
         executors=payload.executors,
+        resources=payload.resources,
     )
     session.add(skill)
     await session.commit()
@@ -200,6 +202,7 @@ async def import_skill_md(
     text: str | None = None,
     github_url: str | None = None,
     name: str | None = None,
+    resources: dict[str, str] | None = None,
 ) -> UserSkillRead:
     """Create a user skill from raw ``SKILL.md`` text or a fetched GitHub file."""
     count = await _owned_count(session, user.id)
@@ -236,6 +239,7 @@ async def import_skill_md(
         instruction_body=parsed["instruction_body"],
         tool_allowlist=None,
         enabled=True,
+        resources=resources,
     )
     session.add(skill)
     await session.commit()

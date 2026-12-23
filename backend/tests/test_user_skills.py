@@ -339,6 +339,68 @@ async def test_skill_overlay_injected_and_disabled_removes_it(app, owner, client
     assert "OVERLAY_BODY_MARKER" not in joined2
 
 
+# --- progressive-disclosure resources -----------------------------------------
+
+
+async def test_user_skill_resources_are_stored_and_validated(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    created = await _create_skill(
+        client,
+        owner["headers"],
+        resources={
+            "references/guide.md": "RESOURCE_MARKER",
+            "scripts/run.py": "print(1)",
+        },
+    )
+    assert created["resources"] == {
+        "references/guide.md": "RESOURCE_MARKER",
+        "scripts/run.py": "print(1)",
+    }
+    bad_prefix = await client.post(
+        "/api/v1/user-skills",
+        json=_create_payload(resources={"other/x.txt": "x"}),
+        headers=owner["headers"],
+    )
+    assert bad_prefix.status_code == 422
+    bad_path = await client.post(
+        "/api/v1/user-skills",
+        json=_create_payload(resources={"references/../secret.txt": "x"}),
+        headers=owner["headers"],
+    )
+    assert bad_path.status_code == 422
+
+
+async def test_read_skill_resource_tool_returns_on_demand(app, owner, client) -> None:
+    await _create_skill(
+        client,
+        owner["headers"],
+        role_key="curator",
+        tool_allowlist=[],
+        resources={"references/guide.md": "RESOURCE_MARKER_BODY"},
+    )
+    conversation = await _new_chat(client, owner["headers"], agent_key="curator")
+    app.state.provider = _ScriptedProvider(
+        ToolCall(
+            id="call-resource",
+            name="read_skill_resource",
+            arguments=json.dumps({"skill": "audit_helper", "path": "references/guide.md"}),
+        )
+    )
+    response = await _stream(client, owner["headers"], conversation["id"], "read guide")
+    assert response.status_code == 200, response.text
+    runs = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/tool-runs", headers=owner["headers"]
+    )
+    items = runs.json()["items"]
+    assert any(
+        item["skill_key"] == "read_skill_resource"
+        and item["status"] == "ok"
+        and "RESOURCE_MARKER_BODY" in (item["result"] or "")
+        for item in items
+    )
+
+
 # --- validation / 422s --------------------------------------------------------
 
 

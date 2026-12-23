@@ -563,6 +563,14 @@ economy limits: `agent_turn_max_tokens`, `agent_turn_max_cost_rub`,
 the turn/tool (`budget_exhausted` or a tool error) and is accompanied by the system
 economy instruction.
 
+Progressive disclosure for user skills (2.3.0): `UserSkill` accepts/returns
+`resources: {path: text}` with paths under `references/`, `scripts/` or `assets/`
+(≤20 files, ≤100 KB each; traversal rejected). The skill overlay lists the available
+paths only; the safe tool `read_skill_resource {skill, path}` returns the requested
+file (≤12 000 chars) on demand. `ui_interaction_design {task?}` returns the UI/animation
+interaction checklist and is available in every chat alongside `update_plan`,
+`run_subagent` and `read_skill_resource`.
+
 `GET /conversations/{id}/usage` returns `UsageRead`
 `{input_tokens, output_tokens, cost_rub, messages}` for one chat, including its memory-summary
 tokens. It is owner-scoped: a foreign or missing chat returns `404`. A chat without messages

@@ -2096,9 +2096,15 @@ def _resolve_skills(
         role_skills = ()
     catalog = {skill.key: skill for skill in load_skills()}
     always = [catalog[key] for key in CHAT_MANAGEMENT_SKILL_KEYS if key in catalog]
-    # Every chat gets the Focus Chain plan tool (OpenCode todo) and an isolated
-    # subagent tool, even when the role does not list them explicitly.
-    for key in ("update_plan", "run_subagent"):
+    # Every chat gets the Focus Chain plan tool (OpenCode todo), an isolated
+    # subagent tool, progressive-disclosure skill resources and the UI
+    # interaction checklist, even when the role does not list them explicitly.
+    for key in (
+        "update_plan",
+        "run_subagent",
+        "read_skill_resource",
+        "ui_interaction_design",
+    ):
         if key in catalog:
             always.append(catalog[key])
     # Web search (and the multi-query research skill) is offered in every chat
@@ -2159,7 +2165,21 @@ async def _user_skill_overlays(
         if not body:
             continue
         name = (skill.name or skill.key).strip()
-        blocks.append(f"[Пользовательский скилл: {name}]\n{body}")
+        block = f"[Пользовательский скилл: {name}]\n{body}"
+        resources = skill.resources if isinstance(skill.resources, dict) else {}
+        if resources:
+            lines = [
+                f"- {path} ({len(content)} симв.)"
+                for path, content in sorted(resources.items())
+                if isinstance(content, str)
+            ]
+            if lines:
+                block += (
+                    f"\n\nКлюч навыка для read_skill_resource: {skill.key}\n"
+                    "Доступные ресурсы навыка (читай по необходимости через "
+                    "read_skill_resource(skill=..., path=...)):\n" + "\n".join(lines)
+                )
+        blocks.append(block)
     return blocks
 
 

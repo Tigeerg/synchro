@@ -91,6 +91,7 @@ async def post_user_skill_import(
         text=payload.text,
         github_url=payload.github_url,
         name=payload.name,
+        resources=payload.resources,
     )
     await _notify_skill_changed(request, session, user)
     return result

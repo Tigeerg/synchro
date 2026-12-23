@@ -13,6 +13,39 @@ MAX_INSTRUCTION_BODY = 16_000
 MAX_TOOL_ALLOWLIST = 30
 MAX_USER_SKILLS_PER_USER = 50
 MAX_DESCRIPTION = 4_000
+MAX_RESOURCES = 20
+MAX_RESOURCE_PATH = 120
+MAX_RESOURCE_BYTES = 100_000
+_RESOURCE_PREFIXES = ("references/", "scripts/", "assets/")
+
+
+def _clean_resources(value: dict[str, str] | None) -> dict[str, str] | None:
+    """Validate/normalize progressive-disclosure files for a user skill."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("resources must be an object {path: text}")
+    cleaned: dict[str, str] = {}
+    total = 0
+    for raw_path, raw_text in value.items():
+        if not isinstance(raw_path, str) or not isinstance(raw_text, str):
+            raise ValueError("resource paths and contents must be strings")
+        path = raw_path.replace("\\", "/").strip().lstrip("/")
+        if not path or ".." in path.split("/") or len(path) > MAX_RESOURCE_PATH:
+            raise ValueError(f"invalid resource path: {raw_path!r}")
+        if not path.startswith(_RESOURCE_PREFIXES):
+            raise ValueError("resource path must start with references/, scripts/ or assets/")
+        size = len(raw_text.encode("utf-8"))
+        if size > MAX_RESOURCE_BYTES:
+            raise ValueError(f"resource {path} is larger than {MAX_RESOURCE_BYTES} bytes")
+        cleaned[path] = raw_text
+        total += size
+        if len(cleaned) > MAX_RESOURCES:
+            raise ValueError(f"at most {MAX_RESOURCES} resources are allowed")
+    if total > MAX_RESOURCE_BYTES * 4:
+        raise ValueError("total resources size is too large")
+    return cleaned or None
+
 
 _KEY_PATTERN = re.compile(r"^[a-z0-9_]{1,64}$")
 
@@ -52,6 +85,12 @@ class UserSkillCreate(BaseModel):
     tool_allowlist: list[str] = Field(default_factory=list, max_length=MAX_TOOL_ALLOWLIST)
     enabled: bool = True
     executors: list[str] | None = Field(default=None, max_length=3)
+    resources: dict[str, str] | None = None
+
+    @field_validator("resources")
+    @classmethod
+    def clean_resources(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        return _clean_resources(value)
 
     @field_validator("key")
     @classmethod
@@ -109,6 +148,12 @@ class UserSkillUpdate(BaseModel):
     tool_allowlist: list[str] | None = Field(default=None, max_length=MAX_TOOL_ALLOWLIST)
     enabled: bool | None = None
     executors: list[str] | None = Field(default=None, max_length=3)
+    resources: dict[str, str] | None = None
+
+    @field_validator("resources")
+    @classmethod
+    def clean_resources(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        return _clean_resources(value)
 
     @field_validator("name")
     @classmethod
@@ -161,6 +206,12 @@ class UserSkillImport(BaseModel):
     github_url: str | None = Field(default=None, max_length=2048)
     # Optional explicit name override; otherwise the parser's inferred name.
     name: str | None = Field(default=None, min_length=1, max_length=MAX_SKILL_NAME)
+    resources: dict[str, str] | None = None
+
+    @field_validator("resources")
+    @classmethod
+    def clean_resources(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        return _clean_resources(value)
 
     @model_validator(mode="after")
     def require_source(self) -> UserSkillImport:
@@ -188,6 +239,7 @@ class UserSkillRead(BaseModel):
     user_role_key: str | None
     tool_allowlist: list[str]
     executors: list[str]
+    resources: dict[str, str] = Field(default_factory=dict)
     enabled: bool
     created_at: datetime
     updated_at: datetime

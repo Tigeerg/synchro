@@ -4799,6 +4799,66 @@ async def run_subagent(context: SkillContext, arguments: dict[str, Any]) -> Skil
     )
 
 
+_UI_INTERACTION_GUIDE = """Спецификация взаимодействия (заполни до кода):
+1. State: покой, ввод, промежуточные состояния, условие завершения, отмена, фокус после.
+2. Layout: что остаётся неподвижным; границы, обрезка, выравнивание и переносы в начале и конце.
+3. Motion: отдельно отслеживание жеста/ввода и анимация отпускания; старт, пик, затухание.
+4. Style: привязка к нашим токенам/компонентам, контраст, оригинальные ассеты.
+5. Accessibility: альтернатива жесту клавиатурой/кнопкой, фокус, объявление изменений,
+   prefers-reduced-motion.
+6. Resilience: прерванный ввод, быстрое повторение, длинные подписи, медленный/ошибочный ответ.
+
+Проверка перед завершением: narrow/wide размеры, клавиатура, reduced-motion, повторное действие;
+не блокируй главное действие декоративной анимацией; не копируй чужие видео/ассеты/брендинг."""
+
+
+async def read_skill_resource(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Read one bundled resource of a bound user skill on demand."""
+    from app.services.user_skills import list_user_skills_for_agent
+
+    data = _as_object(arguments)
+    skill_ref = _string_arg(data, "skill", required=True, max_length=120) or ""
+    path = (_string_arg(data, "path", required=True, max_length=200) or "").replace("\\", "/")
+    path = path.strip().lstrip("/")
+    skills = await list_user_skills_for_agent(
+        context.session, context.user.id, context.conversation.agent_key
+    )
+    match = next(
+        (
+            item
+            for item in skills
+            if item.key.lower() == skill_ref.lower() or item.name.lower() == skill_ref.lower()
+        ),
+        None,
+    )
+    if match is None:
+        raise SkillError("навык не найден среди подключённых к этому чату")
+    resources = match.resources if isinstance(match.resources, dict) else {}
+    content = resources.get(path)
+    if content is None:
+        raise SkillError(f"ресурс не найден: {path}")
+    limit = 12_000
+    return SkillResult(
+        summary=f"{match.name}: {path} ({len(content)} симв.)",
+        payload={
+            "skill": match.key,
+            "path": path,
+            "content": content[:limit],
+            "truncated": len(content) > limit,
+        },
+    )
+
+
+async def ui_interaction_design(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Return the interaction-design checklist for UI/animation tasks."""
+    data = _as_object(arguments)
+    task = _string_arg(data, "task", max_length=2000) or ""
+    return SkillResult(
+        summary="Чек-лист взаимодействия и шаблон спецификации",
+        payload={"task": task, "checklist": _UI_INTERACTION_GUIDE},
+    )
+
+
 async def assistant_list_news(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     from app.services import news as news_service
 
@@ -5948,6 +6008,8 @@ HANDLERS: dict[str, SkillHandler] = {
     "fetch_url": fetch_url,
     "update_plan": update_plan,
     "run_subagent": run_subagent,
+    "read_skill_resource": read_skill_resource,
+    "ui_interaction_design": ui_interaction_design,
     "apply_diff": apply_diff,
     "list_files": list_files,
     "find_files": find_files,

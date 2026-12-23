@@ -33,6 +33,10 @@ class UserSkill(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     # The markdown body that becomes the system-prompt overlay when bound.
     instruction_body: Mapped[str] = mapped_column(Text, nullable=False)
+    # Progressive-disclosure resources: {"references/x.md": "...",
+    # "scripts/run.py": "...", "assets/template.txt": "..."} read on demand via
+    # the read_skill_resource tool instead of bloating every prompt.
+    resources: Mapped[dict[str, str] | None] = mapped_column(JSON, nullable=True)
     role_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_role_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Catalog skill keys allowed to run for the bound agent; null/empty = no

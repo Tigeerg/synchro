@@ -1932,6 +1932,41 @@
     required: [task]
     additionalProperties: false
 
+- key: read_skill_resource
+  name: "Прочитать ресурс навыка"
+  description: "Прочитать файл references/..., scripts/... или assets/... подключённого пользовательского навыка по требованию (progressive disclosure). Используй, когда в блоке навыка перечислен ресурс и без него не выполнить задачу."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      skill:
+        type: string
+        minLength: 1
+        maxLength: 120
+        description: "Ключ или имя подключённого пользовательского навыка"
+      path:
+        type: string
+        minLength: 1
+        maxLength: 200
+        description: "Путь ресурса из списка навыка (references/..., scripts/..., assets/...)"
+    required: [skill, path]
+    additionalProperties: false
+
+- key: ui_interaction_design
+  name: "Проектирование взаимодействий"
+  description: "Методика и чек-лист для UI-взаимодействий и анимаций: состояние, layout, motion, доступность, reduced-motion, устойчивость к прерыванию и повтору. Вызывай перед изменением интерфейса или анимаций, чтобы сначала зафиксировать спецификацию взаимодействия, затем реализовать и проверить."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      task:
+        type: string
+        maxLength: 2000
+        description: "Краткое описание UI-задачи/взаимодействия"
+    additionalProperties: false
+
 - key: apply_diff
   name: "Правка файла (diff)"
   description: "Заменить точный фрагмент в файле песочницы и вернуть unified diff. Требует, чтобы фрагмент old встречался ровно один раз. Используй после read_file; показывай пользователю, что меняется, и вызывай после его согласия."
