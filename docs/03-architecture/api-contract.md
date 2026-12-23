@@ -558,10 +558,16 @@ stock notes; `POST /agent/tuning/analyze {kind: "answer"|"skills"}` analyzes the
 recent masked traces and returns a proposal without applying it; `POST
 /agent/tuning/apply {kind, instructions, summary?}` activates the instructions for
 the user's chats; `DELETE /agent/tuning/{kind}` restores stock behaviour. Per-turn
-economy limits: `agent_turn_max_tokens`, `agent_turn_max_cost_rub`,
+economy limits: `agent_turn_max_tokens` (400 000 since 2.5.0; the budget counts
+cumulative input+output across tool rounds), `agent_turn_max_cost_rub`,
 `agent_max_tool_calls_per_turn`, `agent_max_subagents_per_turn`; exceeding them stops
 the turn/tool (`budget_exhausted` or a tool error) and is accompanied by the system
-economy instruction.
+economy instruction. When the budget or tool-round limit is reached mid-investigation,
+the server makes one final tool-free completion over the collected data (2.5.0); if
+that completion is empty it appends an explicit «Ответ не завершён… напишите
+„продолжи“» notice instead of ending silently with an interim progress note
+(BR-0033/0034). The effective per-turn limit is never shown as a bare progress-only
+assistant message.
 
 Progressive disclosure for user skills (2.3.0): `UserSkill` accepts/returns
 `resources: {path: text}` with paths under `references/`, `scripts/` or `assets/`

@@ -1569,26 +1569,31 @@ async def _stream_reply_impl(
                 )
             )
 
-    # Tool-round budget can run out while the model is still investigating
-    # (BR-0028..31). Give it one final tool-free completion to answer from what
-    # it already has instead of failing with the misleading "reasoning hit the
+    # Tool-round or per-turn budget can run out while the model is still
+    # investigating (BR-0028..31, BR-0033/0034). Give it one final tool-free
+    # completion to answer from what it already has instead of ending silently
+    # with only an interim progress note or the misleading "reasoning hit the
     # output limit" error. Interim step reports stay in the same message.
     if (
         not final_answer_complete
         and not pending_confirmation
-        and not budget_exhausted
-        and (rounds_exhausted or truncated)
+        and (rounds_exhausted or truncated or budget_exhausted)
     ):
+        if budget_exhausted:
+            final_hint = (
+                "Лимит шагов или бюджета этого ответа исчерпан. Не вызывай инструменты. "
+                "Дай пользователю финальный ответ по существу на основе уже собранной "
+                "информации; если данных не хватает — честно скажи, чего именно не хватает."
+            )
+        else:
+            final_hint = (
+                "Лимит шагов с инструментами исчерпан. Не вызывай инструменты. "
+                "Дай пользователю финальный ответ по существу на основе уже собранной "
+                "информации; если данных не хватает — честно скажи, чего именно."
+            )
         final_messages = [
             *messages,
-            ProviderMessage(
-                role="system",
-                content=(
-                    "Лимит шагов с инструментами исчерпан. Не вызывай инструменты. "
-                    "Дай пользователю финальный ответ по существу на основе уже собранной "
-                    "информации; если данных не хватает — честно скажи, чего именно."
-                ),
-            ),
+            ProviderMessage(role="system", content=final_hint),
         ]
         try:
             final_result = await provider.complete(final_messages, active_model)
@@ -1615,6 +1620,33 @@ async def _stream_reply_impl(
                 final_answer_complete = True
                 truncated = False
                 rounds_exhausted = False
+                budget_exhausted = False
+
+    # Never end a turn silently with only an interim progress note: if the
+    # final tool-free answer above failed/was empty, tell the user explicitly
+    # how to continue instead of leaving the last progress sentence as answer.
+    if (
+        not final_answer_complete
+        and final_text
+        and not pending_confirmation
+        and (budget_exhausted or rounds_exhausted or truncated)
+    ):
+        if budget_exhausted:
+            notice_reason = "достигнут лимит бюджета этого ответа"
+        elif truncated:
+            notice_reason = "размышление модели упёрлось в лимит вывода"
+        else:
+            notice_reason = "достигнут лимит шагов с инструментами"
+        notice = (
+            f"\n\n⚠️ Ответ не завершён: {notice_reason}. "
+            "Напишите «продолжи», чтобы я продолжил с этого места."
+        )
+        final_text = f"{final_text.rstrip()}{notice}"
+        if turn_parts and turn_parts[-1].get("type") == "text":
+            turn_parts[-1]["text"] = str(turn_parts[-1].get("text") or "").rstrip() + notice
+        else:
+            turn_parts.append({"type": "text", "text": notice.strip()})
+        yield ChatEvent(kind="delta", data={"text": notice})
 
     # If reasoning swallowed the whole output budget but a file was produced,
     # still deliver the result instead of a "truncated" error: the artifact is

@@ -691,3 +691,74 @@ async def test_exhausted_tool_rounds_gives_final_tool_free_answer(
     )
     items = messages.json()["items"]
     assert items[1]["content"] == streamed
+
+
+class _NoFinalProvider(_ExhaustedProvider):
+    async def complete(  # type: ignore[override]
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> ProviderResult:
+        self.complete_calls += 1
+        return ProviderResult(text="", input_tokens=1, output_tokens=0, cost_rub=0.0, model=model)
+
+
+async def test_budget_exhausted_gives_final_tool_free_answer(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _probe_monkeypatch(monkeypatch)
+    provider = _ExhaustedProvider()
+    app.state.provider = provider
+    previous_tokens = app.state.settings.agent_turn_max_tokens
+    app.state.settings.agent_turn_max_tokens = 5
+    try:
+        conversation = await create_plain_conversation(client, owner["headers"])
+        events = await stream_message(client, owner["headers"], conversation["id"], "сделай")
+    finally:
+        app.state.settings.agent_turn_max_tokens = previous_tokens
+
+    names = [name for name, _ in events]
+    assert "error" not in names
+    assert names[-1] == "done"
+    streamed = "".join(data["text"] for name, data in events if name == "delta")
+    assert "Шаг 1: проверяю." in streamed
+    assert "Шаг 2: проверяю." in streamed
+    assert streamed.endswith("\n\nИтог: всё готово.")
+    # The tool request cut by the budget is not executed; one final tool-free
+    # completion still summarizes what was collected (BR-0033/0034).
+    assert provider.final_calls == 1
+    runs = await tool_runs(client, owner["headers"], conversation["id"])
+    assert len(runs["items"]) == 1
+
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    assert messages.json()["items"][1]["content"] == streamed
+
+
+async def test_budget_exhausted_never_ends_silently_on_progress_only(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _probe_monkeypatch(monkeypatch)
+    provider = _NoFinalProvider()
+    app.state.provider = provider
+    previous_tokens = app.state.settings.agent_turn_max_tokens
+    app.state.settings.agent_turn_max_tokens = 5
+    try:
+        conversation = await create_plain_conversation(client, owner["headers"])
+        events = await stream_message(client, owner["headers"], conversation["id"], "сделай")
+    finally:
+        app.state.settings.agent_turn_max_tokens = previous_tokens
+
+    names = [name for name, _ in events]
+    assert names[-1] == "done"
+    streamed = "".join(data["text"] for name, data in events if name == "delta")
+    assert "Ответ не завершён" in streamed
+    assert "продолжи" in streamed
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    assert messages.json()["items"][1]["content"] == streamed
