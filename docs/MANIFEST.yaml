@@ -438,6 +438,28 @@ docs:
     depends_on: [branch-08]
     updated: 2026-11-19
 
+  - id: agent-intelligence-analysis-2.1.0
+    path: docs/08-quality/agent-intelligence-analysis-2.1.0.md
+    title: "Агентное мышление 2.1.0 — выбор инструментов и влияние скиллов"
+    audience: [owner, agent]
+    canonical_for: [agent-intelligence-2.1]
+    status: active
+    owner: verifier
+    sources: [backend/app/services/chat.py, backend/app/services/user_skills.py, backend/app/services/routing.py, backend/app/core/config.py, backend/app/skills/registry.py]
+    depends_on: [branch-08]
+    updated: 2026-12-23
+
+  - id: implementation-review-2.1.0
+    path: docs/08-quality/implementation-review-2.1.0.md
+    title: Оценка реализации Synchro 2.1.0
+    audience: [owner, agent]
+    canonical_for: [implementation-review-2.1]
+    status: active
+    owner: verifier
+    sources: [backend/app, frontend/src, desktop, .github/workflows/ci.yml]
+    depends_on: [branch-08]
+    updated: 2026-12-23
+
 # Группы: много однотипных файлов, общий владелец/статус.
 groups:
   - id: step-contracts

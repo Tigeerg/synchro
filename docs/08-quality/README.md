@@ -44,6 +44,8 @@
 
 ## 6. Где детали
 
+- [Агентное мышление 2.1.0: выбор инструментов и влияние скиллов](agent-intelligence-analysis-2.1.0.md) — как модель получает список, tier/gating, user-skills overlays и allowlist.
+- [Оценка реализации 2.1.0](implementation-review-2.1.0.md) — надёжность истории, обработка файлов и проверки релиза.
 - `../09-process/standards.md` — правила кода, данных, безопасности, git.
 - `../01-business/business-model.md` §11 — юридические риски и налоги.
 - `../03-architecture/architecture.md` §10 — стек и лицензии.
