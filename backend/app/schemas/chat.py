@@ -252,6 +252,18 @@ class MessageStepRead(BaseModel):
     detail: str | None = None
 
 
+class MessagePartRead(BaseModel):
+    """One ordered assistant message part (text block or tool step)."""
+
+    type: Literal["text", "tool"]
+    text: str | None = None
+    tool_run_id: uuid.UUID | None = None
+    skill: str | None = None
+    status: Literal["running", "ok", "error", "pending"] | None = None
+    summary: str | None = None
+    detail: str | None = None
+
+
 class MessageRead(ORMModel):
     id: uuid.UUID
     conversation_id: uuid.UUID
@@ -264,6 +276,12 @@ class MessageRead(ORMModel):
     cost_rub: float
     created_at: datetime
     steps: list[MessageStepRead] = Field(default_factory=list)
+    parts: list[MessagePartRead] = Field(default_factory=list)
+
+    @field_validator("parts", mode="before")
+    @classmethod
+    def _parts_or_empty(cls, value: object) -> object:
+        return value or []
 
 
 class MessageList(BaseModel):

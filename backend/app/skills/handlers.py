@@ -4729,6 +4729,76 @@ async def update_plan(context: SkillContext, arguments: dict[str, Any]) -> Skill
     )
 
 
+async def run_subagent(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Run one isolated role as a subagent and return only its final result.
+
+    OpenCode-style ``task`` tool: the subagent gets its own system prompt and
+    sees only ``task`` (no main-thread history); usage is recorded as ``subagent``
+    aux usage and no extra messages are written into the current chat.
+    """
+    from app.catalog.loader import get_agent
+    from app.models.chat import CONVERSATION_MODE_FLOW
+    from app.services.provider_resolution import resolve_conversation_provider
+    from app.services.role_chain import run_role_chain as _run_chain
+
+    if context.conversation.mode == CONVERSATION_MODE_FLOW:
+        raise SkillError("в режиме «Флоу» субагент недоступен")
+    data = _as_object(arguments)
+    task = _string_arg(data, "task", required=True, max_length=8000)
+    if task is None:  # pragma: no cover - _string_arg raises for missing/empty
+        raise SkillError("argument 'task' is required")
+    role = _string_arg(data, "role", max_length=64) or "researcher"
+    if get_agent(role) is None:
+        raise SkillError(f"неизвестная роль субагента: {role}")
+    settings = context.settings or get_settings()
+    try:
+        resolved = await resolve_conversation_provider(
+            context.session, settings, context.conversation
+        )
+    except Exception as exc:  # ProviderConfigurationError et al.
+        raise SkillError(f"провайдер недоступен: {exc}") from exc
+
+    final_text = ""
+    input_tokens = 0
+    output_tokens = 0
+    cost_rub = 0.0
+    async for event in _run_chain(
+        context.session,
+        resolved.provider,
+        settings,
+        context.user,
+        context.conversation,
+        task,
+        roles=[role],
+        persist=False,
+    ):
+        if event.kind == "error":
+            raise SkillError(event.error or "ошибка субагента")
+        if event.kind == "done":
+            final_text = event.text or ""
+            input_tokens = event.input_tokens
+            output_tokens = event.output_tokens
+            cost_rub = event.cost_rub
+    if not final_text.strip():
+        raise SkillError("субагент вернул пустой ответ")
+    max_chars = 8000
+    truncated = len(final_text) > max_chars
+    summary = f"субагент «{role}»: {len(final_text)} симв."
+    return SkillResult(
+        summary=summary,
+        payload={
+            "role": role,
+            "text": final_text[:max_chars],
+            "truncated": truncated,
+            "usage": {
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "cost_rub": cost_rub,
+            },
+        },
+    )
+
+
 async def assistant_list_news(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     from app.services import news as news_service
 
@@ -5877,6 +5947,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "browser_read": browser_read,
     "fetch_url": fetch_url,
     "update_plan": update_plan,
+    "run_subagent": run_subagent,
     "apply_diff": apply_diff,
     "list_files": list_files,
     "find_files": find_files,

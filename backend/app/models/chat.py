@@ -168,6 +168,9 @@ class Message(UUIDPrimaryKeyMixin, Base):
         nullable=False,
     )
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    # OpenCode-style ordered message parts for assistant replies (text blocks
+    # interleaved with persisted tool steps). NULL for legacy messages.
+    parts: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
     model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

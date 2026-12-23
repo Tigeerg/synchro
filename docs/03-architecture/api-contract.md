@@ -574,7 +574,19 @@ type Message = {
   created_at: string;
   /** Persisted tool steps (assistant messages only). */
   steps?: MessageStep[];
+  /** Ordered parts: text blocks and tool steps in chronological order. */
+  parts?: MessagePart[];
 };
+type MessagePart =
+  | { type: "text"; text: string }
+  | {
+      type: "tool";
+      tool_run_id: string;
+      skill: string;
+      status: "running" | "ok" | "error" | "pending";
+      summary?: string | null;
+      detail?: string | null;
+    };
 ```
 
 `GET /conversations/{id}/messages?before_sequence=&limit=50` →
@@ -608,10 +620,13 @@ data: {"code":"provider_error","message":"..."}
 
 The server persists the user message before streaming and the assistant message before
 `done`. On provider failure the user message remains and `error` is sent. Intermediate
-assistant/tool turns are not stored as raw `messages`, but each tool call is persisted as a
-step part of the final assistant message (returned in `MessageRead.steps` with `id`, `skill`,
-`status`, `summary`, `detail`) and restored after reload. Tool events include `call_id` so
-repeated calls of the same skill stay separate steps. Interim progress notes written by the
+assistant/tool turns are not stored as raw `messages`, but the final assistant message keeps
+ordered `parts` (text blocks interleaved with tool steps) and a `steps` projection for
+clients; they are restored after reload. Tool events include `call_id` so repeated calls of
+the same skill stay separate steps. `run_subagent` runs an isolated role (`task`, optional
+`role`, default `researcher`) with only the task prompt, no messages appended to the current
+chat, aux usage kind `subagent`, and returns `{role, text, truncated, usage}` (text ≤ 8000
+chars). `update_plan` is available in every chat. Interim progress notes written by the
 model between tool steps are streamed as `delta`, separated by a blank line, and kept in the
 same final assistant message, so the streamed text and the saved history are identical. A
 turn may use up to `max_tool_rounds` tool rounds (default 200; research chats

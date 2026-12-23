@@ -61,8 +61,8 @@ def test_edition_feature_seam_properties() -> None:
 
 def test_catalog_loads_valid_skills() -> None:
     skills = load_skills()
-    assert len(skills) == 101
-    assert len({skill.key for skill in skills}) == 101
+    assert len(skills) == 102
+    assert len({skill.key for skill in skills}) == 102
     assert {skill.key for skill in skills} == {
         "search_history",
         "list_project_chats",
@@ -138,6 +138,7 @@ def test_catalog_loads_valid_skills() -> None:
         "browser_read",
         "fetch_url",
         "update_plan",
+        "run_subagent",
         "apply_diff",
         "create_checkpoint",
         "list_checkpoints",
@@ -232,7 +233,7 @@ def test_skills_package_imports_in_a_fresh_process() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "101"
+    assert result.stdout.strip() == "102"
 
 
 def test_agent_skill_references_resolve() -> None:
@@ -394,6 +395,7 @@ async def test_skills_endpoint_requires_auth_and_returns_catalog(
         "browser_read",
         "fetch_url",
         "update_plan",
+        "run_subagent",
         "apply_diff",
         "create_checkpoint",
         "list_checkpoints",

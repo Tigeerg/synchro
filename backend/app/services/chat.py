@@ -380,6 +380,8 @@ class ToolOutcome:
     # The tool arguments awaiting confirmation, surfaced alongside the id so the
     # dialog can show exactly what will run (OpenCode/Cline-style approval).
     pending_arguments: dict | None = None
+    # Persisted ToolRun row id (ordered message part link).
+    tool_run_id: uuid.UUID | None = None
 
 
 async def build_attachments_context(
@@ -841,6 +843,18 @@ async def _stream_reply_impl(
     response_model = prepared.model
     final_text = ""
     final_parts: list[str] = []
+    # Ordered OpenCode-style parts of this assistant turn: text segments and
+    # tool steps interleaved in chronological order.
+    turn_parts: list[dict[str, Any]] = []
+
+    def _record_text_segment(segment: str) -> None:
+        if not segment.strip():
+            return
+        if turn_parts and turn_parts[-1].get("type") == "text":
+            turn_parts[-1]["text"] = str(turn_parts[-1].get("text") or "") + segment
+        else:
+            turn_parts.append({"type": "text", "text": segment})
+
     produced_chars = 0
     checkpoint_at = 0
     empty_retries = 0
@@ -1181,7 +1195,9 @@ async def _stream_reply_impl(
         if not calls:
             round_text = "".join(round_pieces)
             if round_text.strip():
-                final_parts.append(round_leading_separator + round_text)
+                segment = round_leading_separator + round_text
+                final_parts.append(segment)
+                _record_text_segment(round_text)
                 needs_transcript_separator = False
             final_text = "".join(final_parts).strip()
             truncated = last_finish in {"length", "max_tokens"} or (
@@ -1256,7 +1272,9 @@ async def _stream_reply_impl(
         if round_number + 1 >= max_rounds:
             round_text = "".join(round_pieces)
             if round_text.strip():
-                final_parts.append(round_leading_separator + round_text)
+                segment = round_leading_separator + round_text
+                final_parts.append(segment)
+                _record_text_segment(round_text)
             final_text = "".join(final_parts).strip()
             rounds_exhausted = True
             truncated = last_finish in {"length", "max_tokens"}
@@ -1293,7 +1311,9 @@ async def _stream_reply_impl(
             # Keep the model's progress note ("проверил файл, теперь считаю
             # итоги") in the final assistant message instead of discarding it
             # after the tool call.
-            final_parts.append(round_leading_separator + round_text)
+            segment = round_leading_separator + round_text
+            final_parts.append(segment)
+            _record_text_segment(round_text)
             needs_transcript_separator = True
 
         messages.append(
@@ -1412,6 +1432,17 @@ async def _stream_reply_impl(
                     ),
                 },
             )
+            if outcome.tool_run_id is not None:
+                tool_part: dict[str, Any] = {
+                    "type": "tool",
+                    "tool_run_id": str(outcome.tool_run_id),
+                    "skill": call.name,
+                    "status": outcome.status,
+                    "summary": outcome.summary[:500] if outcome.summary else None,
+                }
+                if outcome.detail:
+                    tool_part["detail"] = outcome.detail
+                turn_parts.append(tool_part)
             tool_content = outcome.content
             if call.name != "read_file":
                 tool_content = await _offload_tool_content(
@@ -1512,6 +1543,7 @@ async def _stream_reply_impl(
                 separator = "\n\n" if final_text else ""
                 yield ChatEvent(kind="delta", data={"text": separator + final_answer})
                 final_parts.append(separator + final_answer)
+                _record_text_segment(final_answer)
                 final_text = "".join(final_parts).strip()
                 final_answer_complete = True
                 truncated = False
@@ -1535,6 +1567,7 @@ async def _stream_reply_impl(
         saved = [name for name in names if name]
         if saved:
             final_text = SAVED_FILES_PREFIX + ", ".join(saved)
+            _record_text_segment(final_text)
             if not meta_emitted:
                 meta_emitted = True
                 yield ChatEvent(kind="meta", data=dict(meta_data))
@@ -1542,6 +1575,8 @@ async def _stream_reply_impl(
 
     if not final_text and pending_confirmation:
         final_text = PENDING_CONFIRMATION_TEXT
+        if not turn_parts:
+            _record_text_segment(final_text)
 
     if not final_text:
         if truncated:
@@ -1578,7 +1613,12 @@ async def _stream_reply_impl(
             missing = [n for n in names if n and n not in final_text]
             if missing:
                 listed = ", ".join(f"`{n}`" for n in missing)
-                final_text = f"{final_text.rstrip()}\n\nФайлы: {listed}"
+                suffix = f"\n\nФайлы: {listed}"
+                final_text = f"{final_text.rstrip()}{suffix}"
+                if turn_parts and turn_parts[-1].get("type") == "text":
+                    turn_parts[-1]["text"] = str(turn_parts[-1].get("text") or "").rstrip() + suffix
+                else:
+                    turn_parts.append({"type": "text", "text": f"Файлы: {listed}"})
                 if not meta_emitted:
                     meta_emitted = True
                     yield ChatEvent(kind="meta", data=dict(meta_data))
@@ -1626,6 +1666,8 @@ async def _stream_reply_impl(
                 cost_rub += critic_cost
                 if outcome is not None and outcome.replaces and outcome.revised_text:
                     final_text = outcome.revised_text
+                    tool_parts = [part for part in turn_parts if part.get("type") == "tool"]
+                    turn_parts = [*tool_parts, {"type": "text", "text": final_text}]
                     yield ChatEvent(kind="replace", data={"text": final_text})
 
     last_sequence = (
@@ -1646,6 +1688,7 @@ async def _stream_reply_impl(
         sequence=last_sequence + 1,
         role=MessageRole.assistant,
         content=final_text,
+        parts=turn_parts or None,
         model=response_model,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
@@ -1980,10 +2023,11 @@ def _resolve_skills(
         role_skills = ()
     catalog = {skill.key: skill for skill in load_skills()}
     always = [catalog[key] for key in CHAT_MANAGEMENT_SKILL_KEYS if key in catalog]
-    # Plan/Act (stage 9): the model must be able to write its plan in any chat
-    # while plan_mode is on, even if the role does not list update_plan.
-    if conversation.plan_mode and "update_plan" in catalog:
-        always.append(catalog["update_plan"])
+    # Every chat gets the Focus Chain plan tool (OpenCode todo) and an isolated
+    # subagent tool, even when the role does not list them explicitly.
+    for key in ("update_plan", "run_subagent"):
+        if key in catalog:
+            always.append(catalog[key])
     # Web search (and the multi-query research skill) is offered in every chat
     # (including Flow) once configured. It is billed per request by Yandex Cloud,
     # so it only appears when ready.
@@ -2727,7 +2771,7 @@ async def _execute_tool_call(
 
     content = _serialize_result(result)
     detail = _detail_from_payload(skill.key, result.payload)
-    await _persist(
+    tool_run_id = await _persist(
         session,
         user,
         conversation,
@@ -2744,6 +2788,7 @@ async def _execute_tool_call(
         summary=result.summary,
         attachment_ids=_attachment_ids_from_payload(result.payload),
         detail=detail,
+        tool_run_id=tool_run_id,
     )
 
 
@@ -2765,7 +2810,7 @@ async def _handle_device_skill_result(
     """
     if result.get("status") == "ok" and not result.get("error"):
         content = result.get("output") or "Инструмент выполнен на устройстве."
-        await _persist(
+        tool_run_id = await _persist(
             session,
             user,
             conversation,
@@ -2777,7 +2822,11 @@ async def _handle_device_skill_result(
             detail=content,
         )
         return ToolOutcome(
-            status="ok", content=content, summary="Выполнено на устройстве", detail=content
+            status="ok",
+            content=content,
+            summary="Выполнено на устройстве",
+            detail=content,
+            tool_run_id=tool_run_id,
         )
     error = result.get("error") or "устройство не завершило выполнение инструмента"
     return await _record_error(session, user, conversation, call, arguments, str(error))
@@ -2795,7 +2844,7 @@ async def _record_error(
         json.dumps({"error": error}, ensure_ascii=False),
         MAX_TOOL_MESSAGE_CHARS,
     )
-    await _persist(
+    tool_run_id = await _persist(
         session,
         user,
         conversation,
@@ -2805,7 +2854,7 @@ async def _record_error(
         error=error,
         summary=error[:300],
     )
-    return ToolOutcome(status="error", content=content, summary=error)
+    return ToolOutcome(status="error", content=content, summary=error, tool_run_id=tool_run_id)
 
 
 async def _persist(
@@ -2820,9 +2869,9 @@ async def _persist(
     error: str | None = None,
     summary: str | None = None,
     detail: str | None = None,
-) -> None:
+) -> uuid.UUID | None:
     if user is None:
-        return
+        return None
     try:
         run = await record_tool_run(
             session,
@@ -2839,8 +2888,10 @@ async def _persist(
         collector = session.info.get("turn_tool_run_ids")
         if isinstance(collector, list):
             collector.append(run.id)
+        return run.id
     except Exception:
         logger.exception("failed to persist tool run for conversation %s", conversation.id)
+        return None
 
 
 def _safe_arguments(raw: str) -> dict[str, Any]:

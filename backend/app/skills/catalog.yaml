@@ -1911,6 +1911,27 @@
     required: [steps]
     additionalProperties: false
 
+- key: run_subagent
+  name: "Субагент"
+  description: "Запустить изолированного субагента (отдельная роль и контекст) для независимой подзадачи: соберёт факты/проверит гипотезу/подготовит фрагмент и вернёт только итог, не засоряя основной диалог. Роль задаётся ключом из каталога (researcher, documentalist, developer, reviewer и т.п.; по умолчанию researcher). Контекст субагента изолирован: он видит только task. Используй для параллельной/глубокой проработки, когда основной контекст уже большой; не для простых действий, которые можно сделать сразу."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      task:
+        type: string
+        minLength: 1
+        maxLength: 8000
+        description: "Чёткая задача для субагента (что проверить/собрать и в каком виде вернуть результат)"
+      role:
+        type: string
+        minLength: 1
+        maxLength: 64
+        description: "Ключ роли из каталога (например researcher, documentalist, developer, reviewer). По умолчанию researcher"
+    required: [task]
+    additionalProperties: false
+
 - key: apply_diff
   name: "Правка файла (diff)"
   description: "Заменить точный фрагмент в файле песочницы и вернуть unified diff. Требует, чтобы фрагмент old встречался ровно один раз. Используй после read_file; показывай пользователю, что меняется, и вызывай после его согласия."

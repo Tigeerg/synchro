@@ -652,6 +652,14 @@ async def test_interim_progress_text_is_streamed_and_persisted(
     )
     items = messages.json()["items"]
     assert items[1]["content"] == streamed
+    # Ordered parts: interim text -> tool step -> final text.
+    parts = items[1]["parts"]
+    assert [part["type"] for part in parts] == ["text", "tool", "text"]
+    assert parts[0]["text"] == "Сначала проверю данные."
+    assert parts[1]["skill"] == "probe_skill"
+    assert parts[1]["status"] == "ok"
+    assert parts[1]["tool_run_id"]
+    assert parts[2]["text"] == "Готово: всё проверено."
 
 
 async def test_exhausted_tool_rounds_gives_final_tool_free_answer(

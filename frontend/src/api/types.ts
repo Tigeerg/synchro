@@ -687,6 +687,17 @@ export interface MessageStep {
   detail?: string | null
 }
 
+/** Ordered assistant message part: text block or tool step. */
+export interface MessagePart {
+  type: 'text' | 'tool'
+  text?: string | null
+  tool_run_id?: string | null
+  skill?: string | null
+  status?: 'running' | 'ok' | 'error' | 'pending' | null
+  summary?: string | null
+  detail?: string | null
+}
+
 export interface Message {
   id: string
   conversation_id: string
@@ -699,6 +710,7 @@ export interface Message {
   cost_rub: number
   created_at: string
   steps?: MessageStep[]
+  parts?: MessagePart[]
 }
 
 export interface MessageList {

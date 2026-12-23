@@ -4,6 +4,7 @@ import type {
   AttachmentRead,
   LineRange,
   Message,
+  MessagePart,
   StreamToolEvent,
   WorkspaceFile,
 } from '../../api/types'
@@ -121,6 +122,47 @@ export const MessageBubble = memo(function MessageBubble({
     [message.steps],
   )
 
+  // Ordered parts (2.1.0+): render text blocks and tool steps in the exact
+  // order they happened, grouping consecutive tool parts into one StepsProgress.
+  const partBlocks = useMemo(() => {
+    const blocks: Array<
+      { type: 'text'; text: string } | { type: 'tools'; tools: StreamToolEvent[] }
+    > = []
+    for (const part of (message.parts ?? []) as MessagePart[]) {
+      if (part.type === 'text') {
+        const text = (part.text ?? '').trim()
+        if (!text) {
+          continue
+        }
+        const last = blocks[blocks.length - 1]
+        if (last?.type === 'text') {
+          last.text = `${last.text}\n\n${text}`
+        } else {
+          blocks.push({ type: 'text', text })
+        }
+        continue
+      }
+      if (!part.skill) {
+        continue
+      }
+      const event: StreamToolEvent = {
+        phase: 'done',
+        skill: part.skill,
+        status: part.status ?? 'ok',
+        ...(part.tool_run_id ? { callId: part.tool_run_id } : {}),
+        ...(part.summary ? { summary: part.summary } : {}),
+        ...(part.detail ? { detail: part.detail } : {}),
+      }
+      const last = blocks[blocks.length - 1]
+      if (last?.type === 'tools') {
+        last.tools.push(event)
+      } else {
+        blocks.push({ type: 'tools', tools: [event] })
+      }
+    }
+    return blocks
+  }, [message.parts])
+
   // Assistant messages (not pending/streaming) get a "speak" toggle that reads the
   // message aloud with the configured engine/voice; a second click stops playback.
   const speakButton =
@@ -216,18 +258,38 @@ export const MessageBubble = memo(function MessageBubble({
         <SparklesIcon className="h-4 w-4" />
       </div>
       <div className="min-w-0 flex-1">
-        {savedSteps.length > 0 ? (
-          <div className="px-0.5">
-            <StepsProgress
-              tools={savedSteps}
-              running={false}
-              id={`msg-steps-${message.id}`}
-            />
-          </div>
-        ) : null}
-        <div className="px-0.5">
-          <Markdown content={message.content} fileMentions={fileMentions} />
-        </div>
+        {partBlocks.length > 0 ? (
+          partBlocks.map((block, index) =>
+            block.type === 'text' ? (
+              <div key={`part-${index}`} className="px-0.5">
+                <Markdown content={block.text} fileMentions={fileMentions} />
+              </div>
+            ) : (
+              <div key={`part-${index}`} className="px-0.5">
+                <StepsProgress
+                  tools={block.tools}
+                  running={false}
+                  id={`msg-steps-${message.id}-${index}`}
+                />
+              </div>
+            ),
+          )
+        ) : (
+          <>
+            {savedSteps.length > 0 ? (
+              <div className="px-0.5">
+                <StepsProgress
+                  tools={savedSteps}
+                  running={false}
+                  id={`msg-steps-${message.id}`}
+                />
+              </div>
+            ) : null}
+            <div className="px-0.5">
+              <Markdown content={message.content} fileMentions={fileMentions} />
+            </div>
+          </>
+        )}
         {attachments.length > 0 ? (
           <MessageAttachments
             attachments={attachments}
