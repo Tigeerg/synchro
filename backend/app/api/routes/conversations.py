@@ -73,6 +73,7 @@ from app.services.pending_tools import (
 )
 from app.services.projects import get_owned_project
 from app.services.provider_resolution import resolve_conversation_provider
+from app.services.secret_guard import mask_secrets
 from app.services.tool_approval import ToolApproval, action_arguments, arguments_digest
 from app.services.usage import conversation_usage
 from app.services.workspace import current_version_condition
@@ -305,6 +306,13 @@ async def stream_message(
 ) -> StreamingResponse:
     conversation = await get_owned_conversation(session, user, conversation_id)
     resolved = await resolve_conversation_provider(session, settings, conversation, provider)
+    sanitized_content, secret_findings = mask_secrets(payload.content)
+    if secret_findings:
+        logger.info(
+            "chat_input_secrets_masked",
+            extra={"conversation_id": str(conversation_id), "count": len(secret_findings)},
+        )
+        payload = payload.model_copy(update={"content": sanitized_content})
     # Step 2.7.4: compact before building the request when the standard chat's
     # estimated context is close to the model window (best effort). Flow chats and
     # branches own their own history handling and are skipped here.
@@ -386,11 +394,17 @@ async def accept_turn(
     if not agent_queue.enabled(settings):
         raise NotFoundError("durable turns are disabled")
     conversation = await get_owned_conversation(session, user, conversation_id)
+    sanitized_content, secret_findings = mask_secrets(payload.content)
+    if secret_findings:
+        logger.info(
+            "chat_input_secrets_masked",
+            extra={"conversation_id": str(conversation_id), "count": len(secret_findings)},
+        )
     item, _created = await agent_queue.enqueue_turn(
         session,
         user,
         conversation,
-        content=payload.content,
+        content=sanitized_content,
         model=payload.model,
         attachment_ids=payload.attachment_ids,
         idempotency_key=(idempotency_key or None),

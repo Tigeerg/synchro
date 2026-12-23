@@ -10,6 +10,7 @@ from app.models.agent_execution import (
     AgentToolCall,
     AgentToolResult,
 )
+from app.models.agent_tuning import AgentTuning
 from app.models.attachment import ConversationAttachment
 from app.models.audit_log import AuditLog
 from app.models.automation import AUTOMATION_CREATED_BY, ScheduledPrompt
@@ -84,6 +85,7 @@ __all__ = [
     "AgentQueueItem",
     "AgentStep",
     "AgentTask",
+    "AgentTuning",
     "AgentToolCall",
     "AgentToolResult",
     "AuditLog",

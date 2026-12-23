@@ -4,6 +4,7 @@ from app.api.routes import (
     admin,
     agent,
     agent_runs,
+    agent_tuning,
     assistant,
     attachments,
     auth,
@@ -25,6 +26,7 @@ from app.api.routes import (
     projects,
     provider_profiles,
     search,
+    secrets,
     server_connections,
     skills,
     speech,
@@ -44,6 +46,7 @@ api_router.include_router(image_models.router)
 api_router.include_router(admin.router)
 api_router.include_router(agent.router)
 api_router.include_router(agent_runs.router)
+api_router.include_router(agent_tuning.router)
 api_router.include_router(capabilities.router)
 api_router.include_router(catalog_models.router)
 api_router.include_router(auth.router)
@@ -57,6 +60,7 @@ api_router.include_router(oauth.router)
 api_router.include_router(projects.router)
 api_router.include_router(project_workspace.router)
 api_router.include_router(provider_profiles.router)
+api_router.include_router(secrets.router)
 api_router.include_router(server_connections.router)
 api_router.include_router(tags.router)
 api_router.include_router(search.router)

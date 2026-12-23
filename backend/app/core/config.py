@@ -384,6 +384,14 @@ class Settings(BaseSettings):
     # research_max_tool_rounds so the assistant can run several web searches.
     max_tool_rounds: int = 200
     research_max_tool_rounds: int = 250
+    # Per-turn economy guards enforced by the server (not just prompt rules):
+    # the model cannot spend more than these limits in one answer.
+    agent_turn_max_tokens: int = Field(default=120_000, ge=1_000)
+    agent_turn_max_cost_rub: float = Field(default=30.0, ge=0.0)
+    agent_max_tool_calls_per_turn: int = Field(default=80, ge=1, le=1_000)
+    agent_max_subagents_per_turn: int = Field(default=2, ge=0, le=10)
+    # Model used by the explicit "improve answer / improve skills" trace analysis.
+    agent_tuning_model: str = ""
 
     # Periodic safe cleanup of Flow chat memory (BUG-005, variant A). A background
     # task started in the FastAPI lifespan walks every FLOW chat and calls the

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated
@@ -31,8 +32,10 @@ from app.services.conversations import get_owned_conversation
 from app.services.errors import NotFoundError
 from app.services.flow import run_post_chat_tasks
 from app.services.provider_resolution import resolve_conversation_provider
+from app.services.secret_guard import mask_secrets
 
 router = APIRouter(prefix="", tags=["branches"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("/conversations/{conversation_id}/branches", response_model=BranchList)
@@ -124,6 +127,13 @@ async def stream_branch_message(
     branch = await get_owned_branch(session, user, branch_id)
     conversation = await get_owned_conversation(session, user, branch.conversation_id)
     resolved = await resolve_conversation_provider(session, settings, conversation, provider)
+    sanitized_content, secret_findings = mask_secrets(payload.content)
+    if secret_findings:
+        logger.info(
+            "chat_input_secrets_masked",
+            extra={"conversation_id": str(conversation.id), "count": len(secret_findings)},
+        )
+        payload = payload.model_copy(update={"content": sanitized_content})
     prepared = await prepare_chat(
         session,
         settings,
@@ -204,11 +214,17 @@ async def accept_branch_turn(
         raise NotFoundError("durable turns are disabled")
     branch = await get_owned_branch(session, user, branch_id)
     conversation = await get_owned_conversation(session, user, branch.conversation_id)
+    sanitized_content, secret_findings = mask_secrets(payload.content)
+    if secret_findings:
+        logger.info(
+            "chat_input_secrets_masked",
+            extra={"conversation_id": str(conversation.id), "count": len(secret_findings)},
+        )
     item, _created = await agent_queue.enqueue_turn(
         session,
         user,
         conversation,
-        content=payload.content,
+        content=sanitized_content,
         model=payload.model,
         attachment_ids=payload.attachment_ids,
         idempotency_key=(idempotency_key or None),

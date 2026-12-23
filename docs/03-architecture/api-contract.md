@@ -546,6 +546,23 @@ conversation resolves one concrete model through routing for the provider (no ch
 escalation in branches); the conversation keeps `"auto"`. The UI shows the «Авто — по
 сложности задачи» option only when `GET /models` reports `auto_routing: true`.
 
+Secrets guard: `POST /secrets/scan` body `{content: string}` returns
+`{findings: [{kind, label, start, end, masked, hints: {host?, port?, username?}}]}`
+without echoing the raw secret. Chat inputs (`/messages/stream`, `/turns`, branch
+stream/turns) additionally mask detected secrets server-side before saving or sending
+to the model (`[секрет скрыт]`). The UI may save an SSH credential into the encrypted
+`server_connections` keyring first and send `[SSH-профиль: name]`.
+
+Agent tuning (explicit, rollbackable): `GET /agent/tuning` returns active items and
+stock notes; `POST /agent/tuning/analyze {kind: "answer"|"skills"}` analyzes the user's
+recent masked traces and returns a proposal without applying it; `POST
+/agent/tuning/apply {kind, instructions, summary?}` activates the instructions for
+the user's chats; `DELETE /agent/tuning/{kind}` restores stock behaviour. Per-turn
+economy limits: `agent_turn_max_tokens`, `agent_turn_max_cost_rub`,
+`agent_max_tool_calls_per_turn`, `agent_max_subagents_per_turn`; exceeding them stops
+the turn/tool (`budget_exhausted` or a tool error) and is accompanied by the system
+economy instruction.
+
 `GET /conversations/{id}/usage` returns `UsageRead`
 `{input_tokens, output_tokens, cost_rub, messages}` for one chat, including its memory-summary
 tokens. It is owner-scoped: a foreign or missing chat returns `404`. A chat without messages

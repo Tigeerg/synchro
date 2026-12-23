@@ -29,7 +29,8 @@ import { DEFAULT_CONFIRM_TEMP_ALLOW_MINUTES } from '../lib/toolConfirmArgs'
 import { useBranches } from '../hooks/useBranches'
 import { useChatStreams } from '../hooks/useChatStream'
 import { useToolConfirmations } from '../hooks/useToolConfirmations'
-import { attachmentsApi, branchesApi, classifyIncomingMessage } from '../api/endpoints'
+import { attachmentsApi, branchesApi, classifyIncomingMessage, secretsApi } from '../api/endpoints'
+import { SecretGuardDialog } from '../components/chat/SecretGuardDialog'
 import { streamBranchMessage } from '../api/stream'
 import { useChatTabs } from '../hooks/useChatTabs'
 import { useChatFilesPanel } from '../hooks/useChatFilesPanel'
@@ -51,7 +52,13 @@ import { useWorkspaceFiles } from '../hooks/useWorkspaceFiles'
 import { useLanguage } from '../i18n/LanguageProvider'
 import { findPreset } from '../lib/conversations'
 import { freeAttachments } from '../lib/attachments'
-import type { AttachmentRead, LineRange, Message, WorkspaceFile } from '../api/types'
+import type {
+  AttachmentRead,
+  LineRange,
+  Message,
+  SecretFinding,
+  WorkspaceFile,
+} from '../api/types'
 import {
   anchorScrollTop,
   chatScrollStorageKey,
@@ -203,6 +210,11 @@ export function ChatPage(): JSX.Element {
     undefined,
   )
   const [roleChainOpen, setRoleChainOpen] = useState(false)
+  const [secretPrompt, setSecretPrompt] = useState<{
+    content: string
+    findings: SecretFinding[]
+    options: { clearDraft?: boolean }
+  } | null>(null)
   const [branchNotice, setBranchNotice] = useState<string | null>(null)
   const [midTurnChoice, setMidTurnChoice] = useState<{
     content: string
@@ -792,7 +804,7 @@ export function ChatPage(): JSX.Element {
     [branchesState, conversation],
   )
 
-  const sendContent = useCallback(
+  const deliverContent = useCallback(
     (rawContent: string, options: { clearDraft?: boolean } = {}): void => {
       if (!conversation) {
         return
@@ -863,6 +875,32 @@ export function ChatPage(): JSX.Element {
       stream.streaming,
       voice.stopRecognition,
     ],
+  )
+
+  const sendContent = useCallback(
+    (rawContent: string, options: { clearDraft?: boolean } = {}): void => {
+      if (!conversation) {
+        return
+      }
+      const content = rawContent.trim()
+      if (!content) {
+        return
+      }
+      void (async () => {
+        try {
+          const scanned = await secretsApi.scan(content)
+          if (scanned.findings.length > 0) {
+            setSecretPrompt({ content, findings: scanned.findings, options })
+            return
+          }
+        } catch {
+          // The backend masks detected secrets as a safety net even if the
+          // proactive scan request failed.
+        }
+        deliverContent(content, options)
+      })()
+    },
+    [conversation, deliverContent],
   )
 
   const handleSend = useCallback((): void => {
@@ -1241,6 +1279,20 @@ export function ChatPage(): JSX.Element {
           {t('composer.waitingFiles')}
         </p>
       ) : null}
+
+      <SecretGuardDialog
+        open={secretPrompt !== null}
+        content={secretPrompt?.content ?? ''}
+        findings={secretPrompt?.findings ?? []}
+        onCancel={() => setSecretPrompt(null)}
+        onSend={(sanitized) => {
+          const prompt = secretPrompt
+          setSecretPrompt(null)
+          if (prompt) {
+            deliverContent(sanitized, prompt.options)
+          }
+        }}
+      />
 
       <ToolConfirmDialog
         open={confirmations.current !== null}

@@ -1717,6 +1717,42 @@ export const devicesApi = {
   },
 }
 
+/** Explicit, rollbackable agent tuning from recent traces (answer / skills). */
+export const agentTuningApi = {
+  state(signal?: AbortSignal): Promise<import('./types').AgentTuningState> {
+    return request<import('./types').AgentTuningState>('/agent/tuning', signalInit(signal))
+  },
+  analyze(kind: import('./types').TuningKind): Promise<import('./types').AgentTuningProposal> {
+    return request<import('./types').AgentTuningProposal>(
+      '/agent/tuning/analyze',
+      jsonBody({ kind }),
+    )
+  },
+  apply(payload: {
+    kind: import('./types').TuningKind
+    instructions: string
+    summary?: string | null
+  }): Promise<import('./types').AgentTuningItem> {
+    return request<import('./types').AgentTuningItem>(
+      '/agent/tuning/apply',
+      jsonBody(payload),
+    )
+  },
+  rollback(kind: import('./types').TuningKind): Promise<void> {
+    return request<void>(`/agent/tuning/${encodeURIComponent(kind)}`, { method: 'DELETE' })
+  },
+}
+
+/** Secret guard: detect passwords/keys in chat input without echoing them. */
+export const secretsApi = {
+  scan(content: string, signal?: AbortSignal): Promise<{ findings: import('./types').SecretFinding[] }> {
+    return request<{ findings: import('./types').SecretFinding[] }>(
+      '/secrets/scan',
+      { ...jsonBody({ content }), ...signalInit(signal) },
+    )
+  },
+}
+
 /** SSH connection profiles (Step 3.7): secrets go in, never come back out. */
 export const serverConnectionsApi = {
   list(signal?: AbortSignal): Promise<ServerConnectionList> {

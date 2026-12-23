@@ -1109,6 +1109,42 @@ export interface SSHTestResult {
   detail: string
 }
 
+export type TuningKind = 'answer' | 'skills'
+
+export interface AgentTuningItem {
+  kind: TuningKind
+  instructions: string
+  summary: string | null
+  applied_at: string
+}
+
+export interface AgentTuningState {
+  items: AgentTuningItem[]
+  stock: Record<string, string>
+}
+
+export interface AgentTuningProposal {
+  kind: TuningKind
+  summary: string
+  instructions: string
+  traces: number
+  conditions: string[]
+  usage: { input_tokens: number; output_tokens: number; cost_rub: number }
+}
+
+export interface SecretFinding {
+  kind: 'private_key' | 'password' | 'token' | 'api_key'
+  label: string
+  start: number
+  end: number
+  masked: string
+  hints?: {
+    host?: string | null
+    port?: number
+    username?: string | null
+  }
+}
+
 export type AgentTaskStatus = 'queued' | 'sent' | 'running' | 'ok' | 'failed' | 'cancelled'
 
 /** A task sent to an agent device (Step 3, agent tasks). */

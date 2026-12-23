@@ -247,6 +247,15 @@ PLAN_STEPS_HINT = (
     "(pending/in_progress/done), обновляй статусы по мере выполнения и держи один "
     "текущий шаг in_progress."
 )
+ECONOMY_HEADER = "Экономия ресурсов:"
+ECONOMY_HINT = (
+    "Работай максимально экономно: не вызывай инструменты без необходимости, не повторяй "
+    "одинаковые вызовы, объединяй простые действия, используй самый дешёвый достаточный "
+    "способ и отвечай по существу без лишних рассуждений. Не запускай субагента для "
+    "простой задачи, которую можно сделать одним инструментом. На один ход допускается "
+    "не более {subagents} субагентов и {calls} вызовов инструментов; при приближении к "
+    "лимиту остановись и подведи итог по уже собранным данным."
+)
 
 # Stage 10b: terminal placeholders that are not meaningful answers to critique.
 PENDING_CONFIRMATION_TEXT = "Ожидаю подтверждения действия в интерфейсе."
@@ -268,6 +277,17 @@ def _append_platform_hints(
     context.append(ProviderMessage(role="system", content=PROJECT_TOOLS_HINT))
     context.append(
         ProviderMessage(role="system", content=TOOL_PROGRESS_HEADER + "\n" + TOOL_PROGRESS_HINT)
+    )
+    context.append(
+        ProviderMessage(
+            role="system",
+            content=ECONOMY_HEADER
+            + "\n"
+            + ECONOMY_HINT.format(
+                subagents=settings.agent_max_subagents_per_turn if settings else 2,
+                calls=settings.agent_max_tool_calls_per_turn if settings else 80,
+            ),
+        )
     )
     if settings is None or settings.answer_quality_hint:
         context.append(
@@ -834,6 +854,7 @@ async def _stream_reply_impl(
     # Tool runs recorded during this turn are bound to the assistant message
     # after it is saved (persisted message parts, OpenCode-style).
     session.info["turn_tool_run_ids"] = []
+    session.info["turn_subagent_calls"] = 0
 
     messages = list(prepared.context)
     input_tokens = 0
@@ -864,6 +885,8 @@ async def _stream_reply_impl(
     last_finish: str | None = None
     truncated = False
     rounds_exhausted = False
+    budget_exhausted = False
+    tool_calls_executed = 0
     final_answer_complete = False
     # Interim reports produced before tool calls are persisted in the same
     # assistant message as the final answer, so the text streamed to the user is
@@ -920,6 +943,15 @@ async def _stream_reply_impl(
                         },
                     )
                     estimated = _estimate_messages_tokens(messages)
+            if settings is not None and (
+                input_tokens + output_tokens >= settings.agent_turn_max_tokens
+                or (
+                    settings.agent_turn_max_cost_rub > 0
+                    and cost_rub >= settings.agent_turn_max_cost_rub
+                )
+            ):
+                budget_exhausted = True
+                break
             if (
                 settings is not None
                 and database is not None
@@ -1269,6 +1301,21 @@ async def _stream_reply_impl(
                 continue
             final_answer_complete = bool(final_text)
             break
+        if settings is not None and (
+            input_tokens + output_tokens >= settings.agent_turn_max_tokens
+            or (
+                settings.agent_turn_max_cost_rub > 0
+                and cost_rub >= settings.agent_turn_max_cost_rub
+            )
+        ):
+            round_text = "".join(round_pieces)
+            if round_text.strip():
+                segment = round_leading_separator + round_text
+                final_parts.append(segment)
+                _record_text_segment(round_text)
+            final_text = "".join(final_parts).strip()
+            budget_exhausted = True
+            break
         if round_number + 1 >= max_rounds:
             round_text = "".join(round_pieces)
             if round_text.strip():
@@ -1356,30 +1403,43 @@ async def _stream_reply_impl(
                     "call_id": call.id,
                 },
             )
-            try:
-                outcome = await _execute_tool_call(
-                    session,
-                    resolved_user,
-                    conversation,
-                    allowed,
-                    call,
-                    settings,
-                    connections,
-                )
-            except Exception:
-                # Never let one tool crash the whole stream: recover, report an
-                # error tool event, and keep the turn going (yields `done`).
-                logger.exception(
-                    "tool execution crashed conversation=%s skill=%s",
-                    conversation.id,
-                    call.name,
-                )
-                await session.rollback()
+            max_tool_calls = settings.agent_max_tool_calls_per_turn if settings is not None else 80
+            if tool_calls_executed >= max_tool_calls:
+                budget_exhausted = True
                 outcome = ToolOutcome(
                     status="error",
-                    content=f"Инструмент {call.name} завершился внутренней ошибкой.",
-                    summary="ошибка инструмента",
+                    content=(
+                        f"Лимит вызовов инструментов на этот ход исчерпан "
+                        f"({max_tool_calls}); действие не выполнено."
+                    ),
+                    summary="лимит бюджета",
                 )
+            else:
+                tool_calls_executed += 1
+                try:
+                    outcome = await _execute_tool_call(
+                        session,
+                        resolved_user,
+                        conversation,
+                        allowed,
+                        call,
+                        settings,
+                        connections,
+                    )
+                except Exception:
+                    # Never let one tool crash the whole stream: recover, report an
+                    # error tool event, and keep the turn going (yields `done`).
+                    logger.exception(
+                        "tool execution crashed conversation=%s skill=%s",
+                        conversation.id,
+                        call.name,
+                    )
+                    await session.rollback()
+                    outcome = ToolOutcome(
+                        status="error",
+                        content=f"Инструмент {call.name} завершился внутренней ошибкой.",
+                        summary="ошибка инструмента",
+                    )
             await _journal_call_outcome(
                 journal_session,
                 journal_call_id,
@@ -1463,6 +1523,8 @@ async def _stream_reply_impl(
 
         if pending_confirmation:
             break
+        if budget_exhausted:
+            break
 
         # Ask for a short step report after the tool result. If the model
         # already wrote a note in the same round it is kept above; this nudge
@@ -1511,7 +1573,12 @@ async def _stream_reply_impl(
     # (BR-0028..31). Give it one final tool-free completion to answer from what
     # it already has instead of failing with the misleading "reasoning hit the
     # output limit" error. Interim step reports stay in the same message.
-    if not final_answer_complete and not pending_confirmation and (rounds_exhausted or truncated):
+    if (
+        not final_answer_complete
+        and not pending_confirmation
+        and not budget_exhausted
+        and (rounds_exhausted or truncated)
+    ):
         final_messages = [
             *messages,
             ProviderMessage(
@@ -1579,7 +1646,13 @@ async def _stream_reply_impl(
             _record_text_segment(final_text)
 
     if not final_text:
-        if truncated:
+        if budget_exhausted:
+            code = "budget_exhausted"
+            message = (
+                "Достигнут лимит бюджета на этот ответ. Уточните задачу или разбейте её "
+                "на несколько сообщений."
+            )
+        elif truncated:
             code = "truncated"
             message = (
                 "Ответ прерван: размышление модели упёрлось в лимит вывода, "
@@ -2336,6 +2409,12 @@ async def _append_thread_tail(
             )
         )
     _append_platform_hints(context, settings)
+    if user is not None:
+        from app.services.agent_tuning import tuning_context
+
+        tuning_block = await tuning_context(session, user.id)
+        if tuning_block:
+            context.append(ProviderMessage(role="system", content=tuning_block))
     for block in await _user_skill_overlays(session, user, conversation.agent_key):
         context.append(ProviderMessage(role="system", content=block))
 
@@ -2547,6 +2626,22 @@ async def _execute_tool_call(
         if allowlist and call.name not in allowlist:
             error = f"инструмент {call.name} не входит в разрешённый список этого скила"
             return await _record_error(session, user, conversation, call, arguments, error)
+
+    # Per-turn subagent budget (OpenCode-style task tool, but bounded): the
+    # model cannot spawn more than the configured number of subagents per turn.
+    if skill.key == "run_subagent" and settings is not None:
+        used_subagents = int(session.info.get("turn_subagent_calls", 0) or 0)
+        limit = settings.agent_max_subagents_per_turn
+        if used_subagents >= limit:
+            return await _record_error(
+                session,
+                user,
+                conversation,
+                call,
+                arguments,
+                f"Лимит субагентов на один ход исчерпан ({limit}).",
+            )
+        session.info["turn_subagent_calls"] = used_subagents + 1
 
     # Consent is a server-issued approval (see services/tool_approval.py); a
     # `confirm: true` that arrived inside the model's arguments was stripped
