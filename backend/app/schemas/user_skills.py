@@ -256,3 +256,98 @@ class UserSkillSummaryItem(BaseModel):
 
 class UserSkillSummaryList(BaseModel):
     items: list[UserSkillSummaryItem]
+
+
+# --- skill evaluation (skill-creator style with/without comparison) ----------
+
+MAX_EVAL_CASES = 10
+MAX_EVAL_PROMPT = 2_000
+MAX_EVAL_MARKERS = 10
+MAX_EVAL_MARKER = 200
+
+
+class SkillEvalCase(BaseModel):
+    prompt: str = Field(min_length=1, max_length=MAX_EVAL_PROMPT)
+    expect: list[str] = Field(default_factory=list, max_length=MAX_EVAL_MARKERS)
+    avoid: list[str] = Field(default_factory=list, max_length=MAX_EVAL_MARKERS)
+
+    @field_validator("prompt")
+    @classmethod
+    def strip_prompt(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("prompt is empty")
+        return stripped
+
+    @field_validator("expect", "avoid")
+    @classmethod
+    def clean_markers(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for marker in value:
+            text = marker.strip()[:MAX_EVAL_MARKER]
+            if text and text not in cleaned:
+                cleaned.append(text)
+        return cleaned
+
+
+class SkillEvalRequest(BaseModel):
+    cases: list[SkillEvalCase] = Field(min_length=1, max_length=MAX_EVAL_CASES)
+    # Optional draft overrides so a user can evaluate a proposed version before
+    # applying it (stored body/resources are used when omitted).
+    instruction_body: str | None = Field(default=None, max_length=MAX_INSTRUCTION_BODY)
+    resources: dict[str, str] | None = None
+
+    @field_validator("resources")
+    @classmethod
+    def clean_resources(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        return _clean_resources(value)
+
+    @field_validator("instruction_body")
+    @classmethod
+    def strip_body(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("instruction_body is empty")
+        return stripped
+
+
+class SkillEvalVariant(BaseModel):
+    output: str
+    passed: bool
+    matched: list[str]
+    missing: list[str]
+    avoided: list[str]
+    input_tokens: int
+    output_tokens: int
+    cost_rub: float
+
+
+class SkillEvalCaseResult(BaseModel):
+    prompt: str
+    expect: list[str]
+    avoid: list[str]
+    with_skill: SkillEvalVariant
+    without_skill: SkillEvalVariant
+
+
+class SkillEvalMetrics(BaseModel):
+    total: int
+    with_passed: int
+    without_passed: int
+    with_pass_rate: float
+    without_pass_rate: float
+    delta: float
+    with_input_tokens: int
+    without_input_tokens: int
+    with_output_tokens: int
+    without_output_tokens: int
+    cost_rub: float
+
+
+class SkillEvalResult(BaseModel):
+    skill_id: uuid.UUID
+    cases: list[SkillEvalCaseResult]
+    metrics: SkillEvalMetrics
+    used_draft: bool

@@ -5,9 +5,12 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_session
+from app.api.deps import get_app_settings, get_current_user, get_provider, get_session
+from app.core.config import Settings
 from app.models.user import User
 from app.schemas.user_skills import (
+    SkillEvalRequest,
+    SkillEvalResult,
     UserSkillCreate,
     UserSkillImport,
     UserSkillList,
@@ -16,10 +19,14 @@ from app.schemas.user_skills import (
     UserSkillUpdate,
 )
 from app.services.agents import push_to_user_devices
+from app.services.ai.base import ChatProvider
+from app.services.quotas import check_quota
+from app.services.skill_eval import evaluate_user_skill
 from app.services.user_skills import (
     build_skill_diff,
     create_user_skill,
     delete_user_skill,
+    get_owned_user_skill,
     get_user_skill,
     import_skill_md,
     list_user_skills,
@@ -117,6 +124,30 @@ async def patch_user_skill(
     result = await update_user_skill(session, user, skill_id, payload)
     await _notify_skill_changed(request, session, user)
     return result
+
+
+@router.post("/user-skills/{skill_id}/eval", response_model=SkillEvalResult)
+async def post_user_skill_eval(
+    skill_id: uuid.UUID,
+    payload: SkillEvalRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    provider: ChatProvider = Depends(get_provider),
+) -> SkillEvalResult:
+    """Compare answers with vs without this skill on the user's test prompts."""
+    await check_quota(session, user.id, settings)
+    skill = await get_owned_user_skill(session, user, skill_id)
+    return await evaluate_user_skill(
+        session,
+        provider,
+        settings,
+        user,
+        skill,
+        payload.cases,
+        instruction_body=payload.instruction_body,
+        resources=payload.resources,
+    )
 
 
 @router.delete("/user-skills/{skill_id}", status_code=204)

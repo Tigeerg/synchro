@@ -18,6 +18,7 @@ from app.skills.handlers import (
     _build_pdf,
     _build_xlsx,
     _safe_filename,
+    _verify_generated_file,
     doc_generate,
     get_handler,
 )
@@ -109,6 +110,33 @@ async def test_build_xlsx_supports_csv_delimiter() -> None:
     data = _build_xlsx("a,b\n1,2")
     workbook = load_workbook(BytesIO(data))
     assert workbook.active["B2"].value == "2"
+
+
+async def test_build_xlsx_keeps_formula_like_text_literal_and_strips_control_chars() -> None:
+    from openpyxl import load_workbook
+
+    data = _build_xlsx("=SUM(A1:A2)\tbad\x01cell\n1\t2")
+    workbook = load_workbook(BytesIO(data))
+    sheet = workbook.active
+    assert sheet["A1"].value == "=SUM(A1:A2)"
+    assert sheet["A1"].data_type == "s"
+    assert sheet["B1"].value == "badcell"
+
+
+async def test_verify_generated_file_accepts_valid_and_rejects_corrupt() -> None:
+    _verify_generated_file("docx", _build_docx("Отчёт", "Текст"))
+    _verify_generated_file("xlsx", _build_xlsx("a\tb\n1\t2"))
+    _verify_generated_file("pdf", _build_pdf("Отчёт", "Текст"))
+    _verify_generated_file("markdown", _build_markdown("Отчёт", "Текст"))
+    _verify_generated_file("html", _build_html("Отчёт", "<x>"))
+    with pytest.raises(SkillError, match="целостности"):
+        _verify_generated_file("docx", b"not a zip")
+    with pytest.raises(SkillError, match="целостности"):
+        _verify_generated_file("xlsx", b"not a zip")
+    with pytest.raises(SkillError, match="целостности"):
+        _verify_generated_file("pdf", b"not a pdf")
+    with pytest.raises(SkillError, match="пуст"):
+        _verify_generated_file("markdown", b"")
 
 
 async def test_build_pdf_returns_valid_pdf() -> None:

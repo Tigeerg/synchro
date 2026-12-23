@@ -9,6 +9,7 @@ import hashlib
 import math
 import re
 import uuid
+import zipfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -769,6 +770,9 @@ def _build_docx(title: str, content: str) -> bytes:
     return buffer.getvalue()
 
 
+_XLSX_ILLEGAL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
 def _build_xlsx(content: str) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Font
@@ -781,14 +785,20 @@ def _build_xlsx(content: str) -> bytes:
     header_bold = Font(bold=True)
     first = True
     for raw in csv.reader(content.splitlines(), delimiter=delimiter):
-        row = [cell.strip() for cell in raw]
+        row = [_XLSX_ILLEGAL_CHARS.sub("", cell.strip()) for cell in raw]
         if not any(row):  # skip blank rows
             continue
         sheet.append(row)
+        row_cells = list(sheet[sheet.max_row])
+        for cell in row_cells:
+            # Text starting with "=" must stay literal data, not become a
+            # formula when a table is generated from CSV-like content.
+            if isinstance(cell.value, str) and cell.value.startswith("="):
+                cell.data_type = "s"
         if first:
             # Style AFTER appending: indexing an un-appended row would
             # materialize an empty row and skew max_row.
-            for cell in sheet[sheet.max_row]:
+            for cell in row_cells:
                 cell.font = header_bold
             first = False
     # Column widths proportional to the widest cell, bounded to a sane range.
@@ -934,6 +944,63 @@ def _check_xlsx_shape(content: str) -> None:
     for row in nonempty:
         if len(row) > _DG_MAX_XLSX_COLS:
             raise SkillError(f"xlsx строка превышает лимит в {_DG_MAX_XLSX_COLS} столбцов")
+
+
+def _verify_generated_file(fmt: str, data: bytes) -> None:
+    """Re-open freshly built DOCX/XLSX/PDF bytes and check structural integrity.
+
+    A generated attachment must never be a corrupt archive/PDF that the user
+    only discovers when opening it. Each branch re-parses the bytes with the
+    same library that reads them later.
+    """
+    if fmt in ("docx", "xlsx"):
+        if len(data) < 4 or data[:2] != b"PK":
+            raise SkillError("сгенерированный файл не прошёл проверку целостности")
+        try:
+            with zipfile.ZipFile(BytesIO(data)) as archive:
+                if archive.testzip() is not None:
+                    raise SkillError("сгенерированный файл не прошёл проверку целостности")
+                required = "word/document.xml" if fmt == "docx" else "xl/workbook.xml"
+                if required not in archive.namelist():
+                    raise SkillError("сгенерированный файл не прошёл проверку целостности")
+        except zipfile.BadZipFile as exc:
+            raise SkillError("сгенерированный файл не прошёл проверку целостности") from exc
+        if fmt == "docx":
+            from docx import Document
+
+            try:
+                document = Document(BytesIO(data))
+            except Exception as exc:  # noqa: BLE001 - any parse failure is corrupt output
+                raise SkillError("сгенерированный документ не открывается") from exc
+            if not document.paragraphs and not document.tables:
+                raise SkillError("сгенерированный документ пуст")
+        else:
+            from openpyxl import load_workbook
+
+            try:
+                workbook = load_workbook(BytesIO(data), read_only=True)
+            except Exception as exc:  # noqa: BLE001 - any parse failure is corrupt output
+                raise SkillError("сгенерированная таблица не открывается") from exc
+            try:
+                sheet = workbook.active
+                if sheet is None or sheet.max_row is None or sheet.max_row < 1:
+                    raise SkillError("сгенерированная таблица пуста")
+            finally:
+                workbook.close()
+    elif fmt == "pdf":
+        if not data.startswith(b"%PDF"):
+            raise SkillError("сгенерированный PDF не прошёл проверку целостности")
+        from pypdf import PdfReader
+
+        try:
+            reader = PdfReader(BytesIO(data))
+            pages = len(reader.pages)
+        except Exception as exc:  # noqa: BLE001 - any parse failure is corrupt output
+            raise SkillError("сгенерированный PDF не открывается") from exc
+        if pages < 1:
+            raise SkillError("сгенерированный PDF пуст")
+    elif not data:
+        raise SkillError("сгенерированный файл пуст")
 
 
 def _safe_filename(title: str, filename: str | None, fmt: str) -> str:
@@ -1153,6 +1220,8 @@ async def doc_generate(context: SkillContext, arguments: dict[str, Any]) -> Skil
         payload_bytes = _build_markdown(title, content)
     else:  # html
         payload_bytes = _build_html(title, content)
+
+    _verify_generated_file(fmt, payload_bytes)
 
     if len(payload_bytes) > _DG_MAX_BYTES:
         raise SkillError("сгенерированный файл превышает лимит размера")

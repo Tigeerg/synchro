@@ -571,6 +571,21 @@ file (≤12 000 chars) on demand. `ui_interaction_design {task?}` returns the UI
 interaction checklist and is available in every chat alongside `update_plan`,
 `run_subagent` and `read_skill_resource`.
 
+Skill eval (2.4.0): `POST /user-skills/{skill_id}/eval` accepts
+`{cases: [{prompt, expect?, avoid?}], instruction_body?, resources?}` (1–10 cases,
+optional draft overrides used only for the run) and returns `{skill_id, used_draft,
+cases: [{prompt, expect, avoid, with_skill, without_skill}], metrics}`. Each case is
+answered by the model with the skill and as a plain baseline; a variant passes when all
+`expect` phrases appear (case-insensitive) and no `avoid` phrases do. Metrics include
+pass counts/rates, `delta`, token totals and `cost_rub`; usage is metered as
+`skill_eval` in the auxiliary ledger. The stored skill body/resources are unchanged by
+calling eval; applying a draft is an explicit `PATCH /user-skills/{id}`.
+
+`doc_generate` (2.4.0) re-opens generated DOCX/XLSX/PDF bytes before storing the
+attachment and rejects corrupt/empty files with `SkillError`; XLSX text cells that start
+with `=` are stored as literal strings (`data_type="s"`) and control characters are
+stripped.
+
 `GET /conversations/{id}/usage` returns `UsageRead`
 `{input_tokens, output_tokens, cost_rub, messages}` for one chat, including its memory-summary
 tokens. It is owner-scoped: a foreign or missing chat returns `404`. A chat without messages

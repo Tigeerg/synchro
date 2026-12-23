@@ -401,6 +401,138 @@ async def test_read_skill_resource_tool_returns_on_demand(app, owner, client) ->
     )
 
 
+# --- skill evaluation (with vs without comparison) ---------------------------
+
+
+class _EvalProvider:
+    name = "eval-test"
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, str]] = []
+
+    async def stream(self, messages, model, tools=()):  # noqa: ANN001
+        raise AssertionError("stream is not used by skill eval")
+        yield  # pragma: no cover
+
+    async def complete(self, messages, model, tools=()):  # noqa: ANN001
+        from app.services.ai.base import ProviderResult
+
+        system = messages[0].content
+        prompt = messages[-1].content
+        self.seen.append((system, prompt))
+        if "Навык:" in system:
+            text = "Аудит расходов: суммы сверены по строкам источника."
+        else:
+            text = "Краткий ответ без проверки."
+        return ProviderResult(
+            text=text,
+            input_tokens=10,
+            output_tokens=5,
+            cost_rub=0.01,
+            model=model,
+        )
+
+
+async def test_skill_eval_compares_with_and_without(app, owner, client) -> None:
+    skill = await _create_skill(
+        client,
+        owner["headers"],
+        instruction_body="ALWAYS cite the source row for every number.",
+        resources={"references/guide.md": "GUIDE_CONTENT_MARKER"},
+    )
+    provider = _EvalProvider()
+    app.state.provider = provider
+    response = await client.post(
+        f"/api/v1/user-skills/{skill['id']}/eval",
+        json={
+            "cases": [
+                {
+                    "prompt": "Проверь расходы",
+                    "expect": ["суммы сверены"],
+                    "avoid": ["без проверки"],
+                },
+                {"prompt": "Дай отчёт", "expect": ["аудит"], "avoid": []},
+            ]
+        },
+        headers=owner["headers"],
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["skill_id"] == skill["id"]
+    assert body["used_draft"] is False
+    metrics = body["metrics"]
+    assert metrics["total"] == 2
+    assert metrics["with_passed"] == 2
+    assert metrics["without_passed"] == 0
+    assert metrics["with_pass_rate"] == 1.0
+    assert metrics["without_pass_rate"] == 0.0
+    assert metrics["delta"] == 1.0
+    assert metrics["with_input_tokens"] == 20
+    assert metrics["without_input_tokens"] == 20
+    assert metrics["with_output_tokens"] == 10
+    assert metrics["cost_rub"] > 0
+    first = body["cases"][0]
+    assert first["with_skill"]["passed"] is True
+    assert first["with_skill"]["matched"] == ["суммы сверены"]
+    assert first["without_skill"]["passed"] is False
+    assert first["without_skill"]["avoided"] == ["без проверки"]
+    # Four completions: two prompts x baseline/skill.
+    assert len(provider.seen) == 4
+    with_systems = [system for system, _ in provider.seen if "Навык:" in system]
+    assert with_systems and "GUIDE_CONTENT_MARKER" in with_systems[0]
+    assert all(
+        "GUIDE_CONTENT_MARKER" not in system
+        for system, _ in provider.seen
+        if "Навык:" not in system
+    )
+
+
+async def test_skill_eval_draft_override_and_validation(app, owner, client) -> None:
+    skill = await _create_skill(
+        client,
+        owner["headers"],
+        instruction_body="OLD_BODY",
+    )
+    provider = _EvalProvider()
+    app.state.provider = provider
+    draft = await client.post(
+        f"/api/v1/user-skills/{skill['id']}/eval",
+        json={
+            "cases": [{"prompt": "Проверь", "expect": ["суммы"], "avoid": []}],
+            "instruction_body": "NEW_DRAFT_BODY",
+        },
+        headers=owner["headers"],
+    )
+    assert draft.status_code == 200, draft.text
+    payload = draft.json()
+    assert payload["used_draft"] is True
+    with_systems = [system for system, _ in provider.seen if "Навык:" in system]
+    assert with_systems and "NEW_DRAFT_BODY" in with_systems[0]
+    # The stored skill body was not changed by evaluating a draft.
+    loaded = await client.get(f"/api/v1/user-skills/{skill['id']}", headers=owner["headers"])
+    assert "instruction_body" not in loaded.json()
+
+    empty_cases = await client.post(
+        f"/api/v1/user-skills/{skill['id']}/eval",
+        json={"cases": []},
+        headers=owner["headers"],
+    )
+    assert empty_cases.status_code == 422
+    blank_prompt = await client.post(
+        f"/api/v1/user-skills/{skill['id']}/eval",
+        json={"cases": [{"prompt": "   "}]},
+        headers=owner["headers"],
+    )
+    assert blank_prompt.status_code == 422
+    other = await register_second_user(client)
+    foreign = await client.post(
+        f"/api/v1/user-skills/{skill['id']}/eval",
+        json={"cases": [{"prompt": "x"}]},
+        headers=other["headers"],
+    )
+    assert foreign.status_code == 404
+
+
 # --- validation / 422s --------------------------------------------------------
 
 

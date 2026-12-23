@@ -428,6 +428,21 @@ export const userSkillsApi = {
   importSkill(payload: SkillImportPayload): Promise<UserSkill> {
     return request<UserSkill>('/user-skills/import', jsonBody(payload))
   },
+
+  /** Runs test prompts with the skill vs without it and returns pass-rate metrics. */
+  evalSkill(
+    id: string,
+    payload: {
+      cases: import('./types').SkillEvalCase[]
+      instruction_body?: string
+      resources?: Record<string, string> | null
+    },
+  ): Promise<import('./types').SkillEvalResult> {
+    return request<import('./types').SkillEvalResult>(
+      `/user-skills/${encodeURIComponent(id)}/eval`,
+      jsonBody(payload),
+    )
+  },
 }
 
 export const projectsApi = {

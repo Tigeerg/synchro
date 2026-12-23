@@ -422,6 +422,8 @@ export interface UserSkill {
   user_role_key: string | null
   /** Catalog skill keys this user skill is allowed to call (the tool allowlist). */
   tool_allowlist: string[]
+  /** Progressive-disclosure files (`references/...`, `scripts/...`, `assets/...`). */
+  resources?: Record<string, string>
   enabled: boolean
   created_at: string
 }
@@ -438,6 +440,7 @@ export interface UserSkillCreate {
   role_key?: string | null
   user_role_key?: string | null
   tool_allowlist?: string[]
+  resources?: Record<string, string> | null
   enabled?: boolean
 }
 
@@ -449,6 +452,53 @@ export interface SkillImportPayload {
   text?: string
   github_url?: string
   name?: string
+  resources?: Record<string, string>
+}
+
+export interface SkillEvalCase {
+  prompt: string
+  expect?: string[]
+  avoid?: string[]
+}
+
+export interface SkillEvalVariant {
+  output: string
+  passed: boolean
+  matched: string[]
+  missing: string[]
+  avoided: string[]
+  input_tokens: number
+  output_tokens: number
+  cost_rub: number
+}
+
+export interface SkillEvalCaseResult {
+  prompt: string
+  expect: string[]
+  avoid: string[]
+  with_skill: SkillEvalVariant
+  without_skill: SkillEvalVariant
+}
+
+export interface SkillEvalMetrics {
+  total: number
+  with_passed: number
+  without_passed: number
+  with_pass_rate: number
+  without_pass_rate: number
+  delta: number
+  with_input_tokens: number
+  without_input_tokens: number
+  with_output_tokens: number
+  without_output_tokens: number
+  cost_rub: number
+}
+
+export interface SkillEvalResult {
+  skill_id: string
+  cases: SkillEvalCaseResult[]
+  metrics: SkillEvalMetrics
+  used_draft: boolean
 }
 
 export type ToolRunStatus = 'ok' | 'error' | 'pending'

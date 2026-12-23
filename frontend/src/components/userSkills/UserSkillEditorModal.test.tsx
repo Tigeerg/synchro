@@ -8,12 +8,14 @@ import { UserSkillEditorModal } from './UserSkillEditorModal'
 const importMock = vi.fn()
 const createMock = vi.fn()
 const updateMock = vi.fn()
+const evalMock = vi.fn()
 
 vi.mock('../../api/endpoints', () => ({
   userSkillsApi: {
     importSkill: (...args: unknown[]) => importMock(...args),
     create: (...args: unknown[]) => createMock(...args),
     update: (...args: unknown[]) => updateMock(...args),
+    evalSkill: (...args: unknown[]) => evalMock(...args),
   },
 }))
 
@@ -51,6 +53,7 @@ beforeEach(async () => {
   importMock.mockReset()
   createMock.mockReset()
   updateMock.mockReset()
+  evalMock.mockReset()
 })
 
 function renderCreate(): void {
@@ -238,6 +241,125 @@ describe('UserSkillEditorModal', () => {
     // The PATCH must NOT carry `instruction_body` (the body is not reloaded).
     const call = updateMock.mock.calls[0] ?? []
     expect(call[1]).not.toHaveProperty('instruction_body')
+  })
+
+  it('loads, edits and saves progressive-disclosure resources', async () => {
+    const existing = skill({ resources: { 'references/guide.md': 'old body' } })
+    updateMock.mockResolvedValue(existing)
+    renderEdit(existing)
+
+    const paths = screen.getAllByLabelText(i18n.t('mySkills.resourcePathLabel'), {
+      selector: 'input',
+    })
+    const contents = screen.getAllByLabelText(i18n.t('mySkills.resourceContentLabel'), {
+      selector: 'textarea',
+    })
+    expect((paths[0] as HTMLInputElement).value).toBe('references/guide.md')
+    expect((contents[0] as HTMLTextAreaElement).value).toBe('old body')
+
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('mySkills.resourceAdd') }))
+    const nextPaths = screen.getAllByLabelText(i18n.t('mySkills.resourcePathLabel'), {
+      selector: 'input',
+    })
+    const nextContents = screen.getAllByLabelText(i18n.t('mySkills.resourceContentLabel'), {
+      selector: 'textarea',
+    })
+    fireEvent.change(nextPaths[1], { target: { value: 'scripts/run.py' } })
+    fireEvent.change(nextContents[1], { target: { value: 'print(1)' } })
+
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.save') }))
+    await waitFor(() =>
+      expect(updateMock).toHaveBeenCalledWith(
+        'us1',
+        expect.objectContaining({
+          resources: { 'references/guide.md': 'old body', 'scripts/run.py': 'print(1)' },
+        }),
+      ),
+    )
+  })
+
+  it('rejects invalid resource paths before saving', async () => {
+    const existing = skill()
+    renderEdit(existing)
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('mySkills.resourceAdd') }))
+    const paths = screen.getAllByLabelText(i18n.t('mySkills.resourcePathLabel'), {
+      selector: 'input',
+    })
+    const contents = screen.getAllByLabelText(i18n.t('mySkills.resourceContentLabel'), {
+      selector: 'textarea',
+    })
+    fireEvent.change(paths[0], { target: { value: 'other/guide.md' } })
+    fireEvent.change(contents[0], { target: { value: 'text' } })
+
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.save') }))
+    expect(updateMock).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toBe(i18n.t('mySkills.resourcesInvalid'))
+  })
+
+  it('runs the with/without eval and shows comparison metrics', async () => {
+    evalMock.mockResolvedValue({
+      skill_id: 'us1',
+      used_draft: false,
+      metrics: {
+        total: 1,
+        with_passed: 1,
+        without_passed: 0,
+        with_pass_rate: 1,
+        without_pass_rate: 0,
+        delta: 1,
+        with_input_tokens: 10,
+        without_input_tokens: 10,
+        with_output_tokens: 5,
+        without_output_tokens: 5,
+        cost_rub: 0.01,
+      },
+      cases: [
+        {
+          prompt: 'Проверь расходы',
+          expect: ['суммы'],
+          avoid: [],
+          with_skill: {
+            output: 'Суммы проверены',
+            passed: true,
+            matched: ['суммы'],
+            missing: [],
+            avoided: [],
+            input_tokens: 10,
+            output_tokens: 5,
+            cost_rub: 0.01,
+          },
+          without_skill: {
+            output: 'Нет',
+            passed: false,
+            matched: [],
+            missing: ['суммы'],
+            avoided: [],
+            input_tokens: 10,
+            output_tokens: 5,
+            cost_rub: 0,
+          },
+        },
+      ],
+    })
+    renderEdit(skill())
+
+    fireEvent.change(screen.getByLabelText(i18n.t('mySkills.evalCasePrompt'), { selector: 'input' }), {
+      target: { value: 'Проверь расходы' },
+    })
+    fireEvent.change(screen.getByLabelText(i18n.t('mySkills.evalCaseExpect'), { selector: 'input' }), {
+      target: { value: 'суммы' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('mySkills.evalRun') }))
+
+    await waitFor(() =>
+      expect(evalMock).toHaveBeenCalledWith('us1', {
+        cases: [{ prompt: 'Проверь расходы', expect: ['суммы'], avoid: [] }],
+        resources: {},
+        instruction_body: undefined,
+      }),
+    )
+    expect(await screen.findByText(/100%/)).toBeTruthy()
+    expect(screen.getByText(/\+100 п\.п\./)).toBeTruthy()
   })
 
   it('blocks saving in create mode when the instruction body is empty', async () => {
