@@ -75,9 +75,14 @@ def _check_kp(answer: str) -> tuple[bool, list[str]]:
     ):
         missing.append("3 смысловые раздела")
     body = re.split(r"\n---\s*\n", answer, maxsplit=1)[0]
-    words = len(body.split())
-    if not 140 <= words <= 320:
-        missing.append(f"объём {words} слов")
+    # Count real words, not markdown table pipes/rules or numbering; the task
+    # explicitly requires 170–260 words.
+    words = len(re.findall(r"[A-Za-zА-Яа-яЁё0-9]+(?:[-'][A-Za-zА-Яа-яЁё0-9]+)*", body))
+    if not 170 <= words <= 260:
+        missing.append(f"объём {words} слов (нужно 170–260)")
+    headings = re.findall(r"(?m)^\s*(?:#{1,6}\s+.+|\*\*[^*\n]+\*\*)\s*$", body)
+    if len(headings) != 3:
+        missing.append(f"ровно 3 раздела с заголовками (найдено {len(headings)})")
     meta_tail = re.search(
         r"(объём\s*[—–:-]\s*~?\d*\s*слов|ровно\s+3\s+раздела|название\s+вашей\s+компании\s+и\s+контакты\s+не\s+придумывал)",
         low,
@@ -93,9 +98,19 @@ def _extract_code(answer: str) -> str:
 
 
 def _check_code(answer: str) -> tuple[bool, list[str]]:
-    code = _extract_code(answer)
-    if not code:
+    blocks = re.findall(r"```python\n(.*?)```", answer, re.DOTALL)
+    if len(blocks) != 1:
+        return False, [
+            f"нужен ровно один блок ```python (найдено {len(blocks)})"
+        ]
+    code = blocks[0]
+    if "def normalize_phone" not in code:
         return False, ["no python code block with normalize_phone"]
+    assert_count = len(re.findall(r"(?m)^\s*assert\b", code))
+    if assert_count < 5:
+        return False, [
+            f"нужно 5 примеров assert в том же блоке (найдено {assert_count})"
+        ]
     namespace: dict[str, Any] = {}
     try:
         exec(compile(code, "<eval-code>", "exec"), namespace)  # noqa: S102 - eval of own benchmark answer
