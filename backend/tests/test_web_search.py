@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -143,3 +144,81 @@ async def test_run_web_search_not_configured() -> None:
     settings = _settings(web_search_provider="none")
     with pytest.raises(WebSearchError):
         await run_web_search(settings, "q", 5)
+
+
+# --- Wikipedia fallback when SearXNG has no results ------------------------
+
+
+def test_parse_wikipedia_results() -> None:
+    from app.services.web_search import _parse_wikipedia_results
+
+    payload = {
+        "query": {
+            "search": [
+                {
+                    "title": "Рост человека",
+                    "snippet": 'Средний <span class="searchmatch">рост</span> мужчин',
+                },
+                {"title": "", "snippet": "skip"},
+            ]
+        }
+    }
+    results = _parse_wikipedia_results(payload, "https://ru.wikipedia.org/w/api.php", 5)
+    assert len(results) == 1
+    assert results[0]["title"] == "Рост человека"
+    assert results[0]["snippet"] == "Средний рост мужчин"
+    assert results[0]["url"].startswith("https://ru.wikipedia.org/wiki/")
+    assert "Рост_человека" in unquote(results[0]["url"])
+
+
+async def test_searxng_empty_falls_back_to_wikipedia() -> None:
+    requested_hosts: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requested_hosts.append(request.url.host)
+        if request.url.host == "searxng":
+            return httpx.Response(200, json={"results": []})
+        return httpx.Response(
+            200,
+            json={
+                "query": {
+                    "search": [
+                        {
+                            "title": "Рост человека",
+                            "snippet": "средний рост мужчин и женщин по странам",
+                        }
+                    ]
+                }
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(web_search_provider="searxng", searxng_url="http://searxng:8080")
+    try:
+        results = await run_web_search(settings, "средний рост по странам", 3, client=client)
+    finally:
+        await client.aclose()
+
+    assert results[0]["title"] == "Рост человека"
+    assert results[0]["url"].startswith("https://ru.wikipedia.org/wiki/")
+    assert requested_hosts[0] == "searxng"
+    assert "ru.wikipedia.org" in requested_hosts
+
+
+async def test_searxng_error_falls_back_to_wikipedia() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "searxng":
+            return httpx.Response(503, text="down")
+        return httpx.Response(
+            200,
+            json={"query": {"search": [{"title": "Test", "snippet": "ok"}]}},
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(web_search_provider="searxng", searxng_url="http://searxng:8080")
+    try:
+        results = await run_web_search(settings, "test query", 3, client=client)
+    finally:
+        await client.aclose()
+
+    assert results and results[0]["title"] == "Test"

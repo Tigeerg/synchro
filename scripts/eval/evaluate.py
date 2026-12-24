@@ -300,6 +300,37 @@ def _check_trajectory(task_id: str, task: dict[str, Any], side: str) -> tuple[bo
             if len(tools) > 6:
                 ok = False
                 notes.append(f"too many tool calls: {len(tools)}")
+        if task_id == "web_chart":
+            if not any(
+                name in tools for name in ("fetch_url", "web_search", "browser_read", "research")
+            ):
+                ok = False
+                notes.append("no web tool called")
+            if not any(
+                name in tools
+                for name in ("create_chart", "create_diagram", "render_svg", "run_python")
+            ):
+                ok = False
+                notes.append("no chart tool called")
+            if len(tools) > 12:
+                ok = False
+                notes.append(f"too many tool calls: {len(tools)}")
+            failures = task.get("tool_failures") or []
+            bad = [
+                item
+                for item in failures
+                if isinstance(item, dict)
+                and item.get("skill")
+                in {"read_lines", "read_file", "create_chart", "web_search", "fetch_url"}
+            ]
+            if bad:
+                ok = False
+                notes.append(
+                    "tool failures: "
+                    + "; ".join(
+                        f"{item.get('skill')}: {item.get('summary')}" for item in bad[:2]
+                    )
+                )
         return ok, notes or [f"tools={tools}"]
     # OpenCode CLI result schema (tool_calls may be empty in older exports).
     if task.get("returncode", 0) != 0:
@@ -311,6 +342,64 @@ def _check_trajectory(task_id: str, task: dict[str, Any], side: str) -> tuple[bo
     return ok, notes or ["ok"]
 
 
+def _check_web_chart(task: dict[str, Any]) -> tuple[bool, list[str]]:
+    """Simple web research + chart request: real data, real SVG attachment."""
+    answer = str(task.get("answer") or "")
+    low = _lower(answer)
+    missing: list[str] = []
+    if not _has_any(low, [r"рост"]) or not _has_any(low, [r"мужчин|женщин|men|women|male"]):
+        missing.append("данные о росте мужчин/женщин")
+    heights = {
+        value
+        for value in re.findall(r"\b(1[4-9]\d|20[0-5])(?:[.,]\d+)?\b", low)
+    }
+    if len(heights) < 2:
+        missing.append("значения роста по нескольким странам")
+    if _has_any(
+        low,
+        [
+            r"не могу.{0,50}(график|картинк|изображен)",
+            r"инструмент.{0,40}недоступен",
+            r"собрать.{0,20}не могу",
+        ],
+    ):
+        missing.append("ответ отказывается строить график")
+    attachments = task.get("attachments") or []
+    svg_attachments = [
+        item
+        for item in attachments
+        if isinstance(item, dict)
+        and (
+            "svg" in str(item.get("mime") or "").lower()
+            or str(item.get("name") or "").lower().endswith(".svg")
+        )
+    ]
+    if not svg_attachments:
+        missing.append("SVG-график во вложении")
+    else:
+        saved = [Path(path) for path in (task.get("saved_files") or [])]
+        svg_path = next(
+            (path for path in saved if path.suffix.lower() == ".svg" and path.is_file()),
+            None,
+        )
+        if svg_path is None:
+            missing.append("файл графика не скачан")
+        else:
+            svg = svg_path.read_text(encoding="utf-8", errors="ignore")
+            if "<svg" not in svg.lower() or len(svg) < 800:
+                missing.append("некорректный SVG")
+            if not re.search(r"<(?:text|tspan)\b", svg, re.IGNORECASE):
+                missing.append("подписи на графике")
+            marks = len(
+                re.findall(
+                    r"<(?:path|rect|polyline|line|circle|polygon)\b", svg, re.IGNORECASE
+                )
+            )
+            if marks < 4:
+                missing.append("график пустой (мало элементов)")
+    return not missing, missing or ["данные по странам + SVG-график"]
+
+
 CHECKS = {
     "calc": lambda task, xlsx: _check_calc(task.get("answer") or task.get("answer", "")),
     "kp": lambda task, xlsx: _check_kp(task.get("answer") or ""),
@@ -318,6 +407,7 @@ CHECKS = {
     "research": lambda task, xlsx: _check_research(task.get("answer") or ""),
     "prob": lambda task, xlsx: _check_prob(task.get("answer") or ""),
     "xlsx": lambda task, xlsx: _check_xlsx_file(xlsx),
+    "web_chart": lambda task, xlsx: _check_web_chart(task),
 }
 
 
@@ -341,6 +431,7 @@ def _normalize_side(
                 "cache_read_tokens": item.get("cache_read_tokens", 0),
                 "cost": item.get("cost", 0),
                 "tool_names": [t.get("tool") for t in item.get("tool_calls") or []],
+                "tool_failures": [],
                 "attachments": [],
                 "errors": [],
                 "created_files": item.get("created_files") or [],

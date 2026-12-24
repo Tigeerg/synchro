@@ -1789,6 +1789,30 @@ async def read_lines(context: SkillContext, arguments: dict[str, Any]) -> SkillR
         raise SkillError("end должен быть не меньше start")
     _project, row = await _find_chat_file(context, target)
     if row is None:
+        # Large tool outputs (fetch_url/web_search) are written to the chat's
+        # sandbox workspace under tool-output/...; the model sometimes calls
+        # read_lines for them instead of read_file. Fall back to the workspace
+        # so both tools can read the offloaded text.
+        from app.services.code_sandbox import read_workspace_file
+
+        runner_url = context.settings.sandbox_url if context.settings is not None else ""
+        result = await asyncio.to_thread(
+            read_workspace_file,
+            _sandbox_workspace(context),
+            target,
+            runner_url=runner_url,
+        )
+        if result.get("status") == "ok":
+            text = str(result.get("content") or "")
+            lines = text.splitlines()
+            end = min(end, len(lines))
+            items = [
+                {"line": number, "text": lines[number - 1]} for number in range(start, end + 1)
+            ]
+            return SkillResult(
+                summary=f"{target}: строки {start}–{end} из {len(lines)}",
+                payload={"items": items, "total_lines": len(lines), "path": target},
+            )
         raise SkillError(await _chat_file_missing_message(context, target))
     text = row.anonymized_text or row.extracted_text or ""
     lines = text.splitlines()

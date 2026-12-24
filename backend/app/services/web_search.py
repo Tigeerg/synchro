@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import base64
+import html
+import re
 import xml.etree.ElementTree as ET
+from urllib.parse import quote
 
 import httpx
 
@@ -10,6 +13,88 @@ from app.services.errors import ServiceError
 
 # Bounds on a single web search call to the model tool.
 MAX_RESULTS = 10
+
+# Fallback when SearXNG returns zero results (its upstream engines are often
+# rate-limited/CAPTCHA from a datacenter IP). Wikipedia's search API needs no
+# key and is reliable; fetch_url then reads the selected pages.
+_WIKI_LANGS = (
+    ("ru", "https://ru.wikipedia.org/w/api.php"),
+    ("en", "https://en.wikipedia.org/w/api.php"),
+)
+_WIKI_HEADERS = {
+    "User-Agent": "SynchroSearch/1.0 (https://synchroai.ru; help@synchroai.ru) httpx",
+    "Accept": "application/json",
+}
+_WIKI_TIMEOUT_SECONDS = 6.0
+
+
+def _strip_html(value: str) -> str:
+    text = re.sub(r"<[^>]+>", " ", value or "")
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def _parse_wikipedia_results(payload: object, api_url: str, limit: int) -> list[dict]:
+    """Map a MediaWiki ``list=search`` response into unified result dicts."""
+    if not isinstance(payload, dict):
+        return []
+    query = payload.get("query")
+    if not isinstance(query, dict):
+        return []
+    raw_items = query.get("search")
+    if not isinstance(raw_items, list):
+        return []
+    base = api_url.split("/w/api.php")[0]
+    results: list[dict] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+        url = f"{base}/wiki/{quote(title.replace(' ', '_'))}"
+        snippet = _strip_html(str(item.get("snippet") or ""))
+        results.append({"title": title, "url": url, "snippet": snippet[:500]})
+        if len(results) >= limit:
+            break
+    return results
+
+
+async def _search_wikipedia(query: str, limit: int, client: httpx.AsyncClient) -> list[dict]:
+    has_cyrillic = bool(re.search(r"[а-яёА-ЯЁ]", query))
+    langs = _WIKI_LANGS if has_cyrillic else tuple(reversed(_WIKI_LANGS))
+    seen: set[str] = set()
+    results: list[dict] = []
+    for _lang, api_url in langs:
+        try:
+            response = await client.get(
+                api_url,
+                params={
+                    "action": "query",
+                    "list": "search",
+                    "srsearch": query,
+                    "format": "json",
+                    "srlimit": max(1, min(limit, 10)),
+                    "utf8": 1,
+                },
+                headers=_WIKI_HEADERS,
+                timeout=_WIKI_TIMEOUT_SECONDS,
+            )
+        except httpx.HTTPError:
+            continue
+        if response.status_code != 200:
+            continue
+        try:
+            payload = response.json()
+        except ValueError:
+            continue
+        for item in _parse_wikipedia_results(payload, api_url, limit):
+            if item["url"] in seen:
+                continue
+            seen.add(item["url"])
+            results.append(item)
+            if len(results) >= limit:
+                return results
+    return results
 
 
 class WebSearchError(ServiceError):
@@ -138,7 +223,20 @@ async def run_web_search(
         )
     try:
         if settings.web_search_provider == "searxng":
-            return await _search_searxng(settings, query, bounded, client)  # type: ignore[arg-type]
+            search_error: WebSearchError | None = None
+            try:
+                results = await _search_searxng(settings, query, bounded, client)  # type: ignore[arg-type]
+            except WebSearchError as exc:
+                results = []
+                search_error = exc
+            if results:
+                return results
+            fallback = await _search_wikipedia(query, bounded, client)
+            if fallback:
+                return fallback
+            if search_error is not None:
+                raise search_error
+            return []
         return await _search_yandex(settings, query, bounded, client)  # type: ignore[arg-type]
     finally:
         if own_client and client is not None:

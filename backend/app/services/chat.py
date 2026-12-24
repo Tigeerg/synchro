@@ -2418,6 +2418,7 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "doc_generate",
     "generate_image",
     "create_diagram",
+    "create_chart",
     "render_svg",
     "create_drawio",
     "webapp_generate",
@@ -2436,6 +2437,7 @@ CHAT_MANAGEMENT_SKILL_KEYS: tuple[str, ...] = (
     "search_files",
     "search_documents",
     "read_lines",
+    "read_file",
     "edit_file",
     # Spreadsheet viewer/editor skills (Step 3.5.1 T2): reading is safe, editing
     # is confirm-gated and always writes a new .xlsx attachment.
@@ -2555,6 +2557,12 @@ _PROVIDER_CORE_SKILLS = frozenset(
         "list_files",
         "send_file",
         "search_history",
+        # Charts and sandbox/tool-output reads are needed in every chat (plain
+        # chats have no role skills, yet large fetch_url results are offloaded
+        # to tool-output/... and read with read_file; "построй график" needs
+        # create_chart instead of returning a matplotlib snippet).
+        "create_chart",
+        "read_file",
     }
 )
 
@@ -2620,6 +2628,7 @@ _PROVIDER_TOOL_GROUPS: dict[str, frozenset[str]] = {
         {
             "generate_image",
             "create_diagram",
+            "create_chart",
             "render_svg",
             "create_drawio",
             "webapp_generate",

@@ -67,6 +67,8 @@ async def test_plain_chat_without_agent_gets_management_tools(app, owner: dict) 
     context = await _conversation_context(app, owner, agent_key=None)
     keys = {skill.key for skill in _resolve_skills(context.conversation)}
     assert set(CHAT_MANAGEMENT_KEYS) <= keys
+    # Charts and sandbox/tool-output reads work in a plain chat without a role.
+    assert {"create_chart", "read_file"} <= keys
     # No role-specific tool without an agent role.
     assert "search_history" not in keys
     assert "get_current_time" not in keys
@@ -222,3 +224,19 @@ async def test_server_setup_rejects_unknown_kind(app, owner: dict) -> None:
     context = await _conversation_context(app, owner)
     with pytest.raises(SkillError, match="kind"):
         await server_setup(context, {"kind": "kubernetes", "service_name": "x"})
+
+
+async def test_plain_chat_provider_tools_include_chart_and_read_file(app, owner: dict) -> None:
+    from app.services.ai.base import ProviderMessage
+    from app.services.chat import select_provider_skills
+
+    context = await _conversation_context(app, owner, agent_key=None)
+    skills = _resolve_skills(context.conversation, context.settings)
+    provider = select_provider_skills(
+        skills,
+        context.conversation,
+        [ProviderMessage(role="user", content="привет")],
+        context.settings,
+    )
+    keys = {skill.key for skill in provider}
+    assert {"create_chart", "read_file"} <= keys

@@ -249,3 +249,29 @@ async def test_rows_are_owner_scoped(fctx, app, client) -> None:
         assert other is not None
         own = await session.scalars(select(WorkspaceFile).where(WorkspaceFile.user_id == other.id))
         assert list(own) == []
+
+
+async def test_read_lines_reads_offloaded_tool_output_from_sandbox(fctx) -> None:
+    from app.services.code_sandbox import cleanup_workspace, write_workspace_file
+
+    context, _hidden = fctx
+    workspace = str(context.conversation.id)
+    written = write_workspace_file(
+        workspace,
+        "tool-output/fetch_url-abcd1234.txt",
+        "first line\nsecond line\nthird line\n",
+        "",
+    )
+    assert written["status"] == "ok"
+    try:
+        result = await read_lines(
+            context,
+            {"path": "tool-output/fetch_url-abcd1234.txt", "start": 2, "end": 3},
+        )
+        assert result.payload["total_lines"] == 3
+        assert result.payload["items"] == [
+            {"line": 2, "text": "second line"},
+            {"line": 3, "text": "third line"},
+        ]
+    finally:
+        cleanup_workspace(workspace, "")
