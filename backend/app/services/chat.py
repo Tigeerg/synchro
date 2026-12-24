@@ -1421,7 +1421,7 @@ async def _stream_reply_impl(
             if (
                 round_text.strip()
                 and tool_calls_executed == 0
-                and constraint_retries < 1
+                and constraint_retries < 2
                 and user_prompt
             ):
                 violations = check_answer_constraints(user_prompt, candidate_text)

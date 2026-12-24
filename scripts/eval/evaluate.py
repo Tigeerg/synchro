@@ -69,7 +69,7 @@ def _check_kp(answer: str) -> tuple[bool, list[str]]:
     if "[компания]" not in low or "[контакты]" not in low:
         missing.append("плейсхолдеры")
     if not (
-        _has_any(low, [r"что предлагаем|предложение"])
+        _has_any(low, [r"что предлагаем|предложен"])
         and _has_any(low, [r"состав|стоимость"])
         and _has_any(low, [r"услови|сроки|поставк"])
     ):
@@ -100,17 +100,13 @@ def _extract_code(answer: str) -> str:
 def _check_code(answer: str) -> tuple[bool, list[str]]:
     blocks = re.findall(r"```python\n(.*?)```", answer, re.DOTALL)
     if len(blocks) != 1:
-        return False, [
-            f"нужен ровно один блок ```python (найдено {len(blocks)})"
-        ]
+        return False, [f"нужен ровно один блок ```python (найдено {len(blocks)})"]
     code = blocks[0]
     if "def normalize_phone" not in code:
         return False, ["no python code block with normalize_phone"]
     assert_count = len(re.findall(r"(?m)^\s*assert\b", code))
     if assert_count < 5:
-        return False, [
-            f"нужно 5 примеров assert в том же блоке (найдено {assert_count})"
-        ]
+        return False, [f"нужно 5 примеров assert в том же блоке (найдено {assert_count})"]
     namespace: dict[str, Any] = {}
     try:
         exec(compile(code, "<eval-code>", "exec"), namespace)  # noqa: S102 - eval of own benchmark answer
@@ -163,7 +159,14 @@ def _check_research(answer: str) -> tuple[bool, list[str]]:
     if not _has_any(low, [r"frozendict|814"]):
         missing.append("frozendict/PEP 814")
     changes = 0
-    for pattern in (r"810", r"frozendict|814", r"utf-8|686", r"sentinel|661", r"tachyon|799", r"798"):
+    for pattern in (
+        r"810",
+        r"frozendict|814",
+        r"utf-8|686",
+        r"sentinel|661",
+        r"tachyon|799",
+        r"798",
+    ):
         if re.search(pattern, low):
             changes += 1
     if changes < 3:
@@ -283,7 +286,9 @@ def _check_trajectory(task_id: str, task: dict[str, Any], side: str) -> tuple[bo
                 ok = False
                 notes.append(f"too many spreadsheet_edit calls: {edit_count}")
         if task_id == "research":
-            if not any(name in tools for name in ("fetch_url", "web_search", "browser_read", "research")):
+            if not any(
+                name in tools for name in ("fetch_url", "web_search", "browser_read", "research")
+            ):
                 ok = False
                 notes.append("no web tool called")
             if len(tools) > 6:
@@ -365,7 +370,9 @@ def evaluate_side(
                 "elapsed_seconds": task.get("elapsed_seconds"),
                 "cost": task.get("cost", task.get("usage", {}).get("cost_rub")),
                 "input_tokens": task.get("input_tokens", task.get("usage", {}).get("input_tokens")),
-                "output_tokens": task.get("output_tokens", task.get("usage", {}).get("output_tokens")),
+                "output_tokens": task.get(
+                    "output_tokens", task.get("usage", {}).get("output_tokens")
+                ),
             }
         )
     return {
@@ -410,9 +417,7 @@ def main() -> int:
         report["synchro"] = evaluate_side("synchro", data.get("tasks") or [], args.synchro_xlsx)
     if args.opencode:
         data = json.loads(Path(args.opencode).read_text(encoding="utf-8"))
-        report["opencode"] = evaluate_side(
-            "opencode", data.get("tasks") or [], args.opencode_xlsx
-        )
+        report["opencode"] = evaluate_side("opencode", data.get("tasks") or [], args.opencode_xlsx)
     print_summary(report)
     if args.json_out:
         Path(args.json_out).write_text(
