@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { projectsApi } from '../../api/endpoints'
 import { toUserMessage } from '../../api/errors'
@@ -59,6 +59,7 @@ export function ProjectFormDialog({
   const [formError, setFormError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const submittingRef = useRef(false)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
@@ -84,6 +85,7 @@ export function ProjectFormDialog({
     setNameError(false)
     setFormError(null)
     setSubmitError(null)
+    submittingRef.current = false
     setSubmitting(false)
     setDeleteConfirm(false)
     setDeleting(false)
@@ -96,6 +98,9 @@ export function ProjectFormDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
+    if (submittingRef.current) {
+      return
+    }
     const trimmedName = name.trim()
     if (!trimmedName) {
       setNameError(true)
@@ -105,6 +110,7 @@ export function ProjectFormDialog({
     setNameError(false)
     setFormError(null)
     setSubmitError(null)
+    submittingRef.current = true
     setSubmitting(true)
     const payload: ProjectCreate = {
       name: trimmedName,
@@ -124,6 +130,7 @@ export function ProjectFormDialog({
     } catch (caught) {
       setSubmitError(toUserMessage(caught))
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }

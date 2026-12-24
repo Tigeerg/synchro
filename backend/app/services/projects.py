@@ -234,6 +234,30 @@ async def create_project(
         allowed_models = _resolve_allowed_models(profile, settings)
         agent_models = _validate_agent_models(payload.agent_models, keys, allowed_models)
 
+    # Double-submit / Enter-key repeat protection: identical create payload
+    # arriving within two minutes returns the already-created project instead
+    # of silently duplicating it in the sidebar (observed 2026-12-19).
+    recent_duplicate = await session.scalar(
+        select(Project)
+        .where(
+            Project.user_id == user.id,
+            Project.is_system.is_(False),
+            Project.name == payload.name.strip(),
+            Project.description == payload.description,
+            Project.goal == payload.goal,
+            Project.instructions == payload.instructions,
+            Project.preset_key == payload.preset_key,
+        )
+        .order_by(Project.created_at.desc())
+        .limit(1)
+    )
+    if recent_duplicate is not None:
+        created_at = recent_duplicate.created_at
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=UTC)
+        if (datetime.now(UTC) - created_at).total_seconds() <= 120:
+            return await project_detail(session, recent_duplicate)
+
     project = Project(
         user_id=user.id,
         name=payload.name.strip(),

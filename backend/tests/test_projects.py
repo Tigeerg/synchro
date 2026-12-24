@@ -557,3 +557,22 @@ async def test_project_chat_keeps_role_when_project_roles_change(
     body = refreshed.json()
     assert body["preset_key"] == "legal"
     assert body["agent_key"] == "lawyer"
+
+
+async def test_duplicate_project_create_within_two_minutes_returns_existing(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    payload = {
+        "name": "VPN-сервис на VDS",
+        "description": "Разработка и эксплуатация VPN-сервиса на собственном VDS",
+        "goal": None,
+    }
+    first = await client.post("/api/v1/projects", json=payload, headers=owner["headers"])
+    assert first.status_code == 201, first.text
+    second = await client.post("/api/v1/projects", json=payload, headers=owner["headers"])
+    assert second.status_code == 201, second.text
+    assert second.json()["id"] == first.json()["id"]
+    listed = await client.get("/api/v1/projects", headers=owner["headers"])
+    assert listed.status_code == 200
+    matching = [item for item in listed.json()["items"] if item["name"] == "VPN-сервис на VDS"]
+    assert len(matching) == 1

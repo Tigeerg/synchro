@@ -253,3 +253,31 @@ describe('ProjectFormDialog color selection', () => {
     expect(view.queryByRole('button', { name: 'Delete project' })).toBeNull()
   })
 })
+
+describe('ProjectFormDialog duplicate submit guard', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+    createMock.mockReset()
+  })
+
+  it('sends only one create request while the first one is still pending', async () => {
+    let resolveCreate: ((project: ProjectDetail) => void) | undefined
+    createMock.mockImplementation(
+      () =>
+        new Promise<ProjectDetail>((resolve) => {
+          resolveCreate = resolve
+        }),
+    )
+    const view = renderForm()
+    fireEvent.change(view.getByPlaceholderText(/For example/), {
+      target: { value: 'Finance' },
+    })
+    const form = view.baseElement.querySelector('form')
+    expect(form).not.toBeNull()
+    fireEvent.submit(form as HTMLFormElement)
+    fireEvent.submit(form as HTMLFormElement)
+    expect(createMock).toHaveBeenCalledTimes(1)
+    resolveCreate?.(savedProject(null))
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+  })
+})

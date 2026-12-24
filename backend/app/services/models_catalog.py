@@ -125,3 +125,11 @@ async def model_limits(model_id: str) -> ModelLimits | None:
         return None
     index = await _index()
     return _match(index, model_id)
+
+
+async def warm_models_catalog() -> None:
+    """Best-effort startup prewarm so the first chat/context request is fast."""
+    try:
+        await _index()
+    except Exception:  # noqa: BLE001 - catalog is best-effort
+        logger.warning("models.dev catalog prewarm failed", exc_info=True)

@@ -138,6 +138,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         logger.info("startup_reconcile_scheduled")
 
+        # Warm the optional models.dev catalog in the background: the first
+        # /context or chat request would otherwise block up to 5-7 s on a cold
+        # external fetch before resolving the context window.
+        from app.services.models_catalog import warm_models_catalog
+
+        models_warm_task = asyncio.create_task(warm_models_catalog(), name="models_catalog_warm")
+        logger.info("models_catalog_warm_scheduled")
+
         yield
         if reconcile_task is not None:
             reconcile_task.cancel()
@@ -145,6 +153,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await reconcile_task
             except asyncio.CancelledError:
                 pass
+        models_warm_task.cancel()
+        try:
+            await models_warm_task
+        except asyncio.CancelledError:
+            pass
         if flow_cleanup_task is not None:
             flow_cleanup_task.cancel()
             try:
