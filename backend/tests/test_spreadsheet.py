@@ -703,3 +703,50 @@ async def test_spreadsheet_edit_rejects_macro_and_bad_input(fctx) -> None:
             context,
             {"confirm": True, "ops": [{"op": "set_cell", "cell": "bad", "value": 1}]},
         )
+
+
+def test_new_workbook_explicit_sheet_name_replaces_empty_default() -> None:
+    output, _summary = apply_ops_bytes(
+        None,
+        None,
+        [
+            {"op": "set_cell", "sheet": "Бюджет", "cell": "A1", "value": "Статья"},
+            {"op": "set_cell", "sheet": "Бюджет", "cell": "B1", "value": "План"},
+        ],
+    )
+    workbook = load_workbook(BytesIO(output), data_only=False)
+    assert workbook.sheetnames == ["Бюджет"]
+    assert workbook.active.title == "Бюджет"
+    assert workbook["Бюджет"]["A1"].value == "Статья"
+
+
+def test_new_workbook_add_sheet_reuses_empty_default() -> None:
+    output, _summary = apply_ops_bytes(
+        None,
+        None,
+        [
+            {"op": "add_sheet", "name": "Бюджет"},
+            {"op": "set_cell", "sheet": "Бюджет", "cell": "A1", "value": "Статья"},
+            {"op": "set_column_width", "sheet": "Бюджет", "column": "A", "width": 20},
+        ],
+    )
+    workbook = load_workbook(BytesIO(output), data_only=False)
+    assert workbook.sheetnames == ["Бюджет"]
+    assert workbook.active.title == "Бюджет"
+    assert workbook["Бюджет"]["A1"].value == "Статья"
+    assert workbook["Бюджет"].column_dimensions["A"].width == 20
+
+
+def test_new_workbook_drops_empty_default_after_other_sheet_filled() -> None:
+    output, _summary = apply_ops_bytes(
+        None,
+        None,
+        [
+            {"op": "add_sheet", "name": "Данные"},
+            {"op": "set_cell", "cell": "A1", "value": "Статья"},
+            {"op": "set_cell", "sheet": "Данные", "cell": "A1", "value": "Факт"},
+        ],
+    )
+    workbook = load_workbook(BytesIO(output), data_only=False)
+    assert workbook.sheetnames == ["Данные"]
+    assert workbook.active.title == "Данные"

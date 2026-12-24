@@ -672,7 +672,27 @@ def _normalize_hex_color(value: Any, field: str) -> str:
     return cleaned
 
 
-def _resolve_sheet(workbook: Any, op: dict[str, Any], *, required: bool = False) -> Any:
+def _is_default_empty_sheet(workbook: Any) -> bool:
+    """True for a fresh workbook's untouched default sheet."""
+    if len(workbook.sheetnames) != 1:
+        return False
+    sheet = workbook.worksheets[0]
+    if sheet.title not in {SHEET_DEFAULT_SHEET_TITLE, "Sheet"}:
+        return False
+    return (
+        int(sheet.max_row or 0) <= 1
+        and int(sheet.max_column or 0) <= 1
+        and (sheet["A1"].value is None)
+    )
+
+
+def _resolve_sheet(
+    workbook: Any,
+    op: dict[str, Any],
+    *,
+    required: bool = False,
+    new_workbook: bool = False,
+) -> Any:
     name = op.get("sheet")
     if name is None:
         if required:
@@ -689,9 +709,13 @@ def _resolve_sheet(workbook: Any, op: dict[str, Any], *, required: bool = False)
     if cleaned not in workbook.sheetnames:
         # Models often guess the openpyxl default "Sheet" for a newly created
         # workbook (ours is "Лист1") or an alias for the only sheet. With a
-        # single-sheet workbook the target is unambiguous, so resolve it there;
-        # multi-sheet books still require the exact name.
+        # new single-sheet workbook (or a single-sheet existing book) the target
+        # is unambiguous; for a new workbook we also adopt the requested title
+        # so the resulting sheet is named as the user asked.
         if len(workbook.sheetnames) == 1:
+            if new_workbook and _is_default_empty_sheet(workbook):
+                validate_sheet_name(cleaned)
+                workbook.worksheets[0].title = cleaned
             return workbook.worksheets[0]
         raise SpreadsheetError(f"лист не найден: {cleaned}")
     return workbook[cleaned]
@@ -773,10 +797,10 @@ def _style_targets(op: dict[str, Any]) -> list[tuple[int, int]]:
     return [(row, col) for row in range(r1, r2 + 1) for col in range(c1, c2 + 1)]
 
 
-def _apply_style(workbook: Any, op: dict[str, Any]) -> None:
+def _apply_style(workbook: Any, op: dict[str, Any], *, new_workbook: bool = False) -> None:
     from openpyxl.styles import Alignment, Color, Font, PatternFill
 
-    ws = _resolve_sheet(workbook, op)
+    ws = _resolve_sheet(workbook, op, new_workbook=new_workbook)
     targets = _style_targets(op)
 
     allowed = {"bold", "italic", "fill", "font_color", "number_format", "align"}
@@ -883,6 +907,7 @@ def apply_ops_bytes(
         active = workbook.active
         active.title = SHEET_DEFAULT_SHEET_TITLE
 
+    created_new = input_data is None
     try:
         for index, op in enumerate(ops, start=1):
             if not isinstance(op, dict):
@@ -894,7 +919,7 @@ def apply_ops_bytes(
                 raise SpreadsheetError(f"операция {index}: op должен быть строкой")
 
             if name == "set_cell":
-                ws = _resolve_sheet(workbook, op)
+                ws = _resolve_sheet(workbook, op, new_workbook=created_new)
                 row, col = _op_cell(op)
                 if "value" not in op:
                     raise SpreadsheetError(f"операция {index}: set_cell требует value")
@@ -902,13 +927,13 @@ def apply_ops_bytes(
                 ws.cell(row=row, column=col, value=value)
 
             elif name == "set_formula":
-                ws = _resolve_sheet(workbook, op)
+                ws = _resolve_sheet(workbook, op, new_workbook=created_new)
                 row, col = _op_cell(op)
                 formula = _validate_formula(op.get("formula"))
                 ws.cell(row=row, column=col, value=formula)
 
             elif name == "merge_cells":
-                ws = _resolve_sheet(workbook, op)
+                ws = _resolve_sheet(workbook, op, new_workbook=created_new)
                 raw_range = op.get("range")
                 r1, c1, r2, c2 = parse_range_address(raw_range)
                 if r1 == r2 and c1 == c2:
@@ -940,7 +965,7 @@ def apply_ops_bytes(
                     ) from exc
 
             elif name == "set_style":
-                _apply_style(workbook, op)
+                _apply_style(workbook, op, new_workbook=created_new)
 
             elif name == "add_sheet":
                 sheet_name = validate_sheet_name(op.get("name"))
@@ -950,7 +975,12 @@ def apply_ops_bytes(
                     raise SpreadsheetError(
                         f"операция {index}: не более {SHEET_EDIT_MAX_SHEETS} листов"
                     )
-                workbook.create_sheet(title=sheet_name)
+                if created_new and _is_default_empty_sheet(workbook):
+                    # A new workbook should not keep an empty «Лист1» next to
+                    # the requested sheet; adopt the requested name instead.
+                    workbook.worksheets[0].title = sheet_name
+                else:
+                    workbook.create_sheet(title=sheet_name)
 
             elif name == "rename_sheet":
                 old_name = op.get("sheet")
@@ -972,7 +1002,7 @@ def apply_ops_bytes(
                 target_sheet.title = new_name
 
             elif name == "set_column_width":
-                ws = _resolve_sheet(workbook, op)
+                ws = _resolve_sheet(workbook, op, new_workbook=created_new)
                 column = op.get("column", op.get("col"))
                 if not isinstance(column, str):
                     raise SpreadsheetError(
@@ -1003,6 +1033,20 @@ def apply_ops_bytes(
 
         if len(workbook.sheetnames) > SHEET_EDIT_MAX_SHEETS:
             raise SpreadsheetError(f"не более {SHEET_EDIT_MAX_SHEETS} листов")
+        # New workbook: if the default sheet stayed empty after other sheets
+        # were added, drop it and activate a real sheet.
+        if created_new and len(workbook.sheetnames) > 1:
+            default_names = {SHEET_DEFAULT_SHEET_TITLE, "Sheet"}
+            for sheet in list(workbook.worksheets):
+                if (
+                    sheet.title in default_names
+                    and int(sheet.max_row or 0) <= 1
+                    and int(sheet.max_column or 0) <= 1
+                    and sheet["A1"].value is None
+                ):
+                    workbook.remove(sheet)
+            if workbook.worksheets:
+                workbook.active = 0
 
         buffer = BytesIO()
         workbook.save(buffer)

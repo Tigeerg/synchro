@@ -1315,3 +1315,69 @@ async def test_answer_constraint_violation_is_retried_once(
         )
     assert saved is not None
     assert saved.content == "Готовый ответ из пяти слов."
+
+
+async def test_code_assert_failure_is_retried_via_sandbox(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    from sqlalchemy import select
+
+    from app.models.chat import Conversation, Message
+    from app.services.chat import PreparedChat, stream_reply
+
+    conversation = await create_conversation(client, owner["headers"])
+    settings = app.state.settings
+    previous_sandbox_url = settings.sandbox_url
+    settings.sandbox_url = ""
+
+    bad_code = "```python\n" + "def f(x):\n    return x + 1\n" + "assert f(1) == 1\n" * 5 + "```"
+    good_code = "```python\n" + "def f(x):\n    return x\n" + "assert f(1) == 1\n" * 5 + "```"
+
+    class CodeProvider:
+        name = "test-code-check"
+
+        def __init__(self) -> None:
+            self.calls = 0
+            self.seen: list[list[ProviderMessage]] = []
+
+        async def stream(self, messages, model, tools=()):
+            self.calls += 1
+            self.seen.append(list(messages))
+            yield ProviderChunk(
+                text=bad_code if self.calls == 1 else good_code,
+                model=model,
+                finish_reason="stop",
+            )
+
+    provider = CodeProvider()
+    prompt = "Напиши на Python функцию f и 5 примеров assert."
+    try:
+        async with app.state.db.session_factory() as session:
+            row = await session.get(Conversation, uuid.UUID(str(conversation["id"])))
+            prepared = PreparedChat(
+                conversation_id=str(row.id),
+                user_message_id="00000000-0000-0000-0000-000000000000",
+                model="test-model",
+                title="T",
+                context=[ProviderMessage(role="user", content=prompt)],
+            )
+            events = [
+                event
+                async for event in stream_reply(session, provider, row, prepared, settings=settings)
+            ]
+    finally:
+        settings.sandbox_url = previous_sandbox_url
+
+    assert provider.calls == 2
+    assert any("проверка примеров assert не прошла" in item.content for item in provider.seen[1])
+    assert any(event.kind == "replace" for event in events)
+    async with app.state.db.session_factory() as session:
+        saved = await session.scalar(
+            select(Message)
+            .where(Message.conversation_id == uuid.UUID(str(conversation["id"])))
+            .where(Message.role == "assistant")
+            .order_by(Message.sequence.desc())
+            .limit(1)
+        )
+    assert saved is not None
+    assert saved.content == good_code

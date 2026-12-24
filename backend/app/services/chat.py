@@ -1429,6 +1429,10 @@ async def _stream_reply_impl(
                 and user_prompt
             ):
                 violations = check_answer_constraints(user_prompt, candidate_text)
+                if not violations:
+                    code_error = await _check_code_asserts(user_prompt, candidate_text, settings)
+                    if code_error:
+                        violations.append(code_error)
                 if violations:
                     constraint_retries += 1
                     logger.warning(
@@ -2950,6 +2954,45 @@ async def _close_stream_iterator(iterator: Any) -> None:
         await close()
     except Exception:  # noqa: BLE001 - aborting a broken stream must not fail the turn
         pass
+
+
+async def _check_code_asserts(
+    user_prompt: str,
+    answer: str,
+    settings: Settings | None,
+) -> str | None:
+    """Run a single Python code block with asserts in the isolated sandbox.
+
+    Only applied when the user asked for Python/code with assertions and the
+    answer has exactly one ``python`` block. Infrastructure errors or timeouts
+    are ignored (fail-open); a real assertion/syntax failure becomes a
+    constraint violation so the model can fix its code once.
+    """
+    if settings is None:
+        return None
+    low = (user_prompt or "").lower()
+    if "assert" not in low or ("python" not in low and "код" not in low):
+        return None
+    blocks = re.findall(r"```python\s*\n(.*?)```", answer or "", re.DOTALL)
+    if len(blocks) != 1 or "assert" not in blocks[0] or len(blocks[0]) > 20_000:
+        return None
+    from app.services.code_sandbox import SandboxLimits
+    from app.services.code_sandbox import run_python as run_in_sandbox
+
+    result = await asyncio.to_thread(
+        run_in_sandbox,
+        blocks[0],
+        SandboxLimits(timeout_seconds=5),
+        settings.sandbox_url,
+        "",
+    )
+    if result.get("status") != "failed":
+        return None
+    stderr = str(result.get("stderr") or "")
+    if "песочница недоступна" in stderr:
+        return None
+    output = ("\n".join(part for part in (str(result.get("stdout") or ""), stderr) if part)).strip()
+    return "проверка примеров assert не прошла: " + (output[-600:] or "код завершился с ошибкой")
 
 
 def _merge_tool_calls(calls: Sequence[ToolCall]) -> list[ToolCall]:
