@@ -750,3 +750,27 @@ def test_new_workbook_drops_empty_default_after_other_sheet_filled() -> None:
     workbook = load_workbook(BytesIO(output), data_only=False)
     assert workbook.sheetnames == ["Данные"]
     assert workbook.active.title == "Данные"
+
+
+def test_existing_book_drops_stray_empty_default_sheet_and_activates_real_one() -> None:
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    budget = workbook.active
+    budget.title = "Бюджет"
+    budget["A1"] = "Статья"
+    workbook.create_sheet("Лист1")
+    workbook.active = workbook.index(workbook["Лист1"])
+    buffer = BytesIO()
+    workbook.save(buffer)
+
+    output, summary = apply_ops_bytes(
+        buffer.getvalue(),
+        "budget.xlsx",
+        [{"op": "set_cell", "sheet": "Бюджет", "cell": "B1", "value": "План"}],
+    )
+    result = load_workbook(BytesIO(output), data_only=False)
+    assert result.sheetnames == ["Бюджет"]
+    assert result.active.title == "Бюджет"
+    assert result["Бюджет"]["B1"].value == "План"
+    assert [item["name"] for item in summary["sheets"]] == ["Бюджет"]

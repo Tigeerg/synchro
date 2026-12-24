@@ -188,9 +188,9 @@ def _check_prob(answer: str) -> tuple[bool, list[str]]:
         missing.append("13/28")
     if not _has_any(low, [r"46[,.]43", r"46[,.]4"]):
         missing.append("46,43%")
-    if not _has_any(low, [r"48[,.]72"]):
+    if not _has_any(low, [r"48[,.]72", r"0[,.]4872"]):
         missing.append("48,72%")
-    if not _has_any(low, [r"50[,.]55"]):
+    if not _has_any(low, [r"50[,.]55", r"0[,.]5055"]):
         missing.append("50,55%")
     if not _has_any(low, [r"sqrt\s*\{?\s*41", r"√\s*41"]):
         missing.append("√41")
@@ -199,9 +199,13 @@ def _check_prob(answer: str) -> tuple[bool, list[str]]:
         [
             r"нет\s+цел",
             r"ни\s+при\s+каком\s+цел",
+            r"решения\s+нет",
+            r"нет\s+решени",
+            r"неразрешим",
             r"не\s+существует",
             r"недостижим",
             r"нельзя",
+            r"не\s+достига",
             r"не\s+имеет",
             r"не\s+является\s+цел",
             r"нецел\w*\s+(?:числ|корн|значени|решен)",

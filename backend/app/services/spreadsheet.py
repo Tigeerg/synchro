@@ -1033,20 +1033,37 @@ def apply_ops_bytes(
 
         if len(workbook.sheetnames) > SHEET_EDIT_MAX_SHEETS:
             raise SpreadsheetError(f"не более {SHEET_EDIT_MAX_SHEETS} листов")
-        # New workbook: if the default sheet stayed empty after other sheets
-        # were added, drop it and activate a real sheet.
-        if created_new and len(workbook.sheetnames) > 1:
-            default_names = {SHEET_DEFAULT_SHEET_TITLE, "Sheet"}
+
+        # Drop an untouched default-named sheet (Лист1/Sheet/Sheet1) when a
+        # workbook already has other non-empty sheets, and make sure the active
+        # sheet is not an empty leftover. Models often add a second edit on top
+        # of an intermediate file and bring the default sheet back.
+        def _sheet_is_empty(sheet: Any) -> bool:
+            return (
+                int(sheet.max_row or 0) <= 1
+                and int(sheet.max_column or 0) <= 1
+                and sheet["A1"].value is None
+            )
+
+        if len(workbook.sheetnames) > 1:
+            default_names = {SHEET_DEFAULT_SHEET_TITLE, "Sheet", "Sheet1"}
             for sheet in list(workbook.worksheets):
                 if (
                     sheet.title in default_names
-                    and int(sheet.max_row or 0) <= 1
-                    and int(sheet.max_column or 0) <= 1
-                    and sheet["A1"].value is None
+                    and _sheet_is_empty(sheet)
+                    and any(
+                        other is not sheet and not _sheet_is_empty(other)
+                        for other in workbook.worksheets
+                    )
                 ):
                     workbook.remove(sheet)
-            if workbook.worksheets:
-                workbook.active = 0
+        if workbook.worksheets:
+            active_sheet = workbook.active
+            if active_sheet is None or _sheet_is_empty(active_sheet):
+                for sheet in workbook.worksheets:
+                    if not _sheet_is_empty(sheet):
+                        workbook.active = workbook.worksheets.index(sheet)
+                        break
 
         buffer = BytesIO()
         workbook.save(buffer)

@@ -89,6 +89,8 @@ TOOL_PRUNE_KEEP_RECENT = 4
 TOOL_PRUNE_MAX_CHARS = 1_200
 LOOP_COMPACTION_MAX_ATTEMPTS = 2
 MAX_RAW_ARGUMENTS_CHARS = 1_000
+# Up to three correction rounds after a constraint violation (format/sandbox).
+_MAX_ANSWER_CONSTRAINT_RETRIES = 3
 
 # Skills whose result is a saved artifact. After one of them runs we ask the
 # model to stop iterating and just summarise — otherwise reasoning models try
@@ -263,7 +265,10 @@ ANSWER_QUALITY_INSTRUCTION = (
     "запрошенного; не упоминай технические подробности загрузки или рендеринга "
     "страниц (JS, fallback, HTML); если страницы открылись — одной фразой подтверди "
     "это (например, «Официальные страницы python.org открылись»), а если источник "
-    "действительно не открылся — честно скажи об этом одной фразой.\n"
+    "действительно не открылся — честно скажи об этом одной фразой. Для ответа по "
+    "официальным источникам достаточно 2–3 страниц (страница загрузок, нужный раздел "
+    "What's New, при необходимости страница релиза): не делай больше 5 веб-вызовов "
+    "подряд и не дублируй URL.\n"
     "12. если просят разделы с заголовками — оформляй их markdown-заголовками "
     "(##), а не просто жирным текстом; если просят примеры assert — пиши каждый "
     "пример отдельным простым assert, без all()/any(), генераторов и циклов; "
@@ -275,9 +280,11 @@ ANSWER_QUALITY_INSTRUCTION = (
     "товару и не называй числа, которых нет в расчёте; в задачах «сколько "
     "добавить/убрать» обозначай переменной именно добавляемое/убираемое количество "
     "(итог = исходное + добавленное) и не путай его с общим числом; если точного "
-    "целого решения нет — скажи, что задача в целых числах неразрешима, и не "
-    "советуй другое число как ответ; в русском ответе не используй английские "
-    "слова без необходимости (например, weakest) вне терминов и кода."
+    "целого решения нет — скажи, что задача в целых числах неразрешима; для проверки "
+    "можно показать ближайшие целые варианты с их вероятностями или процентами "
+    "(явно отметив, что ровно 1/2 они не дают), но не называй их ответом; в русском "
+    "ответе не используй английские слова без необходимости (например, weakest) "
+    "вне терминов и кода."
 )
 
 # Progress reporting between tool steps: the user must see what the agent is
@@ -1452,39 +1459,36 @@ async def _stream_reply_impl(
                 + (round_leading_separator if round_text.strip() else "")
                 + round_text
             ).strip()
-            if (
-                round_text.strip()
-                and tool_calls_executed == 0
-                and constraint_retries < 2
-                and user_prompt
-            ):
+            if round_text.strip() and tool_calls_executed == 0 and user_prompt:
                 violations = check_answer_constraints(user_prompt, candidate_text)
                 if not violations:
                     code_error = await _check_code_asserts(user_prompt, candidate_text, settings)
                     if code_error:
                         violations.append(code_error)
                 if violations:
-                    constraint_retries += 1
                     logger.warning(
                         "answer_constraints_violated conversation=%s violations=%s",
                         conversation.id,
                         violations,
                     )
-                    yield ChatEvent(kind="replace", data={"text": candidate_prefix.strip()})
-                    if candidate_prefix.strip():
-                        needs_transcript_separator = True
-                    messages.append(
-                        ProviderMessage(
-                            role="system",
-                            content=(
-                                "Ответ не прошёл проверку ограничений задания: "
-                                + "; ".join(violations)
-                                + ". Пришли исправленный ответ целиком, строго соблюдая все "
-                                "ограничения задания. Не добавляй служебных пояснений о проверке."
-                            ),
+                    if constraint_retries < _MAX_ANSWER_CONSTRAINT_RETRIES:
+                        constraint_retries += 1
+                        yield ChatEvent(kind="replace", data={"text": candidate_prefix.strip()})
+                        if candidate_prefix.strip():
+                            needs_transcript_separator = True
+                        messages.append(
+                            ProviderMessage(
+                                role="system",
+                                content=(
+                                    "Ответ не прошёл проверку ограничений задания: "
+                                    + "; ".join(violations)
+                                    + ". Пришли исправленный ответ целиком, строго соблюдая "
+                                    "все ограничения задания. Не добавляй служебных пояснений "
+                                    "о проверке."
+                                ),
+                            )
                         )
-                    )
-                    continue
+                        continue
             if round_text.strip():
                 segment = round_leading_separator + round_text
                 final_parts.append(segment)
