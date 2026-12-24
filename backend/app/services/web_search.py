@@ -25,7 +25,23 @@ _WIKI_HEADERS = {
     "User-Agent": "SynchroSearch/1.0 (https://synchroai.ru; help@synchroai.ru) httpx",
     "Accept": "application/json",
 }
-_WIKI_TIMEOUT_SECONDS = 6.0
+_WIKI_TIMEOUT_SECONDS = 8.0
+_SEARCH_STOPWORDS_RE = re.compile(
+    r"(?iu)\b(?:можешь|можете|найди|найти|поищи|покажи|расскажи|информацию|информация|"
+    r"данные|построй|построить|сделай|создай|красивый|красивое|график|графики|"
+    r"сравнения|сравнить|пожалуйста|нужно|надо|про|для|как|какие|какой|какая|что|"
+    r"где|когда|разных|разные|о|об|в|во|на|по|и|а|но|с|со|из|от|до|"
+    r"the|please|can|you|find|information|about|and|build|make|chart|graph|"
+    r"compare|by|of|in|for)\b"
+)
+
+
+def _simplify_search_query(query: str) -> str:
+    """Strip question/filler words so MediaWiki ranks the key terms first."""
+    cleaned = _SEARCH_STOPWORDS_RE.sub(" ", query.replace("?", " "))
+    cleaned = cleaned.replace("«", " ").replace("»", " ").replace('"', " ")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.;:-")
+    return cleaned or query.strip()
 
 
 def _strip_html(value: str) -> str:
@@ -62,37 +78,46 @@ def _parse_wikipedia_results(payload: object, api_url: str, limit: int) -> list[
 async def _search_wikipedia(query: str, limit: int, client: httpx.AsyncClient) -> list[dict]:
     has_cyrillic = bool(re.search(r"[а-яёА-ЯЁ]", query))
     langs = _WIKI_LANGS if has_cyrillic else tuple(reversed(_WIKI_LANGS))
+    simplified = _simplify_search_query(query)
+    queries = [simplified]
+    if simplified != query.strip() and query.strip():
+        queries.append(query.strip())
     seen: set[str] = set()
     results: list[dict] = []
     for _lang, api_url in langs:
-        try:
-            response = await client.get(
-                api_url,
-                params={
-                    "action": "query",
-                    "list": "search",
-                    "srsearch": query,
-                    "format": "json",
-                    "srlimit": max(1, min(limit, 10)),
-                    "utf8": 1,
-                },
-                headers=_WIKI_HEADERS,
-                timeout=_WIKI_TIMEOUT_SECONDS,
-            )
-        except httpx.HTTPError:
-            continue
-        if response.status_code != 200:
-            continue
-        try:
-            payload = response.json()
-        except ValueError:
-            continue
-        for item in _parse_wikipedia_results(payload, api_url, limit):
-            if item["url"] in seen:
+        for candidate in queries:
+            try:
+                response = await client.get(
+                    api_url,
+                    params={
+                        "action": "query",
+                        "list": "search",
+                        "srsearch": candidate,
+                        "format": "json",
+                        "srlimit": max(1, min(limit, 10)),
+                        "utf8": 1,
+                    },
+                    headers=_WIKI_HEADERS,
+                    timeout=_WIKI_TIMEOUT_SECONDS,
+                )
+            except httpx.HTTPError:
                 continue
-            seen.add(item["url"])
-            results.append(item)
-            if len(results) >= limit:
+            if response.status_code != 200:
+                continue
+            try:
+                payload = response.json()
+            except ValueError:
+                continue
+            for item in _parse_wikipedia_results(payload, api_url, limit):
+                if item["url"] in seen:
+                    continue
+                seen.add(item["url"])
+                results.append(item)
+                if len(results) >= limit:
+                    return results
+            if results:
+                # The first language/query that produced hits is enough; avoid
+                # spending time on a second wiki for every query.
                 return results
     return results
 
