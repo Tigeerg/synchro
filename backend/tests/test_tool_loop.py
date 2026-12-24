@@ -800,3 +800,40 @@ async def test_repeated_file_edit_calls_are_capped_per_turn(
     assert all("лимит" in event["summary"] for event in done[2:])
     assert [argument["ops"] for argument in executed] == [[1], [2]]
     assert [name for name, _ in events][-1] == "done"
+
+
+async def test_web_tool_calls_are_capped_per_turn(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executed: list[dict] = []
+
+    async def handler(context, arguments):
+        executed.append(arguments)
+        return SkillResult(summary="page fetched")
+
+    fetch_skill = Skill(
+        key="fetch_url",
+        name="Fetch URL",
+        description="Fetch page",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (fetch_skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    monkeypatch.setattr("app.services.chat._MAX_WEB_TOOL_CALLS_PER_TURN", 1)
+
+    calls = [
+        ToolCall(
+            id=f"web-{index}", name="fetch_url", arguments=json.dumps({"url": f"https://e/{index}"})
+        )
+        for index in range(1, 4)
+    ]
+    app.state.provider = _MultiRoundProvider(calls)
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(
+        client, owner["headers"], conversation["id"], "найди и построй график"
+    )
+    done = [data for name, data in events if name == "tool" and data["phase"] == "done"]
+    assert [event["status"] for event in done] == ["ok", "error", "error"]
+    assert all("лимит веб-вызовов" in event["summary"] for event in done[1:])
+    assert len(executed) == 1

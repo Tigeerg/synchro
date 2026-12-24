@@ -980,6 +980,9 @@ MediaWiki Search API (ru/en); `scripts/eval/tasks.json` дополнен зад�
 `web_chart` с проверкой SVG-графика и траектории, бенчмарк пишет `tool_failures`.
 В 2.7.14 клиент фолбэка слушает `0.0.0.0` (IPv4), а `resolve_public_host` в
 `url_fetch.py` предпочитает глобальный IPv4-адрес (IPv6 на сервере недоступен).
+В 2.7.16 веб-инструменты (`web_search`/`research`/`fetch_url`/`browser_read`)
+ограничены 10 вызовами за ход (`_MAX_WEB_TOOL_CALLS_PER_TURN`), после чего модель
+получает ошибку с подсказкой перейти к `create_chart`/`render_svg` и ответу.
 
 ## 28. Три перегенерации и чистка листов Excel (2.7.12)
 

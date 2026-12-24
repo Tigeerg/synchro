@@ -115,6 +115,12 @@ _EDIT_FILE_SKILLS = frozenset({"spreadsheet_edit", "doc_edit"})
 _REPEAT_FILE_SKILL_LIMIT = 2
 _REPEAT_LIMITED_FILE_SKILLS = _FILE_PRODUCING_SKILLS | _EDIT_FILE_SKILLS
 
+# Web tools can loop for many rounds chasing 404 datasets; cap them so the
+# model uses the collected pages and answers/charts instead of exhausting the
+# turn token budget.
+_WEB_TOOL_SKILLS = frozenset({"web_search", "research", "fetch_url", "browser_read"})
+_MAX_WEB_TOOL_CALLS_PER_TURN = 10
+
 # S4 (skills-platform plan, Part J): how long the tool loop waits for an online
 # device's ``skill.run`` sandbox to answer a user/community code-skill dispatch.
 _DEVICE_SKILL_ROUTE_TIMEOUT_SECONDS = 60
@@ -1038,6 +1044,7 @@ async def _stream_reply_impl(
     rounds_exhausted = False
     budget_exhausted = False
     tool_calls_executed = 0
+    web_tool_calls = 0
     file_skill_successes: dict[str, int] = {}
     final_answer_complete = False
     # Interim reports produced before tool calls are persisted in the same
@@ -1643,6 +1650,7 @@ async def _stream_reply_impl(
         file_edit_ok = False
         file_edit_failed = False
         file_edit_limit_blocked = False
+        web_limit_blocked = False
         for call_index, call in enumerate(calls):
             yield ChatEvent(
                 kind="tool",
@@ -1677,7 +1685,19 @@ async def _stream_reply_impl(
             )
             max_tool_calls = settings.agent_max_tool_calls_per_turn if settings is not None else 80
             file_skill_limit_blocked = False
-            if (
+            if call.name in _WEB_TOOL_SKILLS and web_tool_calls >= _MAX_WEB_TOOL_CALLS_PER_TURN:
+                web_limit_blocked = True
+                outcome = ToolOutcome(
+                    status="error",
+                    content=(
+                        f"Лимит веб-вызовов на этот ход исчерпан "
+                        f"({_MAX_WEB_TOOL_CALLS_PER_TURN}). Не вызывай fetch_url, web_search, "
+                        "browser_read или research снова: опирайся на уже полученные данные, "
+                        "при необходимости вызови create_chart или render_svg и дай ответ."
+                    ),
+                    summary="лимит веб-вызовов",
+                )
+            elif (
                 call.name in _REPEAT_LIMITED_FILE_SKILLS
                 and file_skill_successes.get(call.name, 0) >= _REPEAT_FILE_SKILL_LIMIT
             ):
@@ -1710,6 +1730,8 @@ async def _stream_reply_impl(
                 )
             else:
                 tool_calls_executed += 1
+                if call.name in _WEB_TOOL_SKILLS:
+                    web_tool_calls += 1
                 try:
                     outcome = await _execute_tool_call(
                         session,
@@ -1834,6 +1856,18 @@ async def _stream_reply_impl(
         if budget_exhausted:
             break
 
+        if web_limit_blocked:
+            messages.append(
+                ProviderMessage(
+                    role="system",
+                    content=(
+                        "Лимит веб-вызовов на этот ход исчерпан. Не вызывай больше "
+                        "fetch_url/web_search/browser_read/research: используй уже "
+                        "полученные данные, при необходимости вызови create_chart или "
+                        "render_svg и дай короткий итоговый ответ."
+                    ),
+                )
+            )
         # Ask for a short step report after the tool result. If the model
         # already wrote a note in the same round it is kept above; this nudge
         # also covers silent tool-only rounds so the user always sees progress.
