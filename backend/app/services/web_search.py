@@ -217,9 +217,12 @@ async def run_web_search(
     bounded = max(1, min(limit, MAX_RESULTS, settings.web_search_max_results))
     own_client = client is None
     if own_client:
+        # Bind to 0.0.0.0 to force IPv4: the host has no working IPv6 route and
+        # dual-stack hosts (e.g. ru.wikipedia.org) otherwise time out.
         client = httpx.AsyncClient(
             timeout=settings.web_search_timeout_seconds,
             headers={"User-Agent": "Synchro/1.0 (+https://synchroai.ru)"},
+            transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
         )
     try:
         if settings.web_search_provider == "searxng":

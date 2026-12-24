@@ -978,6 +978,8 @@ Flow-чате пришла картинка, а закреплённая мод�
 `services/web_search.py` при пустом/недоступном SearXNG переключается на
 MediaWiki Search API (ru/en); `scripts/eval/tasks.json` дополнен задачей
 `web_chart` с проверкой SVG-графика и траектории, бенчмарк пишет `tool_failures`.
+В 2.7.14 клиент фолбэка слушает `0.0.0.0` (IPv4), а `resolve_public_host` в
+`url_fetch.py` предпочитает глобальный IPv4-адрес (IPv6 на сервере недоступен).
 
 ## 28. Три перегенерации и чистка листов Excel (2.7.12)
 

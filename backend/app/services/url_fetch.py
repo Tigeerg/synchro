@@ -131,15 +131,18 @@ async def resolve_public_host(url: str) -> tuple[str, str, int]:
         raise ValidationError("url host does not resolve") from exc
     if not infos:
         raise ValidationError("url host does not resolve")
-    pinned_ip: str | None = None
+    addresses: list[str] = []
     for info in infos:
         address = str(info[4][0])
         if _disallowed_ip(address):
             raise ValidationError("url points to a private address")
-        if pinned_ip is None:
-            pinned_ip = address
-    if pinned_ip is None:
+        addresses.append(address)
+    if not addresses:
         raise ValidationError("url host does not resolve")
+    # Prefer IPv4: this host has no working IPv6 route, so pinning an IPv6
+    # answer (dual-stack ru.wikipedia.org etc.) makes the page hang/fail.
+    ipv4 = [address for address in addresses if ":" not in address]
+    pinned_ip = (ipv4 or addresses)[0]
     return host, pinned_ip, port
 
 
