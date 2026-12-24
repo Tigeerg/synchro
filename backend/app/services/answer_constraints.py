@@ -9,6 +9,7 @@ once with a precise correction instead of shipping a visible violation.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 _WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё0-9]+(?:[-'][A-Za-zА-Яа-яЁё0-9]+)*")
 _HEADING_RE = re.compile(r"(?m)^\s*(?:#{1,6}\s+.+|\*\*[^*\n]+\*\*)\s*$")
@@ -130,4 +131,29 @@ def check_answer_constraints(prompt: str, answer: str) -> list[str]:
                 f"в ответе упомянуто {len(peps)} PEP ({listed}), а требуется ровно "
                 f"{expected} ключевых изменения: один пункт — один PEP, без дополнительных"
             )
+        if "python" in low:
+            versions = Counter(re.findall(r"\b3\.(\d+)\b", answer))
+            if versions:
+                primary = versions.most_common(1)[0][0]
+                others = sorted(set(versions) - {primary}, key=int)
+                if others:
+                    shown = ", ".join(f"3.{item}" for item in others)
+                    violations.append(
+                        f"не упоминай другие ветки Python ({shown}) — оставь только "
+                        "запрошенную последнюю стабильную версию"
+                    )
+
+    if re.search(r"\bдай\s+ссылк|\bссылк\w*\s+на\s+использованн", low) and not re.search(
+        r"https?://\S+", answer
+    ):
+        violations.append("нужны ссылки на использованные страницы (https://...)")
+
+    if ("не удалось открыть" in low or "если не удалось открыть" in low) and not re.search(
+        r"открыл|открыт|доступ|загруж|успешно|не удалось|не получилось|ошибк",
+        answer.lower(),
+    ):
+        violations.append(
+            "одной фразой подтверди, что источники открылись, или честно скажи, "
+            "что источник не удалось открыть"
+        )
     return violations

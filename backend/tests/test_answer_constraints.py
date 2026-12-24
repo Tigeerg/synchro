@@ -118,3 +118,42 @@ def test_key_changes_extra_peps_and_items_are_rejected() -> None:
     )
     violations = check_answer_constraints(prompt, extra)
     assert any("в ответе упомянуто 5 PEP" in item for item in violations)
+
+
+def test_research_links_and_source_confirmation_are_required() -> None:
+    prompt = (
+        "Проверь по официальным источникам последнюю стабильную версию Python и назови "
+        "3 ключевых изменения. Дай ссылки на использованные страницы. Если не удалось "
+        "открыть источник — честно скажи об этом."
+    )
+    no_links = "1. PEP 810\n2. PEP 814\n3. PEP 661\nОфициальные страницы открылись."
+    violations = check_answer_constraints(prompt, no_links)
+    assert any("ссылки на использованные страницы" in item for item in violations)
+
+    no_confirmation = (
+        "1. PEP 810\n2. PEP 814\n3. PEP 661\n- https://docs.python.org/3/whatsnew/3.15.html"
+    )
+    violations = check_answer_constraints(prompt, no_confirmation)
+    assert any("подтверди, что источники открылись" in item for item in violations)
+
+    honest_failure = (
+        "1. PEP 810\n2. PEP 814\n3. PEP 661\n"
+        "- https://docs.python.org/3/whatsnew/3.15.html\n"
+        "Не удалось открыть страницу загрузок."
+    )
+    assert check_answer_constraints(prompt, honest_failure) == []
+
+
+def test_research_other_python_branches_are_rejected() -> None:
+    prompt = "Проверь последнюю стабильную версию Python и назови 3 ключевых изменения."
+    good = (
+        "Последняя стабильная версия — Python 3.15.3 (ветка 3.15, базовый релиз 3.15.0).\n"
+        "1. PEP 810\n2. PEP 814\n3. PEP 661\n"
+        "- https://www.python.org/downloads/\n"
+        "Официальные страницы открылись."
+    )
+    assert check_answer_constraints(prompt, good) == []
+
+    extra_branch = good + "\nТакже Python 3.14.11 вышел в тот же день."
+    violations = check_answer_constraints(prompt, extra_branch)
+    assert any("другие ветки Python (3.14)" in item for item in violations)
