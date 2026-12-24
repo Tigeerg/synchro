@@ -566,6 +566,7 @@ async def test_duplicate_project_create_within_two_minutes_returns_existing(
         "name": "VPN-сервис на VDS",
         "description": "Разработка и эксплуатация VPN-сервиса на собственном VDS",
         "goal": None,
+        "idempotency_key": "create-vpn-1",
     }
     first = await client.post("/api/v1/projects", json=payload, headers=owner["headers"])
     assert first.status_code == 201, first.text
@@ -576,3 +577,16 @@ async def test_duplicate_project_create_within_two_minutes_returns_existing(
     assert listed.status_code == 200
     matching = [item for item in listed.json()["items"] if item["name"] == "VPN-сервис на VDS"]
     assert len(matching) == 1
+
+
+async def test_project_create_without_token_or_with_new_token_is_distinct(
+    client: httpx.AsyncClient, owner: dict
+) -> None:
+    payload = {"name": "Повторяемый проект", "preset_key": "personal_assistant"}
+    first = await create_project(client, owner["headers"], **payload)
+    second = await create_project(client, owner["headers"], **payload)
+    assert second["id"] != first["id"]
+    third = await create_project(client, owner["headers"], **payload, idempotency_key="token-a")
+    fourth = await create_project(client, owner["headers"], **payload, idempotency_key="token-b")
+    assert third["id"] != fourth["id"]
+    assert third["id"] not in {first["id"], second["id"]}

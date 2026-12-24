@@ -60,6 +60,7 @@ export function ProjectFormDialog({
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
+  const idempotencyKeyRef = useRef<string | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
@@ -91,6 +92,12 @@ export function ProjectFormDialog({
     setDeleting(false)
   }, [open, project])
 
+  // Editing any field starts a new logical create attempt; keeping the token
+  // across an unchanged retry lets the server return the already-created project.
+  useEffect(() => {
+    idempotencyKeyRef.current = null
+  }, [name, description, goal, instructions, providerProfileId, color])
+
   function handleProviderChange(id: string): void {
     setProviderProfileId(id)
     setFormError(null)
@@ -112,6 +119,12 @@ export function ProjectFormDialog({
     setSubmitError(null)
     submittingRef.current = true
     setSubmitting(true)
+    if (!project && idempotencyKeyRef.current === null) {
+      idempotencyKeyRef.current =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    }
     const payload: ProjectCreate = {
       name: trimmedName,
       description: description.trim() ? description.trim() : null,
@@ -120,6 +133,7 @@ export function ProjectFormDialog({
       preset_key: null,
       provider_profile_id: providerProfileId || null,
       color: color ?? null,
+      ...(project ? {} : { idempotency_key: idempotencyKeyRef.current }),
     }
     try {
       const saved = project

@@ -570,6 +570,8 @@ export interface ProjectCreate {
   default_agent_key?: string
   provider_profile_id?: string | null
   agent_models?: Record<string, string>
+  /** Client-generated token for double-submit protection (create only). */
+  idempotency_key?: string | null
 }
 
 export type ProjectUpdate = Partial<ProjectCreate>

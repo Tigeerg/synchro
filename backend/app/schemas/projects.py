@@ -73,6 +73,9 @@ class ProjectCreate(BaseModel):
     agent_models: dict[str, str] = Field(default_factory=dict)
     mode: ProjectMode = "files"
     instructions: str | None = Field(default=None, max_length=MAX_PROJECT_RULES_CHARS)
+    # Optional client-generated token for double-submit protection: the same
+    # token within 120 s returns the already created project (2.7.10).
+    idempotency_key: str | None = Field(default=None, max_length=100)
 
     @field_validator("name")
     @classmethod
@@ -81,6 +84,14 @@ class ProjectCreate(BaseModel):
         if not stripped:
             raise ValueError("project name is empty")
         return stripped
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def clean_idempotency_key(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
 
     @field_validator("color")
     @classmethod

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import uuid
 from datetime import UTC, datetime
 
@@ -210,6 +211,13 @@ async def project_detail(session: AsyncSession, project: Project) -> ProjectDeta
     return _detail(project, await _conversation_count(session, project.id), provider)
 
 
+# In-memory idempotency cache for create_project (single-process backend).
+# Entries expire after two minutes and are pruned lazily.
+_IDEMPOTENCY_TTL_SECONDS = 120.0
+_IDEMPOTENCY_MAX_ENTRIES = 2048
+_IDEMPOTENT_PROJECTS: dict[tuple[uuid.UUID, str], tuple[float, uuid.UUID]] = {}
+
+
 async def create_project(
     session: AsyncSession, user: User, payload: ProjectCreate, settings: Settings
 ) -> ProjectDetail:
@@ -234,29 +242,22 @@ async def create_project(
         allowed_models = _resolve_allowed_models(profile, settings)
         agent_models = _validate_agent_models(payload.agent_models, keys, allowed_models)
 
-    # Double-submit / Enter-key repeat protection: identical create payload
-    # arriving within two minutes returns the already-created project instead
-    # of silently duplicating it in the sidebar (observed 2026-12-19).
-    recent_duplicate = await session.scalar(
-        select(Project)
-        .where(
-            Project.user_id == user.id,
-            Project.is_system.is_(False),
-            Project.name == payload.name.strip(),
-            Project.description == payload.description,
-            Project.goal == payload.goal,
-            Project.instructions == payload.instructions,
-            Project.preset_key == payload.preset_key,
-        )
-        .order_by(Project.created_at.desc())
-        .limit(1)
-    )
-    if recent_duplicate is not None:
-        created_at = recent_duplicate.created_at
-        if created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=UTC)
-        if (datetime.now(UTC) - created_at).total_seconds() <= 120:
-            return await project_detail(session, recent_duplicate)
+    # Double-submit / Enter-key repeat protection: the client sends a stable
+    # idempotency token with one create attempt; repeating the same token within
+    # two minutes returns the already-created project instead of silently
+    # duplicating it in the sidebar. Without a token repeated identical payloads
+    # intentionally create separate projects (tests, API clients, templates).
+    token = payload.idempotency_key
+    now = time.monotonic()
+    if token:
+        cached = _IDEMPOTENT_PROJECTS.get((user.id, token))
+        if cached is not None and now - cached[0] <= _IDEMPOTENCY_TTL_SECONDS:
+            existing = await session.get(Project, cached[1])
+            if existing is not None and existing.user_id == user.id and not existing.is_system:
+                return await project_detail(session, existing)
+            _IDEMPOTENT_PROJECTS.pop((user.id, token), None)
+        elif cached is not None:
+            _IDEMPOTENT_PROJECTS.pop((user.id, token), None)
 
     project = Project(
         user_id=user.id,
@@ -275,6 +276,12 @@ async def create_project(
     session.add(project)
     await session.commit()
     await session.refresh(project)
+    if token:
+        _IDEMPOTENT_PROJECTS[(user.id, token)] = (time.monotonic(), project.id)
+        if len(_IDEMPOTENT_PROJECTS) > _IDEMPOTENCY_MAX_ENTRIES:
+            cutoff = time.monotonic() - _IDEMPOTENCY_TTL_SECONDS
+            for key in [key for key, (stamp, _) in _IDEMPOTENT_PROJECTS.items() if stamp < cutoff]:
+                _IDEMPOTENT_PROJECTS.pop(key, None)
     return await project_detail(session, project)
 
 
