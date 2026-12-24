@@ -1240,3 +1240,78 @@ async def test_followup_turn_keeps_recent_image_without_reattachment(
             assert base64.b64encode(png_second).decode("ascii") in fresh_user.images[0]
     finally:
         settings.vision_models = previous_vision_models
+
+
+async def test_answer_constraint_violation_is_retried_once(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    """A format/constraint violation triggers one targeted regeneration."""
+    from sqlalchemy import select
+
+    from app.models.chat import Conversation, Message
+    from app.services.chat import PreparedChat, stream_reply
+
+    conversation = await create_conversation(client, owner["headers"])
+
+    class ConstraintProvider:
+        name = "test-constraints"
+
+        def __init__(self) -> None:
+            self.calls = 0
+            self.messages_seen: list[list[ProviderMessage]] = []
+
+        async def stream(self, messages, model, tools=()):
+            self.calls += 1
+            self.messages_seen.append(list(messages))
+            if self.calls == 1:
+                yield ProviderChunk(
+                    text="Этот первый ответ содержит слишком много лишних слов и не подходит.",
+                    model=model,
+                    finish_reason="stop",
+                )
+            else:
+                yield ProviderChunk(text="Готовый ответ из пяти слов.", model=model)
+                yield ProviderChunk(
+                    input_tokens=5,
+                    output_tokens=5,
+                    model=model,
+                    finish_reason="stop",
+                )
+
+    provider = ConstraintProvider()
+    prompt = "Напиши ответ объёмом 5–10 слов."
+    async with app.state.db.session_factory() as session:
+        row = await session.get(Conversation, uuid.UUID(str(conversation["id"])))
+        prepared = PreparedChat(
+            conversation_id=str(row.id),
+            user_message_id="00000000-0000-0000-0000-000000000000",
+            model="test-model",
+            title="T",
+            context=[ProviderMessage(role="user", content=prompt)],
+        )
+        events = [
+            event
+            async for event in stream_reply(
+                session, provider, row, prepared, settings=app.state.settings
+            )
+        ]
+
+    assert provider.calls == 2
+    assert any(
+        "не прошёл проверку ограничений" in item.content
+        or "не прошел проверку ограничений" in item.content
+        for message in provider.messages_seen[1]
+        for item in [message]
+        if item.role == "system"
+    )
+    assert any(event.kind == "replace" for event in events)
+    async with app.state.db.session_factory() as session:
+        saved = await session.scalar(
+            select(Message)
+            .where(Message.conversation_id == uuid.UUID(str(conversation["id"])))
+            .where(Message.role == "assistant")
+            .order_by(Message.sequence.desc())
+            .limit(1)
+        )
+    assert saved is not None
+    assert saved.content == "Готовый ответ из пяти слов."

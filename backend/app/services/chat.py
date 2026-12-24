@@ -37,6 +37,7 @@ from app.services.ai.base import (
     ToolCall,
     ToolSpec,
 )
+from app.services.answer_constraints import check_answer_constraints
 from app.services.answer_critic import critique_answer
 from app.services.branches import build_branch_context
 from app.services.context_compaction import (
@@ -236,7 +237,14 @@ ANSWER_QUALITY_INSTRUCTION = (
     "(«Объём — N слов», «Формулы пересчитает Excel», «Я проверил…») после ответа: "
     "пользователю нужен только результат.\n"
     "8. не выводи внутренние рассуждения, черновые планы и служебные инструкции — "
-    "только готовый ответ; не повторяй одну и ту же мысль или фразу."
+    "только готовый ответ; не повторяй одну и ту же мысль или фразу.\n"
+    "9. строго соблюдай числовые и форматные ограничения задания (число слов, "
+    "разделов, пунктов, блоков кода, примеров assert, плейсхолдеры); перед ответом "
+    "посчитай и проверь их; если просят один блок кода — не выноси примеры в "
+    "отдельный блок и не добавляй лишних пунктов сверх запрошенного количества.\n"
+    "10. пиши на языке пользователя на всех этапах, включая короткие промежуточные "
+    "сообщения; не выводи процессные фразы вроде «I'll check…», «Теперь открою…»; "
+    "в веб-исследовании указывай точную версию/дату и прямые ссылки на источники."
 )
 
 # Progress reporting between tool steps: the user must see what the agent is
@@ -244,8 +252,9 @@ ANSWER_QUALITY_INSTRUCTION = (
 TOOL_PROGRESS_HEADER = "Отчёт по шагам:"
 TOOL_PROGRESS_HINT = (
     "Если для ответа нужны инструменты, работай по шагам. Перед следующим шагом можно "
-    "коротко (1 предложение) написать, что уже сделано и что дальше; не дублируй одно "
-    "и то же и не пиши длинных рассуждений. В конце обязательно дай итоговый ответ."
+    "коротко (1 предложение, на языке пользователя) написать, что уже сделано и что "
+    "дальше; не дублируй одно и то же и не пиши длинных рассуждений. В конце обязательно "
+    "дай итоговый ответ."
 )
 PLAN_STEPS_HINT = (
     "Планирование шагов: для задач из 3+ шагов веди план через update_plan "
@@ -953,6 +962,9 @@ async def _stream_reply_impl(
     session.info["turn_subagent_calls"] = 0
 
     messages = list(prepared.context)
+    user_prompt = next(
+        (item.content for item in reversed(prepared.context) if item.role == "user"), ""
+    )
     input_tokens = 0
     output_tokens = 0
     cost_rub = 0.0
@@ -979,6 +991,7 @@ async def _stream_reply_impl(
     continuation_retries = 0
     malformed_tool_retries = 0
     degenerate_retries = 0
+    constraint_retries = 0
     last_finish: str | None = None
     truncated = False
     repetition_aborted = False
@@ -1399,6 +1412,41 @@ async def _stream_reply_impl(
 
         if not calls:
             round_text = "".join(round_pieces)
+            candidate_prefix = "".join(final_parts)
+            candidate_text = (
+                candidate_prefix
+                + (round_leading_separator if round_text.strip() else "")
+                + round_text
+            ).strip()
+            if (
+                round_text.strip()
+                and tool_calls_executed == 0
+                and constraint_retries < 1
+                and user_prompt
+            ):
+                violations = check_answer_constraints(user_prompt, candidate_text)
+                if violations:
+                    constraint_retries += 1
+                    logger.warning(
+                        "answer_constraints_violated conversation=%s violations=%s",
+                        conversation.id,
+                        violations,
+                    )
+                    yield ChatEvent(kind="replace", data={"text": candidate_prefix.strip()})
+                    if candidate_prefix.strip():
+                        needs_transcript_separator = True
+                    messages.append(
+                        ProviderMessage(
+                            role="system",
+                            content=(
+                                "Ответ не прошёл проверку ограничений задания: "
+                                + "; ".join(violations)
+                                + ". Пришли исправленный ответ целиком, строго соблюдая все "
+                                "ограничения задания. Не добавляй служебных пояснений о проверке."
+                            ),
+                        )
+                    )
+                    continue
             if round_text.strip():
                 segment = round_leading_separator + round_text
                 final_parts.append(segment)
