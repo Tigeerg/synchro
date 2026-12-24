@@ -105,6 +105,14 @@ _FILE_PRODUCING_SKILLS = frozenset(
     }
 )
 
+# Skills that edit and re-attach an existing document/spreadsheet. The model
+# occasionally keeps applying tiny one-op batches (14 spreadsheet_edit calls
+# in one turn) instead of batching or answering. After one successful edit we
+# ask it to finish in at most one more call; after two successes we block.
+_EDIT_FILE_SKILLS = frozenset({"spreadsheet_edit", "doc_edit"})
+_REPEAT_FILE_SKILL_LIMIT = 2
+_REPEAT_LIMITED_FILE_SKILLS = _FILE_PRODUCING_SKILLS | _EDIT_FILE_SKILLS
+
 # S4 (skills-platform plan, Part J): how long the tool loop waits for an online
 # device's ``skill.run`` sandbox to answer a user/community code-skill dispatch.
 _DEVICE_SKILL_ROUTE_TIMEOUT_SECONDS = 60
@@ -245,10 +253,22 @@ ANSWER_QUALITY_INSTRUCTION = (
     "форматах из условия; если просят перепроверить числа — покажи короткую сверку; "
     "не добавляй лишних пунктов сверх запрошенного количества.\n"
     "10. пиши на языке пользователя; не выводи процессные фразы и служебные "
-    "комментарии о ходе работы вроде «I'll check…», «Открываю…», «Уточняю…»; "
-    "в веб-исследовании указывай точную версию и дату (включая последний "
-    "patch-релиз), давай прямые ссылки на использованные страницы и якоря к нужным "
-    "разделам."
+    "комментарии о ходе работы вроде «I'll check…», «Открываю…», «Уточняю…». "
+    "В веб-исследовании указывай точную последнюю стабильную версию и дату выхода "
+    "(включая последний patch-релиз), давай прямые ссылки на использованные страницы "
+    "и якоря к нужным разделам.\n"
+    "11. в веб-исследовании давай ровно столько пунктов/изменений, сколько просили: "
+    "каждый пункт — один PEP или один факт (не объединяй несколько PEP в одном "
+    "пункте), не добавляй дополнительные пункты и сведения о других ветках сверх "
+    "запрошенного; не упоминай технические подробности загрузки или рендеринга "
+    "страниц (JS, fallback, HTML) и не пиши оговорок об ошибках, если источник "
+    "открылся; если источник действительно не открылся — скажи об этом одной фразой.\n"
+    "12. если просят разделы с заголовками — оформляй их markdown-заголовками "
+    "(##), а не просто жирным текстом; если просят примеры assert — пиши каждый "
+    "пример отдельным простым assert, без all()/any(), генераторов и циклов; "
+    "по созданному .xlsx дай имя файла-вложения без локальных путей, лист и "
+    "таблицу с вычисленными значениями (не «=формула → результат»), а формулы "
+    "перечисли отдельно одной фразой."
 )
 
 # Progress reporting between tool steps: the user must see what the agent is
@@ -1002,6 +1022,7 @@ async def _stream_reply_impl(
     rounds_exhausted = False
     budget_exhausted = False
     tool_calls_executed = 0
+    file_skill_successes: dict[str, int] = {}
     final_answer_complete = False
     # Interim reports produced before tool calls are persisted in the same
     # assistant message as the final answer, so the text streamed to the user is
@@ -1606,6 +1627,9 @@ async def _stream_reply_impl(
             )
         )
         file_failed = False
+        file_edit_ok = False
+        file_edit_failed = False
+        file_edit_limit_blocked = False
         for call_index, call in enumerate(calls):
             yield ChatEvent(
                 kind="tool",
@@ -1639,7 +1663,29 @@ async def _stream_reply_impl(
                 },
             )
             max_tool_calls = settings.agent_max_tool_calls_per_turn if settings is not None else 80
-            if tool_calls_executed >= max_tool_calls:
+            file_skill_limit_blocked = False
+            if (
+                call.name in _REPEAT_LIMITED_FILE_SKILLS
+                and file_skill_successes.get(call.name, 0) >= _REPEAT_FILE_SKILL_LIMIT
+            ):
+                # The model sometimes keeps "improving" an already created/edited
+                # file with many spreadsheet_edit/create_* calls instead of
+                # answering. After two successful calls in one turn, ask for the
+                # final answer and refuse further file-producing calls.
+                file_skill_limit_blocked = True
+                if call.name in _EDIT_FILE_SKILLS:
+                    file_edit_limit_blocked = True
+                outcome = ToolOutcome(
+                    status="error",
+                    content=(
+                        f"Файл уже сохранён и прикреплён к ответу (успешных вызовов "
+                        f"{call.name}: {_REPEAT_FILE_SKILL_LIMIT}). Не вызывай "
+                        f"{call.name} и send_file снова в этом ходе; дай короткий "
+                        "финальный ответ (1–3 предложения), назвав сохранённый файл."
+                    ),
+                    summary="лимит повторных вызовов файла",
+                )
+            elif tool_calls_executed >= max_tool_calls:
                 budget_exhausted = True
                 outcome = ToolOutcome(
                     status="error",
@@ -1700,8 +1746,22 @@ async def _stream_reply_impl(
                 )
             if outcome.status == "pending":
                 pending_confirmation = True
-            if call.name in _FILE_PRODUCING_SKILLS and outcome.status != "ok":
+            if outcome.status == "ok" and call.name in _REPEAT_LIMITED_FILE_SKILLS:
+                file_skill_successes[call.name] = file_skill_successes.get(call.name, 0) + 1
+                if call.name in _EDIT_FILE_SKILLS:
+                    file_edit_ok = True
+            if (
+                call.name in _FILE_PRODUCING_SKILLS
+                and outcome.status != "ok"
+                and not file_skill_limit_blocked
+            ):
                 file_failed = True
+            if (
+                call.name in _EDIT_FILE_SKILLS
+                and outcome.status != "ok"
+                and not file_skill_limit_blocked
+            ):
+                file_edit_failed = True
             generated_attachment_ids.update(outcome.attachment_ids)
             detail: dict[str, str] = {}
             if outcome.detail:
@@ -1769,7 +1829,7 @@ async def _stream_reply_impl(
                 role="system",
                 content=(
                     "Продолжай: вызови следующий инструмент или дай финальный ответ. "
-                    "Промежуточный текст — не более 1 короткого предложения."
+                    "Не пиши промежуточных текстовых сообщений о процессе."
                 ),
             )
         )
@@ -1785,6 +1845,48 @@ async def _stream_reply_impl(
                         "прикреплён. Не пиши, что он приложен. Исправь аргументы (например, "
                         "убери из SVG комментарии, <style>, <image>, внешние ссылки) и повтори "
                         "вызов; для графика по числам используй create_chart."
+                    ),
+                )
+            )
+        elif file_edit_limit_blocked:
+            messages.append(
+                ProviderMessage(
+                    role="system",
+                    content=(
+                        "Лимит повторных файловых вызовов в этом ходе достигнут. Больше не "
+                        "вызывай инструменты: дай короткий финальный ответ (1–3 предложения) "
+                        "и назови сохранённый файл."
+                    ),
+                )
+            )
+        elif file_edit_ok:
+            edit_at_limit = any(
+                file_skill_successes.get(skill, 0) >= _REPEAT_FILE_SKILL_LIMIT
+                for skill in _EDIT_FILE_SKILLS
+            )
+            if edit_at_limit:
+                edit_nudge = (
+                    "Файл сохранён и прикреплён к ответу; правок больше не нужно. Не "
+                    "вызывай инструменты снова: дай короткий финальный ответ "
+                    "(1–3 предложения) и назови сохранённый файл."
+                )
+            else:
+                edit_nudge = (
+                    "Файл сохранён и прикреплён к ответу; send_file не нужен. Если из "
+                    "условия остались незаданные операции (ячейки, формулы, стили, "
+                    "ширина, листы) — выполни ровно ОДИН финальный вызов со всеми "
+                    "оставшимися операциями сразу; иначе дай короткий финальный ответ "
+                    "(1–3 предложения), назвав сохранённый файл."
+                )
+            messages.append(ProviderMessage(role="system", content=edit_nudge))
+        elif file_edit_failed:
+            messages.append(
+                ProviderMessage(
+                    role="system",
+                    content=(
+                        "Файловый инструмент завершился ошибкой — файл не изменён. Исправь "
+                        "аргументы по тексту ошибки и повтори вызов; после успеха не делай "
+                        "лишних правок, а дай короткий финальный ответ."
                     ),
                 )
             )

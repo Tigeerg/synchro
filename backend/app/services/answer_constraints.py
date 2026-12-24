@@ -68,6 +68,13 @@ def check_answer_constraints(prompt: str, answer: str) -> list[str]:
         found = len(_HEADING_RE.findall(answer))
         if found != expected:
             violations.append(f"нужно ровно {expected} раздела с заголовками, найдено {found}")
+        elif "заголовк" in low:
+            markdown_headings = len(re.findall(r"(?m)^\s*#{1,6}\s+.+$", answer))
+            if markdown_headings != expected:
+                violations.append(
+                    f"оформи ровно {expected} раздела markdown-заголовками (##), "
+                    "а не просто жирным текстом"
+                )
 
     blocks = _FENCE_RE.findall(answer)
     one_block = re.search(r"одн\w*\s+блок", low) is not None
@@ -83,13 +90,44 @@ def check_answer_constraints(prompt: str, answer: str) -> list[str]:
     if asserts:
         expected = int(asserts.group(1))
         code_body = "\n".join(body for _lang, body in blocks) if blocks else answer
-        found = len(_ASSERT_LINE_RE.findall(code_body))
+        assert_lines = re.findall(r"(?m)^\s*assert\b.*$", code_body)
+        found = len(assert_lines)
         if found < expected:
             violations.append(f"нужно {expected} примеров assert в блоке кода, найдено {found}")
+        elif any(re.search(r"\b(?:all|any)\s*\(|\bfor\b", line) for line in assert_lines):
+            violations.append(
+                f"каждый из {expected} примеров assert должен быть отдельным простым "
+                "assert без all()/any(), генераторов и циклов"
+            )
 
     if any(token in low for token in ("оставь", "плейсхолдер", "placeholder", "не придумывай")):
         placeholders = list(dict.fromkeys(re.findall(r"\[[А-ЯA-Z][^\]]{1,40}\]", prompt)))
         missing = [item for item in placeholders if item not in answer]
         if missing:
             violations.append("не хватает обязательных плейсхолдеров: " + ", ".join(missing))
+
+    key_changes = re.search(
+        r"(?:назови|перечисли|приведи|выдели|укажи)\s+(?:ровно\s+)?(\d+)\s+ключев\w*\s+изменени",
+        low,
+    )
+    if key_changes:
+        expected = int(key_changes.group(1))
+        main = re.split(
+            r"(?im)^\s*(?:\*\*|#+)?\s*(?:источники|sources)\b.*$",
+            answer,
+            maxsplit=1,
+        )[0]
+        numbered = re.findall(r"(?m)^(\d+)[.)]\s+", main)
+        if numbered and len(numbered) != expected:
+            violations.append(
+                f"нумерованных пунктов {len(numbered)}, а требуется ровно {expected} "
+                "ключевых изменения"
+            )
+        peps = sorted({int(value) for value in re.findall(r"\bPEP\s*(\d+)", main, re.IGNORECASE)})
+        if len(peps) > expected:
+            listed = ", ".join(f"PEP {value}" for value in peps)
+            violations.append(
+                f"в ответе упомянуто {len(peps)} PEP ({listed}), а требуется ровно "
+                f"{expected} ключевых изменения: один пункт — один PEP, без дополнительных"
+            )
     return violations

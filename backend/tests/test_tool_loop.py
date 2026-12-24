@@ -762,3 +762,41 @@ async def test_budget_exhausted_never_ends_silently_on_progress_only(
         headers=owner["headers"],
     )
     assert messages.json()["items"][1]["content"] == streamed
+
+
+async def test_repeated_file_edit_calls_are_capped_per_turn(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executed: list[dict] = []
+
+    async def handler(context, arguments):
+        executed.append(arguments)
+        return SkillResult(summary="spreadsheet saved")
+
+    edit_skill = Skill(
+        key="spreadsheet_edit",
+        name="Spreadsheet edit",
+        description="Edit spreadsheet",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (edit_skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+
+    calls = [
+        ToolCall(
+            id=f"edit-{index}",
+            name="spreadsheet_edit",
+            arguments=json.dumps({"ops": [index], "confirm": True}),
+        )
+        for index in range(1, 5)
+    ]
+    app.state.provider = _MultiRoundProvider(calls)
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "сделай таблицу")
+
+    done = [data for name, data in events if name == "tool" and data["phase"] == "done"]
+    assert [event["status"] for event in done] == ["ok", "ok", "error", "error"]
+    assert all("лимит" in event["summary"] for event in done[2:])
+    assert [argument["ops"] for argument in executed] == [[1], [2]]
+    assert [name for name, _ in events][-1] == "done"

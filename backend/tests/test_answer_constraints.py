@@ -73,3 +73,48 @@ def test_no_constraints_returns_empty() -> None:
     assert check_answer_constraints("Расскажи анекдот", "Короткий анекдот.") == []
     assert check_answer_constraints("", "Ответ") == []
     assert check_answer_constraints("Ровно 5 слов", "") == []
+
+
+def test_headings_must_be_markdown_when_headings_requested() -> None:
+    answer = (
+        "**1. Первый**\n\n" + " ".join(["слово"] * 180) + " [Компания] [Контакты]\n\n"
+        "**2. Второй**\n\nТекст\n\n**3. Третий**\n\nТекст"
+    )
+    violations = check_answer_constraints(KP_PROMPT, answer)
+    assert any("markdown-заголовками" in item for item in violations)
+
+
+def test_assert_all_generator_is_rejected() -> None:
+    prompt = "Верни код в одном блоке ```python и 5 примеров assert."
+    answer = (
+        "```python\n"
+        "assert f(1) == 1\nassert f(2) == 2\nassert f(3) == 3\nassert f(4) == 4\n"
+        "assert all(f(x) == x for x in range(5))\n"
+        "```"
+    )
+    violations = check_answer_constraints(prompt, answer)
+    assert any("отдельным простым" in item for item in violations)
+
+
+def test_key_changes_extra_peps_and_items_are_rejected() -> None:
+    prompt = (
+        "Проверь последнюю версию Python и назови 3 ключевых изменения из её раздела What's New."
+    )
+    good = (
+        "## Изменения\n\n"
+        "1. PEP 810 — lazy import\n"
+        "2. PEP 814 — frozendict\n"
+        "3. PEP 661 — sentinel\n\n"
+        "**Источники**\n"
+        "- https://docs.python.org/3/whatsnew/3.15.html#pep-686\n"
+    )
+    assert check_answer_constraints(prompt, good) == []
+
+    extra = (
+        "1. PEP 810 — lazy import\n"
+        "2. PEP 814 — frozendict\n"
+        "3. PEP 661 — sentinel\n\n"
+        "Дополнительно: PEP 686 и PEP 798.\n"
+    )
+    violations = check_answer_constraints(prompt, extra)
+    assert any("в ответе упомянуто 5 PEP" in item for item in violations)
