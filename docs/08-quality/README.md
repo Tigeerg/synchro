@@ -10,6 +10,10 @@
 
 - Бэкенд: `pytest`, `ruff check`, `ruff format --check`; фронтенд: `typecheck`, `build`;
   настольное: `cargo fmt/clippy/test/build`.
+- **Быстрый и агентный гейты:** `scripts/qa/run_all.py --mode fast` (13 базовых
+  сценариев `backend/tests/baseline` + критические регрессии по BUG/BR + ruff + docs)
+  и `--mode agent` (11 задач `scripts/eval` + сводка/гейты против
+  `scripts/eval/baseline.json`). Подробно — [`testing-baseline.md`](testing-baseline.md).
 - TDD: сначала красный тест, потом код. Полный набор и порядок — `../09-process/versioning.md` §5.
 - Документация — тоже гейт: ссылки, манифест, схемы, PDF (см. `script/docs`).
 
@@ -44,6 +48,8 @@
 
 ## 6. Где детали
 
+- [Базовый тестовый контур: функциональность и «умность» агента](testing-baseline.md) — baseline-сценарии, критические регрессии, eval-набор и единый запуск.
+- [Ревизия агентных механизмов 2.7.16 и сравнение с OpenCode / Claude Code](../analysis/agent-mechanisms-review-2026-12.md) — что уже работает, разрывы и план P0–P2.
 - [Агентное мышление 2.1.0: выбор инструментов и влияние скиллов](agent-intelligence-analysis-2.1.0.md) — как модель получает список, tier/gating, user-skills overlays и allowlist.
 - [Оценка реализации 2.1.0](implementation-review-2.1.0.md) — надёжность истории, обработка файлов и проверки релиза.
 - `../09-process/standards.md` — правила кода, данных, безопасности, git.

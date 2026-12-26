@@ -3,7 +3,7 @@
 # status: active | draft | archive
 # owner:  роль, которая отвечает за актуальность (lead | builder | product-ux | verifier)
 version: 1
-updated: 2026-11-19
+updated: 2026-12-26
 revision_plan: docs/09-process/docs-revision-plan.md
 style_guide: docs/09-process/docs-style.md
 
@@ -448,6 +448,28 @@ docs:
     sources: [backend/app/services/chat.py, backend/app/services/user_skills.py, backend/app/services/routing.py, backend/app/core/config.py, backend/app/skills/registry.py]
     depends_on: [branch-08]
     updated: 2026-12-23
+
+  - id: agent-mechanisms-review-2026-12
+    path: docs/analysis/agent-mechanisms-review-2026-12.md
+    title: "Агентные механизмы Synchro 2.7.16: ревизия кода и сравнение с OpenCode / Claude Code"
+    audience: [owner, agent]
+    canonical_for: [agent-mechanisms-review]
+    status: active
+    owner: verifier
+    sources: [backend/app/services/chat.py, backend/app/skills/catalog.yaml, backend/app/services/agent_permissions.py, backend/app/services/code_sandbox.py, sandbox/server.py, desktop/lsp, scripts/eval, backend/tests/baseline]
+    depends_on: [branch-08]
+    updated: 2026-12-26
+
+  - id: testing-baseline
+    path: docs/08-quality/testing-baseline.md
+    title: "Базовый тестовый контур Synchro (функциональность + умность агента)"
+    audience: [owner, agent]
+    canonical_for: [testing-baseline]
+    status: active
+    owner: verifier
+    sources: [backend/tests/baseline, scripts/eval, scripts/qa/run_all.py, scripts/eval/baseline.json]
+    depends_on: [branch-08]
+    updated: 2026-12-26
 
   - id: implementation-review-2.1.0
     path: docs/08-quality/implementation-review-2.1.0.md

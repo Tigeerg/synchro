@@ -774,3 +774,29 @@ def test_existing_book_drops_stray_empty_default_sheet_and_activates_real_one() 
     assert result.active.title == "Бюджет"
     assert result["Бюджет"]["B1"].value == "План"
     assert [item["name"] for item in summary["sheets"]] == ["Бюджет"]
+
+
+def test_operation_keys_tolerate_model_typos() -> None:
+    output, _summary = apply_ops_bytes(
+        None,
+        None,
+        [
+            {"op": "rename_sheet", "sheet": "Sheet1", "nameе": "Бюджет"},
+            {"op": "set_cell", "sheet ": "Бюджет", "cell": "A1", "value": "Статья"},
+            {"op": "set_cell", "sheet": "Бюджет", "cell": "B1", "value": 10},
+            {"op": "set_formula", "sheet": "Бюджет", "cell": "B2", "formula=": "=SUM(B1:10)"},
+            {
+                "op": "set_cell",
+                "sheet": "Бюджет",
+                "cell": "C1",
+                "value": 30,
+                "formula formula": "=B1*2",
+            },
+        ],
+    )
+    workbook = load_workbook(BytesIO(output), data_only=False)
+    assert workbook.sheetnames == ["Бюджет"]
+    sheet = workbook["Бюджет"]
+    assert sheet["A1"].value == "Статья"
+    assert sheet["B2"].value == "=SUM(B1:10)"
+    assert sheet["C1"].value == 30

@@ -970,6 +970,17 @@ Flow-чате пришла картинка, а закреплённая мод�
 вложение нового хода всегда имеет приоритет. Это устраняет ответ модели «картинку
 прочитать не могу» после отправки текстового продолжения без повторного вложения.
 
+## 30. Тестовый контур и устойчивость файловых инструментов (2.7.17)
+
+Добавлен базовый контур проверки: `backend/tests/baseline/` (13 пользовательских
+сценариев), `scripts/eval/` (11 задач, `run_bench.py`, `run_judge.py`,
+`summarize.py`, `baseline.json`), `scripts/qa/run_all.py` (режимы `fast`/`agent`/
+`full`). Анализ механизмов — `docs/analysis/agent-mechanisms-review-2026-12.md`,
+гайд — `docs/08-quality/testing-baseline.md`. В `chat.py` добавлены лимит 4
+попыток файлового инструмента за ход (`_FILE_SKILL_ATTEMPT_LIMIT`) и `create_chart`
+в `_FILE_PRODUCING_SKILLS`; в `spreadsheet.py` ключи операций нормализуются
+(`_normalize_op_keys`, гомоглифы/пробелы/опечатки вроде `nameе` → `name`).
+
 ## 29. Простые веб-запросы с графиком в обычном чате (2.7.13)
 
 `create_chart` и `read_file` добавлены в `CHAT_MANAGEMENT_SKILL_KEYS` и

@@ -99,6 +99,7 @@ _FILE_PRODUCING_SKILLS = frozenset(
     {
         "create_diagram",
         "create_drawio",
+        "create_chart",
         "render_svg",
         "doc_generate",
         "webapp_generate",
@@ -113,6 +114,7 @@ _FILE_PRODUCING_SKILLS = frozenset(
 # ask it to finish in at most one more call; after two successes we block.
 _EDIT_FILE_SKILLS = frozenset({"spreadsheet_edit", "doc_edit"})
 _REPEAT_FILE_SKILL_LIMIT = 2
+_FILE_SKILL_ATTEMPT_LIMIT = 4
 _REPEAT_LIMITED_FILE_SKILLS = _FILE_PRODUCING_SKILLS | _EDIT_FILE_SKILLS
 
 # Web tools can loop for many rounds chasing 404 datasets; cap them so the
@@ -1046,6 +1048,7 @@ async def _stream_reply_impl(
     tool_calls_executed = 0
     web_tool_calls = 0
     file_skill_successes: dict[str, int] = {}
+    file_skill_attempts: dict[str, int] = {}
     final_answer_complete = False
     # Interim reports produced before tool calls are persisted in the same
     # assistant message as the final answer, so the text streamed to the user is
@@ -1699,6 +1702,23 @@ async def _stream_reply_impl(
                 )
             elif (
                 call.name in _REPEAT_LIMITED_FILE_SKILLS
+                and file_skill_attempts.get(call.name, 0) >= _FILE_SKILL_ATTEMPT_LIMIT
+            ):
+                file_skill_limit_blocked = True
+                if call.name in _EDIT_FILE_SKILLS:
+                    file_edit_limit_blocked = True
+                outcome = ToolOutcome(
+                    status="error",
+                    content=(
+                        f"Слишком много попыток вызова {call.name} "
+                        f"({_FILE_SKILL_ATTEMPT_LIMIT}) в одном ходе. Не вызывай его снова: "
+                        "если файл уже создан — дай короткий финальный ответ; если нет — "
+                        "назови причину ошибки и попроси уточнить запрос."
+                    ),
+                    summary="лимит попыток файлового инструмента",
+                )
+            elif (
+                call.name in _REPEAT_LIMITED_FILE_SKILLS
                 and file_skill_successes.get(call.name, 0) >= _REPEAT_FILE_SKILL_LIMIT
             ):
                 # The model sometimes keeps "improving" an already created/edited
@@ -1732,6 +1752,8 @@ async def _stream_reply_impl(
                 tool_calls_executed += 1
                 if call.name in _WEB_TOOL_SKILLS:
                     web_tool_calls += 1
+                if call.name in _REPEAT_LIMITED_FILE_SKILLS:
+                    file_skill_attempts[call.name] = file_skill_attempts.get(call.name, 0) + 1
                 try:
                     outcome = await _execute_tool_call(
                         session,

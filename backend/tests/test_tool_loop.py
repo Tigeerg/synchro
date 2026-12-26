@@ -837,3 +837,44 @@ async def test_web_tool_calls_are_capped_per_turn(
     assert [event["status"] for event in done] == ["ok", "error", "error"]
     assert all("лимит веб-вызовов" in event["summary"] for event in done[1:])
     assert len(executed) == 1
+
+
+async def test_failed_file_tool_attempts_are_capped_per_turn(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.skills.handlers import SkillError
+
+    executed: list[dict] = []
+
+    async def handler(context, arguments):
+        executed.append(arguments)
+        raise SkillError("плохие аргументы")
+
+    edit_skill = Skill(
+        key="spreadsheet_edit",
+        name="Spreadsheet edit",
+        description="Edit spreadsheet",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (edit_skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    monkeypatch.setattr("app.services.chat._FILE_SKILL_ATTEMPT_LIMIT", 1)
+
+    calls = [
+        ToolCall(
+            id=f"bad-{index}",
+            name="spreadsheet_edit",
+            arguments=json.dumps({"ops": [index], "confirm": True}),
+        )
+        for index in range(1, 4)
+    ]
+    app.state.provider = _MultiRoundProvider(calls)
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "сделай таблицу")
+
+    done = [data for name, data in events if name == "tool" and data["phase"] == "done"]
+    assert [event["status"] for event in done] == ["error", "error", "error"]
+    assert done[0]["summary"] != "лимит попыток файлового инструмента"
+    assert all("лимит попыток" in event["summary"] for event in done[1:])
+    assert len(executed) == 1

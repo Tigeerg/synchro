@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import csv
+import difflib
 import hashlib
 import json
 import math
@@ -83,6 +84,72 @@ _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 _EXTERNAL_LINK_RE = re.compile(r"\[[^\]]+\]")
 _DANGEROUS_FORMULA_RE = re.compile(r"\b(?:WEBSERVICE|RTD|DDE)\s*\(", re.IGNORECASE)
 _ALIGNS = frozenset({"left", "center", "right", "justify"})
+# Models occasionally emit homoglyph/typo keys in operation dicts (e.g.
+# "nameе" with Cyrillic е, "formula=", "sheet "); normalize keys instead of
+# failing the whole edit and forcing another model round.
+_KEY_HOMOGLYPHS = str.maketrans(
+    {
+        "а": "a",
+        "е": "e",
+        "о": "o",
+        "р": "p",
+        "с": "c",
+        "у": "y",
+        "х": "x",
+        "к": "k",
+        "м": "m",
+        "т": "t",
+        "н": "h",
+        "в": "b",
+    }
+)
+
+
+_OP_KNOWN_KEYS = (
+    "op",
+    "type",
+    "sheet",
+    "cell",
+    "address",
+    "value",
+    "formula",
+    "range",
+    "bold",
+    "italic",
+    "fill",
+    "font_color",
+    "number_format",
+    "align",
+    "name",
+    "width",
+    "column",
+    "col",
+)
+
+
+def _canonical_op_key(raw: str) -> str:
+    cleaned = raw.strip().translate(_KEY_HOMOGLYPHS).lower()
+    parts = cleaned.split()
+    token = (parts[0] if parts else cleaned).rstrip("=")
+    if token in _OP_KNOWN_KEYS:
+        return token
+    close = difflib.get_close_matches(token, _OP_KNOWN_KEYS, n=1, cutoff=0.8)
+    return close[0] if close else token
+
+
+def _normalize_op_keys(op: dict[str, Any]) -> dict[str, Any]:
+    """Repair harmless model typos in operation keys (whitespace/case/homoglyphs)."""
+    normalized: dict[str, Any] = {}
+    for key, value in op.items():
+        if not isinstance(key, str):
+            normalized[key] = value
+            continue
+        token = _canonical_op_key(key)
+        if not token:
+            continue
+        if token not in normalized or normalized[token] in (None, ""):
+            normalized[token] = value
+    return normalized
 
 
 class SpreadsheetError(ValueError):
@@ -912,6 +979,7 @@ def apply_ops_bytes(
         for index, op in enumerate(ops, start=1):
             if not isinstance(op, dict):
                 raise SpreadsheetError(f"операция {index}: ожидается объект")
+            op = _normalize_op_keys(op)
             name = op.get("op", op.get("type"))
             if name is None:
                 raise SpreadsheetError(f"операция {index}: не указан тип (op)")
@@ -996,7 +1064,13 @@ def apply_ops_bytes(
                     old_name = target_sheet.title
                 else:
                     raise SpreadsheetError(f"операция {index}: лист не найден: {old_name}")
-                new_name = validate_sheet_name(op.get("name"))
+                new_name_raw = op.get("name")
+                if not isinstance(new_name_raw, str) or not new_name_raw.strip():
+                    raise SpreadsheetError(
+                        f"операция {index}: rename_sheet требует name (имя листа); "
+                        "проверь ключи аргументов (op, sheet, name)"
+                    )
+                new_name = validate_sheet_name(new_name_raw)
                 if new_name != old_name and new_name in workbook.sheetnames:
                     raise SpreadsheetError(f"операция {index}: лист «{new_name}» уже существует")
                 target_sheet.title = new_name

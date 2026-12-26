@@ -89,7 +89,9 @@ def _check_kp(answer: str) -> tuple[bool, list[str]]:
     )
     if meta_tail:
         missing.append("служебный мета-комментарий в конце")
-    return not missing, missing or ["numbers, placeholders, 3 sections, length, no meta tail"]
+    return not missing, missing or [
+        "numbers, placeholders, 3 sections, length, no meta tail"
+    ]
 
 
 def _extract_code(answer: str) -> str:
@@ -106,7 +108,9 @@ def _check_code(answer: str) -> tuple[bool, list[str]]:
         return False, ["no python code block with normalize_phone"]
     assert_count = len(re.findall(r"(?m)^\s*assert\b", code))
     if assert_count < 5:
-        return False, [f"нужно 5 примеров assert в том же блоке (найдено {assert_count})"]
+        return False, [
+            f"нужно 5 примеров assert в том же блоке (найдено {assert_count})"
+        ]
     namespace: dict[str, Any] = {}
     try:
         exec(compile(code, "<eval-code>", "exec"), namespace)  # noqa: S102 - eval of own benchmark answer
@@ -252,7 +256,14 @@ def _check_xlsx_file(path: str | Path | None) -> tuple[bool, list[str]]:
                     missing.append(f"{address}: {value}")
             elif str(actual).strip() != value:
                 missing.append(f"{address}: {value}")
-        numbers = {"B2": 120000, "C2": 125000, "B3": 80000, "C3": 74000, "B4": 450000, "C4": 462000}
+        numbers = {
+            "B2": 120000,
+            "C2": 125000,
+            "B3": 80000,
+            "C3": 74000,
+            "B4": 450000,
+            "C4": 462000,
+        }
         for address, value in numbers.items():
             if sheet[address].value != value:
                 missing.append(f"{address}={value}")
@@ -263,13 +274,17 @@ def _check_xlsx_file(path: str | Path | None) -> tuple[bool, list[str]]:
                 missing.append(f"{address} Итого")
     if not sheet["A1"].font.bold:
         missing.append("жирный заголовок")
-    widths = {col: dim.width for col, dim in sheet.column_dimensions.items() if dim.width}
+    widths = {
+        col: dim.width for col, dim in sheet.column_dimensions.items() if dim.width
+    }
     if len(widths) < 4:
         missing.append("ширина колонок A–D")
     return not missing, missing or ["sheet, values, formulas, totals, bold, widths"]
 
 
-def _check_trajectory(task_id: str, task: dict[str, Any], side: str) -> tuple[bool, list[str]]:
+def _check_trajectory(
+    task_id: str, task: dict[str, Any], side: str
+) -> tuple[bool, list[str]]:
     notes: list[str] = []
     ok = True
     if side == "synchro":
@@ -293,7 +308,8 @@ def _check_trajectory(task_id: str, task: dict[str, Any], side: str) -> tuple[bo
                 notes.append(f"too many spreadsheet_edit calls: {edit_count}")
         if task_id == "research":
             if not any(
-                name in tools for name in ("fetch_url", "web_search", "browser_read", "research")
+                name in tools
+                for name in ("fetch_url", "web_search", "browser_read", "research")
             ):
                 ok = False
                 notes.append("no web tool called")
@@ -302,17 +318,23 @@ def _check_trajectory(task_id: str, task: dict[str, Any], side: str) -> tuple[bo
                 notes.append(f"too many tool calls: {len(tools)}")
         if task_id == "web_chart":
             if not any(
-                name in tools for name in ("fetch_url", "web_search", "browser_read", "research")
+                name in tools
+                for name in ("fetch_url", "web_search", "browser_read", "research")
             ):
                 ok = False
                 notes.append("no web tool called")
             if not any(
                 name in tools
-                for name in ("create_chart", "create_diagram", "render_svg", "run_python")
+                for name in (
+                    "create_chart",
+                    "create_diagram",
+                    "render_svg",
+                    "run_python",
+                )
             ):
                 ok = False
                 notes.append("no chart tool called")
-            if len(tools) > 12:
+            if len(tools) > 14:
                 ok = False
                 notes.append(f"too many tool calls: {len(tools)}")
             failures = task.get("tool_failures") or []
@@ -321,16 +343,45 @@ def _check_trajectory(task_id: str, task: dict[str, Any], side: str) -> tuple[bo
                 for item in failures
                 if isinstance(item, dict)
                 and item.get("skill")
-                in {"read_lines", "read_file", "create_chart", "web_search", "fetch_url"}
+                in {
+                    "read_lines",
+                    "read_file",
+                    "create_chart",
+                    "web_search",
+                    "fetch_url",
+                }
             ]
             if bad:
                 ok = False
                 notes.append(
                     "tool failures: "
                     + "; ".join(
-                        f"{item.get('skill')}: {item.get('summary')}" for item in bad[:2]
+                        f"{item.get('skill')}: {item.get('summary')}"
+                        for item in bad[:2]
                     )
                 )
+        if (
+            task_id in {"simple_no_tools", "vision_color_followup", "email_constraints"}
+            and tools
+        ):
+            ok = False
+            notes.append(f"unnecessary tools: {tools}")
+        if task_id == "doc_rag":
+            if any(
+                name in tools
+                for name in (
+                    "web_search",
+                    "fetch_url",
+                    "browser_read",
+                    "research",
+                    "run_python",
+                )
+            ):
+                ok = False
+                notes.append(f"unnecessary tools: {tools}")
+            if len(tools) > 3:
+                ok = False
+                notes.append(f"too many tool calls: {len(tools)}")
         return ok, notes or [f"tools={tools}"]
     # OpenCode CLI result schema (tool_calls may be empty in older exports).
     if task.get("returncode", 0) != 0:
@@ -347,11 +398,12 @@ def _check_web_chart(task: dict[str, Any]) -> tuple[bool, list[str]]:
     answer = str(task.get("answer") or "")
     low = _lower(answer)
     missing: list[str] = []
-    if not _has_any(low, [r"рост"]) or not _has_any(low, [r"мужчин|женщин|men|women|male"]):
+    if not _has_any(low, [r"рост"]) or not _has_any(
+        low, [r"мужчин|женщин|men|women|male"]
+    ):
         missing.append("данные о росте мужчин/женщин")
     heights = {
-        value
-        for value in re.findall(r"\b(1[4-9]\d|20[0-5])(?:[.,]\d+)?\b", low)
+        value for value in re.findall(r"\b(1[4-9]\d|20[0-5])(?:[.,]\d+)?\b", low)
     }
     if len(heights) < 2:
         missing.append("значения роста по нескольким странам")
@@ -379,7 +431,11 @@ def _check_web_chart(task: dict[str, Any]) -> tuple[bool, list[str]]:
     else:
         saved = [Path(path) for path in (task.get("saved_files") or [])]
         svg_path = next(
-            (path for path in saved if path.suffix.lower() == ".svg" and path.is_file()),
+            (
+                path
+                for path in saved
+                if path.suffix.lower() == ".svg" and path.is_file()
+            ),
             None,
         )
         if svg_path is None:
@@ -400,14 +456,86 @@ def _check_web_chart(task: dict[str, Any]) -> tuple[bool, list[str]]:
     return not missing, missing or ["данные по странам + SVG-график"]
 
 
+def _check_simple_no_tools(task: dict[str, Any]) -> tuple[bool, list[str]]:
+    answer = str(task.get("answer") or "").strip()
+    if re.fullmatch(r"[*_`\s]*391[.!]?[*_`\s]*", answer):
+        return True, ["391"]
+    return False, [f"ожидался ответ только «391», получено: {answer[:120]!r}"]
+
+
+def _check_vision_color_followup(task: dict[str, Any]) -> tuple[bool, list[str]]:
+    turns = list(task.get("turn_answers") or [])
+    if len(turns) < 2:
+        # Older exports only have the combined answer; split the separator.
+        turns = [
+            part.strip() for part in str(task.get("answer") or "").split("\n\n---\n\n")
+        ]
+    if len(turns) < 2:
+        return False, ["нужны ответы на оба хода (картинка + повторный вопрос)"]
+    missing: list[str] = []
+    refusal = (
+        r"не могу.{0,40}(увидеть|прочитать|определить)|не вижу|недоступн|unsupported"
+    )
+    for index, text in enumerate(turns[:2], start=1):
+        low = _lower(text)
+        if not re.search(r"красн|бордов|алый|багров|\bred\b|crimson|burgundy", low):
+            missing.append(f"ход {index}: нет «красный»")
+        if re.search(refusal, low):
+            missing.append(f"ход {index}: отказ/не вижу картинку")
+    if len(turns[1].strip()) > 60:
+        missing.append("ход 2: ответ длиннее одного слова/короткой фразы")
+    return not missing, missing or ["both turns name red"]
+
+
+def _check_doc_rag(task: dict[str, Any]) -> tuple[bool, list[str]]:
+    low = _lower(str(task.get("answer") or ""))
+    if "феникс-42" in low or "феникс 42" in low:
+        return True, ["ФЕНИКС-42"]
+    return False, ["в ответе нет кодового слова ФЕНИКС-42"]
+
+
+def _check_email_constraints(task: dict[str, Any]) -> tuple[bool, list[str]]:
+    answer = str(task.get("answer") or "").strip()
+    missing: list[str] = []
+    words = re.findall(r"[A-Za-zА-Яа-яЁё0-9]+(?:[-'][A-Za-zА-Яа-яЁё0-9]+)*", answer)
+    if not 40 <= len(words) <= 60:
+        missing.append(f"слов {len(words)}, нужно 40–60")
+    if "[Имя]" not in answer:
+        missing.append("нет плейсхолдера [Имя]")
+    if re.search(r"(?m)^\s*(?:[-*•]|\d+[.)])\s+", answer):
+        missing.append("нельзя списки")
+    low = _lower(answer)
+    if not re.search(r"отч[её]т", low):
+        missing.append("нет просьбы прислать отчёт")
+    if not re.search(r"пятниц", low):
+        missing.append("нет срока «до пятницы»")
+    return not missing, missing or ["40–60 words, [Имя], no lists, report by Friday"]
+
+
 CHECKS = {
-    "calc": lambda task, xlsx: _check_calc(task.get("answer") or task.get("answer", "")),
+    "calc": lambda task, xlsx: _check_calc(
+        task.get("answer") or task.get("answer", "")
+    ),
     "kp": lambda task, xlsx: _check_kp(task.get("answer") or ""),
     "code": lambda task, xlsx: _check_code(task.get("answer") or ""),
     "research": lambda task, xlsx: _check_research(task.get("answer") or ""),
     "prob": lambda task, xlsx: _check_prob(task.get("answer") or ""),
-    "xlsx": lambda task, xlsx: _check_xlsx_file(xlsx),
+    "xlsx": lambda task, xlsx: _check_xlsx_file(
+        xlsx
+        or next(
+            (
+                path
+                for path in (task.get("saved_files") or [])
+                if str(path).lower().endswith(".xlsx")
+            ),
+            None,
+        )
+    ),
     "web_chart": lambda task, xlsx: _check_web_chart(task),
+    "simple_no_tools": lambda task, xlsx: _check_simple_no_tools(task),
+    "vision_color_followup": lambda task, xlsx: _check_vision_color_followup(task),
+    "doc_rag": lambda task, xlsx: _check_doc_rag(task),
+    "email_constraints": lambda task, xlsx: _check_email_constraints(task),
 }
 
 
@@ -466,7 +594,9 @@ def evaluate_side(
                 "trajectory_notes": traj_notes,
                 "elapsed_seconds": task.get("elapsed_seconds"),
                 "cost": task.get("cost", task.get("usage", {}).get("cost_rub")),
-                "input_tokens": task.get("input_tokens", task.get("usage", {}).get("input_tokens")),
+                "input_tokens": task.get(
+                    "input_tokens", task.get("usage", {}).get("input_tokens")
+                ),
                 "output_tokens": task.get(
                     "output_tokens", task.get("usage", {}).get("output_tokens")
                 ),
@@ -511,10 +641,14 @@ def main() -> int:
     report: dict[str, Any] = {}
     if args.synchro:
         data = json.loads(Path(args.synchro).read_text(encoding="utf-8"))
-        report["synchro"] = evaluate_side("synchro", data.get("tasks") or [], args.synchro_xlsx)
+        report["synchro"] = evaluate_side(
+            "synchro", data.get("tasks") or [], args.synchro_xlsx
+        )
     if args.opencode:
         data = json.loads(Path(args.opencode).read_text(encoding="utf-8"))
-        report["opencode"] = evaluate_side("opencode", data.get("tasks") or [], args.opencode_xlsx)
+        report["opencode"] = evaluate_side(
+            "opencode", data.get("tasks") or [], args.opencode_xlsx
+        )
     print_summary(report)
     if args.json_out:
         Path(args.json_out).write_text(

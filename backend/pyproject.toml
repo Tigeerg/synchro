@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "synchro-backend"
-version = "2.7.16"
+version = "2.7.17"
 description = "Synchro orchestrator: unified AI chat hub"
 requires-python = ">=3.12"
 dependencies = [
@@ -51,6 +51,7 @@ testpaths = ["tests"]
 addopts = "-ra"
 markers = [
     "postgres: requires PostgreSQL via SYNCHRO_TEST_DATABASE_URL (refactoring plan 1.1)",
+    "baseline: simple user-scenario smoke suite (backend/tests/baseline)",
 ]
 
 [tool.ruff]
