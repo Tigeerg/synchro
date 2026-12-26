@@ -159,7 +159,13 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 `frontend/src/components/settings/MemorySection.test.tsx`.
 
 В `2.7.27` добавлены тесты действий у сообщения: `tests/test_message_refine.py`
-(check/rewrite/ограничения/доступ) и сценарии в `MessageBubble.test.tsx`. Любая задача, провалившая все повторы, — регрессия (гейт `min_task_pass_at_k`).
+(check/rewrite/ограничения/доступ) и сценарии в `MessageBubble.test.tsx`.
+
+В `2.7.28` добавлены проверки пропуска авто-критика для веб-ответов
+(`tests/test_answer_critic.py`) и устойчивого `rename_sheet`
+(`tests/test_spreadsheet.py`: синонимы ключей, пропуск `sheet` в однолистовой
+книге, name списком). `scripts/eval/summarize.py` сопоставляет вложения
+повтора с его собственным `files_rN`, а не с первым каталогом. Любая задача, провалившая все повторы, — регрессия (гейт `min_task_pass_at_k`).
 
 - `scripts/eval/baseline.json` хранит: версию/дату/модель, число повторов, outcome/trajectory pass rate, p50/p95 времени задачи, медианную стоимость/время прогона, гейты (`min_outcome_rate`, `min_trajectory_rate`, `min_task_pass_at_k`, `max_p95_seconds`, `max_median_run_cost_rub`, `max_median_run_seconds`).
 - При осознанном улучшении/замедлении (новый функционал, смена модели/промптов) обновите baseline после прогона 3× и опишите изменение в `CHANGELOG.md`. Не подгоняйте baseline под случайную деградацию — сначала разберите причину.

@@ -42,15 +42,22 @@ def auto_critique_reason(
     *,
     tool_calls: int = 0,
     research_mode: bool = False,
+    web_tools: int = 0,
     min_chars: int = AUTO_CRITIC_MIN_CHARS,
 ) -> str | None:
     """Explain why a final answer is complex enough for an automatic check.
 
     Simple short replies skip the extra model call; long answers, code, and
     answers produced after multi-step tool work or research are reviewed.
+    Answers grounded in fetched web pages skip the automatic critic: it only
+    sees the question and answer, cannot re-check live sources, and may
+    second-guess correct citations from its older knowledge. The explicit
+    per-message check action remains available for those answers.
     """
     text = (answer or "").strip()
     if not text:
+        return None
+    if web_tools > 0:
         return None
     if len(text) >= max(100, int(min_chars)):
         return "long_answer"

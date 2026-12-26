@@ -800,3 +800,29 @@ def test_operation_keys_tolerate_model_typos() -> None:
     assert sheet["A1"].value == "Статья"
     assert sheet["B2"].value == "=SUM(B1:10)"
     assert sheet["C1"].value == 30
+
+
+def test_rename_sheet_accepts_aliases_and_single_sheet_default() -> None:
+    output, _summary = apply_ops_bytes(
+        None,
+        None,
+        [
+            {"op": "rename_sheet", "old_name": "Лист1", "new_name": "Бюджет"},
+            {"op": "set_cell", "sheet": "Бюджет", "cell": "A1", "value": "Статья"},
+        ],
+    )
+    workbook = load_workbook(BytesIO(output), data_only=False)
+    assert workbook.sheetnames == ["Бюджет"]
+    assert workbook["Бюджет"]["A1"].value == "Статья"
+
+    output_without_sheet, _summary = apply_ops_bytes(
+        None,
+        None,
+        [
+            {"op": "rename_sheet", "name": ["Бюджет"]},
+            {"op": "set_cell", "sheet": "Бюджет", "cell": "A1", "value": "Статья"},
+        ],
+    )
+    workbook = load_workbook(BytesIO(output_without_sheet), data_only=False)
+    assert workbook.sheetnames == ["Бюджет"]
+    assert workbook["Бюджет"]["A1"].value == "Статья"

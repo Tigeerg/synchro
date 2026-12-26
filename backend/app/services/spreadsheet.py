@@ -127,10 +127,29 @@ _OP_KNOWN_KEYS = (
 )
 
 
+_OP_KEY_ALIASES = {
+    "new_name": "name",
+    "newname": "name",
+    "new": "name",
+    "rename_to": "name",
+    "rename": "name",
+    "to": "name",
+    "title": "name",
+    "old_name": "sheet",
+    "oldname": "sheet",
+    "old": "sheet",
+    "from": "sheet",
+    "old_sheet": "sheet",
+    "current_sheet": "sheet",
+    "source_sheet": "sheet",
+}
+
+
 def _canonical_op_key(raw: str) -> str:
     cleaned = raw.strip().translate(_KEY_HOMOGLYPHS).lower()
     parts = cleaned.split()
     token = (parts[0] if parts else cleaned).rstrip("=")
+    token = _OP_KEY_ALIASES.get(token, token)
     if token in _OP_KNOWN_KEYS:
         return token
     close = difflib.get_close_matches(token, _OP_KNOWN_KEYS, n=1, cutoff=0.8)
@@ -150,6 +169,20 @@ def _normalize_op_keys(op: dict[str, Any]) -> dict[str, Any]:
         if token not in normalized or normalized[token] in (None, ""):
             normalized[token] = value
     return normalized
+
+
+def _coerce_sheet_text(value: Any) -> Any:
+    """Unwrap occasional one-element list/dict values for sheet names."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (list, tuple)) and len(value) == 1:
+        return _coerce_sheet_text(value[0])
+    if isinstance(value, dict):
+        for key in ("name", "title", "value", "new_name", "sheet"):
+            candidate = value.get(key)
+            if isinstance(candidate, str):
+                return candidate
+    return value
 
 
 class SpreadsheetError(ValueError):
@@ -1051,20 +1084,25 @@ def apply_ops_bytes(
                     workbook.create_sheet(title=sheet_name)
 
             elif name == "rename_sheet":
-                old_name = op.get("sheet")
-                if not isinstance(old_name, str) or not old_name.strip():
-                    raise SpreadsheetError(f"операция {index}: rename_sheet требует sheet")
-                old_name = old_name.strip()
-                if old_name in workbook.sheetnames:
-                    target_sheet = workbook[old_name]
+                old_raw = _coerce_sheet_text(op.get("sheet"))
+                if isinstance(old_raw, str) and old_raw.strip():
+                    old_name = old_raw.strip()
+                    if old_name in workbook.sheetnames:
+                        target_sheet = workbook[old_name]
+                    elif len(workbook.sheetnames) == 1:
+                        # Single-sheet book: accept a guessed default alias such as
+                        # "Sheet" (openpyxl) for the only real sheet.
+                        target_sheet = workbook.worksheets[0]
+                        old_name = target_sheet.title
+                    else:
+                        raise SpreadsheetError(f"операция {index}: лист не найден: {old_name}")
                 elif len(workbook.sheetnames) == 1:
-                    # Single-sheet book: accept a guessed default alias such as
-                    # "Sheet" (openpyxl) for the only real sheet.
+                    # Omitted sheet on a single-sheet book is unambiguous.
                     target_sheet = workbook.worksheets[0]
                     old_name = target_sheet.title
                 else:
-                    raise SpreadsheetError(f"операция {index}: лист не найден: {old_name}")
-                new_name_raw = op.get("name")
+                    raise SpreadsheetError(f"операция {index}: rename_sheet требует sheet")
+                new_name_raw = _coerce_sheet_text(op.get("name"))
                 if not isinstance(new_name_raw, str) or not new_name_raw.strip():
                     raise SpreadsheetError(
                         f"операция {index}: rename_sheet требует name (имя листа); "

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -50,15 +51,22 @@ def summarize(
         data = json.loads(path.read_text(encoding="utf-8"))
         tasks = data.get("tasks") or []
         # Results may have been copied off the server/container: resolve
-        # saved_files by basename in the sibling files_r* directory.
+        # saved_files by basename in the sibling files_r* directory. Prefer the
+        # directory for this repeat (result_r2.json -> files_r2) so runs that
+        # produce the same filename are not compared against the first run.
         files_dirs = sorted(path.parent.glob("files_r*"))
+        repeat_match = re.search(r"result_r(\d+)\.json$", path.name)
+        preferred_dir = path.parent / f"files_r{repeat_match.group(1)}" if repeat_match else None
+        search_dirs = list(files_dirs)
+        if preferred_dir is not None and preferred_dir.is_dir():
+            search_dirs = [preferred_dir, *[d for d in files_dirs if d != preferred_dir]]
         for task in tasks:
             resolved_files = []
             for saved in task.get("saved_files") or []:
                 candidate = Path(saved)
                 if not candidate.is_file():
                     name = candidate.name
-                    for directory in files_dirs:
+                    for directory in search_dirs:
                         local_candidate = directory / name
                         if local_candidate.is_file():
                             candidate = local_candidate
@@ -73,10 +81,7 @@ def summarize(
                 "outcome_total": evaluated["outcome_total"],
                 "trajectory_passed": evaluated["trajectory_passed"],
                 "elapsed_total_seconds": round(
-                    sum(
-                        float(row.get("elapsed_seconds") or 0)
-                        for row in evaluated["rows"]
-                    ),
+                    sum(float(row.get("elapsed_seconds") or 0) for row in evaluated["rows"]),
                     2,
                 ),
                 "cost_total_rub": round(
@@ -93,12 +98,8 @@ def summarize(
             if row.get("cost") is not None:
                 task_costs.setdefault(task_id, []).append(float(row["cost"]))
 
-    all_outcome_attempts = [
-        value for values in task_outcomes.values() for value in values
-    ]
-    all_trajectory_attempts = [
-        value for values in task_trajectories.values() for value in values
-    ]
+    all_outcome_attempts = [value for values in task_outcomes.values() for value in values]
+    all_trajectory_attempts = [value for values in task_trajectories.values() for value in values]
     all_task_times = [float(v) for values in task_times.values() for v in values]
     all_task_costs = [float(v) for values in task_costs.values() for v in values]
     per_task = {}
@@ -121,9 +122,7 @@ def summarize(
         "outcome_rate": round(sum(all_outcome_attempts) / len(all_outcome_attempts), 3)
         if all_outcome_attempts
         else 0.0,
-        "trajectory_rate": round(
-            sum(all_trajectory_attempts) / len(all_trajectory_attempts), 3
-        )
+        "trajectory_rate": round(sum(all_trajectory_attempts) / len(all_trajectory_attempts), 3)
         if all_trajectory_attempts
         else 0.0,
         "p50_task_seconds": _percentile(all_task_times, 0.5),
@@ -136,9 +135,7 @@ def summarize(
         )
         if runs
         else None,
-        "median_run_cost_rub": round(
-            statistics.median(run["cost_total_rub"] for run in runs), 2
-        )
+        "median_run_cost_rub": round(statistics.median(run["cost_total_rub"] for run in runs), 2)
         if runs
         else None,
         "tasks": per_task,

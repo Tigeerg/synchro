@@ -2357,6 +2357,7 @@ async def _stream_reply_impl(
             final_text,
             tool_calls=tool_calls_executed,
             research_mode=bool(conversation.research_mode),
+            web_tools=web_tool_calls,
             min_chars=settings.answer_critic_auto_min_chars,
         )
     critique_reason = "explicit" if explicit_critique else auto_reason

@@ -423,6 +423,16 @@ def test_auto_critique_reason_selects_complex_answers() -> None:
     assert auto_critique_reason("вопрос", "```python\n" + "x" * 300 + "\n```") == "code_block"
     assert auto_critique_reason("вопрос", "x" * 450, tool_calls=2) == "tool_work"
     assert auto_critique_reason("вопрос", "x" * 650, research_mode=True) == "research"
+    assert (
+        auto_critique_reason(
+            "вопрос",
+            "x" * 900,
+            tool_calls=3,
+            research_mode=True,
+            web_tools=1,
+        )
+        is None
+    )
     assert auto_critique_reason("вопрос", "   ") is None
 
 
@@ -454,6 +464,32 @@ async def test_auto_critic_reviews_long_answer_without_toggle(
     assert assistant.content.endswith("Итог: 4.")
     assert events[-1].kind == "done"
     assert events[-1].data["usage"]["cost_rub"] == pytest.approx(0.3)
+
+
+async def test_auto_critic_skips_web_grounded_answer(
+    app, client: httpx.AsyncClient, owner: dict, monkeypatch
+) -> None:
+    conversation_id, prepared = await _prepare_turn(app, client, owner, critic_mode=False)
+    provider = CriticProvider(
+        stream_text=_long_answer(),
+        stream_tool_call=ToolCall(
+            id="web-1",
+            name="fetch_url",
+            arguments='{"url":"https://www.python.org/downloads/"}',
+        ),
+    )
+
+    async def fake_execute(*_args, **_kwargs):  # noqa: ANN002, ANN003
+        return ToolOutcome(status="ok", content="Python 3.15.3", summary="загружено")
+
+    monkeypatch.setattr("app.services.chat._execute_tool_call", fake_execute)
+    events, assistant = await _run_turn(app, conversation_id, prepared, provider)
+
+    assert provider.complete_calls == []
+    assert not any(event.kind == "replace" for event in events)
+    assert events[-1].kind == "done"
+    assert assistant is not None
+    assert assistant.content == _long_answer()
 
 
 async def test_auto_critic_can_be_disabled(
