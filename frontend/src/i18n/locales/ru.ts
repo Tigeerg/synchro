@@ -2507,6 +2507,30 @@ export const ru = {
     apply: 'Применить',
     cancel: 'Отмена',
   },
+  memory: {
+    title: 'Память',
+    description:
+      'Факты и предпочтения, которые ассистент помнит в разных чатах. В сложных чатах память дополняется автоматически; вы можете добавлять и удалять записи.',
+    contentLabel: 'Что запомнить',
+    contentPlaceholder: 'Например: отвечай кратко и используй Python',
+    kindLabel: 'Тип',
+    kind: {
+      fact: 'Факт',
+      preference: 'Предпочтение',
+      decision: 'Решение',
+    },
+    add: 'Запомнить',
+    loading: 'Загружаем память…',
+    empty: 'Записей пока нет.',
+    sourceAuto: 'Авто',
+    sourceManual: 'Вручную',
+    scopeProject: 'Проект',
+    remove: 'Удалить',
+    removeAria: 'Удалить запись «{{content}}»',
+    removeTitle: 'Удалить запись памяти?',
+    removeDescription: 'Ассистент больше не будет учитывать её в будущих ответах.',
+    errorEmpty: 'Напишите, что запомнить.',
+  },
   presetCatalog: {
     title: 'Пресеты-должности',
     subtitle:

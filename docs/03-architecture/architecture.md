@@ -970,6 +970,22 @@ Flow-чате пришла картинка, а закреплённая мод�
 вложение нового хода всегда имеет приоритет. Это устраняет ответ модели «картинку
 прочитать не могу» после отправки текстового продолжения без повторного вложения.
 
+## 39. Долговременная память пользователя и проекта (2.7.26)
+
+`models/user_memory.py` (`user_memories`, миграция `0095`) хранит короткие
+записи (`fact`/`preference`/`decision`, до 500 символов, `normalized` для
+дедупликации) с `project_id` (NULL — глобально) и `source` (`manual`/`auto`).
+`services/user_memory.py` даёт CRUD, `build_memory_context` (блок в системном
+контексте через `_append_thread_tail`, до `memory_context_chars`, глобальные +
+текущий проект) и `extract_memories_after_reply` в фоновом
+`run_post_chat_tasks`: дешёвый regex-гейт `looks_like_memory_candidate` не даёт
+тратить модель на обычные вопросы; при срабатывании модель возвращает 0–3
+JSON-записи, которые дедуплицируются и очищаются от секретов, расход пишется
+в `add_aux_usage(kind="memory")`. Память учитывается в `context_window` (часть
+`memory`). API — `api/routes/memories.py` (`GET/POST/PATCH/DELETE /memories`);
+UI — `MemorySection` на вкладке «Данные» настроек. Ошибки извлечения не ломают
+ответ (fail-open), Flow-чаты не затрагиваются.
+
 ## 38. Авто-проверка сложных ответов (2.7.25)
 
 `services/answer_critic.py:auto_critique_reason` выбирает, когда финальный ответ

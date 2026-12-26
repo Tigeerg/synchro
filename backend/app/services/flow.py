@@ -497,6 +497,12 @@ async def run_post_chat_tasks(
         await refine_title_after_first_reply(database, settings, conversation_id, provider)
     except Exception:
         logger.exception("chat title refinement failed for conversation %s", conversation_id)
+    try:
+        from app.services.user_memory import extract_memories_after_reply
+
+        await extract_memories_after_reply(database, provider, settings, conversation_id)
+    except Exception:
+        logger.exception("memory extraction failed for conversation %s", conversation_id)
 
 
 async def refine_title_after_first_reply(

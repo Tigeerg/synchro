@@ -56,6 +56,9 @@ import type {
   InviteUpdate,
   LoginRequest,
   MaterialKind,
+  MemoryCreateInput,
+  MemoryItem,
+  MemoryList,
   Message,
   MessageList,
   MovePreview,
@@ -1773,6 +1776,28 @@ export const agentTuningApi = {
   },
   rollback(kind: import('./types').TuningKind): Promise<void> {
     return request<void>(`/agent/tuning/${encodeURIComponent(kind)}`, { method: 'DELETE' })
+  },
+}
+
+/** Durable user/project memories shared across chats (2.7.26). */
+export const memoriesApi = {
+  list(signal?: AbortSignal): Promise<MemoryList> {
+    return request<MemoryList>('/memories', signalInit(signal))
+  },
+  create(payload: MemoryCreateInput): Promise<MemoryItem> {
+    return request<MemoryItem>('/memories', jsonBody(payload))
+  },
+  update(
+    id: string,
+    payload: { content?: string; kind?: MemoryCreateInput['kind'] },
+  ): Promise<MemoryItem> {
+    return request<MemoryItem>(`/memories/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+  remove(id: string): Promise<void> {
+    return request<void>(`/memories/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
 }
 

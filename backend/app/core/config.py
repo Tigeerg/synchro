@@ -381,6 +381,13 @@ class Settings(BaseSettings):
     memory_recent_messages: int = 12
     memory_summarize_after: int = 8
     memory_auto_summary: bool = True
+    # Durable user/project memory outside Flow (2.7.26): bounded system block
+    # from manually saved facts/preferences and background auto-extraction.
+    memory_context_enabled: bool = True
+    memory_context_chars: int = 1500
+    memory_auto_extract: bool = True
+    memory_model: str = ""
+    memory_max_items: int = 100
     max_message_chars: int = 100_000
 
     # Tool-call loop bounds (Step 2.2.3, "??????????????????????????" research mode). The

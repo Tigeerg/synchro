@@ -19,6 +19,7 @@ from app.api.routes import (
     flow,
     health,
     image_models,
+    memories,
     models,
     news,
     oauth,
@@ -51,6 +52,7 @@ api_router.include_router(capabilities.router)
 api_router.include_router(catalog_models.router)
 api_router.include_router(auth.router)
 api_router.include_router(models.router)
+api_router.include_router(memories.router)
 api_router.include_router(attachments.router)
 api_router.include_router(automations.router)
 api_router.include_router(branches.router)

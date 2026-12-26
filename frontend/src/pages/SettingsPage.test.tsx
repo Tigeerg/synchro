@@ -67,6 +67,9 @@ vi.mock('../components/settings/DataSection', () => ({
 vi.mock('../components/settings/MySkillsSection', () => ({
   MySkillsSection: () => <div>MY-SKILLS-CONTENT</div>,
 }))
+vi.mock('../components/settings/MemorySection', () => ({
+  MemorySection: () => <div>MEMORY-CONTENT</div>,
+}))
 
 beforeEach(async () => {
   await i18n.changeLanguage('en')

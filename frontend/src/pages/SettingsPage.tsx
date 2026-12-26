@@ -14,6 +14,7 @@ import { VoiceSettingsSection } from '../components/settings/VoiceSettingsSectio
 import { DataSection } from '../components/settings/DataSection'
 import { MySkillsSection } from '../components/settings/MySkillsSection'
 import { AgentTuningSection } from '../components/settings/AgentTuningSection'
+import { MemorySection } from '../components/settings/MemorySection'
 import { useShell } from '../components/layout/ShellContext'
 import { Button } from '../components/ui/Button'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
@@ -166,6 +167,7 @@ export function SettingsPage(): JSX.Element {
               className="space-y-4"
             >
               <UsagePanel />
+              <MemorySection />
               <AgentTuningSection />
               <DataSection />
               <MySkillsSection />

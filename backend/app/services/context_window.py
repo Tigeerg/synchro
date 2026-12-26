@@ -78,6 +78,16 @@ async def estimate_conversation_context(
             memory_parts.append(tools_context)
     except Exception:  # noqa: BLE001 - estimate must stay best-effort
         pass
+    try:
+        from app.services.user_memory import build_memory_context
+
+        memory_block = await build_memory_context(
+            session, conversation.user_id, conversation.project_id, settings
+        )
+        if memory_block:
+            memory_parts.append(memory_block)
+    except Exception:  # noqa: BLE001 - estimate must stay best-effort
+        pass
     attachments_text = await build_attachments_context(session, conversation, settings)
     rules_text = await build_project_rules_context(session, conversation, settings)
     try:

@@ -423,6 +423,10 @@ type Conversation = {
 | DELETE | `/projects/{id}/permissions` | `skill_key`, `resource_pattern?` | `204` |
 | GET | `/projects/{id}/hooks` | - | `{hooks: HookSpec[], error: string \| null}` |
 | PUT | `/projects/{id}/hooks` | `{hooks: HookSpec[]}` | `{hooks: HookSpec[], error: null}` |
+| GET | `/memories` | - | `{items: MemoryRead[]}` |
+| POST | `/memories` | `{content, kind?, project_id?}` | `201 MemoryRead` |
+| PATCH | `/memories/{id}` | `{content?, kind?}` | `MemoryRead` |
+| DELETE | `/memories/{id}` | - | `204` |
 | GET | `/conversations/{id}/permissions` | - | `ToolPermissionRead[]` |
 | PUT | `/conversations/{id}/permissions` | `{skill_key, resource_pattern?, decision, expires_at?}` | `ToolPermissionRead` |
 | DELETE | `/conversations/{id}/permissions` | `skill_key`, `resource_pattern?` | `204` |
@@ -519,6 +523,13 @@ on_failure?: block|warn}`; `command` must pass the sandbox allowlist (`pytest`,
 supports skill keys/globs, and `post_tool` accepts only `warn` (`422` otherwise).
 `GET` returns the canonical list plus `error` when the stored file is malformed;
 `PUT` validates and writes a new file version (old versions remain).
+
+`GET/POST/PATCH/DELETE /memories` manage durable memories (`2.7.26`, owner-scoped):
+`MemoryRead = {id, content, kind: fact|preference|decision, project_id, source,
+created_at, updated_at}`. Secrets/passwords/tokens and duplicates return `422`;
+`project_id` must belong to the user. Memory is injected into chat context as a
+bounded system block (global + current project); background auto-extraction runs
+only for durable-cue messages after standard chats.
 
 `plan_mode` (Plan/Act, stage 9) toggles the chat's «plan first» mode via `PATCH`. While
 `true` the server adds `PLAN_MODE_INSTRUCTION` to the system context and blocks every tool

@@ -1211,6 +1211,30 @@ export interface AgentTuningProposal {
   usage: { input_tokens: number; output_tokens: number; cost_rub: number }
 }
 
+/** Durable memory kind (fact / preference / decision). */
+export type MemoryKind = 'fact' | 'preference' | 'decision'
+
+/** One saved user/project memory from `GET /memories`. */
+export interface MemoryItem {
+  id: string
+  content: string
+  kind: MemoryKind
+  project_id: string | null
+  source: string
+  created_at: string
+  updated_at: string
+}
+
+export interface MemoryList {
+  items: MemoryItem[]
+}
+
+export interface MemoryCreateInput {
+  content: string
+  kind: MemoryKind
+  project_id?: string | null
+}
+
 export interface SecretFinding {
   kind: 'private_key' | 'password' | 'token' | 'api_key'
   label: string

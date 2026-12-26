@@ -3358,7 +3358,17 @@ async def _append_thread_tail(
     _append_platform_hints(context, settings)
     if user is not None:
         from app.services.agent_tuning import tuning_context
+        from app.services.user_memory import build_memory_context
 
+        try:
+            memory_block = await build_memory_context(
+                session, user.id, conversation.project_id, settings
+            )
+        except Exception:  # noqa: BLE001 - memory is an optional aid
+            logger.warning("memory_context_failed", exc_info=True)
+            memory_block = ""
+        if memory_block:
+            context.append(ProviderMessage(role="system", content=memory_block))
         tuning_block = await tuning_context(session, user.id)
         if tuning_block:
             context.append(ProviderMessage(role="system", content=tuning_block))
