@@ -38,6 +38,120 @@ HYBRID_WEIGHT = 0.5
 _WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 _ORIGINAL_EMBED_QUERY = embed_query
 
+# Common Russian endings (longest first) for the lightweight stemmer used to
+# match inflected forms ("договора"/"договору" ↔ "договор"). It is intentionally
+# conservative: never reduce a word below three characters and only for
+# Cyrillic tokens, so identifiers/codes stay exact.
+_RU_ENDINGS: tuple[str, ...] = (
+    "иями",
+    "ями",
+    "ами",
+    "ией",
+    "его",
+    "ого",
+    "ему",
+    "ому",
+    "ыми",
+    "ими",
+    "ых",
+    "их",
+    "ая",
+    "яя",
+    "ое",
+    "ее",
+    "ые",
+    "ие",
+    "ую",
+    "юю",
+    "ой",
+    "ый",
+    "ий",
+    "ей",
+    "ом",
+    "ем",
+    "ам",
+    "ям",
+    "ах",
+    "ях",
+    "ию",
+    "ью",
+    "ия",
+    "ья",
+    "ье",
+    "ов",
+    "ев",
+    "а",
+    "я",
+    "о",
+    "е",
+    "и",
+    "ы",
+    "у",
+    "ю",
+    "ь",
+    "й",
+)
+_QUERY_STOPWORDS = frozenset(
+    {
+        "и",
+        "в",
+        "во",
+        "на",
+        "с",
+        "со",
+        "по",
+        "для",
+        "как",
+        "что",
+        "это",
+        "не",
+        "из",
+        "или",
+        "а",
+        "к",
+        "о",
+        "об",
+        "от",
+        "до",
+        "за",
+        "при",
+        "же",
+        "ли",
+        "бы",
+        "то",
+        "про",
+        "чем",
+        "где",
+        "когда",
+        "какой",
+        "какая",
+        "какие",
+        "есть",
+        "было",
+        "были",
+        "будет",
+        "сказано",
+        "написано",
+        "указано",
+        "говорится",
+    }
+)
+
+
+def normalize_word(value: str) -> str:
+    return value.lower().replace("ё", "е")
+
+
+def stem_term(term: str) -> str:
+    """Best-effort Russian suffix stripper for search matching."""
+    word = normalize_word(term)
+    if len(word) < 4 or not re.search(r"[а-я]", word):
+        return word
+    for ending in _RU_ENDINGS:
+        if word.endswith(ending) and len(word) - len(ending) >= 3:
+            return word[: -len(ending)]
+    return word
+
 
 def extract_terms(query: str) -> list[str]:
     """Unicode words (letters/digits) lowercased, unique, in original order."""
@@ -51,6 +165,13 @@ def extract_terms(query: str) -> list[str]:
         seen.add(token)
         terms.append(token)
     return terms
+
+
+def query_terms(query: str) -> list[str]:
+    """Search terms without Russian service words (keeps all if only stopwords)."""
+    terms = [normalize_word(item) for item in extract_terms(query)]
+    meaningful = [item for item in terms if item not in _QUERY_STOPWORDS]
+    return meaningful or terms
 
 
 def _is_postgresql(session: AsyncSession) -> bool:
@@ -110,9 +231,17 @@ def _format_items(items: list[dict[str, Any]], limit: int) -> list[dict[str, Any
 
 
 def _score_text(value: str, terms: list[str]) -> float:
-    tokens = _WORD_RE.findall((value or "").lower())
+    tokens = _WORD_RE.findall(normalize_word(value or ""))
     counts = Counter(tokens)
-    return float(sum(counts.get(term, 0) for term in terms))
+    stem_counts = Counter(stem_term(token) for token in tokens)
+    score = 0.0
+    for term in terms:
+        normalized = normalize_word(term)
+        exact = counts.get(normalized, 0)
+        stem = stem_term(normalized)
+        morphological = max(0, stem_counts.get(stem, 0) - exact)
+        score += exact + 0.6 * morphological
+    return float(score)
 
 
 async def search_chunks(
@@ -125,7 +254,7 @@ async def search_chunks(
     settings: Settings | None = None,
 ) -> list[dict[str, Any]]:
     """Find the best lexical (+ optional semantic) chunk matches for ``query``."""
-    terms = extract_terms(query)
+    terms = query_terms(query)
     if not terms:
         return []
     try:
@@ -433,12 +562,16 @@ async def _search_postgres(
 ) -> list[dict[str, Any]]:
     # Terms are already sanitised to Unicode letters/digits, so OR-joining them
     # into a tsquery string cannot inject tsquery syntax; the value is still
-    # passed as a bind parameter.
+    # passed as a bind parameter. PostgreSQL ships the built-in `russian`
+    # Snowball dictionary: it stems inflected forms much better than `simple`.
     tsquery = " | ".join(terms)
+    has_cyrillic = any(re.search(r"[а-яе]", term) for term in terms)
+    fts_config = "russian" if has_cyrillic else "simple"
     sql = (
         "SELECT dc.id AS chunk_id, dc.file_id AS file_id, wf.path AS path, wf.name AS name, "
         "dc.start_line AS start_line, dc.end_line AS end_line, dc.text AS text, "
-        "ts_rank(to_tsvector('simple', dc.text), to_tsquery('simple', :tsq)) AS score, "
+        f"ts_rank(to_tsvector('{fts_config}', dc.text), "
+        f"to_tsquery('{fts_config}', :tsq)) AS score, "
         "dc.chunk_no AS chunk_no "
         "FROM doc_chunks dc JOIN workspace_files wf ON wf.id = dc.file_id "
         "WHERE dc.user_id = :uid AND wf.user_id = :uid "
@@ -446,7 +579,8 @@ async def _search_postgres(
         "SELECT 1 FROM workspace_files newer "
         "WHERE newer.file_group_id = wf.file_group_id AND newer.version > wf.version"
         ") "
-        "AND to_tsvector('simple', dc.text) @@ to_tsquery('simple', :tsq)"
+        f"AND to_tsvector('{fts_config}', dc.text) @@ "
+        f"to_tsquery('{fts_config}', :tsq)"
     )
     params: dict[str, Any] = {"uid": user.id, "tsq": tsquery}
     if file_ids is not None:

@@ -15,7 +15,12 @@ from app.models.workspace import WorkspaceFile
 from app.services.attachments import get_or_create_attachments_project
 from app.services.chat import _resolve_skills
 from app.services.doc_chunks import reindex_file_chunks
-from app.services.doc_search import extract_terms, search_chunks
+from app.services.doc_search import (
+    extract_terms,
+    query_terms,
+    search_chunks,
+    stem_term,
+)
 from app.services.embeddings import EmbeddingError
 from app.services.file_versions import _BytesStream
 from app.services.workspace import create_file, delete_file
@@ -39,6 +44,17 @@ def test_extract_terms_unicode_case_and_dedup() -> None:
     assert extract_terms("   ") == []
     assert extract_terms("") == []
     assert extract_terms(None) == []  # type: ignore[arg-type]
+
+
+def test_russian_stemming_and_query_stopwords() -> None:
+    assert stem_term("договора") == "договор"
+    assert stem_term("договору") == "договор"
+    assert stem_term("договор") == "договор"
+    assert stem_term("поставки") == "поставк"
+    assert stem_term("поставка") == "поставк"
+    assert stem_term("Docker123") == "docker123"
+    assert query_terms("Что сказано про договор и штраф?") == ["договор", "штраф"]
+    assert query_terms("и что про") == ["и", "что", "про"]
 
 
 async def _create_file(
@@ -177,6 +193,36 @@ async def test_search_chunks_cyrillic_ranking_limit_scope_and_foreign(app, clien
         assert await search_chunks(session, user, "штраф", file_ids=[]) == []
         assert await search_chunks(session, user, "!!! ???") == []
         assert await search_chunks(session, user, "   ") == []
+
+
+async def test_search_chunks_matches_russian_word_forms(app, client, owner) -> None:
+    user_id, _project_id, file_id = await _create_file(app, client, owner, "договор.docx")
+    await _add_chunks(
+        app,
+        user_id,
+        file_id,
+        [
+            ("Сроки поставки и оплата по договору.", 1, 1),
+            ("Штраф за просрочку оплаты.", 2, 2),
+            ("Прочий текст без условий.", 3, 3),
+        ],
+    )
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        by_case = await search_chunks(session, user, "договора")
+        assert [item["text"] for item in by_case] == ["Сроки поставки и оплата по договору."]
+        assert by_case[0]["score"] > 0
+        by_stem = await search_chunks(session, user, "поставка")
+        assert [item["text"] for item in by_stem] == ["Сроки поставки и оплата по договору."]
+        by_payment = await search_chunks(session, user, "оплаты")
+        assert {item["text"] for item in by_payment} == {
+            "Сроки поставки и оплата по договору.",
+            "Штраф за просрочку оплаты.",
+        }
+        assert by_payment[0]["text"] == "Штраф за просрочку оплаты."
+        by_question = await search_chunks(session, user, "Что сказано про договор?")
+        assert [item["text"] for item in by_question] == ["Сроки поставки и оплата по договору."]
 
 
 async def test_search_chunks_clips_fragment_and_total_chars(app, client, owner) -> None:

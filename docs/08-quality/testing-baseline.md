@@ -141,7 +141,12 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 В `2.7.23` добавлены тесты языко-зависимой оценки контекста и панели «Что видит
 модель»: `backend/tests/test_context_window.py` (кириллица/ASCII, совпадение
 `/context` с реальными сборщиками) и
-`frontend/src/components/chat/ContextUsageIndicator.test.tsx`. Любая задача, провалившая все повторы, — регрессия (гейт `min_task_pass_at_k`).
+`frontend/src/components/chat/ContextUsageIndicator.test.tsx`.
+
+В `2.7.24` добавлены тесты морфологического поиска по документам:
+`tests/test_doc_search.py` (стемминг, стоп-слова, словоформы «договора»,
+«поставка», «оплаты», вопросная формулировка) и прогон `test_doc_retrieval.py`
+(правило цитирования). Любая задача, провалившая все повторы, — регрессия (гейт `min_task_pass_at_k`).
 
 - `scripts/eval/baseline.json` хранит: версию/дату/модель, число повторов, outcome/trajectory pass rate, p50/p95 времени задачи, медианную стоимость/время прогона, гейты (`min_outcome_rate`, `min_trajectory_rate`, `min_task_pass_at_k`, `max_p95_seconds`, `max_median_run_cost_rub`, `max_median_run_seconds`).
 - При осознанном улучшении/замедлении (новый функционал, смена модели/промптов) обновите baseline после прогона 3× и опишите изменение в `CHANGELOG.md`. Не подгоняйте baseline под случайную деградацию — сначала разберите причину.
