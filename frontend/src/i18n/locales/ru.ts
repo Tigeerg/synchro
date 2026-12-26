@@ -885,6 +885,13 @@ export const ru = {
     assistantMessageAria: 'Ответ модели',
     speakMessage: 'Озвучить',
     stopSpeaking: 'Остановить озвучку',
+    refineCheck: 'Проверить ответ',
+    refineCheckTitle: 'Проверить факты, расчёты и ограничения; при необходимости исправить ответ',
+    refineRewrite: 'Переписать иначе',
+    refineRewriteTitle: 'Переписать ответ яснее и удобнее, сохранив факты',
+    refineChanged: 'Ответ обновлён.',
+    refineNoIssues: 'Замечаний нет.',
+    refineFailed: 'Не удалось выполнить действие.',
     sending: 'Отправляется…',
     emptyTitle: 'Начните диалог',
     emptyDescription:

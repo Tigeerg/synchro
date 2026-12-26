@@ -29,7 +29,13 @@ import { DEFAULT_CONFIRM_TEMP_ALLOW_MINUTES } from '../lib/toolConfirmArgs'
 import { useBranches } from '../hooks/useBranches'
 import { useChatStreams } from '../hooks/useChatStream'
 import { useToolConfirmations } from '../hooks/useToolConfirmations'
-import { attachmentsApi, branchesApi, classifyIncomingMessage, secretsApi } from '../api/endpoints'
+import {
+  attachmentsApi,
+  branchesApi,
+  classifyIncomingMessage,
+  conversationsApi,
+  secretsApi,
+} from '../api/endpoints'
 import { SecretGuardDialog } from '../components/chat/SecretGuardDialog'
 import { streamBranchMessage } from '../api/stream'
 import { useChatTabs } from '../hooks/useChatTabs'
@@ -56,6 +62,8 @@ import type {
   AttachmentRead,
   LineRange,
   Message,
+  MessageRefineMode,
+  MessageRefineResult,
   SecretFinding,
   WorkspaceFile,
 } from '../api/types'
@@ -949,6 +957,34 @@ export function ChatPage(): JSX.Element {
     void Promise.allSettled([messages.reload(), branchesState.reload()])
   }, [branchesState, messages])
 
+  const handleRefineMessage = useCallback(
+    async (
+      message: Message,
+      mode: MessageRefineMode,
+    ): Promise<MessageRefineResult> => {
+      if (!conversation) {
+        throw new Error(t('chat.refineFailed'))
+      }
+      const result = await conversationsApi.refineMessage(conversation.id, message.id, mode)
+      const next: Message = {
+        ...message,
+        content: result.changed ? result.content : message.content,
+        input_tokens: message.input_tokens + result.usage.input_tokens,
+        output_tokens: message.output_tokens + result.usage.output_tokens,
+        cost_rub: message.cost_rub + result.usage.cost_rub,
+      }
+      if (result.changed && message.parts) {
+        next.parts = [
+          ...message.parts.filter((part) => part.type !== 'text'),
+          { type: 'text', text: result.content },
+        ]
+      }
+      messages.replaceMessage(next)
+      return result
+    },
+    [conversation, messages, t],
+  )
+
   const handleCreateBranch = useCallback(
     (message: Message): void => {
       if (!conversation) {
@@ -1246,6 +1282,7 @@ export function ChatPage(): JSX.Element {
             conversationId={conversation.id}
             model={conversation.model ?? ''}
             onBranchChanged={refreshAfterBranchChange}
+            onRefineMessage={handleRefineMessage}
             attachments={attachments.attachments}
             workspaceFiles={workspaceFiles.files}
             queued={stream.queue}

@@ -887,6 +887,13 @@ export const en: TranslationCatalog = {
     assistantMessageAria: 'Model response',
     speakMessage: 'Speak',
     stopSpeaking: 'Stop speaking',
+    refineCheck: 'Check answer',
+    refineCheckTitle: 'Check facts, calculations and constraints; fix the answer when needed',
+    refineRewrite: 'Rewrite differently',
+    refineRewriteTitle: 'Rewrite the answer clearer and easier to read, preserving facts',
+    refineChanged: 'Answer updated.',
+    refineNoIssues: 'No issues found.',
+    refineFailed: 'Could not complete the action.',
     sending: 'Sending…',
     emptyTitle: 'Start a conversation',
     emptyDescription:

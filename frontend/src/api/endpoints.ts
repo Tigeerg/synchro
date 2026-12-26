@@ -59,6 +59,8 @@ import type {
   MemoryCreateInput,
   MemoryItem,
   MemoryList,
+  MessageRefineMode,
+  MessageRefineResult,
   Message,
   MessageList,
   MovePreview,
@@ -831,6 +833,18 @@ export const conversationsApi = {
     return request<MessageList>(
       `/conversations/${encodeURIComponent(id)}/messages${suffix ? `?${suffix}` : ''}`,
       signalInit(signal),
+    )
+  },
+
+  /** Check with the critic or rewrite one finished assistant message. */
+  refineMessage(
+    conversationId: string,
+    messageId: string,
+    mode: MessageRefineMode,
+  ): Promise<MessageRefineResult> {
+    return request<MessageRefineResult>(
+      `/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/refine`,
+      jsonBody({ mode }),
     )
   },
 

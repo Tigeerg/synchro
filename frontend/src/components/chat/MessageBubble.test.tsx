@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttachmentRead, Message, WorkspaceFile } from '../../api/types'
 import i18n from '../../i18n'
@@ -86,6 +86,53 @@ describe('MessageBubble promote action', () => {
     const { getByRole } = render(<MessageBubble message={msg} onBranch={onBranch} />)
     fireEvent.click(getByRole('button', { name: 'Create a branch from this message' }))
     expect(onBranch).toHaveBeenCalledWith(msg)
+  })
+})
+
+describe('MessageBubble refine actions', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('calls onRefine in check and rewrite modes and shows status', async () => {
+    const onRefine = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message_id: 'm-12',
+        changed: false,
+        content: '4',
+        issues: [],
+        usage: { input_tokens: 1, output_tokens: 1, cost_rub: 0.01 },
+      })
+      .mockResolvedValueOnce({
+        message_id: 'm-12',
+        changed: true,
+        content: 'Four is the answer.',
+        issues: [],
+        usage: { input_tokens: 1, output_tokens: 1, cost_rub: 0.01 },
+      })
+    const msg = message({ role: 'assistant', id: 'm-12', content: '4' })
+    render(<MessageBubble message={msg} onRefine={onRefine} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check answer' }))
+    await waitFor(() => expect(onRefine).toHaveBeenCalledWith(msg, 'check'))
+    await screen.findByText('No issues found.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rewrite differently' }))
+    await waitFor(() => expect(onRefine).toHaveBeenCalledWith(msg, 'rewrite'))
+    await screen.findByText('Answer updated.')
+  })
+
+  it('shows a readable error when refine fails', async () => {
+    const onRefine = vi.fn().mockRejectedValue(new Error('network'))
+    render(
+      <MessageBubble
+        message={message({ role: 'assistant', id: 'm-13' })}
+        onRefine={onRefine}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Check answer' }))
+    await screen.findByRole('alert')
   })
 })
 

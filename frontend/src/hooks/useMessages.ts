@@ -14,6 +14,7 @@ export interface MessagesState {
   error: string | null
   reload: () => Promise<void>
   loadOlder: () => Promise<void>
+  replaceMessage: (message: Message) => void
 }
 
 export function useMessages(id: string | undefined, cache: ConversationCacheApi): MessagesState {
@@ -121,6 +122,19 @@ export function useMessages(id: string | undefined, cache: ConversationCacheApi)
     }
   }, [hasMore, id, items, loadingOlder])
 
+  const replaceMessage = useCallback(
+    (updated: Message): void => {
+      setItems((current) => {
+        const next = current.map((item) => (item.id === updated.id ? updated : item))
+        if (id) {
+          cache.putMessages(id, next, hasMore)
+        }
+        return next
+      })
+    },
+    [cache, hasMore, id],
+  )
+
   return {
     items,
     hasMore,
@@ -129,5 +143,6 @@ export function useMessages(id: string | undefined, cache: ConversationCacheApi)
     error,
     reload: useCallback(async () => reload(), [reload]),
     loadOlder,
+    replaceMessage,
   }
 }

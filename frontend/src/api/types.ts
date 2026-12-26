@@ -1235,6 +1235,17 @@ export interface MemoryCreateInput {
   project_id?: string | null
 }
 
+/** Explicit per-message action: check with the critic or rewrite. */
+export type MessageRefineMode = 'check' | 'rewrite'
+
+export interface MessageRefineResult {
+  message_id: string
+  changed: boolean
+  content: string
+  issues: string[]
+  usage: { input_tokens: number; output_tokens: number; cost_rub: number }
+}
+
 export interface SecretFinding {
   kind: 'private_key' | 'password' | 'token' | 'api_key'
   label: string

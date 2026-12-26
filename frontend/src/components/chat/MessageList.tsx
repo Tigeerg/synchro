@@ -62,6 +62,11 @@ interface MessageListProps {
   model?: string
   /** Called after a branch streams, merges or deletes so the feed refreshes. */
   onBranchChanged?: () => void
+  /** Explicit per-message answer actions (check with critic / rewrite). */
+  onRefineMessage?: (
+    message: Message,
+    mode: import('../../api/types').MessageRefineMode,
+  ) => Promise<import('../../api/types').MessageRefineResult>
   /** All attachments of the chat, grouped by message for the bubbles. */
   attachments?: AttachmentRead[]
   emptyTitle?: string
@@ -110,6 +115,7 @@ function MessageListImpl({
   conversationId,
   model,
   onBranchChanged,
+  onRefineMessage,
   attachments = [],
   emptyTitle,
   emptyDescription,
@@ -234,6 +240,7 @@ function MessageListImpl({
                 onViewAttachment={onViewAttachment}
                 onOpenWorkspaceFile={onOpenWorkspaceFile}
                 onAttachmentsChanged={onAttachmentsChanged}
+                onRefine={readOnly ? undefined : onRefineMessage}
               />
               {branchCards}
             </div>

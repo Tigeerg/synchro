@@ -427,6 +427,7 @@ type Conversation = {
 | POST | `/memories` | `{content, kind?, project_id?}` | `201 MemoryRead` |
 | PATCH | `/memories/{id}` | `{content?, kind?}` | `MemoryRead` |
 | DELETE | `/memories/{id}` | - | `204` |
+| POST | `/conversations/{id}/messages/{message_id}/refine` | `{mode: check\|rewrite}` | `{message_id, changed, content, issues, usage}` |
 | GET | `/conversations/{id}/permissions` | - | `ToolPermissionRead[]` |
 | PUT | `/conversations/{id}/permissions` | `{skill_key, resource_pattern?, decision, expires_at?}` | `ToolPermissionRead` |
 | DELETE | `/conversations/{id}/permissions` | `skill_key`, `resource_pattern?` | `204` |
@@ -530,6 +531,14 @@ created_at, updated_at}`. Secrets/passwords/tokens and duplicates return `422`;
 `project_id` must belong to the user. Memory is injected into chat context as a
 bounded system block (global + current project); background auto-extraction runs
 only for durable-cue messages after standard chats.
+
+`POST /conversations/{id}/messages/{message_id}/refine` (`2.7.27`) runs an
+explicit user action on a finished assistant message: `mode=check` reviews with
+the critic and applies a valid revision, `mode=rewrite` asks for a clearer
+rewording preserving facts/constraints. The route is owner-scoped, returns
+`{message_id, changed, content, issues, usage}`, updates content/parts and adds
+the call's usage to the message and aux ledger; invalid revisions are rejected
+with an explanatory issue without changing the message.
 
 `plan_mode` (Plan/Act, stage 9) toggles the chat's «plan first» mode via `PATCH`. While
 `true` the server adds `PLAN_MODE_INSTRUCTION` to the system context and blocks every tool

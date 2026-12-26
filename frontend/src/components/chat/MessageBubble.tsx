@@ -1,9 +1,12 @@
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toUserMessage } from '../../api/errors'
 import type {
   AttachmentRead,
   LineRange,
   Message,
+  MessageRefineMode,
+  MessageRefineResult,
   StreamToolEvent,
   WorkspaceFile,
 } from '../../api/types'
@@ -13,7 +16,15 @@ import { useSpeechSynthesis } from '../../hooks/useSpeechSynthesis'
 import i18n from '../../i18n'
 import type { SupportedLanguage } from '../../i18n/language'
 import { speechLocale } from '../../lib/speech'
-import { ArrowUpRightIcon, BranchIcon, SparklesIcon, SpeakerIcon, SpeakerOffIcon } from '../ui/Icons'
+import {
+  ArrowUpRightIcon,
+  BranchIcon,
+  CheckIcon,
+  RefreshIcon,
+  SparklesIcon,
+  SpeakerIcon,
+  SpeakerOffIcon,
+} from '../ui/Icons'
 import { Markdown, type FileMention } from './Markdown'
 import { MessageAttachments } from './MessageAttachments'
 import { MessageParts } from './MessageParts'
@@ -40,6 +51,11 @@ interface MessageBubbleProps {
   onOpenWorkspaceFile?: (file: WorkspaceFile, range?: LineRange) => void
   /** Called after a file version is restored so the chat reloads attachments. */
   onAttachmentsChanged?: () => void
+  /** Explicit answer actions: check with the critic or rewrite. */
+  onRefine?: (
+    message: Message,
+    mode: MessageRefineMode,
+  ) => Promise<MessageRefineResult>
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -54,8 +70,35 @@ export const MessageBubble = memo(function MessageBubble({
   onViewAttachment,
   onOpenWorkspaceFile,
   onAttachmentsChanged,
+  onRefine,
 }: MessageBubbleProps): JSX.Element {
   const { t } = useTranslation()
+  const [refining, setRefining] = useState<MessageRefineMode | null>(null)
+  const [refineNotice, setRefineNotice] = useState<string | null>(null)
+  const [refineError, setRefineError] = useState<string | null>(null)
+
+  async function runRefine(mode: MessageRefineMode): Promise<void> {
+    if (!onRefine || refining) {
+      return
+    }
+    setRefining(mode)
+    setRefineNotice(null)
+    setRefineError(null)
+    try {
+      const result = await onRefine(message, mode)
+      if (result.changed) {
+        setRefineNotice(t('chat.refineChanged'))
+      } else if (result.issues.length > 0) {
+        setRefineNotice(result.issues.join('; '))
+      } else {
+        setRefineNotice(t('chat.refineNoIssues'))
+      }
+    } catch (caught) {
+      setRefineError(toUserMessage(caught))
+    } finally {
+      setRefining(null)
+    }
+  }
   const lang = speechLocale((i18n.language as SupportedLanguage) || 'ru')
   const synthesis = useSpeechSynthesis(lang)
   const isUser = message.role === 'user'
@@ -173,6 +216,32 @@ export const MessageBubble = memo(function MessageBubble({
     </button>
   ) : null
 
+  const refineButtons =
+    !isUser && !pending && onRefine ? (
+      <>
+        <button
+          type="button"
+          disabled={refining !== null}
+          onClick={() => void runRefine('check')}
+          aria-label={t('chat.refineCheck')}
+          title={t('chat.refineCheckTitle')}
+          className="-m-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-content-muted transition-colors hover:bg-accent/10 hover:text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-wait disabled:opacity-50"
+        >
+          <CheckIcon className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          disabled={refining !== null}
+          onClick={() => void runRefine('rewrite')}
+          aria-label={t('chat.refineRewrite')}
+          title={t('chat.refineRewriteTitle')}
+          className="-m-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-content-muted transition-colors hover:bg-accent/10 hover:text-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-wait disabled:opacity-50"
+        >
+          <RefreshIcon className={cn('h-3.5 w-3.5', refining === 'rewrite' && 'animate-spin')} />
+        </button>
+      </>
+    ) : null
+
   if (isUser) {
     return (
       <article
@@ -267,9 +336,20 @@ export const MessageBubble = memo(function MessageBubble({
           <span aria-hidden="true">·</span>
           <span>{formatTime(message.created_at)}</span>
           {speakButton}
+          {refineButtons}
           {branchButton}
           {promoteButton}
         </div>
+        {refineNotice ? (
+          <p role="status" className="mt-1 px-1 text-[11px] leading-4 text-content-muted">
+            {refineNotice}
+          </p>
+        ) : null}
+        {refineError ? (
+          <p role="alert" className="mt-1 px-1 text-[11px] leading-4 text-red-300">
+            {refineError}
+          </p>
+        ) : null}
       </div>
     </article>
   )

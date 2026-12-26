@@ -294,6 +294,117 @@ async def get_messages(
     )
 
 
+class MessageRefineRequest(BaseModel):
+    mode: Literal["check", "rewrite"]
+
+
+class MessageRefineUsage(BaseModel):
+    input_tokens: int
+    output_tokens: int
+    cost_rub: float
+
+
+class MessageRefineResult(BaseModel):
+    message_id: uuid.UUID
+    changed: bool
+    content: str
+    issues: list[str]
+    usage: MessageRefineUsage
+
+
+@router.post(
+    "/{conversation_id}/messages/{message_id}/refine",
+    response_model=MessageRefineResult,
+)
+async def refine_message(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    payload: MessageRefineRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    provider: ChatProvider = Depends(get_provider),
+) -> MessageRefineResult:
+    """Check or rewrite a finished assistant answer on the user's click."""
+    from datetime import UTC, datetime
+
+    from app.services.answer_refine import refine_answer
+    from app.services.errors import NotFoundError
+    from app.services.usage_accrual import add_aux_usage
+
+    conversation = await get_owned_conversation(session, user, conversation_id)
+    message = await session.get(Message, message_id)
+    if (
+        message is None
+        or message.conversation_id != conversation.id
+        or message.role != MessageRole.assistant
+    ):
+        raise NotFoundError("message not found")
+    question = await session.scalar(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.branch_id == message.branch_id,
+            Message.role == MessageRole.user,
+            Message.sequence < message.sequence,
+        )
+        .order_by(Message.sequence.desc())
+        .limit(1)
+    )
+    if question is None:
+        raise ValidationError("не найден вопрос к этому ответу")
+    resolved = await resolve_conversation_provider(session, settings, conversation, provider)
+    model = (
+        (settings.critic_model if settings is not None else "")
+        or message.model
+        or conversation.model
+    )
+    outcome = await refine_answer(
+        resolved.provider,
+        settings,
+        model,
+        question.content,
+        message.content,
+        payload.mode,
+    )
+    if outcome.changed:
+        message.content = outcome.content
+        parts = list(message.parts or [])
+        if parts:
+            tool_parts = [
+                part for part in parts if isinstance(part, dict) and part.get("type") != "text"
+            ]
+            message.parts = [*tool_parts, {"type": "text", "text": outcome.content}]
+    message.input_tokens = int(message.input_tokens or 0) + outcome.input_tokens
+    message.output_tokens = int(message.output_tokens or 0) + outcome.output_tokens
+    message.cost_rub = float(message.cost_rub or 0) + outcome.cost_rub
+    try:
+        add_aux_usage(
+            session,
+            user,
+            kind="answer_refine",
+            input_tokens=outcome.input_tokens,
+            output_tokens=outcome.output_tokens,
+            cost_rub=outcome.cost_rub,
+            conversation_id=conversation.id,
+        )
+    except Exception:  # noqa: BLE001 - usage accounting must not break the action
+        logger.warning("answer_refine_usage_failed", exc_info=True)
+    conversation.updated_at = datetime.now(UTC)
+    await session.commit()
+    return MessageRefineResult(
+        message_id=message.id,
+        changed=outcome.changed,
+        content=outcome.content,
+        issues=list(outcome.issues),
+        usage=MessageRefineUsage(
+            input_tokens=outcome.input_tokens,
+            output_tokens=outcome.output_tokens,
+            cost_rub=outcome.cost_rub,
+        ),
+    )
+
+
 @router.post("/{conversation_id}/messages/stream")
 async def stream_message(
     conversation_id: uuid.UUID,
