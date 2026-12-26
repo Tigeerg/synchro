@@ -74,6 +74,9 @@
 - **Анализ механизмов 2.7.16:** `docs/analysis/agent-mechanisms-review-2026-12.md`
   (карта кода, сравнение с OpenCode/Claude Code/Cline, разрывы P0–P2, план) и
   `docs/08-quality/testing-baseline.md` (канонический гайд по тестовому контуру).
+- **Эталон `scripts/eval/baseline.json` (3 повтора × 11 задач):** outcome/trajectory
+  0.970/0.970, p50/p95 задачи 7.44/45.39 с, медиана прогона 170.83 с / 2.97 ₽;
+  10 из 11 задач — 3/3, `vision_color_followup` — 2/3, `web_chart` — 3/3 по исходу.
 
 ### Исправлено (найдено новым eval-прогоном)
 

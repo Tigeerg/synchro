@@ -1,0 +1,106 @@
+{
+  "version": "2.7.17",
+  "date": "2026-12-26",
+  "model": "deepseek-v4.1-flash-1214",
+  "tasks_file": "scripts/eval/tasks.json",
+  "repeats": 3,
+  "task_ids": [
+    "calc",
+    "kp",
+    "code",
+    "research",
+    "prob",
+    "xlsx",
+    "web_chart",
+    "simple_no_tools",
+    "vision_color_followup",
+    "doc_rag",
+    "email_constraints"
+  ],
+  "metrics": {
+    "outcome_rate": 0.97,
+    "trajectory_rate": 0.97,
+    "p50_task_seconds": 7.44,
+    "p95_task_seconds": 45.39,
+    "median_task_cost_rub": 0.18,
+    "median_run_seconds": 170.83,
+    "median_run_cost_rub": 2.97
+  },
+  "tasks": {
+    "calc": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 9.89,
+      "median_cost_rub": 0.3
+    },
+    "kp": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 20.33,
+      "median_cost_rub": 0.31
+    },
+    "code": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 22.37,
+      "median_cost_rub": 0.18
+    },
+    "research": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 7.79,
+      "median_cost_rub": 0.26
+    },
+    "prob": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 12.79,
+      "median_cost_rub": 0.18
+    },
+    "xlsx": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 19.37,
+      "median_cost_rub": 0.28
+    },
+    "web_chart": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 127.7,
+      "median_cost_rub": 1.17
+    },
+    "simple_no_tools": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 2.29,
+      "median_cost_rub": 0.05
+    },
+    "vision_color_followup": {
+      "outcome_pass_at_1": 0.667,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 7.02,
+      "median_cost_rub": 0.09
+    },
+    "doc_rag": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 3.19,
+      "median_cost_rub": 0.09
+    },
+    "email_constraints": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 4.62,
+      "median_cost_rub": 0.17
+    }
+  },
+  "gates": {
+    "min_outcome_rate": 0.9,
+    "min_trajectory_rate": 0.88,
+    "min_task_pass_at_k": 1.0,
+    "max_p95_seconds": 120.0,
+    "max_median_run_cost_rub": 6.0,
+    "max_median_run_seconds": 300.0
+  },
+  "note": "Baseline 3x11 on 2.7.17 (2026-12-26). Gates allow small model noise; keep pass@k=1.0 per task (any task failing all repeats is a regression). Update deliberately with CHANGELOG."
+}

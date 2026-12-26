@@ -66,7 +66,20 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 
 ## 6. Эталонная точка и обновление baseline
 
-- `scripts/eval/baseline.json` хранит: версию/дату/модель, число повторов, outcome/trajectory pass rate, p50/p95 времени задачи, медианную стоимость/время прогона, гейты (`min_outcome_rate`, `min_trajectory_rate`, `max_p95_seconds`, `max_median_run_cost_rub`, `max_median_run_seconds`).
+Первый зафиксированный снимок (`2.7.17`, 2026-12-26, 3 повтора × 11 задач, `deepseek-v4.1-flash-1214`):
+
+| Метрика | Значение |
+|---|---|
+| Outcome pass rate | **0.970** (32/33) |
+| Trajectory pass rate | **0.970** (32/33) |
+| p50 / p95 времени задачи | **7.44 с / 45.39 с** |
+| Медиана прогона (11 задач) | **170.83 с**, **2.97 ₽** |
+| Задачи с pass@k = 1.0 | 10 из 11 (все, кроме `vision_color_followup`: pass@1 = 0.67, pass@k = 1.0 — модель во втором повторе назвала цвет «Чёрный» вместо «Красный») |
+| `web_chart` | pass@1 = 1.0; один из трёх прогонов — 13 вызовов и 3 ошибки `fetch_url` (trajectory FAIL) |
+
+Пороги гейта в `scripts/eval/baseline.json`: `min_outcome_rate=0.90`, `min_trajectory_rate=0.88`, `min_task_pass_at_k=1.0`, `max_p95_seconds=120`, `max_median_run_cost_rub=6.0`, `max_median_run_seconds=300`. Любая задача, провалившая все повторы, — регрессия (гейт `min_task_pass_at_k`).
+
+- `scripts/eval/baseline.json` хранит: версию/дату/модель, число повторов, outcome/trajectory pass rate, p50/p95 времени задачи, медианную стоимость/время прогона, гейты (`min_outcome_rate`, `min_trajectory_rate`, `min_task_pass_at_k`, `max_p95_seconds`, `max_median_run_cost_rub`, `max_median_run_seconds`).
 - При осознанном улучшении/замедлении (новый функционал, смена модели/промптов) обновите baseline после прогона 3× и опишите изменение в `CHANGELOG.md`. Не подгоняйте baseline под случайную деградацию — сначала разберите причину.
 - Гейт `run_all.py --mode fast` не тратит токены и подходит для CI/локально; `--mode agent` — перед релизом.
 

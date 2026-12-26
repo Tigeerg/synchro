@@ -163,6 +163,16 @@ def summarize(
                 gate_failures.append(f"{metric}={value} < {limit}")
             if direction == "<=" and value > limit:
                 gate_failures.append(f"{metric}={value} > {limit}")
+        task_pass_gate = gates.get("min_task_pass_at_k")
+        if task_pass_gate is not None:
+            for task_id in baseline.get("task_ids") or []:
+                task = summary["tasks"].get(task_id)
+                if task is None:
+                    gate_failures.append(f"missing task {task_id}")
+                elif float(task["outcome_pass_at_k"]) < float(task_pass_gate):
+                    gate_failures.append(
+                        f"task {task_id} pass@k={task['outcome_pass_at_k']} < {task_pass_gate}"
+                    )
     return summary, gate_failures
 
 
