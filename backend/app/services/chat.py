@@ -44,7 +44,7 @@ from app.services.ai.base import (
     ToolSpec,
 )
 from app.services.answer_constraints import check_answer_constraints
-from app.services.answer_critic import critique_answer
+from app.services.answer_critic import auto_critique_reason, critique_answer
 from app.services.branches import build_branch_context
 from app.services.context_compaction import (
     compact_conversation,
@@ -1499,7 +1499,7 @@ async def _stream_reply_impl(
                 + (round_leading_separator if round_text.strip() else "")
                 + round_text
             ).strip()
-            if round_text.strip() and tool_calls_executed == 0 and user_prompt:
+            if round_text.strip() and user_prompt:
                 violations = check_answer_constraints(user_prompt, candidate_text)
                 if not violations:
                     code_error = await _check_code_asserts(user_prompt, candidate_text, settings)
@@ -2336,49 +2336,84 @@ async def _stream_reply_impl(
                 # file names were appended after the last delta.
                 yield ChatEvent(kind="replace", data={"text": final_text})
 
-    # Stage 10b: second-pass answer critic. Only meaningful non-branch answers
-    # are reviewed; failure is fail-open (the original answer is kept).
+    # Stage 10b: second-pass answer critic. Explicit critic_mode reviews every
+    # meaningful non-branch answer; with auto mode (default) complex answers
+    # (long/code/multi-tool/research) are reviewed even without the toggle.
+    # Failure is fail-open (the original answer is kept).
     stripped_final = final_text.strip()
+    user_message = None
+    try:
+        user_message_uuid = uuid.UUID(prepared.user_message_id)
+    except (ValueError, AttributeError, TypeError):
+        user_message_uuid = None
+    if user_message_uuid is not None:
+        user_message = await session.get(Message, user_message_uuid)
+    question_text = user_message.content if user_message is not None else ""
+    explicit_critique = bool(conversation.critic_mode)
+    auto_reason: str | None = None
+    if not explicit_critique and settings is not None and settings.answer_critic_auto:
+        auto_reason = auto_critique_reason(
+            question_text,
+            final_text,
+            tool_calls=tool_calls_executed,
+            research_mode=bool(conversation.research_mode),
+            min_chars=settings.answer_critic_auto_min_chars,
+        )
+    critique_reason = "explicit" if explicit_critique else auto_reason
     should_critique = (
-        bool(conversation.critic_mode)
+        bool(critique_reason)
         and branch is None
         and bool(stripped_final)
         and stripped_final != PENDING_CONFIRMATION_TEXT
         and not (generated_attachment_ids and stripped_final.startswith(SAVED_FILES_PREFIX))
     )
-    if should_critique:
-        user_message = None
+    if should_critique and user_message is not None:
+        critic_model = (settings.critic_model if settings is not None else "") or response_model
         try:
-            user_message_uuid = uuid.UUID(prepared.user_message_id)
-        except (ValueError, AttributeError, TypeError):
-            user_message_uuid = None
-        if user_message_uuid is not None:
-            user_message = await session.get(Message, user_message_uuid)
-        if user_message is not None:
-            critic_model = (settings.critic_model if settings is not None else "") or response_model
-            try:
-                outcome, critic_input, critic_output, critic_cost = await critique_answer(
-                    provider,
-                    settings,
-                    critic_model,
-                    user_message.content,
-                    final_text,
-                )
-            except Exception:
-                logger.warning(
-                    "answer_critic_failed",
-                    extra={"conversation_id": str(conversation.id)},
-                    exc_info=True,
-                )
-            else:
-                input_tokens += critic_input
-                output_tokens += critic_output
-                cost_rub += critic_cost
-                if outcome is not None and outcome.replaces and outcome.revised_text:
+            outcome, critic_input, critic_output, critic_cost = await critique_answer(
+                provider,
+                settings,
+                critic_model,
+                user_message.content,
+                final_text,
+            )
+        except Exception:
+            logger.warning(
+                "answer_critic_failed",
+                extra={"conversation_id": str(conversation.id)},
+                exc_info=True,
+            )
+        else:
+            input_tokens += critic_input
+            output_tokens += critic_output
+            cost_rub += critic_cost
+            accepted_revision = False
+            if outcome is not None and outcome.replaces and outcome.revised_text:
+                violations = check_answer_constraints(question_text, outcome.revised_text)
+                if violations:
+                    logger.warning(
+                        "answer_critic_revision_rejected",
+                        extra={
+                            "conversation_id": str(conversation.id),
+                            "violations": violations,
+                        },
+                    )
+                else:
                     final_text = outcome.revised_text
+                    accepted_revision = True
                     tool_parts = [part for part in turn_parts if part.get("type") == "tool"]
                     turn_parts = [*tool_parts, {"type": "text", "text": final_text}]
                     yield ChatEvent(kind="replace", data={"text": final_text})
+            logger.info(
+                "answer_critic_done",
+                extra={
+                    "conversation_id": str(conversation.id),
+                    "reason": critique_reason,
+                    "verdict": outcome.verdict if outcome is not None else "unparsed",
+                    "issues": len(outcome.issues) if outcome is not None else 0,
+                    "replaced": accepted_revision,
+                },
+            )
 
     last_sequence = (
         await session.scalar(

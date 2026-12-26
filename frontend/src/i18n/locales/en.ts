@@ -861,8 +861,8 @@ export const en: TranslationCatalog = {
     planModeToggle: 'Enable plan first mode',
     criticModeEnabled: 'Answer check',
     criticModeHint:
-      'After answering, the assistant checks facts, calculations and code and corrects the answer when needed (extra token usage)',
-    criticModeToggle: 'Enable answer check',
+      'Complex answers (long, code, multi-tool or research) are checked automatically. Enable the toggle to check every answer (extra token usage).',
+    criticModeToggle: 'Check every answer',
     flowStyleTitle: 'Response style',
     flowStylePromptTitle: 'Custom style and behaviour',
     flowStylePromptHint:

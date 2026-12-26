@@ -19,16 +19,48 @@ from app.services.ai.base import ChatProvider, ProviderMessage
 CRITIC_SYSTEM_PROMPT = (
     "Ты — независимый рецензент ответа ассистента. Проверь фактические ошибки, "
     "противоречия, необоснованные утверждения, ошибки в расчётах и коде, а также "
-    "неполноту ответа относительно вопроса пользователя. Не придирайся к стилю и не "
+    "неполноту ответа относительно вопроса пользователя. Проверь и явные ограничения "
+    "вопроса: число слов/разделов/пунктов, формат (только JSON, только число, один блок "
+    "кода), плейсхолдеры и требуемые источники/ссылки. Не придирайся к стилю и не "
     "переписывай ответ ради переписывания.\n"
     "Верни строго один JSON-объект следующего вида:\n"
     '{"verdict": "ok" | "issues", "issues": ["..."], "revised_answer": "..."}\n'
     'Правила: если существенных проблем нет — verdict="ok", issues=[], '
     'revised_answer="". Если есть проблемы — verdict="issues" и перечисли их в issues. '
     "revised_answer заполняй только при issues и только когда нужны реальные исправления: "
-    "сохрани язык, структуру и факты исходного ответа, не добавляй новых фактов; в "
-    "сомнительных местах лучше оставь замечание, чем выдумывай."
+    "сохрани язык, структуру и факты исходного ответа, не добавляй новых фактов и не "
+    "нарушай ограничения вопроса; в сомнительных местах лучше оставь замечание, чем "
+    "выдумывай."
 )
+
+AUTO_CRITIC_MIN_CHARS = 800
+
+
+def auto_critique_reason(
+    question: str,
+    answer: str,
+    *,
+    tool_calls: int = 0,
+    research_mode: bool = False,
+    min_chars: int = AUTO_CRITIC_MIN_CHARS,
+) -> str | None:
+    """Explain why a final answer is complex enough for an automatic check.
+
+    Simple short replies skip the extra model call; long answers, code, and
+    answers produced after multi-step tool work or research are reviewed.
+    """
+    text = (answer or "").strip()
+    if not text:
+        return None
+    if len(text) >= max(100, int(min_chars)):
+        return "long_answer"
+    if "```" in text and len(text) >= 300:
+        return "code_block"
+    if tool_calls >= 2 and len(text) >= 400:
+        return "tool_work"
+    if research_mode and len(text) >= 600:
+        return "research"
+    return None
 
 
 @dataclass(frozen=True)

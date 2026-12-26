@@ -26,6 +26,7 @@ from app.services.ai.base import (
 from app.services.answer_critic import (
     CRITIC_SYSTEM_PROMPT,
     CriticOutcome,
+    auto_critique_reason,
     critique_answer,
     parse_critic_response,
 )
@@ -414,6 +415,59 @@ async def test_critic_mode_false_does_not_call_complete(
     assert events[-1].kind == "done"
     assert assistant is not None
     assert assistant.content == "4"
+
+
+def test_auto_critique_reason_selects_complex_answers() -> None:
+    assert auto_critique_reason("2+2?", "4") is None
+    assert auto_critique_reason("вопрос", "x" * 900) == "long_answer"
+    assert auto_critique_reason("вопрос", "```python\n" + "x" * 300 + "\n```") == "code_block"
+    assert auto_critique_reason("вопрос", "x" * 450, tool_calls=2) == "tool_work"
+    assert auto_critique_reason("вопрос", "x" * 650, research_mode=True) == "research"
+    assert auto_critique_reason("вопрос", "   ") is None
+
+
+def _long_answer() -> str:
+    return " ".join(
+        f"Пункт {index}: проверили расчёт, числа {index * 7} и вывод {index * 11}."
+        for index in range(1, 45)
+    )
+
+
+async def test_auto_critic_reviews_long_answer_without_toggle(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    conversation_id, prepared = await _prepare_turn(app, client, owner, critic_mode=False)
+    long_answer = _long_answer()
+    provider = CriticProvider(
+        stream_text=long_answer,
+        critic_text=_revised_json(
+            issues=["Нет финального итога"],
+            revised_answer=long_answer + " Итог: 4.",
+        ),
+    )
+
+    events, assistant = await _run_turn(app, conversation_id, prepared, provider)
+
+    assert provider.complete_calls
+    assert sum(1 for event in events if event.kind == "replace") >= 1
+    assert assistant is not None
+    assert assistant.content.endswith("Итог: 4.")
+    assert events[-1].kind == "done"
+    assert events[-1].data["usage"]["cost_rub"] == pytest.approx(0.3)
+
+
+async def test_auto_critic_can_be_disabled(
+    app, client: httpx.AsyncClient, owner: dict, monkeypatch
+) -> None:
+    monkeypatch.setattr(app.state.settings, "answer_critic_auto", False)
+    conversation_id, prepared = await _prepare_turn(app, client, owner, critic_mode=False)
+    provider = CriticProvider(stream_text=_long_answer())
+
+    events, _assistant = await _run_turn(app, conversation_id, prepared, provider)
+
+    assert provider.complete_calls == []
+    assert not any(event.kind == "replace" for event in events)
+    assert events[-1].kind == "done"
 
 
 async def test_critic_skipped_for_branch(app, client: httpx.AsyncClient, owner: dict) -> None:
