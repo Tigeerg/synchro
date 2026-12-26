@@ -18,7 +18,7 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode fast --frontend
 backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url http://127.0.0.1:8000/api/v1 --token "<token>" --repeats 3
 ```
 
-Важно: `--mode agent` тратит реальные токены (11 задач × число повторов). Быстрый
+Важно: `--mode agent` тратит реальные токены (16 задач × число повторов). Быстрый
 гейт бесплатный и занимает ~1–3 минуты; его стоит запускать перед каждым коммитом.
 
 Подробно про набор задач и оценку — `scripts/eval/README.md` и

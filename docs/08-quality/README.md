@@ -12,7 +12,7 @@
   настольное: `cargo fmt/clippy/test/build`.
 - **Быстрый и агентный гейты:** `scripts/qa/run_all.py --mode fast` (13 базовых
   сценариев `backend/tests/baseline` + критические регрессии по BUG/BR + ruff + docs)
-  и `--mode agent` (11 задач `scripts/eval` + сводка/гейты против
+  и `--mode agent` (16 задач `scripts/eval` + сводка/гейты против
   `scripts/eval/baseline.json`). Подробно — [`testing-baseline.md`](testing-baseline.md).
 - TDD: сначала красный тест, потом код. Полный набор и порядок — `../09-process/versioning.md` §5.
 - Документация — тоже гейт: ссылки, манифест, схемы, PDF (см. `script/docs`).

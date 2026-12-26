@@ -2767,6 +2767,37 @@ async def read_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
         read_workspace_file, _sandbox_workspace(context), path, runner_url=runner_url
     )
     if result.get("status") != "ok":
+        # Models in project/code chats often call read_file for a project file
+        # before sandbox_import; fall back to the chat/project file when it
+        # exists instead of returning a confusing sandbox 404.
+        row = None
+        try:
+            _project, row = await _find_chat_file(context, path)
+        except Exception:  # noqa: BLE001 - fallback must never mask the sandbox error
+            row = None
+        if row is not None:
+            content = row.anonymized_text or row.extracted_text or row.summary or ""
+            if not content and context.settings is not None:
+                try:
+                    from app.services.workspace import resolve_file_path
+
+                    content = resolve_file_path(context.settings, row).read_text(
+                        encoding="utf-8", errors="replace"
+                    )
+                except OSError:
+                    content = ""
+            if content:
+                truncated = len(content) > _FILE_READ_MAX_CHARS
+                content = content[:_FILE_READ_MAX_CHARS]
+                return SkillResult(
+                    summary=(f"Прочитан файл проекта {row.path} ({len(content)} символов)"),
+                    payload={
+                        "path": row.path,
+                        "content": content,
+                        "truncated": truncated,
+                        "source": "project",
+                    },
+                )
         raise SkillError(result.get("error") or "не удалось прочитать файл")
     content = result.get("content", "")
     return SkillResult(

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from app.models.project import Project
 from app.models.user import User
 from app.services.repo_map import build_repo_map, build_repo_map_context, extract_symbols
+from app.skills.handlers import HANDLERS, SkillContext
 
 
 def test_extract_symbols_supports_python_typescript_and_sql() -> None:
@@ -98,3 +99,22 @@ async def test_repo_map_context_only_for_code_mode_projects(app, owner) -> None:
         project.mode = "files"
         await session.commit()
         assert await build_repo_map_context(session, app.state.settings, conversation) == ""
+
+
+async def test_read_file_falls_back_to_project_file(app, owner) -> None:
+    user_id, project_id = await _make_project(app, owner)
+    await _write(app, user_id, project_id, "main.py", "def run():\n    return 42\n")
+    async with app.state.db.session_factory() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        conversation = SimpleNamespace(id=uuid.uuid4(), project_id=project_id)
+        context = SkillContext(
+            session=session,
+            user=user,
+            conversation=conversation,
+            settings=app.state.settings,
+        )
+        result = await HANDLERS["read_file"](context, {"path": "main.py"})
+    assert result.payload is not None
+    assert result.payload.get("source") == "project"
+    assert "def run()" in str(result.payload.get("content"))

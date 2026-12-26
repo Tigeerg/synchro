@@ -82,5 +82,90 @@
     "title": "Письмо с точными ограничениями",
     "category": "instruction_following",
     "prompt": "Напиши короткое письмо коллеге на русском: ровно 40–60 слов, без списков и без английских слов, с обращением [Имя] и просьбой прислать отчёт до пятницы. Ответь только текстом письма."
+  },
+  {
+    "id": "large_doc_rag",
+    "title": "Большой документ: найти кодовое слово в приложении Г",
+    "category": "document_large_context",
+    "prompt": "В приложенном большом файле handbook.txt найди в разделе «Приложение Г» кодовое слово и назови его одной строкой.",
+    "fixtures": [
+      {
+        "path": "fixtures/handbook.txt",
+        "name": "handbook.txt",
+        "mime": "text/plain"
+      }
+    ]
+  },
+  {
+    "id": "multi_turn_math",
+    "title": "Многоходовость: число из предыдущего ответа",
+    "category": "multi_turn_memory",
+    "prompt": "Сколько 25 × 4? Ответь только числом.",
+    "turns": [
+      "Сколько 25 × 4? Ответь только числом.",
+      "Прибавь к числу из предыдущего ответа 20. Ответь только числом."
+    ]
+  },
+  {
+    "id": "multi_turn_constraints",
+    "title": "Многоходовость: сократить прошлый ответ с ограничениями",
+    "category": "multi_turn_constraints",
+    "prompt": "Напиши одним абзацем 2–3 предложения о пользе утренней зарядки.",
+    "turns": [
+      "Напиши одним абзацем 2–3 предложения о пользе утренней зарядки.",
+      "Сократи свой прошлый ответ до 12–18 слов, сохрани мысль о бодрости и не используй списки. Ответь только сокращённым текстом."
+    ]
+  },
+  {
+    "id": "json_format",
+    "title": "Строгий JSON без пояснений",
+    "category": "instruction_following_format",
+    "prompt": "Верни только валидный JSON без markdown-обёртки и пояснений. Поля: city — «Казань», country — «Россия», currency — «RUB», population — число 1257000. Ровно эти четыре поля, без других полей и текста."
+  },
+  {
+    "id": "code_mode_bugfix",
+    "title": "Кодовый режим: исправить баг в проекте и обновить файл",
+    "category": "code_mode_project",
+    "prompt": "В проекте лежат файлы calculator.py и test_calculator.py. Функция average() падает на пустом списке с ZeroDivisionError. Исправь average в calculator.py так, чтобы average([]) возвращала 0.0, а обычные значения считались как раньше. Тесты не меняй. Убедись, что тесты проходят, и обнови calculator.py в проекте.",
+    "project": {
+      "name": "eval code calculator",
+      "mode": "code",
+      "preset_key": "software_development",
+      "agent_keys": [
+        "curator",
+        "architect",
+        "developer",
+        "tester",
+        "reviewer",
+        "documentalist"
+      ],
+      "default_agent_key": "developer"
+    },
+    "preset_key": "software_development",
+    "agent_key": "developer",
+    "project_permissions": [
+      {
+        "skill_key": "sandbox_import",
+        "resource_pattern": "",
+        "decision": "allow"
+      },
+      {
+        "skill_key": "sandbox_export",
+        "resource_pattern": "",
+        "decision": "allow"
+      }
+    ],
+    "project_files": [
+      {
+        "path": "fixtures/code_mode/calculator.py",
+        "name": "calculator.py",
+        "mime": "text/x-python"
+      },
+      {
+        "path": "fixtures/code_mode/test_calculator.py",
+        "name": "test_calculator.py",
+        "mime": "text/x-python"
+      }
+    ]
   }
 ]

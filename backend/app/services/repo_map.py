@@ -21,8 +21,11 @@ from app.models.workspace import WorkspaceFile
 from app.services.workspace import current_version_condition, resolve_file_path
 
 REPO_MAP_HEADER = (
-    "Карта файлов проекта (repo map: только пути и верхнеуровневые символы; "
-    "читай нужные файлы через read_file/read_lines):"
+    "Карта файлов проекта (repo map: только пути и верхнеуровневые символы). "
+    "Файлы проекта читай через read_lines/read_chat_file (read_file читает "
+    "песочницу; после sandbox_import — и её файлы). Правка: edit_file или цикл "
+    "sandbox_import → apply_diff → sandbox_export(overwrite=true); проверка: "
+    "run_project_tests."
 )
 
 _CODE_EXTENSIONS = frozenset(

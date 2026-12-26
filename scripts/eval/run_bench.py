@@ -149,6 +149,103 @@ async def _wait_fixtures_ready(
         await asyncio.sleep(0.4)
 
 
+async def _upload_project_files(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    project_id: str,
+    files: list[dict[str, Any]],
+    tasks_dir: Path,
+) -> list[dict[str, Any]]:
+    uploaded: list[dict[str, Any]] = []
+    for fixture in files:
+        rel = Path(str(fixture["path"]))
+        path = rel if rel.is_absolute() else tasks_dir / rel
+        data = path.read_bytes()
+        name = str(fixture.get("name") or path.name)
+        mime = str(
+            fixture.get("mime")
+            or mimetypes.guess_type(name)[0]
+            or "application/octet-stream"
+        )
+        response = await client.post(
+            f"/projects/{project_id}/files",
+            files={"file": (name, data, mime)},
+            headers=headers,
+        )
+        response.raise_for_status()
+        uploaded.append(response.json())
+    return uploaded
+
+
+async def _wait_project_files_ready(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    project_id: str,
+    uploaded: list[dict[str, Any]],
+    *,
+    timeout: float = 20.0,
+) -> None:
+    pending = {
+        str(item["id"])
+        for item in uploaded
+        if not str(item.get("mime") or "").lower().startswith("image/")
+    }
+    if not pending:
+        return
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            response = await client.get(
+                f"/projects/{project_id}/files", headers=headers
+            )
+            items = (
+                response.json().get("items") or []
+                if response.status_code == 200
+                else []
+            )
+        except httpx.HTTPError:
+            items = []
+        statuses = {
+            str(item["id"]): str(item.get("extract_status") or "") for item in items
+        }
+        if all(
+            statuses.get(item_id) in {"ready", "failed", "unsupported"}
+            for item_id in pending
+        ):
+            return
+        await asyncio.sleep(0.4)
+
+
+async def _snapshot_project_files(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    project_id: str,
+) -> dict[str, str]:
+    """Download current text files of the project for deterministic checks."""
+    snapshot: dict[str, str] = {}
+    try:
+        response = await client.get(f"/projects/{project_id}/files", headers=headers)
+        if response.status_code != 200:
+            return snapshot
+        items = response.json().get("items") or []
+    except httpx.HTTPError:
+        return snapshot
+    text_ext = {".py", ".pyi", ".txt", ".md", ".json", ".yaml", ".yml", ".toml"}
+    for item in items:
+        path = str(item.get("path") or item.get("name") or "")
+        if Path(path).suffix.lower() not in text_ext:
+            continue
+        try:
+            dl = await client.get(
+                f"/projects/{project_id}/files/{item['id']}", headers=headers
+            )
+            if dl.status_code == 200:
+                snapshot[path] = dl.content.decode("utf-8", errors="replace")
+        except httpx.HTTPError:
+            continue
+    return snapshot
+
+
 async def _download_attachments(
     client: httpx.AsyncClient,
     headers: dict[str, str],
@@ -188,12 +285,48 @@ async def run_task(
 ) -> dict[str, Any]:
     task_id = str(task["id"])
     started = time.perf_counter()
-    created = await client.post(
-        "/conversations",
-        json={"title": f"eval {task_id}", "model": model},
-        headers=headers,
-    )
-    created.raise_for_status()
+    project_id: str | None = None
+    project_files: dict[str, str] = {}
+    if task.get("project"):
+        project_resp = await client.post(
+            "/projects", json=task["project"], headers=headers
+        )
+        project_resp.raise_for_status()
+        project_id = project_resp.json()["id"]
+        for permission in task.get("project_permissions") or []:
+            perm_resp = await client.put(
+                f"/projects/{project_id}/permissions",
+                json=permission,
+                headers=headers,
+            )
+            perm_resp.raise_for_status()
+        if task.get("project_files"):
+            uploaded_project = await _upload_project_files(
+                client, headers, project_id, list(task["project_files"]), tasks_dir
+            )
+            await _wait_project_files_ready(
+                client, headers, project_id, uploaded_project
+            )
+    conv_payload: dict[str, Any] = {"title": f"eval {task_id}", "model": model}
+    if project_id is not None:
+        conv_payload["project_id"] = project_id
+    if task.get("preset_key"):
+        conv_payload["preset_key"] = str(task["preset_key"])
+    if task.get("agent_key"):
+        conv_payload["agent_key"] = str(task["agent_key"])
+    try:
+        created = await client.post("/conversations", json=conv_payload, headers=headers)
+        if created.status_code >= 400:
+            raise RuntimeError(
+                f"conversation create failed ({created.status_code}): {created.text[:500]}"
+            )
+    except Exception:
+        if project_id is not None:
+            try:
+                await client.delete(f"/projects/{project_id}", headers=headers)
+            except httpx.HTTPError:
+                pass
+        raise
     conv_id = created.json()["id"]
 
     uploaded: list[dict[str, Any]] = []
@@ -277,11 +410,20 @@ async def run_task(
         saved_files = await _download_attachments(
             client, headers, conv_id, attachments, files_dir, task_id
         )
+        if project_id is not None:
+            project_files = await _snapshot_project_files(
+                client, headers, project_id
+            )
     finally:
         try:
             await client.delete(f"/conversations/{conv_id}", headers=headers)
         except httpx.HTTPError:
             pass
+        if project_id is not None:
+            try:
+                await client.delete(f"/projects/{project_id}", headers=headers)
+            except httpx.HTTPError:
+                pass
 
     answer = "\n\n---\n\n".join(turn_answers).strip()
     result = {
@@ -303,6 +445,7 @@ async def run_task(
         "attachments": attachments,
         "uploaded_fixtures": uploaded,
         "saved_files": saved_files,
+        "project_files": project_files,
         "events_count": events_count,
     }
     print(

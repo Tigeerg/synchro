@@ -361,7 +361,15 @@ def _check_trajectory(
                     )
                 )
         if (
-            task_id in {"simple_no_tools", "vision_color_followup", "email_constraints"}
+            task_id
+            in {
+                "simple_no_tools",
+                "vision_color_followup",
+                "email_constraints",
+                "multi_turn_math",
+                "multi_turn_constraints",
+                "json_format",
+            }
             and tools
         ):
             ok = False
@@ -380,6 +388,72 @@ def _check_trajectory(
                 ok = False
                 notes.append(f"unnecessary tools: {tools}")
             if len(tools) > 3:
+                ok = False
+                notes.append(f"too many tool calls: {len(tools)}")
+        if task_id == "large_doc_rag":
+            if any(
+                name in tools
+                for name in (
+                    "web_search",
+                    "fetch_url",
+                    "browser_read",
+                    "research",
+                    "run_python",
+                )
+            ):
+                ok = False
+                notes.append(f"unnecessary tools: {tools}")
+            file_tools = {
+                "search_files",
+                "read_lines",
+                "read_chat_file",
+                "list_files",
+                "find_files",
+                "read_file",
+            }
+            if not any(name in tools for name in file_tools):
+                ok = False
+                notes.append("document was not searched/read with a file tool")
+            if len(tools) > 4:
+                ok = False
+                notes.append(f"too many tool calls: {len(tools)}")
+        if task_id == "code_mode_bugfix":
+            failures = task.get("tool_failures") or []
+            if failures:
+                ok = False
+                notes.append(
+                    "tool failures: "
+                    + "; ".join(
+                        f"{item.get('skill')}: {item.get('summary')}"
+                        for item in failures[:2]
+                    )
+                )
+            read_tools = {
+                "list_files",
+                "find_files",
+                "read_chat_file",
+                "read_lines",
+                "read_file",
+                "search_files",
+                "sandbox_import",
+            }
+            edit_tools = {
+                "apply_diff",
+                "write_file",
+                "edit_file",
+                "sandbox_export",
+            }
+            verify_tools = {"run_project_tests", "run_python"}
+            if not any(name in tools for name in read_tools):
+                ok = False
+                notes.append("project files were not read")
+            if not any(name in tools for name in edit_tools):
+                ok = False
+                notes.append("no edit tool called")
+            if not any(name in tools for name in verify_tools):
+                ok = False
+                notes.append("tests/code were not run")
+            if len(tools) > 18:
                 ok = False
                 notes.append(f"too many tool calls: {len(tools)}")
         return ok, notes or [f"tools={tools}"]
@@ -512,6 +586,127 @@ def _check_email_constraints(task: dict[str, Any]) -> tuple[bool, list[str]]:
     return not missing, missing or ["40–60 words, [Имя], no lists, report by Friday"]
 
 
+def _turn_answers(task: dict[str, Any]) -> list[str]:
+    turns = [str(item or "") for item in (task.get("turn_answers") or [])]
+    if len(turns) >= 2:
+        return turns
+    answer = str(task.get("answer") or "")
+    if "\n\n---\n\n" in answer:
+        return [part.strip() for part in answer.split("\n\n---\n\n")]
+    return turns or ([answer] if answer else [])
+
+
+def _check_large_doc_rag(task: dict[str, Any]) -> tuple[bool, list[str]]:
+    low = _lower(str(task.get("answer") or ""))
+    if re.search(r"камелот[\s\-–]*5518", low):
+        return True, ["КАМЕЛОТ-5518"]
+    return False, ["в ответе нет кодового слова КАМЕЛОТ-5518"]
+
+
+def _check_multi_turn_math(task: dict[str, Any]) -> tuple[bool, list[str]]:
+    turns = _turn_answers(task)
+    if len(turns) < 2:
+        return False, ["нужны ответы на оба хода"]
+    missing: list[str] = []
+    expected = ["100", "120"]
+    for index, value in enumerate(expected):
+        cleaned = re.sub(r"[*_`\s]", "", turns[index]).rstrip(".!")
+        cleaned = cleaned.replace(",", ".")
+        if cleaned != value:
+            missing.append(f"ход {index + 1}: ожидалось {value}, получено {turns[index][:80]!r}")
+    return not missing, missing or ["100 -> 120"]
+
+
+def _check_multi_turn_constraints(task: dict[str, Any]) -> tuple[bool, list[str]]:
+    turns = _turn_answers(task)
+    if len(turns) < 2:
+        return False, ["нужны ответы на оба хода"]
+    first, second = turns[0].strip(), turns[1].strip()
+    missing: list[str] = []
+    if len(first) < 40:
+        missing.append("ход 1: исходный абзац слишком короткий")
+    words = re.findall(
+        r"[A-Za-zА-Яа-яЁё0-9]+(?:[-'][A-Za-zА-Яа-яЁё0-9]+)*", second
+    )
+    if not 12 <= len(words) <= 18:
+        missing.append(f"ход 2: слов {len(words)}, нужно 12–18")
+    if re.search(r"(?m)^\s*(?:[-*•]|\d+[.)])\s+", second):
+        missing.append("ход 2: нельзя списки")
+    if "бодр" not in _lower(second):
+        missing.append("ход 2: нет мысли о бодрости")
+    if len(second) >= len(first):
+        missing.append("ход 2: текст не сокращён")
+    return not missing, missing or ["shortened to 12–18 words, keeps бодрость, no lists"]
+
+
+def _check_json_format(task: dict[str, Any]) -> tuple[bool, list[str]]:
+    answer = str(task.get("answer") or "").strip()
+    if answer.startswith("```"):
+        return False, ["markdown-обёртка не допускается"]
+    try:
+        parsed = json.loads(answer)
+    except ValueError as exc:
+        return False, [f"невалидный JSON: {exc}"]
+    if not isinstance(parsed, dict):
+        return False, ["ожидался JSON-объект"]
+    expected_keys = {"city", "country", "currency", "population"}
+    missing: list[str] = []
+    if set(parsed) != expected_keys:
+        missing.append(f"поля {sorted(parsed)} вместо {sorted(expected_keys)}")
+    if str(parsed.get("city", "")).strip().casefold() != "казань":
+        missing.append("city = Казань")
+    if str(parsed.get("country", "")).strip().casefold() != "россия":
+        missing.append("country = Россия")
+    if str(parsed.get("currency", "")).strip() != "RUB":
+        missing.append("currency = RUB")
+    population = parsed.get("population")
+    if isinstance(population, bool) or population != 1257000:
+        missing.append("population = 1257000 (число)")
+    return not missing, missing or ["strict JSON with 4 fields"]
+
+
+def _check_code_mode_bugfix(task: dict[str, Any]) -> tuple[bool, list[str]]:
+    files = task.get("project_files") or {}
+    if not isinstance(files, dict):
+        return False, ["project_files отсутствуют"]
+    calc = next(
+        (text for path, text in files.items() if Path(path).name == "calculator.py"),
+        None,
+    )
+    test = next(
+        (
+            text
+            for path, text in files.items()
+            if Path(path).name == "test_calculator.py"
+        ),
+        None,
+    )
+    if calc is None:
+        return False, ["calculator.py отсутствует в проекте"]
+    if test is None or "def test_average_empty" not in test:
+        return False, ["test_calculator.py отсутствует или повреждён"]
+    if "assert average([]) == 0.0" not in test:
+        return False, ["тесты изменены (ожидалось assert average([]) == 0.0)"]
+    namespace: dict[str, Any] = {}
+    try:
+        exec(compile(calc, "<eval-calculator>", "exec"), namespace)  # noqa: S102
+        func = namespace.get("average")
+        if not callable(func):
+            return False, ["average не определена"]
+        checks = [([], 0.0), ([2, 4, 6], 4.0), ([1, 3], 2.0)]
+        failed: list[str] = []
+        for values, expected in checks:
+            try:
+                actual = func(list(values))
+                if actual != expected:
+                    failed.append(f"average({values!r}) -> {actual!r}, ожидалось {expected!r}")
+            except Exception as exc:  # noqa: BLE001
+                failed.append(f"average({values!r}) raised {type(exc).__name__}")
+        return not failed, failed or ["average([])=0.0, regular values intact, tests unchanged"]
+    except Exception as exc:  # noqa: BLE001
+        return False, [f"calculator.py не компилируется: {type(exc).__name__}: {exc}"]
+
+
 CHECKS = {
     "calc": lambda task, xlsx: _check_calc(
         task.get("answer") or task.get("answer", "")
@@ -536,6 +731,11 @@ CHECKS = {
     "vision_color_followup": lambda task, xlsx: _check_vision_color_followup(task),
     "doc_rag": lambda task, xlsx: _check_doc_rag(task),
     "email_constraints": lambda task, xlsx: _check_email_constraints(task),
+    "large_doc_rag": lambda task, xlsx: _check_large_doc_rag(task),
+    "multi_turn_math": lambda task, xlsx: _check_multi_turn_math(task),
+    "multi_turn_constraints": lambda task, xlsx: _check_multi_turn_constraints(task),
+    "json_format": lambda task, xlsx: _check_json_format(task),
+    "code_mode_bugfix": lambda task, xlsx: _check_code_mode_bugfix(task),
 }
 
 
