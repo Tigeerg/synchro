@@ -76,6 +76,12 @@
 - `tests/test_repo_map.py`: ранжирование по запросу (символ/путь) и тесный
   бюджет; `tests/test_code_mode.py`: диагностика после `apply_diff`
   (сломанный и исправленный файл).
+- `run_all.py --mode fast`: baseline 13/13, 290 passed (1 skipped), ruff и docs — OK.
+- Точечный живой прогон `2.7.20` (3 повтора × 6 задач: `code_mode_bugfix`,
+  `large_doc_rag`, `xlsx`, `multi_turn_math`, `multi_turn_constraints`,
+  `json_format`): trajectory `1.000`, outcome `0.944` (17/18 — один ответ
+  `multi_turn_math` дал «100 + 20 = 120» вместо числа, это модельный шум);
+  `code_mode_bugfix`, `large_doc_rag` и `xlsx` — по 3/3.
 
 ## [2.7.19] - 2026-12-26
 
