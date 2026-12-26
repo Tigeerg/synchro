@@ -946,6 +946,17 @@ export const en: TranslationCatalog = {
     contextTooltip:
       'The model context is {{percent}}% full ({{used}} of {{limit}} tokens). As it fills, older messages are compressed.',
     contextAria: 'Model context: {{percent}}% full ({{used}} of {{limit}} tokens)',
+    contextPanelTitle: 'What the model sees',
+    contextEstimateNote:
+      'Language-aware estimate; the provider tokenizer may differ slightly. Updates after each reply.',
+    contextTotal: 'Total',
+    contextParts: {
+      system: 'System & server rules',
+      memory: 'Memory & tool results',
+      recent: 'Message history',
+      attachments: 'Attachments',
+      rules: 'Project rules & map',
+    },
     closeTabAria: 'Close chat tab “{{title}}”',
     splitOpen: 'Split',
     splitClose: 'Close side panel',

@@ -48,8 +48,15 @@ CONTEXT_LENGTH_MARKERS = (
 
 
 def _tokens(chars: int) -> int:
-    """Deterministic char-based token estimate, matching the context indicator."""
+    """Backward-compatible ASCII char estimate (4 chars/token)."""
     return math.ceil(chars / 4)
+
+
+def _text_tokens(text: str) -> int:
+    """Language-aware token estimate matching the context indicator."""
+    from app.services.token_estimate import estimate_tokens
+
+    return estimate_tokens(text)
 
 
 def should_compact(used_tokens: int, limit_tokens: int, settings: Settings) -> bool:
@@ -158,7 +165,7 @@ async def _older_messages_to_summarize(
     kept_seq: int | None = None
     used = 0
     for item in reversed(messages):
-        token_count = _tokens(len(item.content))
+        token_count = _text_tokens(item.content)
         if used + token_count > budget:
             break
         kept_seq = item.sequence

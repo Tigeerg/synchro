@@ -3070,13 +3070,15 @@ def _plan_context(conversation: Conversation) -> str:
 
 
 def _estimate_messages_tokens(messages: Sequence[ProviderMessage]) -> int:
-    """Deterministic char-based token estimate for the in-flight tool loop."""
-    chars = 0
+    """Deterministic language-aware token estimate for the in-flight tool loop."""
+    from app.services.token_estimate import estimate_tokens
+
+    total = 0
     for message in messages:
-        chars += len(message.content) + 12
+        total += estimate_tokens(message.content) + 4
         for call in message.tool_calls:
-            chars += len(call.name) + len(call.arguments) + 12
-    return max(1, chars // 4 + len(messages) * 8)
+            total += estimate_tokens(call.name) + estimate_tokens(call.arguments) + 4
+    return max(1, total + len(messages) * 4)
 
 
 _TOOL_OUTPUT_PATH_RE = re.compile(r"tool-output/[A-Za-z0-9_.-]+")

@@ -944,6 +944,17 @@ export const ru = {
     contextTooltip:
       'Контекст модели заполнен на {{percent}}% ({{used}} из {{limit}} токенов). При заполнении старые сообщения сжимаются.',
     contextAria: 'Контекст модели: заполнен на {{percent}}% ({{used}} из {{limit}} токенов)',
+    contextPanelTitle: 'Что видит модель',
+    contextEstimateNote:
+      'Оценка по языку и содержимому; у провайдера может быть немного иначе. Обновляется после ответа.',
+    contextTotal: 'Всего',
+    contextParts: {
+      system: 'Система и правила сервера',
+      memory: 'Память и итоги инструментов',
+      recent: 'История сообщений',
+      attachments: 'Вложения',
+      rules: 'Правила проекта и карта',
+    },
     closeTabAria: 'Закрыть вкладку чата «{{title}}»',
     splitOpen: 'Сплит',
     splitClose: 'Закрыть панель справа',

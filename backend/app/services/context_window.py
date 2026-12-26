@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,11 +9,13 @@ from app.models.chat import Conversation
 from app.services.chat import build_attachments_context, build_project_rules_context
 from app.services.memory import build_context
 from app.services.provider_resolution import resolve_conversation_profile
+from app.services.token_estimate import estimate_tokens
 
 # Fixed shape of the reported per-part breakdown (Step 2.6.8). "system" is the
-# conversation system prompt, "memory" is the Flow notes/style block or the
-# rolling summary, "recent" is the in-window message history, and attachments/
-# rules come from their own context builders.
+# conversation system prompt plus the server rules sent every turn, "memory" is
+# the Flow notes/style block, rolling summary or recent tool history, "recent"
+# is the in-window message history, and attachments/rules come from their own
+# context builders (rules also include the code-mode repository map).
 CONTEXT_PART_KEYS: tuple[str, ...] = ("system", "memory", "recent", "attachments", "rules")
 
 
@@ -27,9 +28,9 @@ class ContextEstimate:
     parts: dict[str, int]
 
 
-def _tokens(chars: int) -> int:
-    """Deterministic token estimate without a network call: ceil(chars / 4)."""
-    return math.ceil(chars / 4)
+def _tokens_text(text: str) -> int:
+    """Language-aware deterministic token estimate (see services.token_estimate)."""
+    return estimate_tokens(text)
 
 
 async def estimate_conversation_context(
@@ -45,32 +46,60 @@ async def estimate_conversation_context(
     stores it), so the limit is derived from it.
     """
     messages = await build_context(session, conversation, settings)
-    system_chars = 0
-    memory_chars = 0
-    recent_chars = 0
+    system_parts: list[str] = []
+    memory_parts: list[str] = []
+    recent_parts: list[str] = []
     for index, message in enumerate(messages):
         content = message.content
         if message.role != "system":
-            recent_chars += len(content)
+            recent_parts.append(content)
         elif index == 0:
             # build_context always starts with the conversation system prompt.
-            system_chars += len(content)
+            system_parts.append(content)
         else:
-            memory_chars += len(content)
-    attachments_chars = len(await build_attachments_context(session, conversation, settings))
-    rules_chars = len(await build_project_rules_context(session, conversation, settings))
+            memory_parts.append(content)
+    # The real request also carries server-side rules every turn (quality rules,
+    # economy, project tool hints). Include them so the indicator does not
+    # pretend the system prompt is only the stored conversation prompt.
+    try:
+        from app.services.chat import _append_platform_hints
+
+        hint_messages: list = []
+        _append_platform_hints(hint_messages, settings)
+        system_parts.extend(item.content for item in hint_messages if item.content)
+    except Exception:  # noqa: BLE001 - estimate must stay best-effort
+        pass
+    # Recent tool results are injected as a bounded system block too.
+    try:
+        from app.services.chat import _recent_tool_context
+
+        tools_context = await _recent_tool_context(session, conversation, settings, branch_id=None)
+        if tools_context:
+            memory_parts.append(tools_context)
+    except Exception:  # noqa: BLE001 - estimate must stay best-effort
+        pass
+    attachments_text = await build_attachments_context(session, conversation, settings)
+    rules_text = await build_project_rules_context(session, conversation, settings)
+    try:
+        from app.services.repo_map import build_repo_map_context
+
+        repo_map_text = await build_repo_map_context(session, settings, conversation)
+        if repo_map_text:
+            rules_text = f"{rules_text}\n{repo_map_text}" if rules_text else repo_map_text
+    except Exception:  # noqa: BLE001 - repo map is an optional aid
+        pass
 
     parts = {
-        "system": _tokens(system_chars),
-        "memory": _tokens(memory_chars),
-        "recent": _tokens(recent_chars),
-        "attachments": _tokens(attachments_chars),
-        "rules": _tokens(rules_chars),
+        "system": sum(_tokens_text(text) for text in system_parts),
+        "memory": sum(_tokens_text(text) for text in memory_parts),
+        "recent": sum(_tokens_text(text) for text in recent_parts),
+        "attachments": _tokens_text(attachments_text) if attachments_text else 0,
+        "rules": _tokens_text(rules_text) if rules_text else 0,
     }
     # A brand-new chat (no loaded history, notes, summary) reports an empty window
     # rather than the always-present system prompt (contract acceptance: empty chat
     # -> used_tokens 0).
-    if recent_chars == 0 and memory_chars == 0:
+    if not recent_parts and not memory_parts:
         parts = {key: 0 for key in CONTEXT_PART_KEYS}
         used_tokens = 0
     else:

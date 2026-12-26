@@ -7,10 +7,16 @@ import pytest
 
 from app.models.chat import Conversation, FlowNote, Message, MessageRole
 from app.models.workspace import WorkspaceFile
-from app.services.chat import build_attachments_context, build_project_rules_context
+from app.services.chat import (
+    _append_platform_hints,
+    _recent_tool_context,
+    build_attachments_context,
+    build_project_rules_context,
+)
 from app.services.context_compaction import should_compact
-from app.services.context_window import _tokens, estimate_conversation_context
+from app.services.context_window import estimate_conversation_context
 from app.services.memory import build_context
+from app.services.token_estimate import estimate_tokens
 from tests.conftest import register_second_user
 from tests.test_projects import create_project, create_project_conversation
 
@@ -102,26 +108,43 @@ async def test_context_matches_actual_builder_output(
         conv = await session.get(Conversation, cid)
         assert conv is not None
         messages = await build_context(session, conv, app.state.settings)
+        hint_messages: list = []
+        _append_platform_hints(hint_messages, app.state.settings)
+        tools_context = await _recent_tool_context(
+            session, conv, app.state.settings, branch_id=None
+        )
+        attachments_text = await build_attachments_context(session, conv, app.state.settings)
+        rules_text = await build_project_rules_context(session, conv, app.state.settings)
 
-    system_chars = sum(len(m.content) for m in messages if m.role == "system")
-    recent_chars = sum(len(m.content) for m in messages if m.role != "system")
-    async with app.state.db.session_factory() as session:
-        conv = await session.get(Conversation, cid)
-        attachments_chars = len(await build_attachments_context(session, conv, app.state.settings))
-        rules_chars = len(await build_project_rules_context(session, conv, app.state.settings))
+    system_parts = [messages[0].content, *(item.content for item in hint_messages)]
+    memory_parts = [
+        *(m.content for index, m in enumerate(messages) if index > 0 and m.role == "system"),
+        *([tools_context] if tools_context else []),
+    ]
+    recent_parts = [m.content for m in messages if m.role != "system"]
+    expected = {
+        "system": sum(estimate_tokens(text) for text in system_parts),
+        "memory": sum(estimate_tokens(text) for text in memory_parts),
+        "recent": sum(estimate_tokens(text) for text in recent_parts),
+        "attachments": estimate_tokens(attachments_text) if attachments_text else 0,
+        "rules": estimate_tokens(rules_text) if rules_text else 0,
+    }
 
     data = await _fetch(client, owner["headers"], conversation["id"])
-    assert data["used_tokens"] == sum(
-        [
-            _tokens(system_chars),
-            _tokens(recent_chars),
-            _tokens(attachments_chars),
-            _tokens(rules_chars),
-        ]
-    )
+    assert data["used_tokens"] == sum(expected.values())
+    assert data["parts"]["system"] == expected["system"]
+    assert data["parts"]["recent"] == expected["recent"]
     # Without a project/attachment there is no rules/attachments block.
     assert data["parts"]["rules"] == 0
     assert data["parts"]["attachments"] == 0
+
+
+def test_language_aware_token_estimate() -> None:
+    assert estimate_tokens("") == 0
+    # Cyrillic is ~2.5 chars/token, ASCII ~4 chars/token.
+    assert estimate_tokens("я" * 100) == 40
+    assert estimate_tokens("a" * 100) == 25
+    assert estimate_tokens("привет мир") > estimate_tokens("hello world")
 
 
 async def test_empty_chat_reports_zero_tokens(client: httpx.AsyncClient, owner: dict) -> None:

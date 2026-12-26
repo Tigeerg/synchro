@@ -136,7 +136,12 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 блокировка с аудитом, предупреждение после инструмента, повтор финального ответа
 по `stop`-хуку и API-контракт. В `2.7.22` добавлен веб-редактор хуков
 (`ProjectHooksSection.tsx`) и его тесты (5 сценариев); полный фронтенд-прогон —
-150 файлов / 1175 тестов. Любая задача, провалившая все повторы, — регрессия (гейт `min_task_pass_at_k`).
+150 файлов / 1175 тестов.
+
+В `2.7.23` добавлены тесты языко-зависимой оценки контекста и панели «Что видит
+модель»: `backend/tests/test_context_window.py` (кириллица/ASCII, совпадение
+`/context` с реальными сборщиками) и
+`frontend/src/components/chat/ContextUsageIndicator.test.tsx`. Любая задача, провалившая все повторы, — регрессия (гейт `min_task_pass_at_k`).
 
 - `scripts/eval/baseline.json` хранит: версию/дату/модель, число повторов, outcome/trajectory pass rate, p50/p95 времени задачи, медианную стоимость/время прогона, гейты (`min_outcome_rate`, `min_trajectory_rate`, `min_task_pass_at_k`, `max_p95_seconds`, `max_median_run_cost_rub`, `max_median_run_seconds`).
 - При осознанном улучшении/замедлении (новый функционал, смена модели/промптов) обновите baseline после прогона 3× и опишите изменение в `CHANGELOG.md`. Не подгоняйте baseline под случайную деградацию — сначала разберите причину.
