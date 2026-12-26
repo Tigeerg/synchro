@@ -413,6 +413,50 @@ export const en: TranslationCatalog = {
       emptyText:
         'Project tools follow the catalog defaults. Add your own rule above.',
     },
+    hooks: {
+      title: 'Project hooks',
+      description:
+        'Automatic checks around tools: pre_tool before a call, post_tool after a successful call, stop before the final answer. Commands run in the isolated sandbox without a shell.',
+      loading: 'Loading hooks…',
+      loadError: 'Could not load the hooks.',
+      configError:
+        'The hooks file is broken: {{error}}. Saving will replace it with a valid version.',
+      emptyText:
+        'No hooks yet. Add a check, for example pytest -q before git_commit.',
+      add: 'Add hook',
+      save: 'Save hooks',
+      saved: 'Saved',
+      nameLabel: 'Name (optional)',
+      namePlaceholder: 'tests-before-commit',
+      eventLabel: 'Event',
+      event: {
+        pre_tool: 'Before a tool call',
+        post_tool: 'After a tool',
+        stop: 'Before the final answer',
+      },
+      matcherLabel: 'Tools (key or pattern)',
+      matcherPlaceholder: 'git_commit, edit_*',
+      matcherHint:
+        'Comma-separated tool keys; * matches anything. Not used for stop.',
+      commandLabel: 'Command',
+      commandPlaceholder: 'pytest -q',
+      commandHint:
+        'pytest, python -m compileall -q ., npm test, npm run build or git. Space-separated arguments, no shell.',
+      timeoutLabel: 'Timeout, s',
+      onFailureLabel: 'On failure',
+      onFailure: {
+        block: 'Block',
+        warn: 'Warn',
+      },
+      postWarnHint:
+        'The tool already ran, so a post_tool failure only warns the model.',
+      remove: 'Remove',
+      removeAria: 'Remove hook “{{name}}”',
+      unnamed: 'Hook {{index}}',
+      errorCommand: 'Hook {{index}}: enter a command.',
+      errorTimeout: 'Hook {{index}}: timeout must be a whole number from 1 to 30.',
+      errorMatcher: 'Hook {{index}}: enter a tool key or pattern.',
+    },
     workspace: {
       redesign: {
         priority: 'Priority',

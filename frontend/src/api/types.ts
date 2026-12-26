@@ -609,6 +609,33 @@ export interface ToolPermissionSetInput {
   decision: ToolPermissionDecision
 }
 
+/** Project hook lifecycle event (`.synchro/hooks.json`). */
+export type ProjectHookEvent = 'pre_tool' | 'post_tool' | 'stop'
+
+/** What a failing hook does: block the action/final answer or only warn. */
+export type ProjectHookOnFailure = 'block' | 'warn'
+
+/** One project hook from `GET/PUT /projects/{id}/hooks`. */
+export interface ProjectHookSpec {
+  name?: string
+  event: ProjectHookEvent
+  matcher?: string | string[]
+  command: string[]
+  timeout_seconds?: number
+  on_failure?: ProjectHookOnFailure
+}
+
+/** Body of `PUT /projects/{id}/hooks`. */
+export interface ProjectHooksPayload {
+  hooks: ProjectHookSpec[]
+}
+
+/** Response of `GET/PUT /projects/{id}/hooks` (`error` is set for a broken file). */
+export interface ProjectHooksResponse {
+  hooks: ProjectHookSpec[]
+  error: string | null
+}
+
 export interface Tag {
   id: string
   name: string

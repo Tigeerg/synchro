@@ -410,6 +410,50 @@ export const ru = {
       emptyText:
         'Действуют безопасные настройки сервиса. Меняйте их только если хотите разрешить или ограничить конкретное действие.',
     },
+    hooks: {
+      title: 'Хуки проекта',
+      description:
+        'Автоматические проверки вокруг инструментов: pre_tool — до вызова, post_tool — после успешного вызова, stop — перед финальным ответом. Команды выполняются в изолированной песочнице без оболочки.',
+      loading: 'Загружаем хуки…',
+      loadError: 'Не удалось загрузить хуки.',
+      configError:
+        'Файл хуков повреждён: {{error}}. Сохранение перезапишет его корректной версией.',
+      emptyText:
+        'Хуков пока нет. Добавьте проверку, например pytest -q перед git_commit.',
+      add: 'Добавить хук',
+      save: 'Сохранить хуки',
+      saved: 'Сохранено',
+      nameLabel: 'Название (необязательно)',
+      namePlaceholder: 'tests-before-commit',
+      eventLabel: 'Событие',
+      event: {
+        pre_tool: 'До вызова инструмента',
+        post_tool: 'После инструмента',
+        stop: 'Перед финальным ответом',
+      },
+      matcherLabel: 'Инструменты (ключ или шаблон)',
+      matcherPlaceholder: 'git_commit, edit_*',
+      matcherHint:
+        'Ключи инструментов через запятую; * — любой. Для stop не используется.',
+      commandLabel: 'Команда',
+      commandPlaceholder: 'pytest -q',
+      commandHint:
+        'pytest, python -m compileall -q ., npm test, npm run build или git. Аргументы через пробел, без оболочки.',
+      timeoutLabel: 'Таймаут, с',
+      onFailureLabel: 'При ошибке',
+      onFailure: {
+        block: 'Остановить',
+        warn: 'Предупредить',
+      },
+      postWarnHint:
+        'После уже выполненного инструмента ошибка только предупреждает модель.',
+      remove: 'Удалить',
+      removeAria: 'Удалить хук «{{name}}»',
+      unnamed: 'Хук {{index}}',
+      errorCommand: 'Хук {{index}}: укажите команду.',
+      errorTimeout: 'Хук {{index}}: таймаут — целое число от 1 до 30.',
+      errorMatcher: 'Хук {{index}}: укажите инструмент или шаблон.',
+    },
     workspace: {
       redesign: {
         priority: 'Приоритет',

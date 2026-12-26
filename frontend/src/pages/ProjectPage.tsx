@@ -9,6 +9,7 @@ import { ProjectDiscussionsSection } from '../components/projects/ProjectDiscuss
 import { ProjectFilesManager } from '../components/projects/ProjectFilesManager'
 import { AddChatsToProjectDialog } from '../components/projects/AddChatsToProjectDialog'
 import { ProjectFormDialog } from '../components/projects/ProjectFormDialog'
+import { ProjectHooksSection } from '../components/projects/ProjectHooksSection'
 import { ProjectOverview } from '../components/projects/ProjectOverview'
 import { ProjectMaterialsSection } from '../components/projects/ProjectMaterialsSection'
 import { ProjectPermissionsSection } from '../components/projects/ProjectPermissionsSection'
@@ -195,6 +196,14 @@ export function ProjectPage(): JSX.Element {
               onAddExisting={() => setAddChatsOpen(true)}
               />
             </>}
+            <details className="rounded-2xl border border-line bg-surface p-5">
+              <summary className="cursor-pointer text-sm font-medium text-content">
+                {t('project.hooks.title')}
+              </summary>
+              <div className="mt-4">
+                <ProjectHooksSection projectId={project.id} />
+              </div>
+            </details>
           </div>
         ) : tab === 'plan' ? (
           <div

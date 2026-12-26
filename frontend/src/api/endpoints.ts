@@ -75,6 +75,8 @@ import type {
   PresetList,
   ProjectCreate,
   ProjectDetail,
+  ProjectHooksPayload,
+  ProjectHooksResponse,
   ProjectList,
   ProjectUpdate,
   PendingToolAction,
@@ -489,6 +491,22 @@ export const projectsApi = {
   setPermission(projectId: string, payload: ToolPermissionSetInput): Promise<ToolPermission> {
     return request<ToolPermission>(
       `/projects/${encodeURIComponent(projectId)}/permissions`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+    )
+  },
+
+  /** Project hooks stored in `.synchro/hooks.json` (empty when not configured). */
+  hooks(projectId: string, signal?: AbortSignal): Promise<ProjectHooksResponse> {
+    return request<ProjectHooksResponse>(
+      `/projects/${encodeURIComponent(projectId)}/hooks`,
+      signalInit(signal),
+    )
+  },
+
+  /** Replace project hooks (new version of `.synchro/hooks.json`). */
+  setHooks(projectId: string, payload: ProjectHooksPayload): Promise<ProjectHooksResponse> {
+    return request<ProjectHooksResponse>(
+      `/projects/${encodeURIComponent(projectId)}/hooks`,
       { method: 'PUT', body: JSON.stringify(payload) },
     )
   },

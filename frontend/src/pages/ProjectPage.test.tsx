@@ -96,6 +96,9 @@ vi.mock('../components/projects/ProjectMapSection', () => ({ ProjectMapSection: 
 vi.mock('../components/projects/ProjectPermissionsSection', () => ({
   ProjectPermissionsSection: () => null,
 }))
+vi.mock('../components/projects/ProjectHooksSection', () => ({
+  ProjectHooksSection: () => null,
+}))
 vi.mock('../components/projects/ProjectConversationsSection', () => ({
   ProjectConversationsSection: () => null,
 }))
