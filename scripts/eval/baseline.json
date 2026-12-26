@@ -1,5 +1,5 @@
 {
-  "version": "2.7.18",
+  "version": "2.7.19",
   "date": "2026-12-26",
   "model": "deepseek-v4.1-flash-1214",
   "tasks_file": "scripts/eval/tasks.json",
@@ -15,83 +15,118 @@
     "simple_no_tools",
     "vision_color_followup",
     "doc_rag",
-    "email_constraints"
+    "email_constraints",
+    "large_doc_rag",
+    "multi_turn_math",
+    "multi_turn_constraints",
+    "json_format",
+    "code_mode_bugfix"
   ],
   "metrics": {
-    "outcome_rate": 0.97,
-    "trajectory_rate": 0.97,
-    "p50_task_seconds": 9.34,
-    "p95_task_seconds": 34.89,
-    "median_task_cost_rub": 0.17,
-    "median_run_seconds": 140.96,
-    "median_run_cost_rub": 3.22
+    "outcome_rate": 0.917,
+    "trajectory_rate": 0.938,
+    "p50_task_seconds": 7.01,
+    "p95_task_seconds": 68.58,
+    "median_task_cost_rub": 0.14,
+    "median_run_seconds": 284.45,
+    "median_run_cost_rub": 4.15
   },
   "tasks": {
     "calc": {
       "outcome_pass_at_1": 1.0,
       "outcome_pass_at_k": 1.0,
-      "p95_seconds": 8.81,
-      "median_cost_rub": 0.16
+      "p95_seconds": 7.87,
+      "median_cost_rub": 0.13
     },
     "kp": {
       "outcome_pass_at_1": 1.0,
       "outcome_pass_at_k": 1.0,
-      "p95_seconds": 27.3,
-      "median_cost_rub": 0.51
+      "p95_seconds": 21.26,
+      "median_cost_rub": 0.36
     },
     "code": {
       "outcome_pass_at_1": 1.0,
       "outcome_pass_at_k": 1.0,
-      "p95_seconds": 20.56,
-      "median_cost_rub": 0.47
+      "p95_seconds": 25.28,
+      "median_cost_rub": 0.4
     },
     "research": {
-      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_1": 0.667,
       "outcome_pass_at_k": 1.0,
-      "p95_seconds": 11.93,
-      "median_cost_rub": 0.33
+      "p95_seconds": 68.38,
+      "median_cost_rub": 0.21
     },
     "prob": {
       "outcome_pass_at_1": 1.0,
       "outcome_pass_at_k": 1.0,
-      "p95_seconds": 11.38,
-      "median_cost_rub": 0.17
+      "p95_seconds": 7.34,
+      "median_cost_rub": 0.11
     },
     "xlsx": {
       "outcome_pass_at_1": 1.0,
       "outcome_pass_at_k": 1.0,
-      "p95_seconds": 14.5,
-      "median_cost_rub": 0.15
+      "p95_seconds": 12.42,
+      "median_cost_rub": 0.25
     },
     "web_chart": {
-      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_1": 0.667,
       "outcome_pass_at_k": 1.0,
-      "p95_seconds": 90.97,
-      "median_cost_rub": 0.84
+      "p95_seconds": 160.79,
+      "median_cost_rub": 1.19
     },
     "simple_no_tools": {
       "outcome_pass_at_1": 1.0,
       "outcome_pass_at_k": 1.0,
-      "p95_seconds": 2.67,
-      "median_cost_rub": 0.03
+      "p95_seconds": 3.0,
+      "median_cost_rub": 0.06
     },
     "vision_color_followup": {
-      "outcome_pass_at_1": 0.667,
+      "outcome_pass_at_1": 0.333,
       "outcome_pass_at_k": 1.0,
-      "p95_seconds": 8.73,
-      "median_cost_rub": 0.09
+      "p95_seconds": 5.44,
+      "median_cost_rub": 0.1
     },
     "doc_rag": {
       "outcome_pass_at_1": 1.0,
       "outcome_pass_at_k": 1.0,
-      "p95_seconds": 5.39,
-      "median_cost_rub": 0.17
+      "p95_seconds": 2.69,
+      "median_cost_rub": 0.06
     },
     "email_constraints": {
       "outcome_pass_at_1": 1.0,
       "outcome_pass_at_k": 1.0,
-      "p95_seconds": 5.47,
-      "median_cost_rub": 0.12
+      "p95_seconds": 8.44,
+      "median_cost_rub": 0.14
+    },
+    "large_doc_rag": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 10.54,
+      "median_cost_rub": 0.45
+    },
+    "multi_turn_math": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 2.98,
+      "median_cost_rub": 0.02
+    },
+    "multi_turn_constraints": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 7.31,
+      "median_cost_rub": 0.1
+    },
+    "json_format": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 2.04,
+      "median_cost_rub": 0.08
+    },
+    "code_mode_bugfix": {
+      "outcome_pass_at_1": 1.0,
+      "outcome_pass_at_k": 1.0,
+      "p95_seconds": 33.02,
+      "median_cost_rub": 0.7
     }
   },
   "gates": {
@@ -102,5 +137,5 @@
     "max_median_run_cost_rub": 6.0,
     "max_median_run_seconds": 300.0
   },
-  "note": "Baseline 3x11 on 2.7.18 (2026-12-26): parallel read-only tools/cache, artifact postconditions, repo map/code_diagnostics; median run 140.96s vs 170.83s on 2.7.17. Gates allow small model noise; keep pass@k=1.0 per task. Update deliberately with CHANGELOG."
+  "note": "Baseline 3x16 on 2.7.19 (2026-12-26): eval expanded with large_doc_rag, multi_turn_math, multi_turn_constraints, json_format and code_mode_bugfix (project harness, repo map, code_diagnostics); parser container rebuilt so xlsx has no empty default sheet. Model noise: vision_color_followup 1/3, research/web_chart 2/3; all tasks pass@k=1.0 and gates pass. Update deliberately with CHANGELOG."
 }
