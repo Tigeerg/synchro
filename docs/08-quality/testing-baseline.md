@@ -128,7 +128,13 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 (3 повтора × 6 задач: `code_mode_bugfix`, `large_doc_rag`, `xlsx`, `multi_turn_math`,
 `multi_turn_constraints`, `json_format`): trajectory **1.000**, outcome **0.944**
 (17/18; один ответ `multi_turn_math` написал «100 + 20 = 120» вместо числа);
-`code_mode_bugfix`/`large_doc_rag`/`xlsx` — по 3/3. `fast`-гейт зелёный. Любая задача, провалившая все повторы, — регрессия (гейт `min_task_pass_at_k`).
+`code_mode_bugfix`/`large_doc_rag`/`xlsx` — по 3/3. `fast`-гейт зелёный.
+
+В `2.7.21` добавлены пользовательские hooks проекта (`pre_tool`/`post_tool`/`stop`,
+`.synchro/hooks.json`, API `GET/PUT /projects/{id}/hooks`) и детерминированные
+тесты `tests/test_agent_hooks.py`: валидация/матчинг, загрузка и битый JSON,
+блокировка с аудитом, предупреждение после инструмента, повтор финального ответа
+по `stop`-хуку и API-контракт. Любая задача, провалившая все повторы, — регрессия (гейт `min_task_pass_at_k`).
 
 - `scripts/eval/baseline.json` хранит: версию/дату/модель, число повторов, outcome/trajectory pass rate, p50/p95 времени задачи, медианную стоимость/время прогона, гейты (`min_outcome_rate`, `min_trajectory_rate`, `min_task_pass_at_k`, `max_p95_seconds`, `max_median_run_cost_rub`, `max_median_run_seconds`).
 - При осознанном улучшении/замедлении (новый функционал, смена модели/промптов) обновите baseline после прогона 3× и опишите изменение в `CHANGELOG.md`. Не подгоняйте baseline под случайную деградацию — сначала разберите причину.

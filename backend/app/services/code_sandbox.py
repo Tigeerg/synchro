@@ -221,6 +221,35 @@ _GIT_SUBCOMMANDS = frozenset(
 )
 
 
+def validate_workspace_command(command: list[str]) -> str | None:
+    """Return an error message when an argv array is not allowed, else None.
+
+    Pure validation shared by ``run_workspace_command`` and project hooks; the
+    same rules are mirrored by the isolated runner container.
+    """
+    if (
+        not isinstance(command, list)
+        or not command
+        or not all(isinstance(item, str) and item for item in command)
+    ):
+        return "command must be a non-empty list of strings"
+    if command[0] not in _ALLOWED_EXEC:
+        return "command not allowed"
+    if command[0] == "git":
+        if _git_subcommand(command[1:]) not in _GIT_SUBCOMMANDS:
+            return "git subcommand not allowed"
+    elif command[0] == "pytest":
+        for arg in command[1:]:
+            if arg.startswith("-"):
+                if arg not in {"-q", "-x", "--maxfail=1", "--tb=short"}:
+                    return "pytest flag not allowed"
+            elif ".." in arg or arg.startswith("/") or ":" in arg:
+                return "pytest path must stay in the workspace"
+    elif command[0] in {"python", "npm"} and tuple(command) not in _EXACT_ARGS:
+        return "command arguments not allowed"
+    return None
+
+
 def run_workspace_command(
     workspace: str,
     command: list[str],
@@ -232,20 +261,9 @@ def run_workspace_command(
     Mirrors the runner's strict allowlist locally; never uses a shell, so no
     injection is possible. Used by the code-mode git/test skills.
     """
-    if not command or command[0] not in _ALLOWED_EXEC:
-        return {"status": "failed", "error": "command not allowed"}
-    if command[0] == "git":
-        if _git_subcommand(command[1:]) not in _GIT_SUBCOMMANDS:
-            return {"status": "failed", "error": "git subcommand not allowed"}
-    elif command[0] == "pytest":
-        for arg in command[1:]:
-            if arg.startswith("-"):
-                if arg not in {"-q", "-x", "--maxfail=1", "--tb=short"}:
-                    return {"status": "failed", "error": "pytest flag not allowed"}
-            elif ".." in arg or arg.startswith("/") or ":" in arg:
-                return {"status": "failed", "error": "pytest path must stay in the workspace"}
-    elif command[0] in {"python", "npm"} and tuple(command) not in _EXACT_ARGS:
-        return {"status": "failed", "error": "command arguments not allowed"}
+    validation_error = validate_workspace_command(command)
+    if validation_error:
+        return {"status": "failed", "error": validation_error}
     if runner_url.strip():
         import httpx
 

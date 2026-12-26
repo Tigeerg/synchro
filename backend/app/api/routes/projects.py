@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
@@ -22,7 +23,7 @@ from app.schemas.projects import (
     ToolPermissionSet,
 )
 from app.services import agent_permissions
-from app.services.errors import NotFoundError
+from app.services.errors import NotFoundError, ValidationError
 from app.services.project_usage import get_project_usage
 from app.services.projects import (
     agent_to_read,
@@ -279,6 +280,52 @@ async def set_project_permission(
         created_at=row.created_at,
         revoked_at=row.revoked_at,
     )
+
+
+class ProjectHooksPayload(BaseModel):
+    hooks: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ProjectHooksRead(BaseModel):
+    hooks: list[dict[str, Any]] = Field(default_factory=list)
+    error: str | None = None
+
+
+@router.get("/projects/{project_id}/hooks", response_model=ProjectHooksRead)
+async def get_project_hooks(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> ProjectHooksRead:
+    """Read the project's .synchro/hooks.json (empty when not configured)."""
+    from app.services.agent_hooks import hooks_to_payload, read_project_hooks
+
+    project = await get_owned_project(session, user, project_id)
+    config = await read_project_hooks(session, project, settings)
+    return ProjectHooksRead(
+        hooks=list(hooks_to_payload(config)["hooks"]),
+        error=config.error,
+    )
+
+
+@router.put("/projects/{project_id}/hooks", response_model=ProjectHooksRead)
+async def put_project_hooks(
+    project_id: uuid.UUID,
+    payload: ProjectHooksPayload,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> ProjectHooksRead:
+    """Validate and store hooks as .synchro/hooks.json (a new file version)."""
+    from app.services.agent_hooks import HookConfigError, hooks_to_payload, save_project_hooks
+
+    project = await get_owned_project(session, user, project_id)
+    try:
+        config = await save_project_hooks(session, user, project, payload.model_dump(), settings)
+    except HookConfigError as exc:
+        raise ValidationError(str(exc)) from exc
+    return ProjectHooksRead(hooks=list(hooks_to_payload(config)["hooks"]))
 
 
 @router.delete("/projects/{project_id}/permissions", status_code=204)

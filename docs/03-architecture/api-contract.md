@@ -421,6 +421,8 @@ type Conversation = {
 | GET | `/projects/{id}/permissions` | - | `ToolPermissionRead[]` |
 | PUT | `/projects/{id}/permissions` | `{skill_key, resource_pattern?, decision}` | `ToolPermissionRead` |
 | DELETE | `/projects/{id}/permissions` | `skill_key`, `resource_pattern?` | `204` |
+| GET | `/projects/{id}/hooks` | - | `{hooks: HookSpec[], error: string \| null}` |
+| PUT | `/projects/{id}/hooks` | `{hooks: HookSpec[]}` | `{hooks: HookSpec[], error: null}` |
 | GET | `/conversations/{id}/permissions` | - | `ToolPermissionRead[]` |
 | PUT | `/conversations/{id}/permissions` | `{skill_key, resource_pattern?, decision, expires_at?}` | `ToolPermissionRead` |
 | DELETE | `/conversations/{id}/permissions` | `skill_key`, `resource_pattern?` | `204` |
@@ -508,6 +510,15 @@ defaults to routine workspace/tracker actions (`run_python`, `write_file`, `edit
 `update_note`); destructive, external (SSH/git), paid and config-changing tools remain
 confirm-gated unless explicitly allowed by a rule. A model-supplied `confirm: true` is not
 consent.
+
+`GET|PUT /projects/{id}/hooks` manages project hooks stored in `.synchro/hooks.json`
+(owner-scoped, `2.7.21`). `HookSpec` is `{name?, event: pre_tool|post_tool|stop,
+matcher?: string|string[], command: string[], timeout_seconds?: number,
+on_failure?: block|warn}`; `command` must pass the sandbox allowlist (`pytest`,
+`python -m compileall -q .`, `npm test`, `npm run build`, `git`), `matcher`
+supports skill keys/globs, and `post_tool` accepts only `warn` (`422` otherwise).
+`GET` returns the canonical list plus `error` when the stored file is malformed;
+`PUT` validates and writes a new file version (old versions remain).
 
 `plan_mode` (Plan/Act, stage 9) toggles the chat's «plan first» mode via `PATCH`. While
 `true` the server adds `PLAN_MODE_INSTRUCTION` to the system context and blocks every tool

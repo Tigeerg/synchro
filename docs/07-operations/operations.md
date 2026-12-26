@@ -224,6 +224,45 @@ SYNCHRO_HOOKS_TESTS_BEFORE_COMMIT=true
 При включении `git_commit` сначала запускает `run_project_tests`; если тесты не прошли,
 коммит отменяется с понятной ошибкой.
 
+Пользовательские хуки проекта (`2.7.21`) хранятся в `.synchro/hooks.json` проекта
+или задаются через `GET/PUT /api/v1/projects/{id}/hooks`. Пример:
+
+```json
+{
+  "hooks": [
+    {
+      "name": "tests-before-commit",
+      "event": "pre_tool",
+      "matcher": ["git_commit"],
+      "command": ["pytest", "-q"],
+      "timeout_seconds": 30,
+      "on_failure": "block"
+    },
+    {
+      "name": "compile-after-edit",
+      "event": "post_tool",
+      "matcher": "edit_*",
+      "command": ["python", "-m", "compileall", "-q", "."],
+      "on_failure": "warn"
+    },
+    {
+      "name": "tests-on-stop",
+      "event": "stop",
+      "command": ["pytest", "-q"],
+      "timeout_seconds": 30,
+      "on_failure": "block"
+    }
+  ]
+}
+```
+
+Команды — только argv-массив из allowlist песочницы (`pytest`, `python -m compileall -q .`,
+`npm test`, `npm run build`, `git`), запускаются в изолированной рабочей папке
+песочницы чата без shell; общий лимит — 16 хуков и 16 КБ на файл. Неподходящий
+`matcher`/команда дают `422` при сохранении; битый файл не ломает чат, а фиксируется
+как ошибка `hook:config`. Аудит — в `tool_runs` (`hook:pre_tool`/`hook:post_tool`/
+`hook:stop`) и событиях журнала `hook`.
+
 Лимит просмотрщика документов (на клиента, по умолчанию 120 запросов за 60 с):
 
 ```

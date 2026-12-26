@@ -29,6 +29,12 @@ from app.models.user import User
 from app.models.workspace import WorkspaceFile
 from app.schemas.chat import ChatRequest
 from app.services import agent_journal
+from app.services.agent_hooks import (
+    HookResult,
+    HooksConfig,
+    execute_hook,
+    load_project_hooks,
+)
 from app.services.ai.base import (
     ChatProvider,
     ProviderChunk,
@@ -91,6 +97,8 @@ LOOP_COMPACTION_MAX_ATTEMPTS = 2
 MAX_RAW_ARGUMENTS_CHARS = 1_000
 # Up to three correction rounds after a constraint violation (format/sandbox).
 _MAX_ANSWER_CONSTRAINT_RETRIES = 3
+# A failing stop hook may send the model back to fix the code twice.
+_MAX_STOP_HOOK_RETRIES = 2
 
 # Skills whose result is a saved artifact. After one of them runs we ask the
 # model to stop iterating and just summarise — otherwise reasoning models try
@@ -1058,6 +1066,7 @@ async def _stream_reply_impl(
     malformed_tool_retries = 0
     degenerate_retries = 0
     constraint_retries = 0
+    stop_hook_retries = 0
     last_finish: str | None = None
     truncated = False
     repetition_aborted = False
@@ -1520,11 +1529,47 @@ async def _stream_reply_impl(
                             )
                         )
                         continue
+            stop_warnings: list[str] = []
+            if candidate_text:
+                blocking_hooks, warned_hooks = await _run_stop_hooks(
+                    session,
+                    resolved_user,
+                    conversation,
+                    settings,
+                    journal_session=journal_session,
+                    journal_run_id=journal_run_id,
+                )
+                if (
+                    blocking_hooks
+                    and stop_hook_retries < _MAX_STOP_HOOK_RETRIES
+                    and (round_number + 1 < max_rounds)
+                ):
+                    stop_hook_retries += 1
+                    yield ChatEvent(kind="replace", data={"text": candidate_prefix.strip()})
+                    if candidate_prefix.strip():
+                        needs_transcript_separator = True
+                    messages.append(
+                        ProviderMessage(
+                            role="system",
+                            content=(
+                                "Stop-хук не пройден: "
+                                + "; ".join(blocking_hooks)
+                                + ". Исправь проблему инструментами и снова дай "
+                                "финальный ответ без служебных пояснений о проверке."
+                            ),
+                        )
+                    )
+                    continue
+                stop_warnings = [*warned_hooks, *blocking_hooks]
             if round_text.strip():
                 segment = round_leading_separator + round_text
                 final_parts.append(segment)
                 _record_text_segment(round_text)
                 needs_transcript_separator = False
+            if stop_warnings:
+                hook_note = "\n\n_Хуки: " + "; ".join(stop_warnings)[:800] + "_"
+                final_parts.append(hook_note)
+                _record_text_segment(hook_note)
             final_text = "".join(final_parts).strip()
             truncated = last_finish in {"length", "max_tokens"} or (
                 round_reasoning and not final_text
@@ -1870,6 +1915,8 @@ async def _stream_reply_impl(
                         call,
                         settings,
                         connections,
+                        journal_session=journal_session,
+                        journal_run_id=journal_run_id,
                     )
                 except Exception:
                     # Never let one tool crash the whole stream: recover, report an
@@ -3649,6 +3696,227 @@ async def _attach_orphan_note(
     await _bind_generated_attachments(session, conversation, attachment_ids, note.id)
 
 
+async def _record_hook_audit(
+    session: AsyncSession,
+    user: User | None,
+    conversation: Conversation,
+    result: HookResult,
+    *,
+    skill_key: str = "",
+    journal_session: AsyncSession | None = None,
+    journal_run_id: uuid.UUID | None = None,
+) -> None:
+    """Persist a hook execution as a tool run (visible in "Ход выполнения")."""
+    hook = result.hook
+    arguments: dict[str, Any] = {
+        "hook": hook.name,
+        "command": list(hook.command),
+    }
+    if skill_key:
+        arguments["skill"] = skill_key
+    content = result.output
+    await _persist(
+        session,
+        user,
+        conversation,
+        skill_key=f"hook:{hook.event}"[:64],
+        arguments=arguments,
+        status="ok" if result.ok else "error",
+        result=content if result.ok else None,
+        error=None if result.ok else result.failure_text,
+        summary=result.summary[:300],
+        detail=content[:4000] if content else None,
+    )
+    if journal_session is not None and journal_run_id is not None:
+        try:
+            await agent_journal.append_event(
+                journal_session,
+                journal_run_id,
+                "hook",
+                {
+                    "hook": hook.name,
+                    "event": hook.event,
+                    "skill": skill_key or None,
+                    "ok": result.ok,
+                    "status": result.status,
+                    "exit_code": result.exit_code,
+                    "summary": result.summary,
+                    "duration_ms": result.duration_ms,
+                },
+            )
+        except Exception:  # noqa: BLE001 - journal must never break hooks
+            logger.warning("hook_journal_event_failed", exc_info=True)
+
+
+async def _load_hooks_config(
+    session: AsyncSession,
+    user: User | None,
+    conversation: Conversation,
+    settings: Settings | None,
+    *,
+    journal_session: AsyncSession | None = None,
+    journal_run_id: uuid.UUID | None = None,
+) -> HooksConfig:
+    config = await load_project_hooks(session, conversation, settings)
+    if not config.error:
+        return config
+    seen = session.info.get("turn_hook_config_errors")
+    if seen is None:
+        seen = set()
+        session.info["turn_hook_config_errors"] = seen
+    if config.error not in seen:
+        seen.add(config.error)
+        logger.warning(
+            "agent_hooks_config_error conversation=%s error=%s",
+            conversation.id,
+            config.error,
+        )
+        await _persist(
+            session,
+            user,
+            conversation,
+            skill_key="hook:config",
+            arguments={},
+            status="error",
+            error=config.error,
+            summary=f"хуки не загружены: {config.error}"[:300],
+        )
+        if journal_session is not None and journal_run_id is not None:
+            try:
+                await agent_journal.append_event(
+                    journal_session,
+                    journal_run_id,
+                    "hook",
+                    {"event": "config", "ok": False, "error": config.error},
+                )
+            except Exception:  # noqa: BLE001
+                logger.warning("hook_journal_event_failed", exc_info=True)
+    return config
+
+
+async def _run_pre_tool_hooks(
+    session: AsyncSession,
+    user: User | None,
+    conversation: Conversation,
+    settings: Settings | None,
+    skill_key: str,
+    *,
+    journal_session: AsyncSession | None = None,
+    journal_run_id: uuid.UUID | None = None,
+) -> tuple[str | None, list[str]]:
+    config = await _load_hooks_config(
+        session,
+        user,
+        conversation,
+        settings,
+        journal_session=journal_session,
+        journal_run_id=journal_run_id,
+    )
+    warnings: list[str] = []
+    for hook in config.matching("pre_tool", skill_key):
+        result = await execute_hook(conversation, hook, settings)
+        await _record_hook_audit(
+            session,
+            user,
+            conversation,
+            result,
+            skill_key=skill_key,
+            journal_session=journal_session,
+            journal_run_id=journal_run_id,
+        )
+        if not result.ok:
+            if hook.on_failure == "block":
+                return result.failure_text, warnings
+            warnings.append(result.failure_text)
+    return None, warnings
+
+
+def _append_hook_warnings(outcome: ToolOutcome, warnings: list[str]) -> ToolOutcome:
+    if not warnings:
+        return outcome
+    note = "\n\n[hooks] " + " | ".join(warnings)
+    content = _truncate(outcome.content + note, MAX_TOOL_MESSAGE_CHARS)
+    first = warnings[0]
+    summary = f"{outcome.summary[:260]}; хук: {first[:120]}" if outcome.summary else first[:300]
+    return replace(outcome, content=content, summary=summary)
+
+
+async def _run_post_tool_hooks(
+    session: AsyncSession,
+    user: User | None,
+    conversation: Conversation,
+    settings: Settings | None,
+    skill_key: str,
+    outcome: ToolOutcome,
+    *,
+    journal_session: AsyncSession | None = None,
+    journal_run_id: uuid.UUID | None = None,
+) -> ToolOutcome:
+    if outcome.status != "ok":
+        return outcome
+    config = await _load_hooks_config(
+        session,
+        user,
+        conversation,
+        settings,
+        journal_session=journal_session,
+        journal_run_id=journal_run_id,
+    )
+    warnings: list[str] = []
+    for hook in config.matching("post_tool", skill_key):
+        result = await execute_hook(conversation, hook, settings)
+        await _record_hook_audit(
+            session,
+            user,
+            conversation,
+            result,
+            skill_key=skill_key,
+            journal_session=journal_session,
+            journal_run_id=journal_run_id,
+        )
+        if not result.ok:
+            warnings.append(result.failure_text)
+    return _append_hook_warnings(outcome, warnings)
+
+
+async def _run_stop_hooks(
+    session: AsyncSession,
+    user: User | None,
+    conversation: Conversation,
+    settings: Settings | None,
+    *,
+    journal_session: AsyncSession | None = None,
+    journal_run_id: uuid.UUID | None = None,
+) -> tuple[list[str], list[str]]:
+    config = await _load_hooks_config(
+        session,
+        user,
+        conversation,
+        settings,
+        journal_session=journal_session,
+        journal_run_id=journal_run_id,
+    )
+    blocking: list[str] = []
+    warnings: list[str] = []
+    for hook in config.matching("stop"):
+        result = await execute_hook(conversation, hook, settings)
+        await _record_hook_audit(
+            session,
+            user,
+            conversation,
+            result,
+            journal_session=journal_session,
+            journal_run_id=journal_run_id,
+        )
+        if result.ok:
+            continue
+        if hook.on_failure == "block":
+            blocking.append(result.failure_text)
+        else:
+            warnings.append(result.failure_text)
+    return blocking, warnings
+
+
 async def _execute_tool_call(
     session: AsyncSession,
     user: User | None,
@@ -3659,6 +3927,9 @@ async def _execute_tool_call(
     connections: dict[str, set] | None = None,
     *,
     approval: ToolApproval | None = None,
+    hooks_enabled: bool = True,
+    journal_session: AsyncSession | None = None,
+    journal_run_id: uuid.UUID | None = None,
 ) -> ToolOutcome:
     arguments = action_arguments(_safe_arguments(call.arguments))
     skill = allowed.get(call.name)
@@ -3759,6 +4030,20 @@ async def _execute_tool_call(
         else arguments
     )
 
+    pre_warnings: list[str] = []
+    if hooks_enabled:
+        pre_error, pre_warnings = await _run_pre_tool_hooks(
+            session,
+            user,
+            conversation,
+            settings,
+            skill.key,
+            journal_session=journal_session,
+            journal_run_id=journal_run_id,
+        )
+        if pre_error:
+            return await _record_error(session, user, conversation, call, arguments, pre_error)
+
     # Built-in hook (v1): tests before commit. If tests fail, the commit is
     # blocked instead of silently committing broken code.
     if (
@@ -3769,7 +4054,13 @@ async def _execute_tool_call(
     ):
         hook_call = ToolCall(id=f"{call.id}-hook-tests", name="run_project_tests", arguments="{}")
         tests = await _execute_tool_call(
-            session, user, conversation, allowed, hook_call, settings=settings
+            session,
+            user,
+            conversation,
+            allowed,
+            hook_call,
+            settings=settings,
+            hooks_enabled=False,
         )
         if tests.status != "ok":
             error = "хук: тесты не прошли — коммит отменён"
@@ -3842,9 +4133,21 @@ async def _execute_tool_call(
                 arguments,
                 "устройство не ответило, попробуйте позже",
             )
-        return await _handle_device_skill_result(
+        device_outcome = await _handle_device_skill_result(
             session, user, conversation, call, arguments, skill, result
         )
+        if hooks_enabled:
+            device_outcome = await _run_post_tool_hooks(
+                session,
+                user,
+                conversation,
+                settings,
+                skill.key,
+                device_outcome,
+                journal_session=journal_session,
+                journal_run_id=journal_run_id,
+            )
+        return _append_hook_warnings(device_outcome, pre_warnings)
 
     # Executor availability gate (skill trust-tiers plan, Part G): reached only
     # when no user-skill device marker redirected the call above. A skill that
@@ -3945,7 +4248,7 @@ async def _execute_tool_call(
         summary=result.summary,
         detail=detail,
     )
-    return ToolOutcome(
+    outcome = ToolOutcome(
         status="ok",
         content=content,
         summary=result.summary,
@@ -3953,6 +4256,18 @@ async def _execute_tool_call(
         detail=detail,
         tool_run_id=tool_run_id,
     )
+    if hooks_enabled:
+        outcome = await _run_post_tool_hooks(
+            session,
+            user,
+            conversation,
+            settings,
+            skill.key,
+            outcome,
+            journal_session=journal_session,
+            journal_run_id=journal_run_id,
+        )
+    return _append_hook_warnings(outcome, pre_warnings)
 
 
 async def _handle_device_skill_result(

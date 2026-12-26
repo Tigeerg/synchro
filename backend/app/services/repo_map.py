@@ -207,6 +207,9 @@ def _read_rows(rows: list[WorkspaceFile], settings: Settings) -> list[tuple[str,
     total = 0
     for row in rows:
         ext = Path(row.name).suffix.lower()
+        normalized = row.path.replace("\\", "/")
+        if normalized.startswith(".synchro/"):
+            continue
         if ext not in _CODE_EXTENSIONS or int(row.size_bytes or 0) > _MAX_FILE_BYTES:
             continue
         if total >= _MAX_TOTAL_BYTES:
