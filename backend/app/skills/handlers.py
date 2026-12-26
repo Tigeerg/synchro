@@ -1900,10 +1900,18 @@ async def edit_file(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
         except Exception:  # noqa: BLE001 - embeddings must not break editing
             pass
     prefix = _chat_prefix(context)
-    return SkillResult(
-        summary=f"файл «{row.name}» обновлён",
-        payload={"path": _strip_prefix(row.path, prefix), "sha256": row.sha256},
-    )
+    payload: dict[str, Any] = {
+        "path": _strip_prefix(row.path, prefix),
+        "sha256": row.sha256,
+    }
+    summary = f"файл «{row.name}» обновлён"
+    diagnostics = _code_syntax_diagnostics(row.name, new_text)
+    if diagnostics is not None:
+        payload["syntax_ok"] = not diagnostics
+        if diagnostics:
+            payload["diagnostics"] = diagnostics
+            summary += _diagnostics_note(diagnostics)
+    return SkillResult(summary=summary, payload=payload)
 
 
 async def create_folder(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
@@ -2495,6 +2503,29 @@ async def doc_edit(context: SkillContext, arguments: dict[str, Any]) -> SkillRes
     )
 
 
+def _code_syntax_diagnostics(path: str, text: str) -> list[dict[str, Any]] | None:
+    """Best-effort syntax diagnostics after a code edit (None = unsupported)."""
+    try:
+        from app.services.code_diagnostics import diagnose_source
+
+        report = diagnose_source(path, text)
+    except Exception:  # noqa: BLE001 - diagnostics must never break an edit
+        return None
+    if not report.get("supported"):
+        return None
+    return list(report.get("diagnostics") or [])
+
+
+def _diagnostics_note(diagnostics: list[dict[str, Any]]) -> str:
+    if not diagnostics:
+        return ""
+    first = diagnostics[0]
+    message = str(first.get("message") or "синтаксическая ошибка")
+    line = first.get("line", "?")
+    extra = f" (и ещё {len(diagnostics) - 1})" if len(diagnostics) > 1 else ""
+    return f"; синтаксис: строка {line}: {message}{extra}"
+
+
 async def apply_diff(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Replace an exact fragment of a sandbox file and report a compact diff.
 
@@ -2554,16 +2585,21 @@ async def apply_diff(context: SkillContext, arguments: dict[str, Any]) -> SkillR
     removed = sum(
         1 for line in diff.splitlines() if line.startswith("-") and not line.startswith("---")
     )
-    return SkillResult(
-        summary=f"Правка применена: {path} (+{added}/-{removed})",
-        payload={
-            "path": path,
-            "added": added,
-            "removed": removed,
-            "diff": diff[:20_000],
-            "checkpoint": snapshot.get("name") if snapshot.get("status") == "ok" else None,
-        },
-    )
+    payload: dict[str, Any] = {
+        "path": path,
+        "added": added,
+        "removed": removed,
+        "diff": diff[:20_000],
+        "checkpoint": snapshot.get("name") if snapshot.get("status") == "ok" else None,
+    }
+    summary = f"Правка применена: {path} (+{added}/-{removed})"
+    diagnostics = _code_syntax_diagnostics(path, updated)
+    if diagnostics is not None:
+        payload["syntax_ok"] = not diagnostics
+        if diagnostics:
+            payload["diagnostics"] = diagnostics
+            summary += _diagnostics_note(diagnostics)
+    return SkillResult(summary=summary, payload=payload)
 
 
 async def create_checkpoint(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
@@ -3255,10 +3291,19 @@ async def sandbox_export(context: SkillContext, arguments: dict[str, Any]) -> Sk
             except Exception:  # noqa: BLE001 - embeddings must never break export
                 pass
     prefix = _chat_prefix(context)
-    return SkillResult(
-        summary=f"Файл проекта {action}: {_strip_prefix(row.path, prefix)}",
-        payload={"path": _strip_prefix(row.path, prefix), "sha256": row.sha256, "action": action},
-    )
+    payload: dict[str, Any] = {
+        "path": _strip_prefix(row.path, prefix),
+        "sha256": row.sha256,
+        "action": action,
+    }
+    summary = f"Файл проекта {action}: {_strip_prefix(row.path, prefix)}"
+    diagnostics = _code_syntax_diagnostics(row.path, content)
+    if diagnostics is not None:
+        payload["syntax_ok"] = not diagnostics
+        if diagnostics:
+            payload["diagnostics"] = diagnostics
+            summary += _diagnostics_note(diagnostics)
+    return SkillResult(summary=summary, payload=payload)
 
 
 # --- image generation (generate_image, Idea 1.3) ------------------------------

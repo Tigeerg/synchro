@@ -3,6 +3,8 @@
 Inspired by Aider's repo map, but deliberately lightweight and dependency-free:
 it lists the project's code/config files and their top-level symbols (classes,
 functions, exported consts, SQL tables, etc.) within a strict character budget.
+When the user's request is known, files whose path/symbols match its terms are
+ranked first (so a tight budget keeps the relevant files visible).
 The model uses it as a navigation index and reads real files through tools.
 """
 
@@ -48,10 +50,12 @@ _CODE_EXTENSIONS = frozenset(
         ".rs",
         ".go",
         ".java",
+        ".kt",
         ".c",
         ".h",
         ".cpp",
         ".hpp",
+        ".cs",
         ".rb",
         ".php",
     }
@@ -67,14 +71,75 @@ _JS_SYMBOL_RE = re.compile(
     r"(?:function|class|interface|type|enum|const|let|var)\s+([A-Za-z_$][\w$]*)"
 )
 _RS_SYMBOL_RE = re.compile(
-    r"^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:fn|struct|enum|trait|mod)\s+([A-Za-z_]\w*)"
+    r"^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:fn|struct|enum|trait|mod|impl)\s+([A-Za-z_]\w*)"
 )
 _GO_SYMBOL_RE = re.compile(r"^(?:func\s+(?:\([^)]*\)\s*)?|type\s+)([A-Za-z_]\w*)")
+_JAVA_SYMBOL_RE = re.compile(
+    r"^(?:(?:public|private|protected|static|final|abstract|sealed)\s+)*"
+    r"(?:class|interface|enum|record)\s+([A-Za-z_]\w*)"
+)
+_C_SYMBOL_RE = re.compile(
+    r"^(?:(?:static|extern|inline|const|unsigned|signed|struct|class|enum)\s+)*"
+    r"[A-Za-z_][\w:<>*& ]*\s+([A-Za-z_]\w*)\s*\("
+)
+_RUBY_SYMBOL_RE = re.compile(r"^(?:def|class|module)\s+([A-Za-z_]\w*)")
+_PHP_SYMBOL_RE = re.compile(
+    r"^(?:(?:public|private|protected|static|abstract|final)\s+)*function\s+([A-Za-z_]\w*)"
+)
 _SQL_SYMBOL_RE = re.compile(
     r"(?i)^\s*create\s+(?:or\s+replace\s+)?(?:table|view|index|function)\s+"
     r"(?:if\s+not\s+exists\s+)?([A-Za-z_][\w.]*)"
 )
-_SH_SYMBOL_RE = re.compile(r"^(?:function\s+)?([A-Za-z_]\w*)\s*\(\)\s*\{?")
+_SH_SYMBOL_RE = re.compile(r"^(?:function\s+)?([A-Za-z_]\w*)\s*\(\s*\)\s*\{?")
+
+_WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё_$][\w$]*")
+_CAMEL_RE = re.compile(r"(?<=[a-zа-я0-9])(?=[A-ZА-Я])")
+_STOPWORDS = frozenset(
+    {
+        "и",
+        "в",
+        "во",
+        "на",
+        "с",
+        "со",
+        "по",
+        "для",
+        "как",
+        "что",
+        "это",
+        "не",
+        "из",
+        "или",
+        "а",
+        "к",
+        "о",
+        "об",
+        "от",
+        "до",
+        "за",
+        "при",
+        "же",
+        "ли",
+        "бы",
+        "то",
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "this",
+        "that",
+        "into",
+        "your",
+        "use",
+        "add",
+        "fix",
+        "make",
+        "file",
+        "files",
+        "code",
+    }
+)
 
 
 def extract_symbols(path: str, text: str) -> list[str]:
@@ -88,6 +153,14 @@ def extract_symbols(path: str, text: str) -> list[str]:
         patterns = (_RS_SYMBOL_RE,)
     elif ext == ".go":
         patterns = (_GO_SYMBOL_RE,)
+    elif ext in {".java", ".kt"}:
+        patterns = (_JAVA_SYMBOL_RE,)
+    elif ext in {".c", ".h", ".cpp", ".hpp"}:
+        patterns = (_C_SYMBOL_RE,)
+    elif ext == ".rb":
+        patterns = (_RUBY_SYMBOL_RE,)
+    elif ext == ".php":
+        patterns = (_PHP_SYMBOL_RE,)
     elif ext == ".sql":
         patterns = (_SQL_SYMBOL_RE,)
     elif ext == ".sh":
@@ -106,6 +179,27 @@ def extract_symbols(path: str, text: str) -> list[str]:
         if len(symbols) >= _MAX_SYMBOLS_PER_FILE:
             break
     return symbols
+
+
+def _tokens(text: str) -> set[str]:
+    tokens: set[str] = set()
+    for raw in _WORD_RE.findall(text or ""):
+        spaced = _CAMEL_RE.sub(" ", raw).lower()
+        for part in re.split(r"[_\W]+", spaced):
+            if len(part) >= 2 and part not in _STOPWORDS:
+                tokens.add(part)
+    return tokens
+
+
+def _relevance(path: str, symbols: list[str], query_tokens: set[str]) -> int:
+    if not query_tokens:
+        return 0
+    path_tokens = _tokens(path)
+    symbol_tokens: set[str] = set()
+    for symbol in symbols:
+        symbol_tokens |= _tokens(symbol)
+    exact = sum(1 for symbol in symbols if symbol.lower() in query_tokens)
+    return len(query_tokens & path_tokens) * 3 + len(query_tokens & symbol_tokens) * 2 + exact * 2
 
 
 def _read_rows(rows: list[WorkspaceFile], settings: Settings) -> list[tuple[str, str]]:
@@ -138,8 +232,13 @@ async def build_repo_map(
     project: Project,
     *,
     max_chars: int = 2000,
+    query: str = "",
 ) -> str:
-    """Return a bounded repo map (header + one line per code file)."""
+    """Return a bounded repo map (header + one line per code file).
+
+    Files whose path/symbols match ``query`` terms come first; ties are
+    ordered by path for a stable, readable map.
+    """
     if max_chars <= 0:
         return ""
     rows = list(
@@ -157,14 +256,20 @@ async def build_repo_map(
     files = await asyncio.to_thread(_read_rows, rows, settings)
     if not files:
         return ""
-    lines: list[str] = []
-    used = len(REPO_MAP_HEADER)
-    shown = 0
+    query_tokens = _tokens(query)
+    entries: list[tuple[int, str, str, int]] = []
     for path, text in files:
         symbols = extract_symbols(path, text)
         line_count = text.count("\n") + (1 if text and not text.endswith("\n") else 0)
         suffix = f": {', '.join(symbols)}" if symbols else ""
         line = f"- {path} ({line_count} стр.){suffix}"
+        score = _relevance(path, symbols, query_tokens)
+        entries.append((score, path, line, line_count))
+    entries.sort(key=lambda item: (-item[0], item[1]))
+    lines: list[str] = []
+    used = len(REPO_MAP_HEADER)
+    shown = 0
+    for _score, _path, line, _line_count in entries:
         if used + len(line) + 1 > max_chars - 80:
             break
         lines.append(line)
@@ -172,7 +277,7 @@ async def build_repo_map(
         shown += 1
     if not lines:
         return ""
-    remaining = len(files) - shown
+    remaining = len(entries) - shown
     footer = f"… ещё {remaining} файлов (не показаны)" if remaining > 0 else ""
     body = "\n".join([REPO_MAP_HEADER, *lines] + ([footer] if footer else []))
     return body[:max_chars]
@@ -182,6 +287,7 @@ async def build_repo_map_context(
     session: AsyncSession,
     settings: Settings,
     conversation: object,
+    query: str = "",
 ) -> str:
     """Repo map block for code-mode project chats; empty otherwise."""
     if not settings.repo_map_enabled:
@@ -194,4 +300,10 @@ async def build_repo_map_context(
         return ""
     if (project.mode or "files") != "code":
         return ""
-    return await build_repo_map(session, settings, project, max_chars=settings.repo_map_chars)
+    return await build_repo_map(
+        session,
+        settings,
+        project,
+        max_chars=settings.repo_map_chars,
+        query=query,
+    )

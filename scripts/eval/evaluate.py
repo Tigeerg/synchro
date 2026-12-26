@@ -233,6 +233,14 @@ def _check_xlsx_file(path: str | Path | None) -> tuple[bool, list[str]]:
     missing: list[str] = []
     if "Бюджет" not in workbook.sheetnames:
         missing.append("лист «Бюджет»")
+    for ws in workbook.worksheets:
+        if (
+            ws.title in {"Лист1", "Sheet", "Sheet1"}
+            and int(ws.max_row or 0) <= 1
+            and int(ws.max_column or 0) <= 1
+            and ws["A1"].value is None
+        ):
+            missing.append(f"лишний пустой лист «{ws.title}»")
     if sheet.max_row < 5 or sheet.max_column < 4:
         missing.append("таблица 5×4")
     else:
@@ -597,10 +605,14 @@ def _turn_answers(task: dict[str, Any]) -> list[str]:
 
 
 def _check_large_doc_rag(task: dict[str, Any]) -> tuple[bool, list[str]]:
-    low = _lower(str(task.get("answer") or ""))
-    if re.search(r"камелот[\s\-–]*5518", low):
-        return True, ["КАМЕЛОТ-5518"]
-    return False, ["в ответе нет кодового слова КАМЕЛОТ-5518"]
+    answer = str(task.get("answer") or "")
+    low = _lower(answer)
+    missing: list[str] = []
+    if not re.search(r"камелот[\s\-–]*5518", low):
+        missing.append("в ответе нет кодового слова КАМЕЛОТ-5518")
+    if not re.search(r"(?<!\d)185(?!\d)", answer):
+        missing.append("не указан номер строки 185")
+    return not missing, missing or ["КАМЕЛОТ-5518, строка 185"]
 
 
 def _check_multi_turn_math(task: dict[str, Any]) -> tuple[bool, list[str]]:

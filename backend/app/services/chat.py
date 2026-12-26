@@ -895,7 +895,9 @@ async def prepare_chat(
     try:
         from app.services.repo_map import build_repo_map_context
 
-        repo_map_context = await build_repo_map_context(session, settings, conversation)
+        repo_map_context = await build_repo_map_context(
+            session, settings, conversation, query=payload.content
+        )
     except Exception:  # noqa: BLE001 - repo map is an optional aid
         logger.warning("repo_map_context_failed", exc_info=True)
         repo_map_context = ""
@@ -3183,7 +3185,22 @@ async def _rebuild_chat_context(
     try:
         from app.services.repo_map import build_repo_map_context
 
-        repo_map_context = await build_repo_map_context(session, settings, conversation)
+        last_user_text = (
+            await session.scalar(
+                select(Message.content)
+                .where(
+                    Message.conversation_id == conversation.id,
+                    Message.role == MessageRole.user,
+                    Message.branch_id.is_(None),
+                )
+                .order_by(Message.sequence.desc(), Message.created_at.desc())
+                .limit(1)
+            )
+            or ""
+        )
+        repo_map_context = await build_repo_map_context(
+            session, settings, conversation, query=last_user_text
+        )
     except Exception:  # noqa: BLE001 - repo map is an optional aid
         logger.warning("repo_map_context_failed", exc_info=True)
         repo_map_context = ""

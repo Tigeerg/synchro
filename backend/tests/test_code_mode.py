@@ -135,6 +135,32 @@ async def test_git_cycle_in_workspace(app) -> None:
         cleanup_workspace(workspace)
 
 
+async def test_apply_diff_reports_syntax_diagnostics(app) -> None:
+    conversation = _Conv()
+    workspace = str(conversation.id)
+    write_workspace_file(workspace, "m.py", "def f():\n    return 1\n")
+    try:
+        broken = await HANDLERS["apply_diff"](
+            _context(app, conversation),
+            {"path": "m.py", "old": "return 1", "new": "return ("},
+        )
+        assert broken.payload is not None
+        assert broken.payload["syntax_ok"] is False
+        assert broken.payload["diagnostics"][0]["line"] >= 1
+        assert "синтаксис: строка" in broken.summary
+
+        fixed = await HANDLERS["apply_diff"](
+            _context(app, conversation),
+            {"path": "m.py", "old": "return (", "new": "return 2"},
+        )
+        assert fixed.payload is not None
+        assert fixed.payload["syntax_ok"] is True
+        assert "diagnostics" not in fixed.payload
+        assert "синтаксис" not in fixed.summary
+    finally:
+        cleanup_workspace(workspace)
+
+
 async def test_apply_diff_rejects_missing_fragment(app) -> None:
     conversation = _Conv()
     workspace = str(conversation.id)

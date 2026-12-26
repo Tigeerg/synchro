@@ -7,7 +7,12 @@ from types import SimpleNamespace
 
 from app.models.project import Project
 from app.models.user import User
-from app.services.repo_map import build_repo_map, build_repo_map_context, extract_symbols
+from app.services.repo_map import (
+    REPO_MAP_HEADER,
+    build_repo_map,
+    build_repo_map_context,
+    extract_symbols,
+)
 from app.skills.handlers import HANDLERS, SkillContext
 
 
@@ -20,6 +25,7 @@ def test_extract_symbols_supports_python_typescript_and_sql() -> None:
         "a.ts", "export function run() {}\nexport interface User {}\nconst x = 1;\n"
     ) == ["run", "User", "x"]
     assert extract_symbols("schema.sql", "CREATE TABLE users (\n  id int\n);\n") == ["users"]
+    assert extract_symbols("Main.java", "public class Main {\n}\n") == ["Main"]
     assert extract_symbols("README.md", "# Title\n") == []
 
 
@@ -99,6 +105,41 @@ async def test_repo_map_context_only_for_code_mode_projects(app, owner) -> None:
         project.mode = "files"
         await session.commit()
         assert await build_repo_map_context(session, app.state.settings, conversation) == ""
+
+
+async def test_repo_map_ranks_relevant_files_first(app, owner) -> None:
+    user_id, project_id = await _make_project(app, owner)
+    await _write(app, user_id, project_id, "app/main.py", "def start():\n    return 1\n")
+    await _write(
+        app,
+        user_id,
+        project_id,
+        "src/pricing.py",
+        "def format_price(value):\n    return f'{value:.2f}'\n",
+    )
+    async with app.state.db.session_factory() as session:
+        project = await session.get(Project, project_id)
+        assert project is not None
+        full = await build_repo_map(
+            session,
+            app.state.settings,
+            project,
+            max_chars=2000,
+            query="Поправь format_price в прайсе",
+        )
+        tight = await build_repo_map(
+            session,
+            app.state.settings,
+            project,
+            max_chars=len(REPO_MAP_HEADER) + 140,
+            query="Поправь format_price в прайсе",
+        )
+        fallback = await build_repo_map(
+            session, app.state.settings, project, max_chars=2000, query="def start"
+        )
+    assert full.index("src/pricing.py") < full.index("app/main.py")
+    assert "src/pricing.py" in tight and "app/main.py" not in tight
+    assert fallback.index("app/main.py") < fallback.index("src/pricing.py")
 
 
 async def test_read_file_falls_back_to_project_file(app, owner) -> None:

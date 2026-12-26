@@ -120,7 +120,12 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 прогоняет тесты/`run_python` и экспортирует обновлённый файл (или использует
 `edit_file`), не меняя тесты. Во втором прогоне после пересборки контейнера
 `parser` Excel-задача стабильно 3/3 без пустого «Лист1». Все гейты пройдены;
-`baseline.json` обновлён на `2.7.19` (16 задач). Любая задача, провалившая все повторы, — регрессия (гейт `min_task_pass_at_k`).
+`baseline.json` обновлён на `2.7.19` (16 задач).
+
+В `2.7.20` добавлены детерминированные тесты ранжирования repo map и авто-диагностики
+синтаксиса после `apply_diff`/`edit_file`/`sandbox_export` (Python) — см.
+`tests/test_repo_map.py`, `tests/test_code_mode.py`; поведение проверено на
+`code_mode_bugfix`/`large_doc_rag`/`xlsx`. Любая задача, провалившая все повторы, — регрессия (гейт `min_task_pass_at_k`).
 
 - `scripts/eval/baseline.json` хранит: версию/дату/модель, число повторов, outcome/trajectory pass rate, p50/p95 времени задачи, медианную стоимость/время прогона, гейты (`min_outcome_rate`, `min_trajectory_rate`, `min_task_pass_at_k`, `max_p95_seconds`, `max_median_run_cost_rub`, `max_median_run_seconds`).
 - При осознанном улучшении/замедлении (новый функционал, смена модели/промптов) обновите baseline после прогона 3× и опишите изменение в `CHANGELOG.md`. Не подгоняйте baseline под случайную деградацию — сначала разберите причину.
