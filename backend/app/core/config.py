@@ -434,6 +434,11 @@ class Settings(BaseSettings):
     # validation limit at the API boundary (422 when exceeded).
     project_rules_chars: int = 8_000
 
+    # Compact repository map for code-mode project chats (paths + top-level
+    # symbols). Injected into system context up to repo_map_chars characters.
+    repo_map_enabled: bool = True
+    repo_map_chars: int = 2_000
+
     # Project workspace (files) storage.
     workspace_dir: str = "./workspace"
     workspace_max_file_bytes: int = 25 * 1024 * 1024  # 25 MB per file

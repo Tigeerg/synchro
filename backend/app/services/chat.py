@@ -15,7 +15,7 @@ from typing import Any, Literal
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.models.attachment import ConversationAttachment
 from app.models.chat import (
     CONVERSATION_MODE_FLOW,
@@ -122,6 +122,13 @@ _REPEAT_LIMITED_FILE_SKILLS = _FILE_PRODUCING_SKILLS | _EDIT_FILE_SKILLS
 # turn token budget.
 _WEB_TOOL_SKILLS = frozenset({"web_search", "research", "fetch_url", "browser_read"})
 _MAX_WEB_TOOL_CALLS_PER_TURN = 10
+# Latency-heavy stateless read-only tools: safe to run concurrently in one round.
+_PARALLEL_SAFE_SKILLS = frozenset(
+    {"fetch_url", "web_search", "browser_read", "research", "read_file"}
+)
+# Tools whose successful result can be reused within the same turn (same args).
+_CACHEABLE_READ_SKILLS = frozenset({"fetch_url", "web_search", "browser_read", "research"})
+_SVG_SKILLS = frozenset({"create_chart", "render_svg", "create_diagram", "create_drawio"})
 
 # S4 (skills-platform plan, Part J): how long the tool loop waits for an online
 # device's ``skill.run`` sandbox to answer a user/community code-skill dispatch.
@@ -885,6 +892,15 @@ async def prepare_chat(
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
         context.append(ProviderMessage(role="system", content=rules_context))
+    try:
+        from app.services.repo_map import build_repo_map_context
+
+        repo_map_context = await build_repo_map_context(session, settings, conversation)
+    except Exception:  # noqa: BLE001 - repo map is an optional aid
+        logger.warning("repo_map_context_failed", exc_info=True)
+        repo_map_context = ""
+    if repo_map_context:
+        context.append(ProviderMessage(role="system", content=repo_map_context))
     resolved_user = await session.get(User, conversation.user_id)
     try:
         from app.services.doc_retrieval import build_documents_retrieval_context
@@ -1049,6 +1065,9 @@ async def _stream_reply_impl(
     web_tool_calls = 0
     file_skill_successes: dict[str, int] = {}
     file_skill_attempts: dict[str, int] = {}
+    failed_tool_signatures: dict[str, str] = {}
+    failed_urls: dict[str, str] = {}
+    result_cache: dict[str, ToolOutcome] = {}
     final_answer_complete = False
     # Interim reports produced before tool calls are persisted in the same
     # assistant message as the final answer, so the text streamed to the user is
@@ -1649,21 +1668,61 @@ async def _stream_reply_impl(
                 tool_calls=tuple(calls),
             )
         )
+        max_tool_calls = settings.agent_max_tool_calls_per_turn if settings is not None else 80
+        parallel_outcomes: dict[int, ToolOutcome] = {}
+        if len(calls) > 1 and all(call.name in _PARALLEL_SAFE_SKILLS for call in calls):
+            call_signatures = [_tool_call_signature(call) for call in calls]
+            call_url_groups = [_urls_from_tool_call(call) for call in calls]
+            web_count = sum(1 for call in calls if call.name in _WEB_TOOL_SKILLS)
+            fresh = not any(
+                signature in failed_tool_signatures or signature in result_cache
+                for signature in call_signatures
+            )
+            no_failed_url = not any(
+                url in failed_urls for group in call_url_groups for url in group
+            )
+            within_budget = (
+                tool_calls_executed + len(calls) <= max_tool_calls
+                and web_tool_calls + web_count <= _MAX_WEB_TOOL_CALLS_PER_TURN
+            )
+            if fresh and no_failed_url and within_budget:
+                for call in calls:
+                    yield ChatEvent(
+                        kind="tool",
+                        data={
+                            "phase": "start",
+                            "skill": call.name,
+                            "status": "running",
+                            "call_id": call.id,
+                        },
+                    )
+                parallel_outcomes = await _execute_parallel_tool_calls(
+                    session,
+                    resolved_user,
+                    conversation,
+                    allowed,
+                    calls,
+                    settings,
+                    connections,
+                    collector=session.info.get("turn_tool_run_ids"),
+                )
         file_failed = False
         file_edit_ok = False
         file_edit_failed = False
         file_edit_limit_blocked = False
         web_limit_blocked = False
+        repeat_blocked_round = False
         for call_index, call in enumerate(calls):
-            yield ChatEvent(
-                kind="tool",
-                data={
-                    "phase": "start",
-                    "skill": call.name,
-                    "status": "running",
-                    "call_id": call.id,
-                },
-            )
+            if call_index not in parallel_outcomes:
+                yield ChatEvent(
+                    kind="tool",
+                    data={
+                        "phase": "start",
+                        "skill": call.name,
+                        "status": "running",
+                        "call_id": call.id,
+                    },
+                )
             journal_call_id = await agent_journal.record_call_proposed(
                 journal_session,
                 run_id=journal_run_id,
@@ -1686,9 +1745,55 @@ async def _stream_reply_impl(
                     "call_id": call.id,
                 },
             )
-            max_tool_calls = settings.agent_max_tool_calls_per_turn if settings is not None else 80
             file_skill_limit_blocked = False
-            if call.name in _WEB_TOOL_SKILLS and web_tool_calls >= _MAX_WEB_TOOL_CALLS_PER_TURN:
+            repeat_blocked = False
+            served_from_cache = False
+            call_signature = _tool_call_signature(call)
+            call_urls = _urls_from_tool_call(call)
+            if call_index in parallel_outcomes:
+                outcome = parallel_outcomes[call_index]
+                tool_calls_executed += 1
+                if call.name in _WEB_TOOL_SKILLS:
+                    web_tool_calls += 1
+            elif call.name in {"fetch_url", "browser_read"} and any(
+                url in failed_urls for url in call_urls
+            ):
+                repeat_blocked = True
+                repeat_blocked_round = True
+                failed_url = next(url for url in call_urls if url in failed_urls)
+                outcome = ToolOutcome(
+                    status="error",
+                    content=(
+                        f"URL уже не загрузился в этом ходе: {failed_url} "
+                        f"({failed_urls[failed_url]}). Не повторяй его — используй другой "
+                        "источник или уже полученные данные."
+                    ),
+                    summary="повторный недоступный URL",
+                )
+            elif call_signature in failed_tool_signatures:
+                repeat_blocked = True
+                repeat_blocked_round = True
+                outcome = ToolOutcome(
+                    status="error",
+                    content=(
+                        "Этот вызов уже завершился ошибкой в этом ходе "
+                        f"({failed_tool_signatures[call_signature]}). Не повторяй его с "
+                        "теми же аргументами — измени аргументы/источник или используй "
+                        "уже полученные данные."
+                    ),
+                    summary="повторный вызов после ошибки",
+                )
+            elif call.name in _CACHEABLE_READ_SKILLS and call_signature in result_cache:
+                served_from_cache = True
+                cached = result_cache[call_signature]
+                outcome = ToolOutcome(
+                    status="ok",
+                    content=cached.content,
+                    summary=f"{cached.summary} (из кэша этого хода)",
+                    attachment_ids=cached.attachment_ids,
+                    detail=cached.detail,
+                )
+            elif call.name in _WEB_TOOL_SKILLS and web_tool_calls >= _MAX_WEB_TOOL_CALLS_PER_TURN:
                 web_limit_blocked = True
                 outcome = ToolOutcome(
                     status="error",
@@ -1803,6 +1908,32 @@ async def _stream_reply_impl(
                 )
             if outcome.status == "pending":
                 pending_confirmation = True
+            if (
+                outcome.status == "error"
+                and not file_skill_limit_blocked
+                and not web_limit_blocked
+                and not repeat_blocked
+            ):
+                failed_tool_signatures[call_signature] = str(outcome.summary or outcome.content)[
+                    :240
+                ]
+                if call.name in {"fetch_url", "browser_read"}:
+                    error_text = str(outcome.summary or "ошибка загрузки")[:160]
+                    for url in call_urls:
+                        failed_urls[url] = error_text
+            elif (
+                outcome.status == "ok"
+                and call.name in _CACHEABLE_READ_SKILLS
+                and not served_from_cache
+                and outcome.tool_run_id is not None
+            ):
+                result_cache[call_signature] = ToolOutcome(
+                    status="ok",
+                    content=outcome.content,
+                    summary=outcome.summary,
+                    attachment_ids=outcome.attachment_ids,
+                    detail=outcome.detail,
+                )
             if outcome.status == "ok" and call.name in _REPEAT_LIMITED_FILE_SKILLS:
                 file_skill_successes[call.name] = file_skill_successes.get(call.name, 0) + 1
                 if call.name in _EDIT_FILE_SKILLS:
@@ -1887,6 +2018,17 @@ async def _stream_reply_impl(
                         "fetch_url/web_search/browser_read/research: используй уже "
                         "полученные данные, при необходимости вызови create_chart или "
                         "render_svg и дай короткий итоговый ответ."
+                    ),
+                )
+            )
+        if repeat_blocked_round:
+            messages.append(
+                ProviderMessage(
+                    role="system",
+                    content=(
+                        "Не повторяй вызовы и URL, которые уже завершились ошибкой в этом "
+                        "ходе. Измени аргументы/источник или используй уже полученные "
+                        "данные и дай ответ."
                     ),
                 )
             )
@@ -3038,6 +3180,15 @@ async def _rebuild_chat_context(
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
         context.append(ProviderMessage(role="system", content=rules_context))
+    try:
+        from app.services.repo_map import build_repo_map_context
+
+        repo_map_context = await build_repo_map_context(session, settings, conversation)
+    except Exception:  # noqa: BLE001 - repo map is an optional aid
+        logger.warning("repo_map_context_failed", exc_info=True)
+        repo_map_context = ""
+    if repo_map_context:
+        context.append(ProviderMessage(role="system", content=repo_map_context))
     resolved_user = await session.get(User, conversation.user_id)
     await _append_thread_tail(
         context,
@@ -3230,6 +3381,155 @@ def _attachment_ids_from_payload(
                 except (AttributeError, TypeError, ValueError):
                     continue
     return tuple(dict.fromkeys(ids))
+
+
+def _tool_call_signature(call: ToolCall) -> str:
+    """Stable key for a tool call (skill + canonical arguments)."""
+    try:
+        arguments = _safe_arguments(call.arguments)
+        normalized = json.dumps(arguments, ensure_ascii=False, sort_keys=True, default=str)
+    except Exception:  # noqa: BLE001 - malformed args still need a key
+        normalized = str(call.arguments or "")
+    return f"{call.name}:{normalized}"
+
+
+def _urls_from_tool_call(call: ToolCall) -> list[str]:
+    """URLs requested by fetch_url/browser_read (for failed-URL memory)."""
+    if call.name not in {"fetch_url", "browser_read"}:
+        return []
+    try:
+        arguments = _safe_arguments(call.arguments)
+    except Exception:  # noqa: BLE001
+        return []
+    urls: list[str] = []
+    raw_url = arguments.get("url")
+    if isinstance(raw_url, str) and raw_url.strip():
+        urls.append(raw_url.strip())
+    raw_urls = arguments.get("urls")
+    if isinstance(raw_urls, list):
+        urls.extend(item.strip() for item in raw_urls if isinstance(item, str) and item.strip())
+    return list(dict.fromkeys(urls))
+
+
+async def _verify_artifact_outcome(
+    session: AsyncSession,
+    conversation: Conversation,
+    skill_key: str,
+    result: Any,
+    settings: Settings | None,
+) -> str | None:
+    """Post-condition for file-producing skills: a real attachment must exist.
+
+    The model often reports success when a handler returned ok but the file was
+    not actually stored/attached. Verify attachment -> workspace file -> disk
+    bytes (and <svg> for SVG producers) before turning the call into success.
+    """
+    if skill_key not in _REPEAT_LIMITED_FILE_SKILLS:
+        return None
+    payload = getattr(result, "payload", None)
+    attachment_ids = _attachment_ids_from_payload(payload)
+    if not attachment_ids:
+        return (
+            f"{skill_key}: инструмент сообщил об успехе, но файл не создан и не прикреплён к чату"
+        )
+    from app.models.attachment import ConversationAttachment as _Attachment
+    from app.models.workspace import WorkspaceFile as _WorkspaceFile
+    from app.services.workspace import resolve_file_path
+
+    resolved_settings = settings or get_settings()
+    for attachment_id in attachment_ids:
+        attachment = await session.get(_Attachment, attachment_id)
+        if attachment is None or attachment.conversation_id != conversation.id:
+            return f"{skill_key}: созданный файл не привязан к этому чату"
+        file_row = await session.get(_WorkspaceFile, attachment.file_id)
+        if file_row is None or int(file_row.size_bytes or 0) <= 0:
+            return f"{skill_key}: созданный файл пуст или не сохранён"
+        try:
+            path = resolve_file_path(resolved_settings, file_row)
+            if not path.is_file() or path.stat().st_size <= 0:
+                return f"{skill_key}: файл отсутствует на диске"
+            if skill_key in _SVG_SKILLS and path.suffix.lower() == ".svg":
+                head = await asyncio.to_thread(lambda p=path: p.read_bytes()[:600])
+                if b"<svg" not in head.lower():
+                    return f"{skill_key}: созданный SVG-файл некорректен"
+        except Exception:  # noqa: BLE001 - verification failure is a tool error
+            return f"{skill_key}: не удалось проверить сохранённый файл"
+    return None
+
+
+async def _execute_parallel_tool_calls(
+    session: AsyncSession,
+    user: User | None,
+    conversation: Conversation,
+    allowed: dict[str, Any],
+    calls: Sequence[ToolCall],
+    settings: Settings | None,
+    connections: dict[str, set] | None,
+    *,
+    collector: list[Any] | None = None,
+) -> dict[int, ToolOutcome]:
+    """Run stateless read-only tool calls concurrently, each in its own session."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    if collector is None:
+        collector = session.info.get("turn_tool_run_ids")
+    # Collapse identical calls within the batch to one network request.
+    groups: dict[str, list[int]] = {}
+    for index, call in enumerate(calls):
+        groups.setdefault(_tool_call_signature(call), []).append(index)
+    bind = session.bind
+    if bind is None:
+        return {}
+
+    async def run_group(indices: list[int]) -> tuple[list[int], ToolOutcome]:
+        call = calls[indices[0]]
+        factory = async_sessionmaker(bind=bind, expire_on_commit=False)
+        async with factory() as child:
+            if isinstance(collector, list):
+                child.info["turn_tool_run_ids"] = collector
+            try:
+                outcome = await _execute_tool_call(
+                    child,
+                    user,
+                    conversation,
+                    allowed,
+                    call,
+                    settings,
+                    connections,
+                )
+            except Exception:  # noqa: BLE001 - one failed call must not cancel the batch
+                logger.exception(
+                    "parallel tool call crashed conversation=%s skill=%s",
+                    conversation.id,
+                    call.name,
+                )
+                try:
+                    await child.rollback()
+                except Exception:  # noqa: BLE001
+                    pass
+                outcome = ToolOutcome(
+                    status="error",
+                    content=f"Инструмент {call.name} завершился внутренней ошибкой.",
+                    summary="ошибка инструмента",
+                )
+        return indices, outcome
+
+    results = await asyncio.gather(*(run_group(indices) for indices in groups.values()))
+    outcomes: dict[int, ToolOutcome] = {}
+    for indices, outcome in results:
+        outcomes[indices[0]] = outcome
+        for duplicate in indices[1:]:
+            outcomes[duplicate] = ToolOutcome(
+                status=outcome.status,
+                content=outcome.content,
+                summary=f"{outcome.summary} (повторный вызов: результат из кэша)",
+                attachment_ids=outcome.attachment_ids,
+                detail=outcome.detail,
+                pending_tool_id=outcome.pending_tool_id,
+                pending_arguments=outcome.pending_arguments,
+                tool_run_id=None,
+            )
+    return outcomes
 
 
 def _detail_from_payload(skill_key: str, payload: dict[str, Any] | None) -> str | None:
@@ -3608,6 +3908,12 @@ async def _execute_tool_call(
                 content=f"Инструмент {call.name} завершился внутренней ошибкой.",
                 summary="ошибка инструмента",
             )
+
+    artifact_error = await _verify_artifact_outcome(
+        session, conversation, skill.key, result, settings
+    )
+    if artifact_error:
+        return await _record_error(session, user, conversation, call, arguments, artifact_error)
 
     content = _serialize_result(result)
     detail = _detail_from_payload(skill.key, result.payload)

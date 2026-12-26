@@ -2085,6 +2085,22 @@
         description: "Тип сборки (по умолчанию python)"
     additionalProperties: false
 
+- key: code_diagnostics
+  name: "Проверка кода"
+  description: "Быстрая диагностика синтаксиса файла в рабочей папке чата (Python: compile, JSON: разбор) после правки. Возвращает список ошибок с номером строки и столбца; вызывай перед run_project_tests, чтобы сразу исправить опечатки."
+  danger: safe
+  tier: base
+  input_schema:
+    type: object
+    properties:
+      path:
+        type: string
+        minLength: 1
+        maxLength: 500
+        description: "Относительный путь файла в рабочей папке чата"
+    required: [path]
+    additionalProperties: false
+
 - key: list_files
   name: "Список файлов"
   description: "Показать файлы чата/проекта с путями и папками, чтобы понимать, куда класть сгенерированные файлы."

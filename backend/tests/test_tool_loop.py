@@ -783,6 +783,11 @@ async def test_repeated_file_edit_calls_are_capped_per_turn(
     monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (edit_skill,))
     monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
 
+    async def _no_postcondition(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.services.chat._verify_artifact_outcome", _no_postcondition)
+
     calls = [
         ToolCall(
             id=f"edit-{index}",
@@ -878,3 +883,198 @@ async def test_failed_file_tool_attempts_are_capped_per_turn(
     assert done[0]["summary"] != "лимит попыток файлового инструмента"
     assert all("лимит попыток" in event["summary"] for event in done[1:])
     assert len(executed) == 1
+
+
+class _BatchProvider:
+    name = "scripted-batch"
+
+    def __init__(self, batches: list[tuple[ToolCall, ...]]) -> None:
+        self._batches = batches
+
+    async def stream(self, messages, model, tools=()):
+        done = sum(1 for item in messages if item.role == "tool")
+        if done < sum(len(batch) for batch in self._batches):
+            index = 0
+            seen = 0
+            for batch in self._batches:
+                if done < seen + len(batch):
+                    index = done - seen
+                    yield ProviderChunk(tool_calls=(batch[index],), model=model)
+                    yield ProviderChunk(input_tokens=1, output_tokens=1, model=model)
+                    return
+                seen += len(batch)
+        yield ProviderChunk(text="Готово.", model=model)
+        yield ProviderChunk(input_tokens=1, output_tokens=1, model=model)
+
+    async def complete(self, messages, model, tools=()):
+        raise AssertionError("complete is not used in the tool loop")
+
+
+class _ParallelBatchProvider:
+    name = "scripted-parallel"
+
+    def __init__(self, batch: tuple[ToolCall, ...]) -> None:
+        self._batch = batch
+
+    async def stream(self, messages, model, tools=()):
+        if not any(item.role == "tool" for item in messages):
+            yield ProviderChunk(tool_calls=self._batch, model=model)
+        else:
+            yield ProviderChunk(text="Оба ответа получены.", model=model)
+        yield ProviderChunk(input_tokens=1, output_tokens=1, model=model)
+
+    async def complete(self, messages, model, tools=()):
+        raise AssertionError("complete is not used in the tool loop")
+
+
+async def test_artifact_skill_without_attachment_is_reported_as_error(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def handler(context, arguments):
+        return SkillResult(summary="Файл готов", payload={"filename": "report.docx"})
+
+    skill = Skill(
+        key="doc_generate",
+        name="Doc generate",
+        description="Generate doc",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    app.state.provider = _MultiRoundProvider(
+        [ToolCall(id="doc-1", name="doc_generate", arguments='{"format":"docx"}')]
+    )
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "сделай файл")
+
+    done = [data for name, data in events if name == "tool" and data["phase"] == "done"]
+    assert done and done[0]["status"] == "error"
+    assert "не создан и не прикреплён" in done[0]["summary"]
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    steps = messages.json()["items"][1]["steps"]
+    assert steps[0]["status"] == "error"
+
+
+async def test_same_failed_tool_call_is_not_executed_twice(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.skills.handlers import SkillError
+
+    executed: list[dict] = []
+
+    async def handler(context, arguments):
+        executed.append(arguments)
+        raise SkillError("поиск недоступен")
+
+    skill = Skill(
+        key="web_search",
+        name="Web search",
+        description="Search",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    call = ToolCall(id="ws-1", name="web_search", arguments='{"query":"погода"}')
+    app.state.provider = _MultiRoundProvider(
+        [call, ToolCall(id="ws-2", name="web_search", arguments='{"query":"погода"}')]
+    )
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "найди погоду")
+
+    done = [data for name, data in events if name == "tool" and data["phase"] == "done"]
+    assert [item["status"] for item in done] == ["error", "error"]
+    assert "повторный вызов после ошибки" in done[1]["summary"]
+    assert len(executed) == 1
+
+
+async def test_failed_url_is_not_fetched_again_with_changed_args(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.skills.handlers import SkillError
+
+    executed: list[dict] = []
+
+    async def handler(context, arguments):
+        executed.append(arguments)
+        raise SkillError("remote server returned HTTP 404")
+
+    skill = Skill(
+        key="fetch_url",
+        name="Fetch URL",
+        description="Fetch",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    calls = [
+        ToolCall(id="f-1", name="fetch_url", arguments='{"url":"https://bad.example/x"}'),
+        ToolCall(
+            id="f-2",
+            name="fetch_url",
+            arguments='{"url":"https://bad.example/x","max_chars":2000}',
+        ),
+    ]
+    app.state.provider = _MultiRoundProvider(calls)
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "открой страницу")
+
+    done = [data for name, data in events if name == "tool" and data["phase"] == "done"]
+    assert [item["status"] for item in done] == ["error", "error"]
+    assert "повторный недоступный URL" in done[1]["summary"]
+    assert len(executed) == 1
+
+
+async def test_parallel_read_only_tool_calls_run_concurrently(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    events_trace: list[tuple[str, str]] = []
+
+    async def handler(context, arguments):
+        events_trace.append(
+            ("start", context.arguments.get("url") or context.arguments.get("path"))
+        )
+        await asyncio.sleep(0.15)
+        events_trace.append(("end", context.arguments.get("url") or context.arguments.get("path")))
+        return SkillResult(summary="ok", payload={"content": "page"})
+
+    fetch_skill = Skill(
+        key="fetch_url",
+        name="Fetch URL",
+        description="Fetch",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    read_skill = Skill(
+        key="read_file",
+        name="Read file",
+        description="Read",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr(
+        "app.services.chat.skills_for_agent", lambda agent_key: (fetch_skill, read_skill)
+    )
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    batch = (
+        ToolCall(id="p-1", name="fetch_url", arguments='{"url":"https://a.example"}'),
+        ToolCall(id="p-2", name="read_file", arguments='{"path":"notes.txt"}'),
+    )
+    app.state.provider = _ParallelBatchProvider(batch)
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "прочитай оба")
+
+    tool_events = [data for name, data in events if name == "tool"]
+    phases = [(item["phase"], item["skill"]) for item in tool_events]
+    assert phases[:2] == [("start", "fetch_url"), ("start", "read_file")]
+    assert [item["status"] for item in tool_events if item["phase"] == "done"] == ["ok", "ok"]
+    # Both handlers started before the first one finished: they overlapped.
+    assert [item[0] for item in events_trace[:2]] == ["start", "start"]
+    assert len(events_trace) == 4

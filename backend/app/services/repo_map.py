@@ -1,0 +1,194 @@
+"""Compact repository map for code-mode project chats.
+
+Inspired by Aider's repo map, but deliberately lightweight and dependency-free:
+it lists the project's code/config files and their top-level symbols (classes,
+functions, exported consts, SQL tables, etc.) within a strict character budget.
+The model uses it as a navigation index and reads real files through tools.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.models.project import Project
+from app.models.workspace import WorkspaceFile
+from app.services.workspace import current_version_condition, resolve_file_path
+
+REPO_MAP_HEADER = (
+    "Карта файлов проекта (repo map: только пути и верхнеуровневые символы; "
+    "читай нужные файлы через read_file/read_lines):"
+)
+
+_CODE_EXTENSIONS = frozenset(
+    {
+        ".py",
+        ".pyi",
+        ".js",
+        ".jsx",
+        ".ts",
+        ".tsx",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".toml",
+        ".sql",
+        ".sh",
+        ".html",
+        ".css",
+        ".scss",
+        ".rs",
+        ".go",
+        ".java",
+        ".c",
+        ".h",
+        ".cpp",
+        ".hpp",
+        ".rb",
+        ".php",
+    }
+)
+_MAX_FILES = 300
+_MAX_FILE_BYTES = 200_000
+_MAX_TOTAL_BYTES = 2_000_000
+_MAX_SYMBOLS_PER_FILE = 10
+
+_PY_SYMBOL_RE = re.compile(r"^(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)")
+_JS_SYMBOL_RE = re.compile(
+    r"^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?"
+    r"(?:function|class|interface|type|enum|const|let|var)\s+([A-Za-z_$][\w$]*)"
+)
+_RS_SYMBOL_RE = re.compile(
+    r"^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:fn|struct|enum|trait|mod)\s+([A-Za-z_]\w*)"
+)
+_GO_SYMBOL_RE = re.compile(r"^(?:func\s+(?:\([^)]*\)\s*)?|type\s+)([A-Za-z_]\w*)")
+_SQL_SYMBOL_RE = re.compile(
+    r"(?i)^\s*create\s+(?:or\s+replace\s+)?(?:table|view|index|function)\s+"
+    r"(?:if\s+not\s+exists\s+)?([A-Za-z_][\w.]*)"
+)
+_SH_SYMBOL_RE = re.compile(r"^(?:function\s+)?([A-Za-z_]\w*)\s*\(\)\s*\{?")
+
+
+def extract_symbols(path: str, text: str) -> list[str]:
+    """Extract top-level symbol names for common languages (best effort)."""
+    ext = Path(path).suffix.lower()
+    if ext in {".py", ".pyi"}:
+        patterns = (_PY_SYMBOL_RE,)
+    elif ext in {".js", ".jsx", ".ts", ".tsx"}:
+        patterns = (_JS_SYMBOL_RE,)
+    elif ext == ".rs":
+        patterns = (_RS_SYMBOL_RE,)
+    elif ext == ".go":
+        patterns = (_GO_SYMBOL_RE,)
+    elif ext == ".sql":
+        patterns = (_SQL_SYMBOL_RE,)
+    elif ext == ".sh":
+        patterns = (_SH_SYMBOL_RE,)
+    else:
+        return []
+    symbols: list[str] = []
+    for line in text.splitlines():
+        for pattern in patterns:
+            match = pattern.match(line)
+            if match:
+                symbol = match.group(1)
+                if symbol and symbol not in symbols:
+                    symbols.append(symbol)
+                break
+        if len(symbols) >= _MAX_SYMBOLS_PER_FILE:
+            break
+    return symbols
+
+
+def _read_rows(rows: list[WorkspaceFile], settings: Settings) -> list[tuple[str, str]]:
+    result: list[tuple[str, str]] = []
+    total = 0
+    for row in rows:
+        ext = Path(row.name).suffix.lower()
+        if ext not in _CODE_EXTENSIONS or int(row.size_bytes or 0) > _MAX_FILE_BYTES:
+            continue
+        if total >= _MAX_TOTAL_BYTES:
+            break
+        try:
+            data = resolve_file_path(settings, row).read_bytes()[:_MAX_FILE_BYTES]
+        except OSError:
+            continue
+        total += len(data)
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        result.append((row.path, text))
+        if len(result) >= _MAX_FILES:
+            break
+    return result
+
+
+async def build_repo_map(
+    session: AsyncSession,
+    settings: Settings,
+    project: Project,
+    *,
+    max_chars: int = 2000,
+) -> str:
+    """Return a bounded repo map (header + one line per code file)."""
+    if max_chars <= 0:
+        return ""
+    rows = list(
+        await session.scalars(
+            select(WorkspaceFile)
+            .where(
+                WorkspaceFile.user_id == project.user_id,
+                WorkspaceFile.project_id == project.id,
+                current_version_condition(),
+                WorkspaceFile.name != ".keep",
+            )
+            .order_by(WorkspaceFile.path)
+        )
+    )
+    files = await asyncio.to_thread(_read_rows, rows, settings)
+    if not files:
+        return ""
+    lines: list[str] = []
+    used = len(REPO_MAP_HEADER)
+    shown = 0
+    for path, text in files:
+        symbols = extract_symbols(path, text)
+        line_count = text.count("\n") + (1 if text and not text.endswith("\n") else 0)
+        suffix = f": {', '.join(symbols)}" if symbols else ""
+        line = f"- {path} ({line_count} стр.){suffix}"
+        if used + len(line) + 1 > max_chars - 80:
+            break
+        lines.append(line)
+        used += len(line) + 1
+        shown += 1
+    if not lines:
+        return ""
+    remaining = len(files) - shown
+    footer = f"… ещё {remaining} файлов (не показаны)" if remaining > 0 else ""
+    body = "\n".join([REPO_MAP_HEADER, *lines] + ([footer] if footer else []))
+    return body[:max_chars]
+
+
+async def build_repo_map_context(
+    session: AsyncSession,
+    settings: Settings,
+    conversation: object,
+) -> str:
+    """Repo map block for code-mode project chats; empty otherwise."""
+    if not settings.repo_map_enabled:
+        return ""
+    project_id = getattr(conversation, "project_id", None)
+    if project_id is None:
+        return ""
+    project = await session.get(Project, project_id)
+    if project is None or project.user_id != getattr(conversation, "user_id", None):
+        return ""
+    if (project.mode or "files") != "code":
+        return ""
+    return await build_repo_map(session, settings, project, max_chars=settings.repo_map_chars)

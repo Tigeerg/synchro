@@ -2722,6 +2722,38 @@ async def run_project_build(context: SkillContext, arguments: dict[str, Any]) ->
     )
 
 
+async def code_diagnostics(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
+    """Syntax diagnostics for a sandbox workspace file (Python/JSON)."""
+    from app.services.code_diagnostics import diagnose_workspace_text
+
+    data = _as_object(arguments)
+    path = _string_arg(data, "path", required=True)
+    if path is None:  # pragma: no cover
+        raise SkillError("path is required")
+    runner_url = context.settings.sandbox_url if context.settings is not None else ""
+    report = await asyncio.to_thread(
+        diagnose_workspace_text, _sandbox_workspace(context), path, runner_url
+    )
+    if report.get("error"):
+        raise SkillError(str(report["error"]))
+    diagnostics = report.get("diagnostics") or []
+    if not report.get("supported"):
+        return SkillResult(
+            summary=f"Диагностика для {path} не поддерживается (поддерживаются .py, .pyi, .json)",
+            payload=report,
+        )
+    if report.get("ok"):
+        return SkillResult(summary=f"Синтаксис в порядке: {path}", payload=report)
+    first = diagnostics[0] if diagnostics else {}
+    return SkillResult(
+        summary=(
+            f"Найдены ошибки в {path}: {len(diagnostics)} "
+            f"(строка {first.get('line', '?')}: {first.get('message', '')})"
+        ),
+        payload=report,
+    )
+
+
 async def read_file(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Read a file from the chat's sandbox workspace."""
     from app.services.code_sandbox import read_workspace_file
@@ -6297,6 +6329,7 @@ HANDLERS: dict[str, SkillHandler] = {
     "git_commit": git_commit,
     "run_project_tests": run_project_tests,
     "run_project_build": run_project_build,
+    "code_diagnostics": code_diagnostics,
     "doc_generate": doc_generate,
     "generate_image": generate_image,
     "create_drawio": create_drawio,

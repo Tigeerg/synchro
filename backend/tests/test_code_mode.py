@@ -146,3 +146,33 @@ async def test_apply_diff_rejects_missing_fragment(app) -> None:
             )
     finally:
         cleanup_workspace(workspace)
+
+
+async def test_code_diagnostics_reports_syntax_error_and_clean_file(app) -> None:
+    conversation = _Conv()
+    workspace = str(conversation.id)
+    write_workspace_file(workspace, "ok.py", "def f():\n    return 1\n")
+    write_workspace_file(workspace, "bad.py", "def f(:\n    pass\n")
+    write_workspace_file(workspace, "broken.json", '{"a": }\n')
+    write_workspace_file(workspace, "README.md", "# Notes\n")
+    try:
+        ok = await HANDLERS["code_diagnostics"](_context(app, conversation), {"path": "ok.py"})
+        assert ok.summary.startswith("Синтаксис в порядке")
+        assert ok.payload is not None and ok.payload["ok"] is True
+
+        bad = await HANDLERS["code_diagnostics"](_context(app, conversation), {"path": "bad.py"})
+        assert "Найдены ошибки" in bad.summary
+        assert bad.payload is not None and bad.payload["ok"] is False
+        assert bad.payload["diagnostics"][0]["line"] >= 1
+
+        broken = await HANDLERS["code_diagnostics"](
+            _context(app, conversation), {"path": "broken.json"}
+        )
+        assert "Найдены ошибки" in broken.summary
+
+        unknown = await HANDLERS["code_diagnostics"](
+            _context(app, conversation), {"path": "README.md"}
+        )
+        assert "не поддерживается" in unknown.summary
+    finally:
+        cleanup_workspace(workspace)

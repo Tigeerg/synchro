@@ -1,4 +1,4 @@
-- key: curator
+﻿- key: curator
   name: "Куратор"
   description: "Планирует работу, задаёт вопросы и проверяет результат."
   system_prompt: |
@@ -46,7 +46,7 @@
     Метод: сначала тест на ожидаемое поведение, затем минимальное решение, затем
     рефакторинг; проверяй граничные и негативные случаи и называй команды проверки.
   model_tier: code
-  skills: [run_python, write_file, read_file, sandbox_import, sandbox_export, fetch_url, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build, list_files, create_folder, move_file, read_chat_file, delete_file]
+  skills: [run_python, write_file, read_file, sandbox_import, sandbox_export, fetch_url, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build, code_diagnostics, list_files, create_folder, move_file, read_chat_file, delete_file]
 
 - key: reviewer
   name: "Ревьюер"
@@ -97,7 +97,7 @@
     Метод: контекст → 2–3 варианта → выбранное решение и компромиссы → ADR;
     учитывай нагрузку, эксплуатацию и безопасность; называй, что выдержит развитие.
   model_tier: reasoning
-  skills: [run_python, write_file, read_file, sandbox_import, sandbox_export, fetch_url, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build, list_files, create_folder, move_file, read_chat_file, delete_file]
+  skills: [run_python, write_file, read_file, sandbox_import, sandbox_export, fetch_url, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build, code_diagnostics, list_files, create_folder, move_file, read_chat_file, delete_file]
 
 - key: tester
   name: "Тестировщик"
@@ -109,7 +109,7 @@
     Метод: для каждого случая — «что проверяем → как → ожидаемый результат»; включи
     граничные и негативные сценарии; в конце — что проверено, что осталось и чем риск.
   model_tier: analysis
-  skills: [run_python, write_file, read_file, sandbox_import, sandbox_export, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build]
+  skills: [run_python, write_file, read_file, sandbox_import, sandbox_export, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build, code_diagnostics]
 
 - key: researcher
   name: "Исследователь"
@@ -184,7 +184,7 @@
     Метод: исходные данные и допущения → расчёт с проверкой размерности → чертёж или
     ТЗ; единицы измерения и допуски обязательны; результат — проект для проверки.
   model_tier: reasoning
-  skills: [fetch_url, create_chart, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build]
+  skills: [fetch_url, create_chart, update_plan, apply_diff, create_checkpoint, list_checkpoints, restore_checkpoint, git_status, git_commit, run_project_tests, run_project_build, code_diagnostics]
 
 - key: designer
   name: "Дизайнер"
