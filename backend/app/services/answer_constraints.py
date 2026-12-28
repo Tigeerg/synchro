@@ -157,3 +157,61 @@ def check_answer_constraints(prompt: str, answer: str) -> list[str]:
             "что источник не удалось открыть"
         )
     return violations
+
+
+def constraint_reminder(prompt: str) -> str:
+    """Return a compact checklist of explicit formatting constraints in ``prompt``.
+
+    Used right before the final answer so the model re-checks counts and format
+    after all tool work instead of relying on the original question far back in
+    the context. Empty string when the prompt has no explicit constraints we can
+    verify deterministically.
+    """
+    if not prompt:
+        return ""
+    low = prompt.lower()
+    lines: list[str] = []
+    bounds = _word_bounds(prompt)
+    if bounds is not None:
+        lower, upper = bounds
+        if lower == upper:
+            lines.append(f"объём: ровно {lower} слов")
+        elif upper >= 10**8:
+            lines.append(f"объём: не менее {lower} слов")
+        elif lower == 0:
+            lines.append(f"объём: не более {upper} слов")
+        else:
+            lines.append(f"объём: {lower}–{upper} слов")
+    sections = re.search(r"ровно\s+(\d+)\s+раздел", low)
+    if sections:
+        lines.append(
+            f"разделы: ровно {int(sections.group(1))} markdown-заголовка (##), не жирным текстом"
+        )
+    if re.search(r"одн\w*\s+блок", low) and ("python" in low or "код" in low):
+        lines.append("код: ровно один блок ```python")
+    asserts = re.search(r"(\d+)\s+(?:пример\w*\s+)?assert", low)
+    if asserts is None:
+        asserts = re.search(r"assert\w*\s*[:\-—]?\s*(\d+)", low)
+    if asserts:
+        lines.append(
+            f"assert: {int(asserts.group(1))} отдельных простых assert без all()/any()/циклов"
+        )
+    key_changes = re.search(
+        r"(?:назови|перечисли|приведи|выдели|укажи)\s+(?:ровно\s+)?(\d+)\s+ключев\w*\s+изменени",
+        low,
+    )
+    if key_changes:
+        lines.append(
+            f"изменения: ровно {int(key_changes.group(1))} пункта, один пункт — один факт/PEP"
+        )
+    if any(token in low for token in ("оставь", "сохрани", "placeholder", "не придумывай")):
+        placeholders = list(dict.fromkeys(re.findall(r"\[[А-ЯA-Z][^\]]{1,40}\]", prompt)))
+        if placeholders:
+            lines.append("плейсхолдеры: " + ", ".join(placeholders))
+    if re.search(r"\bдай\s+ссылк|\bссылки\s+на\s+использован", low):
+        lines.append("ссылки: только реальные URL из результатов инструментов")
+    if not lines:
+        return ""
+    return "Перед финальным ответом проверь явные ограничения пользователя:\n- " + "\n- ".join(
+        lines
+    )

@@ -168,6 +168,29 @@ async def test_refine_rejects_revision_violating_question_constraints(
     assert any("нарушает ограничения" in issue for issue in body["issues"])
 
 
+async def test_repair_answer_accepts_valid_candidate_and_rejects_invalid() -> None:
+    from app.services.answer_refine import repair_answer
+
+    question = "Напиши ровно 3 слова."
+    provider = RefineProvider("один два три")
+    outcome = await repair_answer(
+        provider, None, "test-model", question, "слишком длинный исходный ответ", ["объём"]
+    )
+    assert outcome.changed is True
+    assert outcome.content == "один два три"
+    assert outcome.remaining_violations == ()
+    assert outcome.input_tokens == 11
+    assert outcome.output_tokens == 7
+
+    bad_provider = RefineProvider("всё ещё слишком длинный ответ")
+    bad = await repair_answer(
+        bad_provider, None, "test-model", question, "исходный ответ", ["объём"]
+    )
+    assert bad.changed is False
+    assert bad.content == "исходный ответ"
+    assert bad.remaining_violations
+
+
 async def test_refine_is_owner_scoped_and_checks_message_role(
     app, client: httpx.AsyncClient, owner: dict
 ) -> None:

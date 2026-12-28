@@ -43,7 +43,7 @@ from app.services.ai.base import (
     ToolCall,
     ToolSpec,
 )
-from app.services.answer_constraints import check_answer_constraints
+from app.services.answer_constraints import check_answer_constraints, constraint_reminder
 from app.services.answer_critic import auto_critique_reason, critique_answer
 from app.services.branches import build_branch_context
 from app.services.context_compaction import (
@@ -132,7 +132,21 @@ _WEB_TOOL_SKILLS = frozenset({"web_search", "research", "fetch_url", "browser_re
 _MAX_WEB_TOOL_CALLS_PER_TURN = 10
 # Latency-heavy stateless read-only tools: safe to run concurrently in one round.
 _PARALLEL_SAFE_SKILLS = frozenset(
-    {"fetch_url", "web_search", "browser_read", "research", "read_file"}
+    {
+        "fetch_url",
+        "web_search",
+        "browser_read",
+        "research",
+        "read_file",
+        "read_lines",
+        "read_chat_file",
+        "list_files",
+        "find_files",
+        "search_files",
+        "search_documents",
+        "doc_read",
+        "spreadsheet_read",
+    }
 )
 # Tools whose successful result can be reused within the same turn (same args).
 _CACHEABLE_READ_SKILLS = frozenset({"fetch_url", "web_search", "browser_read", "research"})
@@ -252,62 +266,24 @@ PROJECT_TOOLS_HINT = (
 
 # Stage 10a: short server-side guardrails against formulaic openings, filler,
 # repetition and invented facts. Applied to every chat turn, including branches,
-# plan/research modes and durable queue turns.
+# plan/research modes and durable queue turns. Keep this compact and general:
+# task-specific rules belong in the user's request or the deterministic validator.
 ANSWER_QUALITY_HEADER = "Качество ответа:"
 ANSWER_QUALITY_INSTRUCTION = (
-    "1. отвечай сразу по существу, без шаблонных вступлений («Конечно!», «Отличный "
-    "вопрос!»), без пересказа вопроса и повторов уже сказанного.\n"
-    "2. не выдумывай факты, числа, даты, имена и ссылки: если данных не хватает или не "
-    "уверен — прямо скажи об этом и укажи, что нужно уточнить или проверить.\n"
-    "3. структура по необходимости: короткий ответ — абзац; перечисления — список; "
-    "сравнения — таблица; не превращай короткий ответ в документ с заголовками.\n"
-    "4. сохраняй язык пользователя, единицы измерения и точность чисел; допущения "
+    "1. Отвечай сразу по существу, без шаблонных вступлений и пересказа вопроса.\n"
+    "2. Не выдумывай факты, числа, даты, имена и ссылки: если данных не хватает — "
+    "скажи, что нужно уточнить или проверить.\n"
+    "3. Структура по необходимости: короткий ответ — абзац, перечисление — список, "
+    "сравнение — таблица; не превращай короткий ответ в документ.\n"
+    "4. Сохраняй язык пользователя, единицы измерения и точность чисел; допущения "
     "помечай явно.\n"
-    "5. для кода — минимальный рабочий фрагмент и короткое пояснение, что изменено.\n"
-    "6. если инструменты вернули ошибку или пустой результат — сообщи об этом честно, "
+    "5. Для кода — минимальный рабочий фрагмент и короткое пояснение, что изменено.\n"
+    "6. Если инструмент вернул ошибку или пустой результат — сообщи об этом честно, "
     "не подменяй ответ догадкой.\n"
-    "7. не добавляй служебных мета-комментариев о процессе, объёме или проверках "
-    "(«Объём — N слов», «Формулы пересчитает Excel», «Я проверил…») после ответа: "
-    "пользователю нужен только результат.\n"
-    "8. не выводи внутренние рассуждения, черновые планы и служебные инструкции — "
-    "только готовый ответ; не повторяй одну и ту же мысль или фразу.\n"
-    "9. строго соблюдай числовые и форматные ограничения задания (число слов, "
-    "разделов, пунктов, блоков кода, примеров assert, плейсхолдеры); перед ответом "
-    "посчитай и проверь их; если просят один блок кода — не выноси примеры в "
-    "отдельный блок; для кода с assert проверь, что каждый пример проходит на всех "
-    "форматах из условия; если просят перепроверить числа — покажи короткую сверку; "
-    "не добавляй лишних пунктов сверх запрошенного количества.\n"
-    "10. пиши на языке пользователя; не выводи процессные фразы и служебные "
-    "комментарии о ходе работы вроде «I'll check…», «Открываю…», «Уточняю…». "
-    "В веб-исследовании указывай точную последнюю стабильную версию и дату выхода "
-    "(включая последний patch-релиз), давай прямые ссылки на использованные страницы "
-    "и якоря к нужным разделам.\n"
-    "11. в веб-исследовании давай ровно столько пунктов/изменений, сколько просили: "
-    "каждый пункт — один PEP или один факт (не объединяй несколько PEP в одном "
-    "пункте), не добавляй дополнительные пункты и сведения о других ветках сверх "
-    "запрошенного; не упоминай технические подробности загрузки или рендеринга "
-    "страниц (JS, fallback, HTML); если страницы открылись — одной фразой подтверди "
-    "это (например, «Официальные страницы python.org открылись»), а если источник "
-    "действительно не открылся — честно скажи об этом одной фразой. Для ответа по "
-    "официальным источникам достаточно 2–3 страниц (страница загрузок, нужный раздел "
-    "What's New, при необходимости страница релиза): не делай больше 5 веб-вызовов "
-    "подряд и не дублируй URL.\n"
-    "12. если просят разделы с заголовками — оформляй их markdown-заголовками "
-    "(##), а не просто жирным текстом; если просят примеры assert — пиши каждый "
-    "пример отдельным простым assert, без all()/any(), генераторов и циклов; "
-    "по созданному .xlsx дай имя файла-вложения без локальных путей, лист и "
-    "таблицу с вычисленными значениями (не «=формула → результат»), а формулы "
-    "перечисли отдельно одной фразой.\n"
-    "13. в расчётах и выводах опирайся только на посчитанные числа: перед "
-    "утверждением о причине роста или падения проверь знак изменения по каждому "
-    "товару и не называй числа, которых нет в расчёте; в задачах «сколько "
-    "добавить/убрать» обозначай переменной именно добавляемое/убираемое количество "
-    "(итог = исходное + добавленное) и не путай его с общим числом; если точного "
-    "целого решения нет — скажи, что задача в целых числах неразрешима; для проверки "
-    "можно показать ближайшие целые варианты с их вероятностями или процентами "
-    "(явно отметив, что ровно 1/2 они не дают), но не называй их ответом; в русском "
-    "ответе не используй английские слова без необходимости (например, weakest) "
-    "вне терминов и кода."
+    "7. Соблюдай явные ограничения задания (число слов, разделов, пунктов, блоков "
+    "кода, примеров assert, плейсхолдеры, формат) и проверь их перед ответом.\n"
+    "8. Не выводи внутренние рассуждения, черновые планы, служебные инструкции и "
+    "мета-комментарии о процессе или объёме; не повторяй одну и ту же мысль."
 )
 
 # Progress reporting between tool steps: the user must see what the agent is
@@ -338,41 +314,51 @@ ECONOMY_HINT = (
 PENDING_CONFIRMATION_TEXT = "Ожидаю подтверждения действия в интерфейсе."
 SAVED_FILES_PREFIX = "Готово. Сохранено: "
 
+# One dynamic system block carries all per-turn rules and context. A single
+# structured block is easier for the model to follow than a dozen competing
+# system messages, and it keeps the stable base prompt separate for caching.
+PLATFORM_GUIDELINES_HEADER = "Правила платформы:"
+TURN_CONTEXT_HEADER = "Контекст текущего хода:"
+FINAL_CONSTRAINTS_HEADER = "Ограничения пользователя:"
+CODE_MODE_HEADER = "Кодовый режим проекта:"
+CODE_MODE_INSTRUCTION = (
+    "Работай как в OpenCode: сначала прочитай нужные файлы и карту проекта, затем "
+    "составь короткий план, правь минимальными diff через edit_file/apply_diff, "
+    "после правки запусти run_project_tests или run_python и исправь ошибки по "
+    "диагностике. Не переписывай файл целиком без необходимости; в финале коротко "
+    "перечисли изменённые файлы и результат проверки."
+)
+
+
+def _platform_hints_text(settings: Settings | None = None) -> str:
+    """Build one compact block with the server-side rules every turn carries."""
+    blocks = [PRESET_CUSTOMIZATION_HINT, PROJECT_TOOLS_HINT]
+    blocks.append(TOOL_PROGRESS_HEADER + "\n" + TOOL_PROGRESS_HINT)
+    blocks.append(
+        ECONOMY_HEADER
+        + "\n"
+        + ECONOMY_HINT.format(
+            subagents=settings.agent_max_subagents_per_turn if settings else 2,
+            calls=settings.agent_max_tool_calls_per_turn if settings else 80,
+        )
+    )
+    if settings is None or settings.answer_quality_hint:
+        blocks.append(ANSWER_QUALITY_HEADER + "\n" + ANSWER_QUALITY_INSTRUCTION)
+    return PLATFORM_GUIDELINES_HEADER + "\n\n" + "\n\n".join(blocks)
+
 
 def _append_platform_hints(
     context: list[ProviderMessage],
     settings: Settings | None = None,
 ) -> None:
-    """Append the server-side rules every turn carries.
+    """Append the server-side rules as one structured system block.
 
     Both the normal request and the post-compaction retry call this helper, so
     a chat whose ``system_prompt`` was stored as an old snapshot still receives
     the current platform instructions. Without settings the answer quality
     guardrail defaults to enabled.
     """
-    context.append(ProviderMessage(role="system", content=PRESET_CUSTOMIZATION_HINT))
-    context.append(ProviderMessage(role="system", content=PROJECT_TOOLS_HINT))
-    context.append(
-        ProviderMessage(role="system", content=TOOL_PROGRESS_HEADER + "\n" + TOOL_PROGRESS_HINT)
-    )
-    context.append(
-        ProviderMessage(
-            role="system",
-            content=ECONOMY_HEADER
-            + "\n"
-            + ECONOMY_HINT.format(
-                subagents=settings.agent_max_subagents_per_turn if settings else 2,
-                calls=settings.agent_max_tool_calls_per_turn if settings else 80,
-            ),
-        )
-    )
-    if settings is None or settings.answer_quality_hint:
-        context.append(
-            ProviderMessage(
-                role="system",
-                content=ANSWER_QUALITY_HEADER + "\n" + ANSWER_QUALITY_INSTRUCTION,
-            )
-        )
+    context.append(ProviderMessage(role="system", content=_platform_hints_text(settings)))
 
 
 def effective_tool_rounds(settings: Settings | None, research_mode: bool) -> int:
@@ -894,12 +880,13 @@ async def prepare_chat(
         context = await build_branch_context(session, conversation, settings, branch)
     else:
         context = await build_context(session, conversation, settings)
+    turn_blocks: list[str] = []
     attachments_context = await build_attachments_context(session, conversation, settings)
     if attachments_context:
-        context.append(ProviderMessage(role="system", content=attachments_context))
+        turn_blocks.append(attachments_context)
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
-        context.append(ProviderMessage(role="system", content=rules_context))
+        turn_blocks.append(rules_context)
     try:
         from app.services.repo_map import build_repo_map_context
 
@@ -910,7 +897,7 @@ async def prepare_chat(
         logger.warning("repo_map_context_failed", exc_info=True)
         repo_map_context = ""
     if repo_map_context:
-        context.append(ProviderMessage(role="system", content=repo_map_context))
+        turn_blocks.append(repo_map_context)
     resolved_user = await session.get(User, conversation.user_id)
     try:
         from app.services.doc_retrieval import build_documents_retrieval_context
@@ -925,7 +912,7 @@ async def prepare_chat(
         logger.warning("doc_retrieval_hook_failed")
         retrieval_context = None
     if retrieval_context:
-        context.append(ProviderMessage(role="system", content=retrieval_context))
+        turn_blocks.append(retrieval_context)
     await _append_thread_tail(
         context,
         session,
@@ -933,6 +920,7 @@ async def prepare_chat(
         settings,
         branch_id=branch.id if branch is not None else None,
         user=resolved_user,
+        leading_blocks=turn_blocks,
     )
     # Vision: attach image inputs of this message to the last user turn when the
     # model supports images; otherwise tell the model the images exist but are
@@ -1039,6 +1027,7 @@ async def _stream_reply_impl(
     user_prompt = next(
         (item.content for item in reversed(prepared.context) if item.role == "user"), ""
     )
+    constraint_note = constraint_reminder(user_prompt)
     input_tokens = 0
     output_tokens = 0
     cost_rub = 0.0
@@ -1115,6 +1104,7 @@ async def _stream_reply_impl(
     loop_compaction_attempts = 0
 
     for round_number in range(max_rounds):
+        _set_constraint_reminder(messages, constraint_note)
         step_id = await agent_journal.start_step(journal_session, journal_run_id, round_number)
         context_recovered = False
 
@@ -2370,6 +2360,7 @@ async def _stream_reply_impl(
     )
     if should_critique and user_message is not None:
         critic_model = (settings.critic_model if settings is not None else "") or response_model
+        critic_evidence = _collect_critic_evidence(messages)
         try:
             outcome, critic_input, critic_output, critic_cost = await critique_answer(
                 provider,
@@ -2377,6 +2368,7 @@ async def _stream_reply_impl(
                 critic_model,
                 user_message.content,
                 final_text,
+                evidence=critic_evidence,
             )
         except Exception:
             logger.warning(
@@ -2391,6 +2383,12 @@ async def _stream_reply_impl(
             accepted_revision = False
             if outcome is not None and outcome.replaces and outcome.revised_text:
                 violations = check_answer_constraints(question_text, outcome.revised_text)
+                if not violations and user_message is not None:
+                    code_error = await _check_code_asserts(
+                        question_text, outcome.revised_text, settings
+                    )
+                    if code_error:
+                        violations.append(code_error)
                 if violations:
                     logger.warning(
                         "answer_critic_revision_rejected",
@@ -2415,6 +2413,76 @@ async def _stream_reply_impl(
                     "replaced": accepted_revision,
                 },
             )
+
+    # Final deterministic gate: no finished answer may ship with an explicit
+    # constraint violation if one focused repair call can fix it. Fail-open: the
+    # original answer is kept when repair is unavailable or still invalid.
+    gate_text = final_text.strip()
+    can_repair = (
+        branch is None
+        and user_message is not None
+        and bool(question_text)
+        and bool(gate_text)
+        and gate_text != PENDING_CONFIRMATION_TEXT
+        and not (generated_attachment_ids and gate_text.startswith(SAVED_FILES_PREFIX))
+    )
+    if can_repair:
+        final_violations = check_answer_constraints(question_text, gate_text)
+        try:
+            from app.services.doc_retrieval import (
+                DOC_RETRIEVAL_HEADER,
+                verify_retrieval_citations,
+            )
+
+            retrieval_msg = next(
+                (
+                    message.content
+                    for message in messages
+                    if message.role == "system" and DOC_RETRIEVAL_HEADER in message.content
+                ),
+                "",
+            )
+            if retrieval_msg:
+                final_violations.extend(verify_retrieval_citations(gate_text, retrieval_msg))
+        except Exception:  # noqa: BLE001 - citation verification is best-effort
+            logger.warning("doc_citation_verification_failed", exc_info=True)
+        if not final_violations:
+            code_error = await _check_code_asserts(question_text, gate_text, settings)
+            if code_error:
+                final_violations.append(code_error)
+        if final_violations:
+            logger.warning(
+                "answer_final_constraints_violated conversation=%s violations=%s",
+                conversation.id,
+                final_violations,
+            )
+            try:
+                from app.services.answer_refine import repair_answer
+
+                repair = await repair_answer(
+                    provider,
+                    settings,
+                    response_model,
+                    question_text,
+                    final_text,
+                    final_violations,
+                )
+            except Exception:  # noqa: BLE001 - final repair is fail-open
+                logger.warning("answer_repair_failed", exc_info=True)
+                repair = None
+            if repair is not None:
+                input_tokens += repair.input_tokens
+                output_tokens += repair.output_tokens
+                cost_rub += repair.cost_rub
+                if repair.changed:
+                    final_text = repair.content
+                    tool_parts = [part for part in turn_parts if part.get("type") == "tool"]
+                    turn_parts = [*tool_parts, {"type": "text", "text": final_text}]
+                    yield ChatEvent(kind="replace", data={"text": final_text})
+                    logger.info(
+                        "answer_constraints_repaired conversation=%s",
+                        conversation.id,
+                    )
 
     last_sequence = (
         await session.scalar(
@@ -2832,11 +2900,9 @@ def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:
 # shortened for the provider only; the catalog keeps full text for the admin UI.
 _PROVIDER_CORE_SKILLS = frozenset(
     {
-        "get_chat_settings",
         "update_plan",
         "run_subagent",
         "read_skill_resource",
-        "ui_interaction_design",
         "list_files",
         "send_file",
         "search_history",
@@ -2915,6 +2981,7 @@ _PROVIDER_TOOL_GROUPS: dict[str, frozenset[str]] = {
             "render_svg",
             "create_drawio",
             "webapp_generate",
+            "ui_interaction_design",
         }
     ),
 }
@@ -2952,7 +3019,8 @@ _PROVIDER_GROUP_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
     "diagrams": re.compile(
         r"(?iu)(?:картинк\w*|изображен\w*|нарисуй|схем\w*|диаграм\w*|drawio|svg|"
-        r"\bграфик\w*|chart\w*|веб-прилож\w*|webapp|лендинг\w*|сайт\w*|презентац\w*)"
+        r"\bграфик\w*|chart\w*|веб-прилож\w*|webapp|лендинг\w*|сайт\w*|презентац\w*|"
+        r"интерфейс\w*|\bui\b|\bux\b)"
     ),
 }
 
@@ -3261,28 +3329,29 @@ async def _rebuild_chat_context(
     Branch turns never reach this path (see the recovery guard above).
     """
     context = await build_context(session, conversation, settings)
+    turn_blocks: list[str] = []
     attachments_context = await build_attachments_context(session, conversation, settings)
     if attachments_context:
-        context.append(ProviderMessage(role="system", content=attachments_context))
+        turn_blocks.append(attachments_context)
     rules_context = await build_project_rules_context(session, conversation, settings)
     if rules_context:
-        context.append(ProviderMessage(role="system", content=rules_context))
+        turn_blocks.append(rules_context)
+    last_user_text = (
+        await session.scalar(
+            select(Message.content)
+            .where(
+                Message.conversation_id == conversation.id,
+                Message.role == MessageRole.user,
+                Message.branch_id.is_(None),
+            )
+            .order_by(Message.sequence.desc(), Message.created_at.desc())
+            .limit(1)
+        )
+        or ""
+    )
     try:
         from app.services.repo_map import build_repo_map_context
 
-        last_user_text = (
-            await session.scalar(
-                select(Message.content)
-                .where(
-                    Message.conversation_id == conversation.id,
-                    Message.role == MessageRole.user,
-                    Message.branch_id.is_(None),
-                )
-                .order_by(Message.sequence.desc(), Message.created_at.desc())
-                .limit(1)
-            )
-            or ""
-        )
         repo_map_context = await build_repo_map_context(
             session, settings, conversation, query=last_user_text
         )
@@ -3290,7 +3359,18 @@ async def _rebuild_chat_context(
         logger.warning("repo_map_context_failed", exc_info=True)
         repo_map_context = ""
     if repo_map_context:
-        context.append(ProviderMessage(role="system", content=repo_map_context))
+        turn_blocks.append(repo_map_context)
+    try:
+        from app.services.doc_retrieval import build_documents_retrieval_context
+
+        retrieval_context = await build_documents_retrieval_context(
+            session, settings, conversation, last_user_text
+        )
+    except Exception:  # noqa: BLE001 - retrieval must never break the chat
+        logger.warning("doc_retrieval_hook_failed")
+        retrieval_context = None
+    if retrieval_context:
+        turn_blocks.append(retrieval_context)
     resolved_user = await session.get(User, conversation.user_id)
     await _append_thread_tail(
         context,
@@ -3299,6 +3379,7 @@ async def _rebuild_chat_context(
         settings,
         branch_id=None,
         user=resolved_user,
+        leading_blocks=turn_blocks,
     )
     # Re-attach images of the latest user turn after compaction, same as prepare_chat.
     last_user_id = await session.scalar(
@@ -3321,6 +3402,62 @@ async def _rebuild_chat_context(
     return context
 
 
+def _set_constraint_reminder(messages: list[ProviderMessage], reminder: str) -> None:
+    """Keep one explicit-constraints reminder as the last system message.
+
+    Re-inserted before every model call (including after tool rounds) so the
+    final answer is generated with the user's counts/formats fresh in context;
+    older copies are removed to avoid prompt bloat.
+    """
+    if not reminder:
+        return
+    messages[:] = [
+        message
+        for message in messages
+        if not (
+            message.role == "system" and message.content.startswith(FINAL_CONSTRAINTS_HEADER + "\n")
+        )
+    ]
+    messages.append(
+        ProviderMessage(
+            role="system",
+            content=FINAL_CONSTRAINTS_HEADER + "\n" + reminder,
+        )
+    )
+
+
+def _collect_critic_evidence(
+    messages: Sequence[ProviderMessage],
+    *,
+    limit_chars: int = 6000,
+) -> str:
+    """Collect tool outputs and retrieved/attachment snippets for the critic."""
+    from app.services.doc_retrieval import DOC_RETRIEVAL_HEADER
+
+    parts: list[str] = []
+    used = 0
+    for message in reversed(messages):
+        if used >= limit_chars:
+            break
+        text = ""
+        if message.role == "tool" and message.content.strip():
+            name = message.name or "tool"
+            text = f"[{name}]\n{message.content.strip()[:1800]}"
+        elif message.role == "system" and message.content.startswith(TURN_CONTEXT_HEADER):
+            for marker in (DOC_RETRIEVAL_HEADER, ATTACHMENT_CONTEXT_HEADER):
+                start = message.content.find(marker)
+                if start >= 0:
+                    text += message.content[start : start + 1800]
+        if not text:
+            continue
+        remaining = limit_chars - used
+        if len(text) > remaining:
+            text = text[:remaining]
+        parts.append(text)
+        used += len(text)
+    return "\n\n".join(reversed(parts))
+
+
 async def _append_thread_tail(
     context: list[ProviderMessage],
     session: AsyncSession,
@@ -3329,34 +3466,34 @@ async def _append_thread_tail(
     *,
     branch_id: uuid.UUID | None,
     user: User | None,
+    leading_blocks: Sequence[str] = (),
 ) -> None:
-    """Append the per-thread tail blocks shared by prepare_chat and the retry.
+    """Append one structured per-turn context block shared by prepare_chat and retry.
 
-    One place for tool history, Focus Chain plan, research mode, platform hints
-    and user-skill overlays (Stage 6.1), so a change never diverges between the
-    normal request and the post-compaction rebuild.
+    All dynamic system context (attachments, rules, retrieval, repo map, recent
+    tool history, plan, mode instructions, platform hints, memory, tuning and
+    user skills) goes into one message instead of a dozen competing system
+    messages. The stable base prompt stays separate for provider caching.
     """
+    blocks: list[str] = [block for block in leading_blocks if block and block.strip()]
     tools_context = await _recent_tool_context(session, conversation, settings, branch_id=branch_id)
     if tools_context:
-        context.append(ProviderMessage(role="system", content=tools_context))
+        blocks.append(tools_context)
     plan_context = _plan_context(conversation)
     if plan_context:
-        context.append(ProviderMessage(role="system", content=plan_context))
+        blocks.append(plan_context)
     if conversation.research_mode:
-        context.append(
-            ProviderMessage(
-                role="system",
-                content=RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION,
-            )
-        )
+        blocks.append(RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION)
     if conversation.plan_mode:
-        context.append(
-            ProviderMessage(
-                role="system",
-                content=PLAN_MODE_HEADER + "\n" + PLAN_MODE_INSTRUCTION,
-            )
-        )
-    _append_platform_hints(context, settings)
+        blocks.append(PLAN_MODE_HEADER + "\n" + PLAN_MODE_INSTRUCTION)
+    if conversation.project_id is not None:
+        try:
+            project = await session.get(Project, conversation.project_id)
+        except Exception:  # noqa: BLE001 - project lookup is an optional aid
+            project = None
+        if project is not None and (project.mode or "files") == "code":
+            blocks.append(CODE_MODE_HEADER + "\n" + CODE_MODE_INSTRUCTION)
+    blocks.append(_platform_hints_text(settings))
     if user is not None:
         from app.services.agent_tuning import tuning_context
         from app.services.user_memory import build_memory_context
@@ -3369,12 +3506,18 @@ async def _append_thread_tail(
             logger.warning("memory_context_failed", exc_info=True)
             memory_block = ""
         if memory_block:
-            context.append(ProviderMessage(role="system", content=memory_block))
+            blocks.append(memory_block)
         tuning_block = await tuning_context(session, user.id)
         if tuning_block:
-            context.append(ProviderMessage(role="system", content=tuning_block))
-    for block in await _user_skill_overlays(session, user, conversation.agent_key):
-        context.append(ProviderMessage(role="system", content=block))
+            blocks.append(tuning_block)
+    blocks.extend(await _user_skill_overlays(session, user, conversation.agent_key))
+    if blocks:
+        context.append(
+            ProviderMessage(
+                role="system",
+                content=TURN_CONTEXT_HEADER + "\n\n" + "\n\n".join(blocks),
+            )
+        )
 
 
 def _provider_stream(

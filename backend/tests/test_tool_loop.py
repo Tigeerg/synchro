@@ -227,11 +227,12 @@ async def test_non_project_conversation_gets_only_chat_management_tools(
 ) -> None:
     conversation = await create_plain_conversation(client, owner["headers"])
     events = await stream_message(
-        client, owner["headers"], conversation["id"], "Какое сейчас время?"
+        client, owner["headers"], conversation["id"], "Покажи настройки этого чата"
     )
-    # Step 2.2 §2.1: every chat, including one without an agent role, always
-    # gets the six chat-management tools. Role tools (e.g. get_current_time)
-    # are NOT present, so the mock falls back to the first management tool.
+    # Step 2.2 §2.1: every chat, including one without an agent role, gets the
+    # core tools, and chat-management tools are exposed when the turn asks about
+    # the chat settings. Role tools (e.g. get_current_time) are NOT present, so
+    # the mock falls back to the first matching core/management tool.
     tool_names = [data["skill"] for name, data in events if name == "tool"]
     assert "tool" in [name for name, _ in events]
     assert "get_current_time" not in tool_names

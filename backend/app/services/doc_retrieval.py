@@ -10,6 +10,7 @@ error is logged safely and swallowed so the chat continues without the block.
 from __future__ import annotations
 
 import logging
+import re
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,7 +34,56 @@ DOC_RETRIEVAL_RULE = (
     "фрагменте нет. Не выдумывай цитаты и не ссылайся на фрагменты, которых нет. "
     "Если в найденных фрагментах ответа нет — прямо скажи, что в документах это не найдено."
 )
+_RETRIEVAL_SOURCE_RE = re.compile(
+    r"--- (.+?) \((?:строка|строки|строк) (\d+)(?:-|"
+    + chr(0x2013)
+    + "|"
+    + chr(0x2014)
+    + r")(\d+)\) ---"
+)
+_CITATION_LINE_RE = re.compile(r"(?iu)(?:строк[а-яё]*|стр\.?|lines?\s*)\s*\d+")
 _ORIGINAL_SEARCH_CHUNKS = search_chunks
+
+
+def extract_retrieval_sources(context: str) -> list[tuple[str, int, int]]:
+    """Parse ``--- path (строка A-B) ---`` headers from a retrieval block."""
+    sources: list[tuple[str, int, int]] = []
+    for match in _RETRIEVAL_SOURCE_RE.finditer(context or ""):
+        path = match.group(1).strip()
+        if path and all(path != existing[0] for existing in sources):
+            sources.append((path, int(match.group(2)), int(match.group(3))))
+    return sources
+
+
+def verify_retrieval_citations(answer: str, context: str) -> list[str]:
+    """Deterministic citation check for answers grounded in document fragments.
+
+    Requires at least one cited source file name and a line reference when the
+    context contains retrieval fragments. Returns human-readable violations
+    (empty when the answer cites a real source or no fragments were provided).
+    """
+    sources = extract_retrieval_sources(context)
+    if not sources or not (answer or "").strip():
+        return []
+    low = answer.lower()
+    cited_file = False
+    for path, _start, _end in sources:
+        name = path.rsplit("/", 1)[-1]
+        if path.lower() in low or name.lower() in low:
+            cited_file = True
+            break
+    if not cited_file:
+        names = ", ".join(path.rsplit("/", 1)[-1] for path, _, _ in sources[:3])
+        return [
+            "в ответе нет ссылки на источник из найденных фрагментов; укажи имя файла "
+            f"(например: {names}) и строки"
+        ]
+    if not _CITATION_LINE_RE.search(answer):
+        return [
+            "в ответе по документу не указаны строки источника (например: "
+            "«договор.docx, строки 12–18»)"
+        ]
+    return []
 
 
 async def _call_search_chunks(

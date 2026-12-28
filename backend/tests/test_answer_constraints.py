@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.services.answer_constraints import check_answer_constraints
+from app.services.answer_constraints import check_answer_constraints, constraint_reminder
 
 KP_PROMPT = (
     "Составь короткое коммерческое предложение. Ограничения: 170–260 слов, ровно 3 "
@@ -157,3 +157,16 @@ def test_research_other_python_branches_are_rejected() -> None:
     extra_branch = good + "\nТакже Python 3.14.11 вышел в тот же день."
     violations = check_answer_constraints(prompt, extra_branch)
     assert any("другие ветки Python (3.14)" in item for item in violations)
+
+
+def test_constraint_reminder_lists_only_explicit_limits() -> None:
+    assert constraint_reminder("Сколько будет 2+2?") == ""
+    reminder = constraint_reminder(
+        "Напиши текст 170–260 слов, ровно 3 раздела с заголовками, оставь "
+        "[Компания] и 5 примеров assert в одном блоке кода Python."
+    )
+    assert "170–260 слов" in reminder
+    assert "ровно 3 markdown-заголовка" in reminder
+    assert "один блок ```python" in reminder
+    assert "5 отдельных простых assert" in reminder
+    assert "[Компания]" in reminder

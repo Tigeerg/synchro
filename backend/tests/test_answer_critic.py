@@ -417,6 +417,39 @@ async def test_critic_mode_false_does_not_call_complete(
     assert assistant.content == "4"
 
 
+async def test_critique_accepts_evidence_block() -> None:
+    provider = CriticProvider(critic_text=_revised_json(verdict="ok", issues=[]))
+    await critique_answer(
+        provider,
+        Settings(environment="test", ai_provider="mock"),
+        "critic-model",
+        "Вопрос",
+        "Ответ",
+        evidence="Фрагмент документа: факт X.",
+    )
+    messages, _model = provider.complete_calls[-1]
+    assert "Evidence" in messages[1].content
+    assert "Фрагмент документа: факт X." in messages[1].content
+
+
+async def test_final_constraint_repair_runs_for_invalid_answer(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    conversation_id, prepared = await _prepare_turn(
+        app, client, owner, critic_mode=False, content="Напиши ровно 3 слова."
+    )
+    provider = CriticProvider(
+        stream_text="это слишком длинный исходный ответ",
+        critic_text="один два три",
+    )
+    events, assistant = await _run_turn(app, conversation_id, prepared, provider)
+
+    assert provider.complete_calls
+    assert any(event.kind == "replace" for event in events)
+    assert assistant is not None
+    assert assistant.content == "один два три"
+
+
 def test_auto_critique_reason_selects_complex_answers() -> None:
     assert auto_critique_reason("2+2?", "4") is None
     assert auto_critique_reason("вопрос", "x" * 900) == "long_answer"

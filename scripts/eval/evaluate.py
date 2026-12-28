@@ -464,6 +464,30 @@ def _check_trajectory(
             if len(tools) > 18:
                 ok = False
                 notes.append(f"too many tool calls: {len(tools)}")
+        custom = (
+            task.get("trajectory") if isinstance(task.get("trajectory"), dict) else {}
+        )
+        if custom:
+            require_all = [str(item) for item in custom.get("require_all_tools") or []]
+            for name in require_all:
+                if name not in tools:
+                    ok = False
+                    notes.append(f"required tool missing: {name}")
+            require_any = [str(item) for item in custom.get("require_any_tools") or []]
+            if require_any and not any(name in tools for name in require_any):
+                ok = False
+                notes.append("none of required tools: " + ", ".join(require_any))
+            for name in custom.get("forbid_tools") or []:
+                if str(name) in tools:
+                    ok = False
+                    notes.append(f"forbidden tool used: {name}")
+            max_calls = custom.get("max_tool_calls")
+            if max_calls is not None and len(tools) > int(max_calls):
+                ok = False
+                notes.append(f"too many tool calls: {len(tools)} > {max_calls}")
+            if custom.get("no_tool_failures") and (task.get("tool_failures") or []):
+                ok = False
+                notes.append("tool failures present")
         return ok, notes or [f"tools={tools}"]
     # OpenCode CLI result schema (tool_calls may be empty in older exports).
     if task.get("returncode", 0) != 0:
@@ -625,7 +649,9 @@ def _check_multi_turn_math(task: dict[str, Any]) -> tuple[bool, list[str]]:
         cleaned = re.sub(r"[*_`\s]", "", turns[index]).rstrip(".!")
         cleaned = cleaned.replace(",", ".")
         if cleaned != value:
-            missing.append(f"ход {index + 1}: ожидалось {value}, получено {turns[index][:80]!r}")
+            missing.append(
+                f"ход {index + 1}: ожидалось {value}, получено {turns[index][:80]!r}"
+            )
     return not missing, missing or ["100 -> 120"]
 
 
@@ -637,9 +663,7 @@ def _check_multi_turn_constraints(task: dict[str, Any]) -> tuple[bool, list[str]
     missing: list[str] = []
     if len(first) < 40:
         missing.append("ход 1: исходный абзац слишком короткий")
-    words = re.findall(
-        r"[A-Za-zА-Яа-яЁё0-9]+(?:[-'][A-Za-zА-Яа-яЁё0-9]+)*", second
-    )
+    words = re.findall(r"[A-Za-zА-Яа-яЁё0-9]+(?:[-'][A-Za-zА-Яа-яЁё0-9]+)*", second)
     if not 12 <= len(words) <= 18:
         missing.append(f"ход 2: слов {len(words)}, нужно 12–18")
     if re.search(r"(?m)^\s*(?:[-*•]|\d+[.)])\s+", second):
@@ -648,7 +672,9 @@ def _check_multi_turn_constraints(task: dict[str, Any]) -> tuple[bool, list[str]
         missing.append("ход 2: нет мысли о бодрости")
     if len(second) >= len(first):
         missing.append("ход 2: текст не сокращён")
-    return not missing, missing or ["shortened to 12–18 words, keeps бодрость, no lists"]
+    return not missing, missing or [
+        "shortened to 12–18 words, keeps бодрость, no lists"
+    ]
 
 
 def _check_json_format(task: dict[str, Any]) -> tuple[bool, list[str]]:
@@ -711,10 +737,14 @@ def _check_code_mode_bugfix(task: dict[str, Any]) -> tuple[bool, list[str]]:
             try:
                 actual = func(list(values))
                 if actual != expected:
-                    failed.append(f"average({values!r}) -> {actual!r}, ожидалось {expected!r}")
+                    failed.append(
+                        f"average({values!r}) -> {actual!r}, ожидалось {expected!r}"
+                    )
             except Exception as exc:  # noqa: BLE001
                 failed.append(f"average({values!r}) raised {type(exc).__name__}")
-        return not failed, failed or ["average([])=0.0, regular values intact, tests unchanged"]
+        return not failed, failed or [
+            "average([])=0.0, regular values intact, tests unchanged"
+        ]
     except Exception as exc:  # noqa: BLE001
         return False, [f"calculator.py не компилируется: {type(exc).__name__}: {exc}"]
 
@@ -781,6 +811,66 @@ def _normalize_side(
     return out
 
 
+def _check_custom(task: dict[str, Any]) -> tuple[bool, list[str]]:
+    """Deterministic checks for private real-task benchmarks.
+
+    A task may carry ``checks`` in tasks.json (copied into the result by
+    run_bench.py)::
+
+        {"contains_all": [...], "contains_any": [...], "not_contains": [...],
+         "regex_all": [...], "min_words": N, "max_words": N,
+         "json_valid": true, "json_required_keys": [...]}
+
+    Empty checks pass, so the owner can start with manual/judge review.
+    """
+    checks = task.get("checks") or {}
+    if not isinstance(checks, dict):
+        return False, ["checks must be an object"]
+    answer = str(task.get("answer") or "")
+    low = _lower(answer)
+    details: list[str] = []
+    missing: list[str] = []
+    for value in checks.get("contains_all") or []:
+        if _lower(str(value)) not in low:
+            missing.append(f"contains_all: {value}")
+    any_values = [str(value) for value in checks.get("contains_any") or []]
+    if any_values and not any(_lower(value) in low for value in any_values):
+        missing.append("contains_any: " + " | ".join(any_values))
+    for value in checks.get("not_contains") or []:
+        if _lower(str(value)) in low:
+            missing.append(f"not_contains: {value}")
+    for pattern in checks.get("regex_all") or []:
+        try:
+            if not re.search(str(pattern), answer, re.IGNORECASE | re.MULTILINE):
+                missing.append(f"regex_all: {pattern}")
+        except re.error:
+            missing.append(f"bad regex: {pattern}")
+    words = len(
+        re.findall(r"[A-Za-zА-Яа-яЁё0-9]+(?:[-'][A-Za-zА-Яа-яЁё0-9]+)*", answer)
+    )
+    if checks.get("min_words") is not None and words < int(checks["min_words"]):
+        missing.append(f"min_words: {words} < {checks['min_words']}")
+    if checks.get("max_words") is not None and words > int(checks["max_words"]):
+        missing.append(f"max_words: {words} > {checks['max_words']}")
+    if checks.get("json_valid") is not None:
+        try:
+            parsed = json.loads(answer.strip())
+            if not isinstance(parsed, (dict, list)):
+                missing.append("json_valid: not object/list")
+            for key in checks.get("json_required_keys") or []:
+                if not isinstance(parsed, dict) or key not in parsed:
+                    missing.append(f"json key: {key}")
+        except (TypeError, ValueError):
+            missing.append("json_valid: invalid JSON")
+    if checks.get("expect_exit") is not None and int(task.get("returncode", 0)) != int(
+        checks["expect_exit"]
+    ):
+        missing.append("exit code mismatch")
+    if missing:
+        details = missing
+    return not missing, details or ["custom checks passed"]
+
+
 def evaluate_side(
     side: str,
     tasks: list[dict[str, Any]],
@@ -792,7 +882,10 @@ def evaluate_side(
         task_id = str(task.get("task_id") or task.get("id"))
         check = CHECKS.get(task_id)
         if check is None:
-            continue
+            if task.get("checks"):
+                check = lambda item, _xlsx: _check_custom(item)
+            else:
+                continue
         outcome_ok, details = check(task, xlsx_path)
         traj_ok, traj_notes = _check_trajectory(task_id, task, side)
         if outcome_ok:

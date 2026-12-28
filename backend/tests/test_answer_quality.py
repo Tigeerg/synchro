@@ -60,7 +60,9 @@ async def test_prepare_chat_adds_answer_quality_hint_once_by_default(
 
     blocks = [text for text in system_context if ANSWER_QUALITY_HEADER in text]
     assert len(blocks) == 1
-    assert blocks[0] == ANSWER_QUALITY_HEADER + "\n" + ANSWER_QUALITY_INSTRUCTION
+    assert blocks[0].startswith("Контекст текущего хода:")
+    assert "Правила платформы:" in blocks[0]
+    assert ANSWER_QUALITY_HEADER + "\n" + ANSWER_QUALITY_INSTRUCTION in blocks[0]
     assert ANSWER_QUALITY_INSTRUCTION in blocks[0]
     for marker in (
         "по существу",
@@ -70,7 +72,7 @@ async def test_prepare_chat_adds_answer_quality_hint_once_by_default(
         "для кода",
         "ошибку",
     ):
-        assert marker in ANSWER_QUALITY_INSTRUCTION, marker
+        assert marker in ANSWER_QUALITY_INSTRUCTION.lower(), marker
 
 
 async def test_answer_quality_hint_can_be_disabled(

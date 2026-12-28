@@ -30,7 +30,9 @@ CRITIC_SYSTEM_PROMPT = (
     "revised_answer заполняй только при issues и только когда нужны реальные исправления: "
     "сохрани язык, структуру и факты исходного ответа, не добавляй новых фактов и не "
     "нарушай ограничения вопроса; в сомнительных местах лучше оставь замечание, чем "
-    "выдумывай."
+    "выдумывай. Если ниже переданы источники или результаты инструментов (evidence), "
+    "опирайся на них: не считай утверждение ошибочным только потому, что не знаешь его, "
+    "исправляй только реальные противоречия с evidence, вопросом или арифметикой."
 )
 
 AUTO_CRITIC_MIN_CHARS = 800
@@ -194,17 +196,23 @@ async def critique_answer(
     model: str,
     question: str,
     answer: str,
+    *,
+    evidence: str = "",
 ) -> tuple[CriticOutcome | None, int, int, float]:
-    """Run one critic completion call and return its parsed outcome and usage."""
+    """Run one critic completion call and return its parsed outcome and usage.
+
+    ``evidence`` optionally carries retrieved document fragments and tool
+    outputs so the critic can verify claims against sources instead of relying
+    only on its own knowledge.
+    """
+    body = "Вопрос пользователя:\n" + question + "\n\nОтвет для проверки:\n" + answer
+    clean_evidence = (evidence or "").strip()
+    if clean_evidence:
+        body += "\n\nEvidence (фрагменты документов/результаты инструментов):\n" + clean_evidence
     result = await provider.complete(
         [
             ProviderMessage(role="system", content=CRITIC_SYSTEM_PROMPT),
-            ProviderMessage(
-                role="user",
-                content=(
-                    "Вопрос пользователя:\n" + question + "\n\nОтвет для проверки:\n" + answer
-                ),
-            ),
+            ProviderMessage(role="user", content=body),
         ],
         model,
     )

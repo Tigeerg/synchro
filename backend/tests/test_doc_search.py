@@ -836,3 +836,43 @@ async def test_search_documents_skill_passes_settings_for_hybrid(
     finally:
         await context.session.close()
         await session_a.__aexit__(None, None, None)
+
+
+def test_rerank_prefers_phrase_proximity_and_query_coverage() -> None:
+    from app.services.doc_search import _rerank_candidates
+
+    items = [
+        {
+            "file_id": "a",
+            "path": "a.txt",
+            "name": "a.txt",
+            "start_line": 1,
+            "end_line": 1,
+            "text": "срок оплаты по договору поставки",
+            "score": 2.0,
+            "chunk_no": 0,
+        },
+        {
+            "file_id": "b",
+            "path": "b.txt",
+            "name": "b.txt",
+            "start_line": 1,
+            "end_line": 1,
+            "text": "оплаты срок и другие условия",
+            "score": 2.0,
+            "chunk_no": 0,
+        },
+        {
+            "file_id": "c",
+            "path": "c.txt",
+            "name": "c.txt",
+            "start_line": 1,
+            "end_line": 1,
+            "text": "нерелевантный текст",
+            "score": 0.5,
+            "chunk_no": 0,
+        },
+    ]
+    ranked = _rerank_candidates(items, "срок оплаты", ["срок", "оплаты"], 2)
+    assert [item["file_id"] for item in ranked] == ["a", "b"]
+    assert ranked[0]["score"] == 2.0

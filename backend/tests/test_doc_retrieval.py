@@ -20,6 +20,8 @@ from app.services.doc_retrieval import (
     DOC_RETRIEVAL_HEADER,
     DOC_RETRIEVAL_RULE,
     build_documents_retrieval_context,
+    extract_retrieval_sources,
+    verify_retrieval_citations,
 )
 from app.services.file_versions import _BytesStream
 from app.services.workspace import create_file
@@ -167,10 +169,14 @@ async def _prepare_system(
 
 
 def _retrieval_block(system_messages: list[str]) -> str | None:
-    return next(
-        (text for text in system_messages if DOC_RETRIEVAL_HEADER in text),
-        None,
-    )
+    for text in system_messages:
+        if DOC_RETRIEVAL_HEADER in text:
+            start = text.find(DOC_RETRIEVAL_HEADER)
+            end = text.find(DOC_RETRIEVAL_RULE)
+            if end >= 0:
+                return text[start : end + len(DOC_RETRIEVAL_RULE)]
+            return text[start:]
+    return None
 
 
 async def test_project_chat_retrieval_block_in_prepare_chat(app, client, owner) -> None:
@@ -433,3 +439,21 @@ def test_doc_retrieval_settings_defaults_and_ranges(monkeypatch) -> None:
         Settings(doc_retrieval_max_chars=499)
     with pytest.raises(ValueError):
         Settings(doc_retrieval_max_chars=20001)
+
+
+def test_retrieval_citation_verifier_requires_file_and_lines() -> None:
+    context = (
+        DOC_RETRIEVAL_HEADER
+        + "\n--- report.txt (строка 10-14) ---\nКодовое слово: ФЕНИКС-42.\n"
+        + DOC_RETRIEVAL_RULE
+    )
+    assert extract_retrieval_sources(context) == [("report.txt", 10, 14)]
+    assert (
+        verify_retrieval_citations("Кодовое слово — ФЕНИКС-42 (report.txt, строки 10–14).", context)
+        == []
+    )
+    no_file = verify_retrieval_citations("Кодовое слово — ФЕНИКС-42.", context)
+    assert any("нет ссылки на источник" in item for item in no_file)
+    no_lines = verify_retrieval_citations("Кодовое слово — ФЕНИКС-42 (report.txt).", context)
+    assert any("не указаны строки" in item for item in no_lines)
+    assert verify_retrieval_citations("Любой ответ", "без фрагментов") == []

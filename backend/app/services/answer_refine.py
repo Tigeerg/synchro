@@ -22,6 +22,13 @@ REWRITE_SYSTEM_PROMPT = (
     "не добавляй новых фактов и не меняй смысл. Не добавляй служебных пояснений о "
     "переписывании. Верни только новый текст ответа."
 )
+REPAIR_SYSTEM_PROMPT = (
+    "Ты — корректор ответа ассистента. Исправь только нарушения ограничений "
+    "пользователя, перечисленные ниже: число слов/разделов/пунктов, число блоков "
+    "кода, примеры assert, плейсхолдеры, формат. Сохрани все факты, числа, ссылки, "
+    "язык и смысл исходного ответа; не добавляй новых фактов и служебных пояснений. "
+    "Верни только исправленный текст ответа."
+)
 
 
 @dataclass(frozen=True)
@@ -29,6 +36,16 @@ class RefineOutcome:
     changed: bool
     content: str
     issues: tuple[str, ...]
+    input_tokens: int
+    output_tokens: int
+    cost_rub: float
+
+
+@dataclass(frozen=True)
+class RepairOutcome:
+    changed: bool
+    content: str
+    remaining_violations: tuple[str, ...]
     input_tokens: int
     output_tokens: int
     cost_rub: float
@@ -107,3 +124,51 @@ async def refine_answer(
         output_tokens=int(result.output_tokens or 0),
         cost_rub=float(result.cost_rub or 0),
     )
+
+
+async def repair_answer(
+    provider: ChatProvider,
+    settings: Settings | None,
+    model: str,
+    question: str,
+    answer: str,
+    violations: list[str],
+) -> RepairOutcome:
+    """One focused final-repair call for deterministic constraint violations.
+
+    The candidate is accepted only when it is non-empty, not truncated and
+    passes ``check_answer_constraints``; otherwise the original answer and its
+    violations are returned unchanged. Fail-open for provider errors.
+    """
+    if not violations:
+        return RepairOutcome(False, answer, (), 0, 0, 0.0)
+    try:
+        result = await provider.complete(
+            [
+                ProviderMessage(role="system", content=REPAIR_SYSTEM_PROMPT),
+                ProviderMessage(
+                    role="user",
+                    content=(
+                        "Вопрос пользователя:\n"
+                        + question
+                        + "\n\nНарушения:\n- "
+                        + "\n- ".join(violations)
+                        + "\n\nИсходный ответ:\n"
+                        + answer
+                    ),
+                ),
+            ],
+            model,
+        )
+    except Exception:  # noqa: BLE001 - final repair is fail-open
+        return RepairOutcome(False, answer, tuple(violations), 0, 0, 0.0)
+    in_tokens = int(result.input_tokens or 0)
+    out_tokens = int(result.output_tokens or 0)
+    cost_rub = float(result.cost_rub or 0)
+    candidate = (result.text or "").strip()
+    if not candidate or result.finish_reason in {"length", "max_tokens"}:
+        return RepairOutcome(False, answer, tuple(violations), in_tokens, out_tokens, cost_rub)
+    remaining = check_answer_constraints(question, candidate)
+    if remaining:
+        return RepairOutcome(False, answer, tuple(remaining), in_tokens, out_tokens, cost_rub)
+    return RepairOutcome(True, candidate, (), in_tokens, out_tokens, cost_rub)

@@ -161,6 +161,15 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 В `2.7.27` добавлены тесты действий у сообщения: `tests/test_message_refine.py`
 (check/rewrite/ограничения/доступ) и сценарии в `MessageBubble.test.tsx`.
 
+В `2.7.29` добавлены тесты единого блока контекста и сокращённого промпта
+качества, чек-листа ограничений, финального ремонта ответа, evidence в критике,
+переранжирования RAG и проверки цитат, а также удаления чата во время
+генерации заголовка (сохранение расхода без FK-ошибки). Для реальных задач
+`run_bench.py`/`evaluate.py` получили приватные `checks` и `trajectory`-правила:
+их можно задать в отдельном `tasks.json` и прогонять тем же `run_bench` без
+изменения кода (например, `contains_all`, `not_contains`, `regex_all`,
+`min_words/max_words`, `json_valid`, `require_all_tools`, `forbid_tools`).
+
 В `2.7.28` добавлены проверки пропуска авто-критика для веб-ответов
 (`tests/test_answer_critic.py`) и устойчивого `rename_sheet`
 (`tests/test_spreadsheet.py`: синонимы ключей, пропуск `sheet` в однолистовой

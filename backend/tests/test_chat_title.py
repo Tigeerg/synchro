@@ -476,3 +476,62 @@ async def test_background_title_skips_user_renamed_chat(app, owner: dict) -> Non
         app.state.db, app.state.settings, conversation.id, title_fn=should_not_run
     )
     assert conversation.title == "Ручное имя"
+
+
+async def test_title_refinement_survives_chat_deleted_during_provider_call(
+    app, owner: dict
+) -> None:
+    from sqlalchemy import select
+
+    from app.models.llm_aux_usage import LLMAuxUsage
+    from app.models.user import User
+
+    user = uuid.UUID(owner["user"]["id"])
+    conversation = await _new_conversation(app, user)
+    async with app.state.db.session_factory() as session:
+        await prepare_chat(
+            session,
+            app.state.settings,
+            conversation,
+            ChatRequest(content="Удалить чат во время генерации заголовка"),
+        )
+
+    class DeletingTitleProvider:
+        name = "deleting-title"
+
+        async def complete(self, messages, model, tools=()) -> ProviderResult:
+            async with app.state.db.session_factory() as other:
+                row = await other.get(Conversation, conversation.id)
+                if row is not None:
+                    await other.delete(row)
+                    await other.commit()
+            return ProviderResult(
+                text="Новый заголовок",
+                input_tokens=10,
+                output_tokens=2,
+                cost_rub=0.01,
+                model=model,
+            )
+
+    await refine_title_after_first_reply(
+        app.state.db,
+        app.state.settings,
+        conversation.id,
+        provider=DeletingTitleProvider(),
+    )
+
+    async with app.state.db.session_factory() as session:
+        assert await session.get(Conversation, conversation.id) is None
+        usage_rows = (
+            await session.scalars(select(LLMAuxUsage).where(LLMAuxUsage.kind == "title"))
+        ).all()
+        assert any(
+            row.user_id == user
+            and row.conversation_id is None
+            and row.input_tokens == 10
+            and row.output_tokens == 2
+            for row in usage_rows
+        )
+        fresh_user = await session.get(User, user)
+        assert fresh_user is not None
+        assert fresh_user.total_input_tokens >= 10

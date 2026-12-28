@@ -488,7 +488,10 @@ async def run_post_chat_tasks(
     """
 
     if settings.memory_auto_summary:
-        await run_auto_summary(database, provider, settings, conversation_id)
+        try:
+            await run_auto_summary(database, provider, settings, conversation_id)
+        except Exception:
+            logger.exception("auto summary failed for conversation %s", conversation_id)
     try:
         await compress_flow_if_needed(database, settings, conversation_id, provider)
     except Exception:
@@ -544,21 +547,17 @@ async def refine_title_after_first_reply(
             return
         title_model = await _resolved_title_model(session, settings, conversation)
         owner = await session.get(User, conversation.user_id)
+        owner_id = conversation.user_id
+        title_usage: list[tuple[int, int, float]] = []
 
         def _meter_title(in_tokens: int, out_tokens: int, cost_rub: float) -> None:
-            # Title generation runs on the user's provider/key; accrue this
-            # auxiliary spend into the lifetime totals (BUG-025).
-            if owner is not None:
-                add_aux_usage(
-                    session,
-                    owner,
-                    kind="title",
-                    input_tokens=in_tokens,
-                    output_tokens=out_tokens,
-                    cost_rub=cost_rub,
-                    conversation_id=conversation.id,
-                )
+            # Collect usage now and attach it only after we know the chat still
+            # exists: the user may delete the chat while the title call runs.
+            # Persisting with a deleted conversation_id violates the FK and was
+            # the cause of background "chat title refinement failed" errors.
+            title_usage.append((in_tokens, out_tokens, cost_rub))
 
+        generation_failed = False
         try:
             refined = await generate_title_from_message(
                 content,
@@ -570,11 +569,59 @@ async def refine_title_after_first_reply(
             )
         except Exception:
             logger.exception("chat title regeneration failed conversation=%s", conversation_id)
-            await session.commit()
-            return
-        if refined and refined != conversation.title:
-            conversation.title = refined
-        await session.commit()
+            refined = None
+            generation_failed = True
+
+        # The conversation may have been deleted during the slow provider call.
+        conversation_exists = True
+        try:
+            await session.refresh(conversation)
+        except Exception:
+            conversation_exists = False
+            await session.rollback()
+
+        if conversation_exists:
+            if not generation_failed and refined and refined != conversation.title:
+                conversation.title = refined
+            if title_usage and owner is not None:
+                for in_tokens, out_tokens, cost_rub in title_usage:
+                    add_aux_usage(
+                        session,
+                        owner,
+                        kind="title",
+                        input_tokens=in_tokens,
+                        output_tokens=out_tokens,
+                        cost_rub=cost_rub,
+                        conversation_id=conversation.id,
+                    )
+            try:
+                await session.commit()
+                return
+            except IntegrityError:
+                logger.info(
+                    "chat deleted during title refinement; saving usage without chat link "
+                    "conversation=%s",
+                    conversation_id,
+                )
+                await session.rollback()
+
+        if title_usage:
+            # Preserve the user's lifetime/monthly spend even if the chat was
+            # deleted mid-flight: conversation_id is nullable for this reason.
+            async with database.session_factory() as retry_session:
+                retry_owner = await retry_session.get(User, owner_id)
+                if retry_owner is not None:
+                    for in_tokens, out_tokens, cost_rub in title_usage:
+                        add_aux_usage(
+                            retry_session,
+                            retry_owner,
+                            kind="title",
+                            input_tokens=in_tokens,
+                            output_tokens=out_tokens,
+                            cost_rub=cost_rub,
+                            conversation_id=None,
+                        )
+                    await retry_session.commit()
 
 
 async def _resolved_title_model(

@@ -315,7 +315,9 @@ async def run_task(
     if task.get("agent_key"):
         conv_payload["agent_key"] = str(task["agent_key"])
     try:
-        created = await client.post("/conversations", json=conv_payload, headers=headers)
+        created = await client.post(
+            "/conversations", json=conv_payload, headers=headers
+        )
         if created.status_code >= 400:
             raise RuntimeError(
                 f"conversation create failed ({created.status_code}): {created.text[:500]}"
@@ -411,9 +413,7 @@ async def run_task(
             client, headers, conv_id, attachments, files_dir, task_id
         )
         if project_id is not None:
-            project_files = await _snapshot_project_files(
-                client, headers, project_id
-            )
+            project_files = await _snapshot_project_files(client, headers, project_id)
     finally:
         try:
             await client.delete(f"/conversations/{conv_id}", headers=headers)
@@ -447,6 +447,8 @@ async def run_task(
         "saved_files": saved_files,
         "project_files": project_files,
         "events_count": events_count,
+        "checks": task.get("checks") or {},
+        "trajectory": task.get("trajectory") or {},
     }
     print(
         json.dumps(

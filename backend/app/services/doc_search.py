@@ -244,6 +244,71 @@ def _score_text(value: str, terms: list[str]) -> float:
     return float(score)
 
 
+def _rerank_candidates(
+    items: list[dict[str, Any]],
+    query: str,
+    terms: list[str],
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Deterministically rerank top candidates by query coverage and proximity.
+
+    The original hybrid/lexical ``score`` is kept for compatibility; ordering
+    uses a small rerank score that rewards exact stem coverage, adjacent query
+    terms (phrase proximity) and a file-name match. This is intentionally
+    lexical and free of external calls, so retrieval stays fast and offline.
+    """
+    if not items or limit <= 0:
+        return []
+    normalized_terms: list[str] = []
+    for term in terms:
+        value = normalize_word(term)
+        if value and value not in normalized_terms:
+            normalized_terms.append(value)
+    if not normalized_terms:
+        return items[:limit]
+    raw_scores = [max(0.0, float(item.get("score") or 0.0)) for item in items]
+    max_raw = max(raw_scores) or 1.0
+
+    def score_item(item: dict[str, Any], raw_score: float) -> float:
+        text = normalize_word(str(item.get("text") or ""))
+        tokens = _WORD_RE.findall(text)
+        token_set = set(tokens)
+        stem_set = {stem_term(token) for token in tokens}
+        covered = 0
+        for term in normalized_terms:
+            stem = stem_term(term)
+            if term in token_set or stem in stem_set:
+                covered += 1
+        coverage = covered / len(normalized_terms)
+        adjacency = (
+            1.0
+            if len(normalized_terms) >= 2
+            and any(
+                f"{left} {right}" in text
+                for left, right in zip(normalized_terms, normalized_terms[1:], strict=False)
+            )
+            else 0.0
+        )
+        path = normalize_word(str(item.get("path") or item.get("name") or ""))
+        path_hit = (
+            1.0
+            if any(term in path or stem_term(term) in path for term in normalized_terms)
+            else 0.0
+        )
+        return (raw_score / max_raw) * 0.82 + coverage * 0.12 + adjacency * 0.04 + path_hit * 0.02
+
+    decorated = list(enumerate(items))
+    decorated.sort(
+        key=lambda pair: (
+            -score_item(pair[1], raw_scores[pair[0]]),
+            -raw_scores[pair[0]],
+            str(pair[1].get("file_id") or ""),
+            int(pair[1].get("chunk_no") or 0),
+        )
+    )
+    return [item for _index, item in decorated[:limit]]
+
+
 async def search_chunks(
     session: AsyncSession,
     user: User,
@@ -283,7 +348,7 @@ async def search_chunks(
             vector_rows = []
 
     hybrid = bool(vector_rows)
-    lexical_limit = MAX_VECTOR_CANDIDATES if hybrid else limit_value
+    lexical_limit = MAX_VECTOR_CANDIDATES if hybrid else max(20, limit_value * 4)
     lexical_items = await _lexical_candidates(
         session,
         user,
@@ -292,7 +357,8 @@ async def search_chunks(
         lexical_limit,
     )
     if not hybrid:
-        return _format_items(lexical_items, limit_value)
+        reranked = _rerank_candidates(lexical_items, query, terms, limit_value)
+        return _format_items(reranked, limit_value)
 
     assert settings is not None  # narrowed by hybrid_possible above
     try:
@@ -302,12 +368,14 @@ async def search_chunks(
             "doc_search_embedding_query_failed",
             extra={"error_type": type(exc).__name__},
         )
-        return _format_items(lexical_items, limit_value)
+        reranked = _rerank_candidates(lexical_items, query, terms, limit_value)
+        return _format_items(reranked, limit_value)
     dimensions = _settings_dimensions(settings)
     query_vector = _validated_vector(query_vector_raw, dimensions)
     if query_vector is None:
         logger.warning("doc_search_embedding_query_invalid")
-        return _format_items(lexical_items, limit_value)
+        reranked = _rerank_candidates(lexical_items, query, terms, limit_value)
+        return _format_items(reranked, limit_value)
     hybrid_items = _hybrid_candidates(
         lexical_items,
         vector_rows,
@@ -315,8 +383,10 @@ async def search_chunks(
         dimensions,
     )
     if hybrid_items is None:
-        return _format_items(lexical_items, limit_value)
-    return _format_items(hybrid_items, limit_value)
+        reranked = _rerank_candidates(lexical_items, query, terms, limit_value)
+        return _format_items(reranked, limit_value)
+    reranked = _rerank_candidates(hybrid_items, query, terms, limit_value)
+    return _format_items(reranked, limit_value)
 
 
 def _settings_model(settings: Settings) -> str:
