@@ -21,6 +21,9 @@ from app.skills.handlers import SkillResult
 from app.skills.registry import Skill
 from tests.conftest import register_second_user
 
+# Fullwidth vertical bars used by leaked DeepSeek DSML markup.
+_DSML_TAG = chr(0xFF5C) + "DSML" + chr(0xFF5C)
+
 
 def test_prune_old_tool_outputs_keeps_recent_and_file_reference() -> None:
     from app.services.chat import (
@@ -876,9 +879,11 @@ async def test_web_tools_are_removed_from_provider_after_limit(
         def __init__(self, scripted: list[ToolCall]) -> None:
             super().__init__(scripted)
             self.tools_seen: list[set[str]] = []
+            self.messages_seen: list[list[ProviderMessage]] = []
 
         async def stream(self, messages, model, tools=()):
             self.tools_seen.append({spec.name for spec in tools})
+            self.messages_seen.append(list(messages))
             async for chunk in super().stream(messages, model, tools):
                 yield chunk
 
@@ -890,6 +895,166 @@ async def test_web_tools_are_removed_from_provider_after_limit(
     assert "fetch_url" in provider.tools_seen[0]
     assert all("fetch_url" not in seen for seen in provider.tools_seen[1:])
     assert len(executed) == 1
+    assert any(
+        item.role == "system" and "Не выводи вызов инструмента текстом" in item.content
+        for item in provider.messages_seen[-1]
+    )
+
+
+def test_raw_tool_markup_detection_and_stripping() -> None:
+    from app.services.chat import _looks_like_raw_tool_markup, _strip_raw_tool_markup
+
+    leaked = (
+        f'<{_DSML_TAG} invoke name="fetch_url">\n'
+        f'<{_DSML_TAG} parameter name="urls" string="false">'
+        '["https://www.forlinx.com/product/core-board.htm"]<'
+    )
+    assert _looks_like_raw_tool_markup(leaked)
+    assert _strip_raw_tool_markup(leaked) == ""
+
+    complete = (
+        "Готовый ответ.\n"
+        f'<{_DSML_TAG} invoke name="fetch_url">\n'
+        f'<{_DSML_TAG} parameter name="urls" string="false">[]\n'
+        f"</{_DSML_TAG}invoke>\n"
+        "Конец."
+    )
+    assert _looks_like_raw_tool_markup(complete)
+    assert _strip_raw_tool_markup(complete) == "Готовый ответ.\n\nКонец."
+
+    multi_param = (
+        f'<{_DSML_TAG} invoke name="fetch_url">\n'
+        f'<{_DSML_TAG} parameter name="urls">[]</{_DSML_TAG}parameter>\n'
+        f'<{_DSML_TAG} parameter name="max_chars">6000</{_DSML_TAG}parameter>\n'
+        f"</{_DSML_TAG}invoke>"
+    )
+    assert _strip_raw_tool_markup(multi_param) == ""
+
+    assert _looks_like_raw_tool_markup("<|tool_calls|>[]")
+    assert _strip_raw_tool_markup("До <|tool_calls|>[]") == "До"
+    assert not _looks_like_raw_tool_markup("Обычный ответ про XML <tag>.")
+
+
+class _RawMarkupThenAnswerProvider:
+    name = "scripted-raw-markup"
+
+    def __init__(self, leaked: str) -> None:
+        self.leaked = leaked
+        self.calls = 0
+        self.seen: list[list[ProviderMessage]] = []
+
+    async def stream(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> AsyncIterator[ProviderChunk]:
+        self.calls += 1
+        self.seen.append(list(messages))
+        if self.calls == 1:
+            yield ProviderChunk(text=self.leaked, model=model)
+        else:
+            yield ProviderChunk(text="Готовый ответ по существу.", model=model)
+        yield ProviderChunk(input_tokens=2, output_tokens=1, model=model)
+
+    async def complete(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> ProviderResult:
+        raise AssertionError("complete is not used in the normal tool loop")
+
+
+async def test_raw_tool_markup_as_text_is_retried_and_not_persisted(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    provider = _RawMarkupThenAnswerProvider(
+        leaked=f'<{_DSML_TAG} invoke name="fetch_url">\n'
+        f'<{_DSML_TAG} parameter name="urls" string="false">["https://e/1"]<'
+    )
+    app.state.provider = provider
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "что на сайте?")
+
+    assert provider.calls == 2
+    assert any(
+        item.role == "system" and "служебную разметку" in item.content for item in provider.seen[1]
+    )
+    visible = ""
+    for name, data in events:
+        if name == "delta":
+            visible += data["text"]
+        elif name == "replace":
+            visible = data["text"]
+    assert visible == "Готовый ответ по существу."
+    names = [name for name, _ in events]
+    assert "error" not in names
+    assert names[-1] == "done"
+
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    items = messages.json()["items"]
+    assert items[1]["content"] == "Готовый ответ по существу."
+    assert "DSML" not in json.dumps(items[1], ensure_ascii=False)
+
+
+class _MarkupFinalProvider(_ExhaustedProvider):
+    async def complete(  # type: ignore[override]
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> ProviderResult:
+        self.complete_calls += 1
+        self.final_calls += 1
+        return ProviderResult(
+            text=(
+                f'<{_DSML_TAG} invoke name="fetch_url">\n'
+                f'<{_DSML_TAG} parameter name="urls">[]</{_DSML_TAG}invoke>\n\n'
+                "Итог: всё готово."
+            ),
+            input_tokens=3,
+            output_tokens=2,
+            cost_rub=0.0,
+            model=model,
+        )
+
+
+async def test_final_completion_strips_raw_tool_markup(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _probe_monkeypatch(monkeypatch)
+    app.state.provider = _MarkupFinalProvider()
+    previous_rounds = app.state.settings.max_tool_rounds
+    app.state.settings.max_tool_rounds = 2
+    try:
+        conversation = await create_plain_conversation(client, owner["headers"])
+        events = await stream_message(client, owner["headers"], conversation["id"], "сделай")
+    finally:
+        app.state.settings.max_tool_rounds = previous_rounds
+
+    visible = ""
+    for name, data in events:
+        if name == "delta":
+            visible += data["text"]
+        elif name == "replace":
+            visible = data["text"]
+    assert "Итог: всё готово." in visible
+    assert "DSML" not in visible
+    names = [name for name, _ in events]
+    assert "error" not in names
+    assert names[-1] == "done"
+
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    items = messages.json()["items"]
+    assert items[1]["content"].endswith("Итог: всё готово.")
+    assert "DSML" not in json.dumps(items[1], ensure_ascii=False)
 
 
 async def test_failed_file_tool_attempts_are_capped_per_turn(

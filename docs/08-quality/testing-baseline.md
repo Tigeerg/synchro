@@ -170,6 +170,11 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 изменения кода (например, `contains_all`, `not_contains`, `regex_all`,
 `min_words/max_words`, `json_valid`, `require_all_tools`, `forbid_tools`).
 
+В `2.7.33` добавлены тесты распознавания/очистки утекшей DSML-разметки
+(вложенные теги, реальный формат вызова), повтора ответа без сохранения
+разметки, очистки финального ответа после лимита шагов и системной подсказки
+после исчерпания лимита веб-вызовов (`test_tool_loop.py`).
+
 В `2.7.32` добавлены тесты повтора `fetch_url` при 503, отсутствия повтора
 при 404, браузерного fallback при 403 (`test_fetch_url.py`) и удаления
 веб-инструментов из набора провайдера после лимита (`test_tool_loop.py`).

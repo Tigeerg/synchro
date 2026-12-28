@@ -279,7 +279,9 @@ ANSWER_QUALITY_INSTRUCTION = (
     "развёрнутый структурированный ответ с этапами, критериями, рисками и "
     "практическими шагами, не ограничивайся общим списком; если просят объяснить "
     "принцип работы, устройство или особенности — раскрой принцип, ключевые "
-    "элементы/материалы и ограничения, а не 2–3 общих предложения.\n"
+    "элементы/материалы и ограничения, а не 2–3 общих предложения; если создаёшь "
+    "схему/файл, всё равно дай в тексте содержательную суть, а не только ссылку на "
+    "вложение.\n"
     "4. Сохраняй язык пользователя, единицы измерения и точность чисел; допущения "
     "помечай явно.\n"
     "5. Для кода — минимальный рабочий фрагмент и короткое пояснение, что изменено.\n"
@@ -1071,6 +1073,7 @@ async def _stream_reply_impl(
     truncated_retries = 0
     continuation_retries = 0
     malformed_tool_retries = 0
+    raw_markup_retries = 0
     degenerate_retries = 0
     constraint_retries = 0
     stop_hook_retries = 0
@@ -1081,6 +1084,7 @@ async def _stream_reply_impl(
     budget_exhausted = False
     tool_calls_executed = 0
     web_tool_calls = 0
+    web_budget_notified = False
     file_skill_successes: dict[str, int] = {}
     file_skill_attempts: dict[str, int] = {}
     failed_tool_signatures: dict[str, str] = {}
@@ -1237,6 +1241,18 @@ async def _stream_reply_impl(
             round_tools = tools
             if web_tool_calls >= _MAX_WEB_TOOL_CALLS_PER_TURN:
                 round_tools = tuple(tool for tool in tools if tool.name not in _WEB_TOOL_SKILLS)
+                if not web_budget_notified:
+                    web_budget_notified = True
+                    messages.append(
+                        ProviderMessage(
+                            role="system",
+                            content=(
+                                "Лимит веб-вызовов на этот ход исчерпан, веб-инструменты "
+                                "отключены. Не выводи вызов инструмента текстом — дай "
+                                "финальный ответ по уже собранным данным."
+                            ),
+                        )
+                    )
             stream = _provider_stream(provider, messages, active_model, round_tools)
             iterator = stream.__aiter__()
             first_event = True
@@ -1506,6 +1522,30 @@ async def _stream_reply_impl(
 
         if not calls:
             round_text = "".join(round_pieces)
+            if round_text.strip() and _looks_like_raw_tool_markup(round_text):
+                if raw_markup_retries < 1 and (round_number + 1 < max_rounds):
+                    raw_markup_retries += 1
+                    logger.warning(
+                        "raw tool-call markup leaked as text; retrying conversation=%s",
+                        conversation.id,
+                    )
+                    yield ChatEvent(kind="replace", data={"text": "".join(final_parts).strip()})
+                    if "".join(final_parts).strip():
+                        needs_transcript_separator = True
+                    messages.append(
+                        ProviderMessage(
+                            role="system",
+                            content=(
+                                "Ты вывел служебную разметку вызова инструмента текстом. "
+                                "Не делай так. Если инструмент недоступен или лимит исчерпан — "
+                                "дай финальный ответ по собранным данным; иначе вызови "
+                                "доступный инструмент штатным tool_call."
+                            ),
+                        )
+                    )
+                    continue
+                round_text = _strip_raw_tool_markup(round_text)
+                round_pieces = [round_text] if round_text else []
             candidate_prefix = "".join(final_parts)
             candidate_text = (
                 candidate_prefix
@@ -1666,21 +1706,35 @@ async def _stream_reply_impl(
                 and cost_rub >= settings.agent_turn_max_cost_rub
             )
         ):
-            round_text = "".join(round_pieces)
+            raw_round_text = "".join(round_pieces)
+            round_text = (
+                _strip_raw_tool_markup(raw_round_text)
+                if _looks_like_raw_tool_markup(raw_round_text)
+                else raw_round_text
+            )
             if round_text.strip():
                 segment = round_leading_separator + round_text
                 final_parts.append(segment)
                 _record_text_segment(round_text)
             final_text = "".join(final_parts).strip()
+            if round_text != raw_round_text:
+                yield ChatEvent(kind="replace", data={"text": final_text})
             budget_exhausted = True
             break
         if round_number + 1 >= max_rounds:
-            round_text = "".join(round_pieces)
+            raw_round_text = "".join(round_pieces)
+            round_text = (
+                _strip_raw_tool_markup(raw_round_text)
+                if _looks_like_raw_tool_markup(raw_round_text)
+                else raw_round_text
+            )
             if round_text.strip():
                 segment = round_leading_separator + round_text
                 final_parts.append(segment)
                 _record_text_segment(round_text)
             final_text = "".join(final_parts).strip()
+            if round_text != raw_round_text:
+                yield ChatEvent(kind="replace", data={"text": final_text})
             rounds_exhausted = True
             truncated = last_finish in {"length", "max_tokens"}
             break
@@ -1711,7 +1765,14 @@ async def _stream_reply_impl(
             )
             continue
 
-        round_text = "".join(round_pieces)
+        raw_round_text = "".join(round_pieces)
+        round_text = (
+            _strip_raw_tool_markup(raw_round_text)
+            if _looks_like_raw_tool_markup(raw_round_text)
+            else raw_round_text
+        )
+        if round_text != raw_round_text:
+            round_pieces = [round_text] if round_text else []
         if round_text.strip():
             # Keep the model's progress note ("проверил файл, теперь считаю
             # итоги") in the final assistant message instead of discarding it
@@ -1720,6 +1781,8 @@ async def _stream_reply_impl(
             final_parts.append(segment)
             _record_text_segment(round_text)
             needs_transcript_separator = True
+        if round_text != raw_round_text:
+            yield ChatEvent(kind="replace", data={"text": "".join(final_parts).strip()})
 
         messages.append(
             ProviderMessage(
@@ -2072,14 +2135,16 @@ async def _stream_reply_impl(
             break
 
         if web_limit_blocked:
+            web_budget_notified = True
             messages.append(
                 ProviderMessage(
                     role="system",
                     content=(
                         "Лимит веб-вызовов на этот ход исчерпан. Не вызывай больше "
-                        "fetch_url/web_search/browser_read/research: используй уже "
-                        "полученные данные, при необходимости вызови create_chart или "
-                        "render_svg и дай короткий итоговый ответ."
+                        "fetch_url/web_search/browser_read/research и не выводи вызов "
+                        "инструмента текстом: используй уже полученные данные, при "
+                        "необходимости вызови create_chart или render_svg и дай короткий "
+                        "итоговый ответ."
                     ),
                 )
             )
@@ -2172,8 +2237,9 @@ async def _stream_reply_impl(
                     role="system",
                     content=(
                         "Файл уже сохранён и прикреплён к ответу. Не создавай его повторно "
-                        "и не рисуй упрощённые версии. Дай короткий финальный ответ "
-                        "(1–3 предложения) и заверши."
+                        "и не рисуй упрощённые версии. Дай содержательный финальный ответ "
+                        "по сути (ключевые этапы, решения и выводы схемы или документа — "
+                        "3–6 предложений, не только ссылку на файл) и назови сохранённый файл."
                     ),
                 )
             )
@@ -2218,6 +2284,8 @@ async def _stream_reply_impl(
             output_tokens += int(final_result.output_tokens or 0)
             cost_rub += float(final_result.cost_rub or 0.0)
             final_answer = str(final_result.text or "").strip()
+            if final_answer and _looks_like_raw_tool_markup(final_answer):
+                final_answer = _strip_raw_tool_markup(final_answer)
             if final_answer:
                 if not meta_emitted:
                     meta_emitted = True
@@ -2231,6 +2299,20 @@ async def _stream_reply_impl(
                 truncated = False
                 rounds_exhausted = False
                 budget_exhausted = False
+
+    if final_text and _looks_like_raw_tool_markup(final_text):
+        final_text = _strip_raw_tool_markup(final_text)
+        tool_parts = [part for part in turn_parts if part.get("type") == "tool"]
+        turn_parts = (
+            [*tool_parts, {"type": "text", "text": final_text}] if final_text else tool_parts
+        )
+        if not final_text:
+            final_answer_complete = False
+        else:
+            if not meta_emitted:
+                meta_emitted = True
+                yield ChatEvent(kind="meta", data=dict(meta_data))
+            yield ChatEvent(kind="replace", data={"text": final_text})
 
     # Never end a turn silently with only an interim progress note: if the
     # final tool-free answer above failed/was empty, tell the user explicitly
@@ -3615,6 +3697,42 @@ def _merge_tool_calls(calls: Sequence[ToolCall]) -> list[ToolCall]:
     for call in calls:
         merged[call.id or call.name] = call
     return list(merged.values())
+
+
+_RAW_TOOL_MARKUP_RE = re.compile(
+    r"<\s*[|｜]\s*DSML\s*[|｜]|"
+    r"<\s*[|｜]\s*(?:tool|function)\s*[_\- ]?calls?\s*[|｜>]",
+    re.IGNORECASE,
+)
+_RAW_TOOL_CLOSE_RE = re.compile(
+    r"</\s*[|｜]\s*DSML\s*[|｜][^>]*>|"
+    r"</\s*[|｜]\s*(?:tool|function)\s*[_\- ]?calls?\s*[|｜>]",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_raw_tool_markup(text: str) -> bool:
+    """True when the model leaked tool-call syntax as plain answer text."""
+    return bool(text and _RAW_TOOL_MARKUP_RE.search(text))
+
+
+def _strip_raw_tool_markup(text: str) -> str:
+    """Remove leaked DSML/tool-call markup (including nested tags) from text."""
+    cleaned = text or ""
+    while True:
+        start = _RAW_TOOL_MARKUP_RE.search(cleaned)
+        if start is None:
+            break
+        end = None
+        for match in _RAW_TOOL_CLOSE_RE.finditer(cleaned, start.end()):
+            end = match
+        if end is None:
+            # Unclosed markup: drop everything from the leak to the end.
+            cleaned = cleaned[: start.start()]
+            break
+        cleaned = cleaned[: start.start()] + cleaned[end.end() :]
+    cleaned = _RAW_TOOL_CLOSE_RE.sub("", cleaned)
+    return cleaned.strip()
 
 
 def _has_malformed_arguments(calls: Sequence[ToolCall]) -> bool:
