@@ -268,8 +268,10 @@ async def test_research_skill_payload_and_errors(monkeypatch: pytest.MonkeyPatch
     with pytest.raises(SkillError, match="веб-поиск не настроен"):
         await research_skill(none_context, {"query": "тема"})
 
-    with pytest.raises(SkillError):
-        await research_skill(context, {"query": "тема", "queries": ["a", "b", "c", "d"]})
+    clamped = await research_skill(context, {"query": "тема", "queries": ["a", "b", "c", "d"]})
+    assert clamped.payload is not None
+    assert clamped.payload["queries"][:1] == ["тема"]
+    assert len(clamped.payload["queries"]) == 4  # query + first three extras
     with pytest.raises(SkillError):
         await research_skill(context, {"query": "тема", "queries": "not-array"})
     with pytest.raises(SkillError):

@@ -6,6 +6,7 @@ import binascii
 import csv
 import difflib
 import hashlib
+import logging
 import math
 import re
 import uuid
@@ -41,6 +42,8 @@ from app.skills.diagrams import (
 from app.skills.diagrams import (
     render_svg_diagram as _render_diagram_svg,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class SkillError(ValueError):
@@ -5033,9 +5036,11 @@ async def research(context: SkillContext, arguments: dict[str, Any]) -> SkillRes
     if raw_queries is not None:
         if not isinstance(raw_queries, list):
             raise SkillError("queries должен быть массивом строк")
+        # Models occasionally send more than the schema's three extra queries;
+        # clamping is friendlier than failing the whole research call.
         if len(raw_queries) > 3:
-            raise SkillError("queries: не более 3 дополнительных запросов")
-        for item in raw_queries:
+            logger.info("research: clamped %d extra queries to 3", len(raw_queries) - 3)
+        for item in raw_queries[:3]:
             if not isinstance(item, str) or not item.strip():
                 raise SkillError("каждый запрос в queries должен быть непустой строкой")
             cleaned = item.strip()

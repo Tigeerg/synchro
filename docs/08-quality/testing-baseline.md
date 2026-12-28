@@ -170,6 +170,11 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 изменения кода (например, `contains_all`, `not_contains`, `regex_all`,
 `min_words/max_words`, `json_valid`, `require_all_tools`, `forbid_tools`).
 
+В `2.7.31` добавлены `tests/test_eval_checks.py` (валидные/неполные/запрещённые/
+пустые ответы, `coverage`, `regex_any`, `min_list_items`, `json_lines_valid`,
+траектория) и тест обрезки лишних `queries` в `research` (`test_research.py`);
+в `scripts/eval/README.md` зафиксирован протокол честной оценки приватных задач.
+
 В `2.7.30` добавлены тесты расширенного веб-скоупа (`test_client_patterns.py`:
 подбор/сравнение/замена/налоговый запрос открывают веб-инструменты, расчёт/Excel/код —
 нет), `web_search` у роли researcher и финального ответа цепочки после исчерпания

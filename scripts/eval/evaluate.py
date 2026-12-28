@@ -89,9 +89,7 @@ def _check_kp(answer: str) -> tuple[bool, list[str]]:
     )
     if meta_tail:
         missing.append("служебный мета-комментарий в конце")
-    return not missing, missing or [
-        "numbers, placeholders, 3 sections, length, no meta tail"
-    ]
+    return not missing, missing or ["numbers, placeholders, 3 sections, length, no meta tail"]
 
 
 def _extract_code(answer: str) -> str:
@@ -108,9 +106,7 @@ def _check_code(answer: str) -> tuple[bool, list[str]]:
         return False, ["no python code block with normalize_phone"]
     assert_count = len(re.findall(r"(?m)^\s*assert\b", code))
     if assert_count < 5:
-        return False, [
-            f"нужно 5 примеров assert в том же блоке (найдено {assert_count})"
-        ]
+        return False, [f"нужно 5 примеров assert в том же блоке (найдено {assert_count})"]
     namespace: dict[str, Any] = {}
     try:
         exec(compile(code, "<eval-code>", "exec"), namespace)  # noqa: S102 - eval of own benchmark answer
@@ -282,17 +278,13 @@ def _check_xlsx_file(path: str | Path | None) -> tuple[bool, list[str]]:
                 missing.append(f"{address} Итого")
     if not sheet["A1"].font.bold:
         missing.append("жирный заголовок")
-    widths = {
-        col: dim.width for col, dim in sheet.column_dimensions.items() if dim.width
-    }
+    widths = {col: dim.width for col, dim in sheet.column_dimensions.items() if dim.width}
     if len(widths) < 4:
         missing.append("ширина колонок A–D")
     return not missing, missing or ["sheet, values, formulas, totals, bold, widths"]
 
 
-def _check_trajectory(
-    task_id: str, task: dict[str, Any], side: str
-) -> tuple[bool, list[str]]:
+def _check_trajectory(task_id: str, task: dict[str, Any], side: str) -> tuple[bool, list[str]]:
     notes: list[str] = []
     ok = True
     if side == "synchro":
@@ -316,8 +308,7 @@ def _check_trajectory(
                 notes.append(f"too many spreadsheet_edit calls: {edit_count}")
         if task_id == "research":
             if not any(
-                name in tools
-                for name in ("fetch_url", "web_search", "browser_read", "research")
+                name in tools for name in ("fetch_url", "web_search", "browser_read", "research")
             ):
                 ok = False
                 notes.append("no web tool called")
@@ -326,8 +317,7 @@ def _check_trajectory(
                 notes.append(f"too many tool calls: {len(tools)}")
         if task_id == "web_chart":
             if not any(
-                name in tools
-                for name in ("fetch_url", "web_search", "browser_read", "research")
+                name in tools for name in ("fetch_url", "web_search", "browser_read", "research")
             ):
                 ok = False
                 notes.append("no web tool called")
@@ -363,10 +353,7 @@ def _check_trajectory(
                 ok = False
                 notes.append(
                     "tool failures: "
-                    + "; ".join(
-                        f"{item.get('skill')}: {item.get('summary')}"
-                        for item in bad[:2]
-                    )
+                    + "; ".join(f"{item.get('skill')}: {item.get('summary')}" for item in bad[:2])
                 )
         if (
             task_id
@@ -432,8 +419,7 @@ def _check_trajectory(
                 notes.append(
                     "tool failures: "
                     + "; ".join(
-                        f"{item.get('skill')}: {item.get('summary')}"
-                        for item in failures[:2]
+                        f"{item.get('skill')}: {item.get('summary')}" for item in failures[:2]
                     )
                 )
             read_tools = {
@@ -464,9 +450,7 @@ def _check_trajectory(
             if len(tools) > 18:
                 ok = False
                 notes.append(f"too many tool calls: {len(tools)}")
-        custom = (
-            task.get("trajectory") if isinstance(task.get("trajectory"), dict) else {}
-        )
+        custom = task.get("trajectory") if isinstance(task.get("trajectory"), dict) else {}
         if custom:
             require_all = [str(item) for item in custom.get("require_all_tools") or []]
             for name in require_all:
@@ -504,13 +488,9 @@ def _check_web_chart(task: dict[str, Any]) -> tuple[bool, list[str]]:
     answer = str(task.get("answer") or "")
     low = _lower(answer)
     missing: list[str] = []
-    if not _has_any(low, [r"рост"]) or not _has_any(
-        low, [r"мужчин|женщин|men|women|male"]
-    ):
+    if not _has_any(low, [r"рост"]) or not _has_any(low, [r"мужчин|женщин|men|women|male"]):
         missing.append("данные о росте мужчин/женщин")
-    heights = {
-        value for value in re.findall(r"\b(1[4-9]\d|20[0-5])(?:[.,]\d+)?\b", low)
-    }
+    heights = {value for value in re.findall(r"\b(1[4-9]\d|20[0-5])(?:[.,]\d+)?\b", low)}
     if len(heights) < 2:
         missing.append("значения роста по нескольким странам")
     if _has_any(
@@ -537,11 +517,7 @@ def _check_web_chart(task: dict[str, Any]) -> tuple[bool, list[str]]:
     else:
         saved = [Path(path) for path in (task.get("saved_files") or [])]
         svg_path = next(
-            (
-                path
-                for path in saved
-                if path.suffix.lower() == ".svg" and path.is_file()
-            ),
+            (path for path in saved if path.suffix.lower() == ".svg" and path.is_file()),
             None,
         )
         if svg_path is None:
@@ -553,9 +529,7 @@ def _check_web_chart(task: dict[str, Any]) -> tuple[bool, list[str]]:
             if not re.search(r"<(?:text|tspan)\b", svg, re.IGNORECASE):
                 missing.append("подписи на графике")
             marks = len(
-                re.findall(
-                    r"<(?:path|rect|polyline|line|circle|polygon)\b", svg, re.IGNORECASE
-                )
+                re.findall(r"<(?:path|rect|polyline|line|circle|polygon)\b", svg, re.IGNORECASE)
             )
             if marks < 4:
                 missing.append("график пустой (мало элементов)")
@@ -573,15 +547,11 @@ def _check_vision_color_followup(task: dict[str, Any]) -> tuple[bool, list[str]]
     turns = list(task.get("turn_answers") or [])
     if len(turns) < 2:
         # Older exports only have the combined answer; split the separator.
-        turns = [
-            part.strip() for part in str(task.get("answer") or "").split("\n\n---\n\n")
-        ]
+        turns = [part.strip() for part in str(task.get("answer") or "").split("\n\n---\n\n")]
     if len(turns) < 2:
         return False, ["нужны ответы на оба хода (картинка + повторный вопрос)"]
     missing: list[str] = []
-    refusal = (
-        r"не могу.{0,40}(увидеть|прочитать|определить)|не вижу|недоступн|unsupported"
-    )
+    refusal = r"не могу.{0,40}(увидеть|прочитать|определить)|не вижу|недоступн|unsupported"
     for index, text in enumerate(turns[:2], start=1):
         low = _lower(text)
         if not re.search(r"красн|бордов|алый|багров|\bred\b|crimson|burgundy", low):
@@ -649,9 +619,7 @@ def _check_multi_turn_math(task: dict[str, Any]) -> tuple[bool, list[str]]:
         cleaned = re.sub(r"[*_`\s]", "", turns[index]).rstrip(".!")
         cleaned = cleaned.replace(",", ".")
         if cleaned != value:
-            missing.append(
-                f"ход {index + 1}: ожидалось {value}, получено {turns[index][:80]!r}"
-            )
+            missing.append(f"ход {index + 1}: ожидалось {value}, получено {turns[index][:80]!r}")
     return not missing, missing or ["100 -> 120"]
 
 
@@ -672,9 +640,7 @@ def _check_multi_turn_constraints(task: dict[str, Any]) -> tuple[bool, list[str]
         missing.append("ход 2: нет мысли о бодрости")
     if len(second) >= len(first):
         missing.append("ход 2: текст не сокращён")
-    return not missing, missing or [
-        "shortened to 12–18 words, keeps бодрость, no lists"
-    ]
+    return not missing, missing or ["shortened to 12–18 words, keeps бодрость, no lists"]
 
 
 def _check_json_format(task: dict[str, Any]) -> tuple[bool, list[str]]:
@@ -712,11 +678,7 @@ def _check_code_mode_bugfix(task: dict[str, Any]) -> tuple[bool, list[str]]:
         None,
     )
     test = next(
-        (
-            text
-            for path, text in files.items()
-            if Path(path).name == "test_calculator.py"
-        ),
+        (text for path, text in files.items() if Path(path).name == "test_calculator.py"),
         None,
     )
     if calc is None:
@@ -737,22 +699,16 @@ def _check_code_mode_bugfix(task: dict[str, Any]) -> tuple[bool, list[str]]:
             try:
                 actual = func(list(values))
                 if actual != expected:
-                    failed.append(
-                        f"average({values!r}) -> {actual!r}, ожидалось {expected!r}"
-                    )
+                    failed.append(f"average({values!r}) -> {actual!r}, ожидалось {expected!r}")
             except Exception as exc:  # noqa: BLE001
                 failed.append(f"average({values!r}) raised {type(exc).__name__}")
-        return not failed, failed or [
-            "average([])=0.0, regular values intact, tests unchanged"
-        ]
+        return not failed, failed or ["average([])=0.0, regular values intact, tests unchanged"]
     except Exception as exc:  # noqa: BLE001
         return False, [f"calculator.py не компилируется: {type(exc).__name__}: {exc}"]
 
 
 CHECKS = {
-    "calc": lambda task, xlsx: _check_calc(
-        task.get("answer") or task.get("answer", "")
-    ),
+    "calc": lambda task, xlsx: _check_calc(task.get("answer") or task.get("answer", "")),
     "kp": lambda task, xlsx: _check_kp(task.get("answer") or ""),
     "code": lambda task, xlsx: _check_code(task.get("answer") or ""),
     "research": lambda task, xlsx: _check_research(task.get("answer") or ""),
@@ -806,6 +762,8 @@ def _normalize_side(
                 "errors": [],
                 "created_files": item.get("created_files") or [],
                 "returncode": item.get("returncode", 0),
+                "checks": item.get("checks") or {},
+                "trajectory": item.get("trajectory") or {},
             }
         )
     return out
@@ -818,9 +776,16 @@ def _check_custom(task: dict[str, Any]) -> tuple[bool, list[str]]:
     run_bench.py)::
 
         {"contains_all": [...], "contains_any": [...], "not_contains": [...],
-         "regex_all": [...], "min_words": N, "max_words": N,
+         "regex_all": [...], "regex_any": [...],
+         "coverage": [{"label": "...", "patterns": ["...", "..."]}],
+         "min_coverage": N,
+         "min_words": N, "max_words": N,
+         "min_list_items": N, "json_lines_valid": true,
          "json_valid": true, "json_required_keys": [...]}
 
+    ``coverage`` + ``min_coverage`` is the preferred form for open-ended
+    answers: a rubric item is covered when any of its alternative patterns
+    matches, and only the required number of rubric items must be covered.
     Empty checks pass, so the owner can start with manual/judge review.
     """
     checks = task.get("checks") or {}
@@ -830,6 +795,7 @@ def _check_custom(task: dict[str, Any]) -> tuple[bool, list[str]]:
     low = _lower(answer)
     details: list[str] = []
     missing: list[str] = []
+    flags = re.IGNORECASE | re.MULTILINE
     for value in checks.get("contains_all") or []:
         if _lower(str(value)) not in low:
             missing.append(f"contains_all: {value}")
@@ -841,17 +807,79 @@ def _check_custom(task: dict[str, Any]) -> tuple[bool, list[str]]:
             missing.append(f"not_contains: {value}")
     for pattern in checks.get("regex_all") or []:
         try:
-            if not re.search(str(pattern), answer, re.IGNORECASE | re.MULTILINE):
+            if not re.search(str(pattern), answer, flags):
                 missing.append(f"regex_all: {pattern}")
         except re.error:
             missing.append(f"bad regex: {pattern}")
-    words = len(
-        re.findall(r"[A-Za-zА-Яа-яЁё0-9]+(?:[-'][A-Za-zА-Яа-яЁё0-9]+)*", answer)
-    )
+    regex_any = [str(pattern) for pattern in checks.get("regex_any") or []]
+    if regex_any:
+        matched = False
+        for pattern in regex_any:
+            try:
+                if re.search(pattern, answer, flags):
+                    matched = True
+                    break
+            except re.error:
+                missing.append(f"bad regex: {pattern}")
+                matched = True
+        if not matched:
+            missing.append("regex_any: " + " | ".join(regex_any))
+    coverage = checks.get("coverage") or []
+    if coverage:
+        matched_labels: list[str] = []
+        missing_labels: list[str] = []
+        for item in coverage:
+            if not isinstance(item, dict):
+                missing_labels.append(str(item))
+                continue
+            label = str(item.get("label") or "?")
+            patterns = [str(p) for p in item.get("patterns") or []]
+            ok = False
+            for pattern in patterns:
+                try:
+                    if re.search(pattern, answer, flags):
+                        ok = True
+                        break
+                except re.error:
+                    missing_labels.append(f"{label}(bad regex)")
+                    ok = True
+                    break
+            if ok:
+                matched_labels.append(label)
+            else:
+                missing_labels.append(label)
+        required = checks.get("min_coverage")
+        if required is None:
+            required = len(coverage)
+        required = int(required)
+        if len(matched_labels) < required:
+            missing.append(
+                f"coverage {len(matched_labels)}/{len(coverage)} < {required}; "
+                f"not covered: {', '.join(missing_labels)}"
+            )
+    words = len(re.findall(r"[A-Za-zА-Яа-яЁё0-9]+(?:[-'][A-Za-zА-Яа-яЁё0-9]+)*", answer))
     if checks.get("min_words") is not None and words < int(checks["min_words"]):
         missing.append(f"min_words: {words} < {checks['min_words']}")
     if checks.get("max_words") is not None and words > int(checks["max_words"]):
         missing.append(f"max_words: {words} > {checks['max_words']}")
+    if checks.get("min_list_items") is not None:
+        items = re.findall(r"(?m)^\s*(?:\d+[.)]|[-*•])\s+\S", answer)
+        if len(items) < int(checks["min_list_items"]):
+            missing.append(f"min_list_items: {len(items)} < {checks['min_list_items']}")
+    if checks.get("json_lines_valid"):
+        lines = [line.strip() for line in answer.splitlines() if line.strip().startswith("{")]
+        if not lines:
+            missing.append("json_lines_valid: no JSON lines")
+        bad_lines = 0
+        for line in lines:
+            try:
+                parsed_line = json.loads(line)
+                if not isinstance(parsed_line, dict):
+                    bad_lines += 1
+            except (TypeError, ValueError):
+                bad_lines += 1
+        if bad_lines:
+            missing.append(f"json_lines_valid: {bad_lines} invalid line(s)")
     if checks.get("json_valid") is not None:
         try:
             parsed = json.loads(answer.strip())
@@ -883,7 +911,10 @@ def evaluate_side(
         check = CHECKS.get(task_id)
         if check is None:
             if task.get("checks"):
-                check = lambda item, _xlsx: _check_custom(item)
+
+                def check(item: dict[str, Any], _xlsx: str | None) -> tuple[bool, list[str]]:
+                    return _check_custom(item)
+
             else:
                 continue
         outcome_ok, details = check(task, xlsx_path)
@@ -899,9 +930,7 @@ def evaluate_side(
                 "trajectory_notes": traj_notes,
                 "elapsed_seconds": task.get("elapsed_seconds"),
                 "cost": task.get("cost", task.get("usage", {}).get("cost_rub")),
-                "input_tokens": task.get(
-                    "input_tokens", task.get("usage", {}).get("input_tokens")
-                ),
+                "input_tokens": task.get("input_tokens", task.get("usage", {}).get("input_tokens")),
                 "output_tokens": task.get(
                     "output_tokens", task.get("usage", {}).get("output_tokens")
                 ),
@@ -946,14 +975,10 @@ def main() -> int:
     report: dict[str, Any] = {}
     if args.synchro:
         data = json.loads(Path(args.synchro).read_text(encoding="utf-8"))
-        report["synchro"] = evaluate_side(
-            "synchro", data.get("tasks") or [], args.synchro_xlsx
-        )
+        report["synchro"] = evaluate_side("synchro", data.get("tasks") or [], args.synchro_xlsx)
     if args.opencode:
         data = json.loads(Path(args.opencode).read_text(encoding="utf-8"))
-        report["opencode"] = evaluate_side(
-            "opencode", data.get("tasks") or [], args.opencode_xlsx
-        )
+        report["opencode"] = evaluate_side("opencode", data.get("tasks") or [], args.opencode_xlsx)
     print_summary(report)
     if args.json_out:
         Path(args.json_out).write_text(
