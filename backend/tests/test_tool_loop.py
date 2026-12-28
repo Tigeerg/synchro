@@ -845,6 +845,53 @@ async def test_web_tool_calls_are_capped_per_turn(
     assert len(executed) == 1
 
 
+async def test_web_tools_are_removed_from_provider_after_limit(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executed: list[dict] = []
+
+    async def handler(context, arguments):
+        executed.append(arguments)
+        return SkillResult(summary="page fetched")
+
+    fetch_skill = Skill(
+        key="fetch_url",
+        name="Fetch URL",
+        description="Fetch page",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (fetch_skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    monkeypatch.setattr("app.services.chat._MAX_WEB_TOOL_CALLS_PER_TURN", 1)
+
+    calls = [
+        ToolCall(
+            id=f"web-{index}", name="fetch_url", arguments=json.dumps({"url": f"https://e/{index}"})
+        )
+        for index in range(1, 3)
+    ]
+
+    class RecordingProvider(_MultiRoundProvider):
+        def __init__(self, scripted: list[ToolCall]) -> None:
+            super().__init__(scripted)
+            self.tools_seen: list[set[str]] = []
+
+        async def stream(self, messages, model, tools=()):
+            self.tools_seen.append({spec.name for spec in tools})
+            async for chunk in super().stream(messages, model, tools):
+                yield chunk
+
+    provider = RecordingProvider(calls)
+    app.state.provider = provider
+    conversation = await create_plain_conversation(client, owner["headers"])
+    await stream_message(client, owner["headers"], conversation["id"], "найди и построй график")
+    assert provider.tools_seen
+    assert "fetch_url" in provider.tools_seen[0]
+    assert all("fetch_url" not in seen for seen in provider.tools_seen[1:])
+    assert len(executed) == 1
+
+
 async def test_failed_file_tool_attempts_are_capped_per_turn(
     client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
 ) -> None:

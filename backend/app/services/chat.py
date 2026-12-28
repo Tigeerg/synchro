@@ -129,7 +129,8 @@ _REPEAT_LIMITED_FILE_SKILLS = _FILE_PRODUCING_SKILLS | _EDIT_FILE_SKILLS
 # model uses the collected pages and answers/charts instead of exhausting the
 # turn token budget.
 _WEB_TOOL_SKILLS = frozenset({"web_search", "research", "fetch_url", "browser_read"})
-_MAX_WEB_TOOL_CALLS_PER_TURN = 10
+# Enough for deep research (several searches + pages) while still bounding loops.
+_MAX_WEB_TOOL_CALLS_PER_TURN = 16
 # Latency-heavy stateless read-only tools: safe to run concurrently in one round.
 _PARALLEL_SAFE_SKILLS = frozenset(
     {
@@ -276,7 +277,9 @@ ANSWER_QUALITY_INSTRUCTION = (
     "3. Структура и длина — по сложности вопроса: на простой вопрос отвечай коротко; "
     "на сложный открытый (стратегия, методика, сравнение вариантов, разбор) давай "
     "развёрнутый структурированный ответ с этапами, критериями, рисками и "
-    "практическими шагами, не ограничивайся общим списком.\n"
+    "практическими шагами, не ограничивайся общим списком; если просят объяснить "
+    "принцип работы, устройство или особенности — раскрой принцип, ключевые "
+    "элементы/материалы и ограничения, а не 2–3 общих предложения.\n"
     "4. Сохраняй язык пользователя, единицы измерения и точность чисел; допущения "
     "помечай явно.\n"
     "5. Для кода — минимальный рабочий фрагмент и короткое пояснение, что изменено.\n"
@@ -1229,7 +1232,12 @@ async def _stream_reply_impl(
             first_token_timeout = (
                 settings.ai_first_token_timeout_seconds if settings is not None else 75.0
             )
-            stream = _provider_stream(provider, messages, active_model, tools)
+            # Once the web-call budget is spent, stop offering web tools so the
+            # model finalizes from collected data instead of looping on blocked calls.
+            round_tools = tools
+            if web_tool_calls >= _MAX_WEB_TOOL_CALLS_PER_TURN:
+                round_tools = tuple(tool for tool in tools if tool.name not in _WEB_TOOL_SKILLS)
+            stream = _provider_stream(provider, messages, active_model, round_tools)
             iterator = stream.__aiter__()
             first_event = True
             started_at = time.monotonic()

@@ -417,9 +417,24 @@ def paginate_text(
 
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _FETCH_HEADERS = {
-    "User-Agent": "SynchroFetch/1.0",
+    # A browser-like UA avoids blanket 403s from sites that reject unknown bots;
+    # we still identify the client honestly in the compatible token.
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 "
+        "SynchroFetch/1.0 (+https://synchroai.ru)"
+    ),
     "Accept": "text/html, application/xhtml+xml, application/json, application/xml, text/*, */*",
+    "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
 }
+_FETCH_ATTEMPTS = 2
+_FETCH_RETRY_DELAY_SECONDS = 0.25
+_TRANSIENT_STATUS_RE = re.compile(r"HTTP (?:429|5\d\d)\b")
+
+
+def _retryable_fetch_error(exc: ValidationError) -> bool:
+    """429/5xx responses are worth one retry; 4xx/private/type errors are not."""
+    return bool(_TRANSIENT_STATUS_RE.search(str(exc)))
 
 
 async def _fetch_once(
@@ -500,36 +515,47 @@ async def fetch_url(
     try:
         for _ in range(_MAX_REDIRECTS + 1):
             hostname, pinned_ip, _port = await resolve_public_host(current)
-            try:
-                if external_client is not None:
-                    kind, payload = await _fetch_once(
-                        external_client,
-                        current,
-                        hostname,
-                        offset=offset,
-                        max_chars=max_chars,
-                    )
-                else:
-                    hop_transport = _pinned_transport(hostname, pinned_ip)
-                    async with httpx.AsyncClient(
-                        timeout=_TIMEOUT,
-                        follow_redirects=False,
-                        transport=hop_transport,
-                    ) as client:
+            kind = ""
+            payload: dict | str = ""
+            for attempt in range(_FETCH_ATTEMPTS):
+                try:
+                    if external_client is not None:
                         kind, payload = await _fetch_once(
-                            client,
+                            external_client,
                             current,
                             hostname,
                             offset=offset,
                             max_chars=max_chars,
                         )
-            except (httpx.HTTPError, OSError) as exc:
-                # Network failures must reach the model as a clear SkillError
-                # message instead of the generic "не удалось выполнить
-                # инструмент" (17 such errors in client chats).
-                raise ValidationError(
-                    "не удалось загрузить страницу: сайт не ответил или недоступен"
-                ) from exc
+                    else:
+                        hop_transport = _pinned_transport(hostname, pinned_ip)
+                        async with httpx.AsyncClient(
+                            timeout=_TIMEOUT,
+                            follow_redirects=False,
+                            transport=hop_transport,
+                        ) as client:
+                            kind, payload = await _fetch_once(
+                                client,
+                                current,
+                                hostname,
+                                offset=offset,
+                                max_chars=max_chars,
+                            )
+                    break
+                except ValidationError as exc:
+                    if attempt + 1 < _FETCH_ATTEMPTS and _retryable_fetch_error(exc):
+                        await asyncio.sleep(_FETCH_RETRY_DELAY_SECONDS)
+                        continue
+                    raise
+                except (httpx.HTTPError, OSError) as exc:
+                    # Transient timeouts/connection resets: one retry, then a
+                    # clear model-facing error instead of a generic tool crash.
+                    if attempt + 1 < _FETCH_ATTEMPTS:
+                        await asyncio.sleep(_FETCH_RETRY_DELAY_SECONDS)
+                        continue
+                    raise ValidationError(
+                        "не удалось загрузить страницу: сайт не ответил или недоступен"
+                    ) from exc
             if kind == "redirect":
                 current = str(payload)
                 continue

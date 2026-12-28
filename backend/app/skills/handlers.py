@@ -4929,6 +4929,62 @@ async def browser_read(context: SkillContext, arguments: dict[str, Any]) -> Skil
     )
 
 
+def _browser_fallback_allowed(message: str) -> bool:
+    """Use the isolated browser when a plain fetch is blocked/unavailable (not 404)."""
+    low = message.lower()
+    return any(
+        token in low
+        for token in (
+            "http 401",
+            "http 403",
+            "http 429",
+            "http 5",
+            "не удалось загрузить страницу",
+        )
+    )
+
+
+async def _fetch_public_with_fallback(
+    context: SkillContext,
+    url: str,
+    *,
+    max_chars: int,
+    offset: int,
+    settings: Settings,
+) -> dict[str, Any]:
+    """Fetch a public URL; on 401/403/429/5xx/network failure render via browser."""
+    from app.services.errors import ValidationError
+    from app.services.url_fetch import fetch_url as fetch_public_url
+
+    try:
+        return await fetch_public_url(url, max_chars=max_chars, offset=offset)
+    except ValidationError as exc:
+        if offset != 0 or not settings.browser_ready or not _browser_fallback_allowed(str(exc)):
+            raise
+        from app.services.browser_render import BrowserError, render_page
+
+        try:
+            rendered = await render_page(
+                url,
+                max_chars=max_chars,
+                screenshot=False,
+                settings=settings,
+            )
+        except BrowserError:
+            raise exc from None
+        text = str(rendered.get("text") or "")
+        return {
+            "url": rendered.get("final_url") or rendered.get("url") or url,
+            "title": rendered.get("title") or "",
+            "content_type": "text/html",
+            "text": text,
+            "offset": 0,
+            "truncated": bool(rendered.get("truncated")) or len(text) >= max_chars,
+            "next_offset": None,
+            "fallback": "browser",
+        }
+
+
 async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     """Fetch public http(s) URL(s) as readable text (SSRF-safe, charset/paging).
 
@@ -4937,7 +4993,6 @@ async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     """
     from app.services.errors import ValidationError
     from app.services.fetch_rate_limit import FetchRateLimitError, enforce_fetch_rate_limit
-    from app.services.url_fetch import fetch_url as fetch_public_url
 
     data = _as_object(arguments)
     raw_urls = data.get("urls")
@@ -4971,13 +5026,19 @@ async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
 
         async def fetch_one(item_url: str) -> dict[str, Any]:
             try:
-                result = await fetch_public_url(item_url, max_chars=max_chars, offset=offset)
+                result = await _fetch_public_with_fallback(
+                    context,
+                    item_url,
+                    max_chars=max_chars,
+                    offset=offset,
+                    settings=settings,
+                )
             except ValidationError as exc:
                 return {"url": item_url, "error": str(exc)}
             except Exception as exc:  # noqa: BLE001 - one URL must not break the batch
                 return {"url": item_url, "error": f"ошибка загрузки: {type(exc).__name__}"}
             text = str(result.get("text") or "")
-            return {
+            payload: dict[str, Any] = {
                 "url": result.get("url") or item_url,
                 "title": result.get("title") or "",
                 "content_type": result.get("content_type") or "text/plain",
@@ -4987,6 +5048,9 @@ async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
                 "next_offset": result.get("next_offset"),
                 "error": None,
             }
+            if result.get("fallback"):
+                payload["fallback"] = result["fallback"]
+            return payload
 
         items = await asyncio.gather(*(fetch_one(item_url) for item_url in urls))
         ok = sum(1 for item in items if not item.get("error"))
@@ -5001,7 +5065,13 @@ async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
         raise SkillError("нужен url или urls")
     consume_limit()
     try:
-        result = await fetch_public_url(url, max_chars=max_chars, offset=offset)
+        result = await _fetch_public_with_fallback(
+            context,
+            url,
+            max_chars=max_chars,
+            offset=offset,
+            settings=settings,
+        )
     except ValidationError as exc:
         raise SkillError(str(exc)) from exc
     text = str(result.get("text") or "")
@@ -5009,17 +5079,22 @@ async def fetch_url(context: SkillContext, arguments: dict[str, Any]) -> SkillRe
     suffix = ""
     if next_offset is not None:
         suffix = f" (продолжение: offset={next_offset})"
+    if result.get("fallback"):
+        suffix += " (через резервный браузер)"
+    payload: dict[str, Any] = {
+        "url": result.get("url") or url,
+        "title": result.get("title") or "",
+        "content_type": result.get("content_type") or "text/plain",
+        "content": text,
+        "offset": result.get("offset", offset),
+        "truncated": bool(result.get("truncated")),
+        "next_offset": next_offset,
+    }
+    if result.get("fallback"):
+        payload["fallback"] = result["fallback"]
     return SkillResult(
         summary=f"Загружено {len(text)} символов{suffix}",
-        payload={
-            "url": result.get("url") or url,
-            "title": result.get("title") or "",
-            "content_type": result.get("content_type") or "text/plain",
-            "content": text,
-            "offset": result.get("offset", offset),
-            "truncated": bool(result.get("truncated")),
-            "next_offset": next_offset,
-        },
+        payload=payload,
     )
 
 
@@ -5059,12 +5134,22 @@ async def research(context: SkillContext, arguments: dict[str, Any]) -> SkillRes
     async def search_fn(search_query: str, limit: int) -> list[dict[str, Any]]:
         return await run_web_search(settings, search_query, limit)
 
+    async def fetch_fn(page_url: str, *, max_chars: int = 6000, offset: int = 0) -> dict[str, Any]:
+        return await _fetch_public_with_fallback(
+            context,
+            page_url,
+            max_chars=max_chars,
+            offset=offset,
+            settings=settings,
+        )
+
     try:
         result = await run_research(
             query or "",
             extra_queries,
             max_sources=max_sources,
             search_fn=search_fn,
+            fetch_fn=fetch_fn,
         )
     except ResearchError as exc:
         raise SkillError(str(exc)) from exc

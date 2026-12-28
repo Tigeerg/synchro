@@ -440,6 +440,80 @@ async def test_fetch_url_skill_maps_payload_and_validates_arguments(
         await fetch_url_skill(_CONTEXT, {"url": "https://example.org/", "offset": -1})
 
 
+async def test_fetch_url_retries_transient_error_but_not_404() -> None:
+    attempts: list[int] = []
+
+    async def transient(request: httpx.Request) -> httpx.Response:
+        attempts.append(1)
+        if len(attempts) == 1:
+            return httpx.Response(503, request=request)
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/plain; charset=utf-8"},
+            content=b"after retry",
+            request=request,
+        )
+
+    result = await fetch_url(
+        "https://8.8.8.8/retry",
+        transport=httpx.MockTransport(transient),
+    )
+    assert result["text"] == "after retry"
+    assert len(attempts) == 2
+
+    not_found: list[int] = []
+
+    async def missing(request: httpx.Request) -> httpx.Response:
+        not_found.append(1)
+        return httpx.Response(404, request=request)
+
+    with pytest.raises(ValidationError, match="HTTP 404"):
+        await fetch_url("https://8.8.8.8/missing", transport=httpx.MockTransport(missing))
+    assert len(not_found) == 1
+
+
+async def test_fetch_url_skill_falls_back_to_browser_on_403(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.config import Settings
+    from app.services import browser_render
+    from tests.conftest import TEST_SECRET
+
+    async def forbidden(url: str, **kwargs):
+        raise ValidationError("remote server returned HTTP 403")
+
+    async def fake_render(url: str, **kwargs):
+        return {
+            "url": url,
+            "final_url": url,
+            "title": "Rendered",
+            "text": "Текст после браузера",
+            "truncated": False,
+        }
+
+    monkeypatch.setattr(url_fetch_service, "fetch_url", forbidden)
+    monkeypatch.setattr(browser_render, "render_page", fake_render)
+    context = SkillContext(
+        session=None,
+        user=None,
+        conversation=None,
+        settings=Settings(
+            environment="test",
+            jwt_secret=TEST_SECRET,
+            browser_url="http://browser:8100",
+        ),
+    )
+    result = await fetch_url_skill(context, {"url": "https://example.org/blocked"})
+    assert result.payload is not None
+    assert result.payload["content"] == "Текст после браузера"
+    assert result.payload["fallback"] == "browser"
+    assert "резервный браузер" in result.summary
+
+    # Second pages/offsets do not trigger a slow browser re-render.
+    with pytest.raises(SkillError, match="HTTP 403"):
+        await fetch_url_skill(context, {"url": "https://example.org/blocked", "offset": 6000})
+
+
 def test_fetch_url_catalog_schema_and_description() -> None:
     skill = get_skill("fetch_url")
     assert skill is not None
