@@ -132,6 +132,29 @@ def test_research_turn_exposes_direct_fetch_and_web_tools() -> None:
     assert "fetch_url" in {skill.key for skill in all_skills}
 
 
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Какой SoM-модуль подойдёт для промышленного планшета? Рассматриваю Forlinx и Ebyte.",
+        "Какой ИИ-агент хорошо справится с проектированием несложных печатных плат?",
+        "Имеет ли смысл менять наш OCCT на Solidcore?",
+        "Какой максимальный налоговый вычет при покупке квартиры?",
+    ],
+)
+def test_external_research_prompts_expose_web_tools(prompt: str) -> None:
+    settings = _web_settings()
+    conversation = _plain_conversation()
+    all_skills = _resolve_skills(conversation, settings)
+    selected = select_provider_skills(
+        all_skills,
+        conversation,
+        [ProviderMessage(role="user", content=prompt)],
+        settings,
+    )
+    keys = {skill.key for skill in selected}
+    assert {"fetch_url", "web_search", "research", "browser_read"} <= keys
+
+
 def test_xlsx_turn_exposes_spreadsheet_tools_without_web_or_ssh() -> None:
     settings = _web_settings()
     conversation = _plain_conversation()

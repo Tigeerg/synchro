@@ -111,6 +111,7 @@ async def _run_role_step(
     step_model = model
     rounds = MAX_ROLE_TOOL_ROUNDS if tools else 1
     text = ""
+    last_had_tools = False
     for _ in range(rounds):
         result = await provider.complete(messages, model, tools)
         input_tokens += result.input_tokens
@@ -119,7 +120,9 @@ async def _run_role_step(
         step_model = result.model or model
         text = result.text.strip()
         if not result.tool_calls:
+            last_had_tools = False
             break
+        last_had_tools = True
         messages.append(
             ProviderMessage(
                 role="assistant", content=result.text or "", tool_calls=result.tool_calls
@@ -137,6 +140,25 @@ async def _run_role_step(
                     name=call.name,
                 )
             )
+    # A role may spend all tool rounds researching and never get a round to write
+    # the answer (the previous behaviour returned an empty string -> "субагент
+    # вернул пустой ответ"). Force one final completion without tools.
+    if last_had_tools or not text:
+        messages.append(
+            ProviderMessage(
+                role="user",
+                content=(
+                    "Дай итоговый ответ по существу на основе собранных данных, "
+                    "без вызова инструментов."
+                ),
+            )
+        )
+        result = await provider.complete(messages, model, ())
+        input_tokens += result.input_tokens
+        output_tokens += result.output_tokens
+        cost_rub += result.cost_rub
+        step_model = result.model or model
+        text = result.text.strip()
     return text, input_tokens, output_tokens, cost_rub, step_model
 
 

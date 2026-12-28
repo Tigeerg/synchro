@@ -15,7 +15,10 @@ from app.services.ai.base import ProviderMessage
 from app.services.chat import (
     ANSWER_QUALITY_HEADER,
     ANSWER_QUALITY_INSTRUCTION,
+    WEB_RESEARCH_HEADER,
+    WEB_RESEARCH_HINT,
     _append_platform_hints,
+    _platform_hints_text,
     _rebuild_chat_context,
     prepare_chat,
 )
@@ -106,6 +109,20 @@ async def test_rebuild_chat_context_restores_answer_quality_hint_once(
     blocks = _quality_blocks(rebuilt)
     assert len(blocks) == 1
     assert ANSWER_QUALITY_INSTRUCTION in blocks[0]
+
+
+def test_web_research_hint_present_only_when_web_search_ready() -> None:
+    ready = _platform_hints_text(
+        Settings(
+            environment="test",
+            web_search_provider="searxng",
+            searxng_url="http://searxng:8080",
+        )
+    )
+    assert WEB_RESEARCH_HEADER in ready
+    assert WEB_RESEARCH_HINT in ready
+    disabled = _platform_hints_text(Settings(environment="test", web_search_enabled=False))
+    assert WEB_RESEARCH_HEADER not in disabled
 
 
 def test_append_platform_hints_enabled_without_settings_and_disabled_with_flag() -> None:

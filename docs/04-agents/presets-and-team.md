@@ -239,7 +239,7 @@ SSH-управление своими серверами (`ssh_list`, `ssh_run`,
 | Документы / готовый файл | `documents`, `accounting` | documentalist, accountant, layout_designer |
 | Расчёты / сверки | `accounting`, `personal_finance` | accountant (`unit_economics`, `reconcile_lists`, `create_chart`) |
 | Схемы / архитектура | `documents`, `software_development` | documentalist (`create_diagram`/`render_svg`), architect |
-| Исследование / поиск | `research_learning` | researcher (но без `web_search` — см. пробелы) |
+| Исследование / поиск | `research_learning` | researcher (`web_search`, `fetch_url`, `create_chart`, `update_plan`) |
 | Почта / дела / календарь | `personal_assistant` | secretary (tasks/notes/events; без почты) |
 | Код / сборка | `software_development` | developer, architect, tester |
 | Маркетинг / контент | `marketing_sales` | marketer |
@@ -253,7 +253,7 @@ SSH-управление своими серверами (`ssh_list`, `ssh_run`,
 |---|---|---|---|---|
 | 1 | **Нет пресета «Таблицы и данные»** | 82% изучают таблицы/анализ, формулы — частая боль; `documents`/`accounting` лишь упоминают Excel | пресет `tables_analysis` + роль **«Аналитик данных»** (`create_chart`, `spreadsheet_read`/`spreadsheet_edit` уже есть с 1.81.0) | **P0** |
 | 2 | **Нет пресета «Схемы и регламенты»** | схемы/регламенты — повторяющаяся боль; диаграммы размазаны по documentalist/architect | пресет `schemas_regulations` + роль **«Методолог/бизнес-аналитик»** (`create_diagram`/`create_drawio`/`render_svg` + `doc_generate`) | **P0** |
-| 3 | **`researcher` без `web_search`** | `research_learning` — ключевой для D/B, но роль без главного инструмента поиска | добавить `web_search` роли researcher; `research` — после контракта 2.2.3 | **P0** |
+| 3 | **`researcher` без `web_search`** | `research_learning` — ключевой для D/B, но роль без главного инструмента поиска | **закрыто в 2.7.30:** роли researcher добавлен `web_search`; `research` — после контракта 2.2.3 | закрыто |
 | 4 | **Нет профиля «Малый бизнес» / «Фриланс»** (персоны C/H) | сейчас собирается из 4–5 пресетов вручную | пресеты `small_business` и `freelancer` (accounting+documents+marketing+secretary) | P1 |
 | 5 | **Нет роли HR в `hiring_team`** | найм-пресет без HR-специалиста (только curator/documentalist/reviewer) | роль `hr` (вакансии, скрининг, вопросы интервью) | P1 |
 | 6 | **`image_generator` без скилов** | `generate_image` доступен глобально, но роли явно не назначен | назначить `generate_image` (+ `render_svg` при необходимости) | P2 |
@@ -262,8 +262,7 @@ SSH-управление своими серверами (`ssh_list`, `ssh_run`,
 
 ### Рекомендация
 
-- Ближайшие: **`tables_analysis` + «Аналитик данных»**, **`schemas_regulations` + «Методолог»**,
-  **`web_search` в researcher**.
+- Ближайшие: **`tables_analysis` + «Аналитик данных»**, **`schemas_regulations` + «Методолог»**.
 - Затем: `small_business`/`freelancer`, роль `hr`.
 - Правило: новый пресет — только если закрывает кейс и не дублирует существующие роли;
   иначе расширяем роли/скилы, а не плодим сущности.

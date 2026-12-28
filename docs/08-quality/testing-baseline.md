@@ -170,6 +170,12 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 изменения кода (например, `contains_all`, `not_contains`, `regex_all`,
 `min_words/max_words`, `json_valid`, `require_all_tools`, `forbid_tools`).
 
+В `2.7.30` добавлены тесты расширенного веб-скоупа (`test_client_patterns.py`:
+подбор/сравнение/замена/налоговый запрос открывают веб-инструменты, расчёт/Excel/код —
+нет), `web_search` у роли researcher и финального ответа цепочки после исчерпания
+раундов инструментов (`test_role_chain.py`), а также подсказки о внешних данных
+(`test_answer_quality.py`).
+
 В `2.7.28` добавлены проверки пропуска авто-критика для веб-ответов
 (`tests/test_answer_critic.py`) и устойчивого `rename_sheet`
 (`tests/test_spreadsheet.py`: синонимы ключей, пропуск `sheet` в однолистовой

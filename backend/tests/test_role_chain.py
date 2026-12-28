@@ -8,7 +8,7 @@ import httpx
 
 from app.models.chat import Conversation
 from app.services.ai.base import ProviderResult, ToolCall
-from app.services.role_chain import run_role_chain
+from app.services.role_chain import _role_skills, run_role_chain
 
 
 def _conversation(owner_id: str, model: str = "test-model") -> Conversation:
@@ -138,6 +138,73 @@ async def test_role_chain_executes_safe_tool(app, client: httpx.AsyncClient, own
     assert provider.calls == 2  # tool call round + final answer round
     assert events[-1].kind == "done"
     assert events[-1].text == "Итог цепочки"
+
+
+def test_researcher_role_has_web_search_and_fetch() -> None:
+    keys = set(_role_skills("researcher"))
+    assert {"web_search", "fetch_url"} <= keys
+
+
+class ToolLoopExhaustedProvider:
+    name = "tool-loop-exhausted"
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.tools_per_call: list[int] = []
+
+    async def complete(self, messages, model, tools=()):  # noqa: ANN001
+        self.calls += 1
+        self.tools_per_call.append(len(tools))
+        if self.calls <= 3:
+            return ProviderResult(
+                text="",
+                input_tokens=1,
+                output_tokens=1,
+                cost_rub=0.0,
+                model=model,
+                tool_calls=(
+                    ToolCall(id=f"t{self.calls}", name="get_current_time", arguments="{}"),
+                ),
+            )
+        return ProviderResult(
+            text="Итог после лимита инструментов",
+            input_tokens=1,
+            output_tokens=1,
+            cost_rub=0.0,
+            model=model,
+        )
+
+
+async def test_role_chain_forces_final_answer_after_tool_rounds(
+    app, client: httpx.AsyncClient, owner: dict
+) -> None:
+    created = await client.post(
+        "/api/v1/conversations", json={"model": "test-model"}, headers=owner["headers"]
+    )
+    assert created.status_code == 201
+    from app.models.user import User
+
+    provider = ToolLoopExhaustedProvider()
+    async with app.state.db.session_factory() as session:
+        conversation = await session.get(Conversation, uuid.UUID(created.json()["id"]))
+        user = await session.get(User, uuid.UUID(owner["user"]["id"]))
+        events = [
+            event
+            async for event in run_role_chain(
+                session,
+                provider,
+                app.state.settings,
+                user,
+                conversation,
+                "Собери факты",
+                ["researcher"],
+                persist=False,
+            )
+        ]
+    assert provider.calls == 4  # 3 tool rounds + 1 forced final answer
+    assert provider.tools_per_call[-1] == 0
+    assert events[-1].kind == "done"
+    assert events[-1].text == "Итог после лимита инструментов"
 
 
 async def test_role_chain_persists_messages(app, client: httpx.AsyncClient, owner: dict) -> None:
