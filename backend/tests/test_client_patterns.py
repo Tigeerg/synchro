@@ -137,7 +137,7 @@ def test_informational_prompts_do_not_offer_plan_tool(prompt: str) -> None:
     assert "update_plan" not in keys
 
 
-def test_research_mode_still_offers_plan_tool() -> None:
+def test_research_mode_still_offers_plan_and_deep_web_tools() -> None:
     settings = _web_settings()
     conversation = _plain_conversation()
     conversation.research_mode = True
@@ -148,7 +148,9 @@ def test_research_mode_still_offers_plan_tool() -> None:
         [ProviderMessage(role="user", content="обзор рынка")],
         settings,
     )
-    assert "update_plan" in {skill.key for skill in selected}
+    keys = {skill.key for skill in selected}
+    assert "update_plan" in keys
+    assert {"research", "browser_read", "web_search", "fetch_url"} <= keys
 
 
 def test_research_turn_exposes_direct_fetch_and_web_tools() -> None:
@@ -162,7 +164,10 @@ def test_research_turn_exposes_direct_fetch_and_web_tools() -> None:
         settings,
     )
     keys = {skill.key for skill in selected}
-    assert {"fetch_url", "web_search", "research", "browser_read"} <= keys
+    assert {"fetch_url", "web_search"} <= keys
+    assert "research" not in keys
+    assert "browser_read" not in keys
+    assert "run_subagent" not in keys
     assert "spreadsheet_edit" not in keys
     # fetch_url must be in the resolved catalog for every normal chat when web is on.
     assert "fetch_url" in {skill.key for skill in all_skills}
@@ -188,7 +193,10 @@ def test_external_research_prompts_expose_web_tools(prompt: str) -> None:
         settings,
     )
     keys = {skill.key for skill in selected}
-    assert {"fetch_url", "web_search", "research", "browser_read"} <= keys
+    assert {"fetch_url", "web_search"} <= keys
+    assert "research" not in keys
+    assert "browser_read" not in keys
+    assert "run_subagent" not in keys
 
 
 def test_xlsx_turn_exposes_spreadsheet_tools_without_web_or_ssh() -> None:

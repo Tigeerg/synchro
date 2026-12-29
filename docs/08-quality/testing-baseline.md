@@ -170,6 +170,12 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 изменения кода (например, `contains_all`, `not_contains`, `regex_all`,
 `min_words/max_words`, `json_valid`, `require_all_tools`, `forbid_tools`).
 
+В `2.7.36` обновлены проверки набора инструментов plain-чата: справочный запрос
+получает `web_search` и `fetch_url` без `research`/`browser_read`/`run_subagent`,
+`research_mode` сохраняет глубокие инструменты, а справочный вопрос не получает
+`update_plan`/подсказку плана (`test_client_patterns.py`, `test_tool_loop.py`);
+обновлены маркеры сокращённого правила качества (`test_answer_quality.py`).
+
 В `2.7.35` добавлены тесты провайдера Firecrawl (`test_web_search.py`: разбор
 `data.web`/списка, запрос без ключа без Authorization, Bearer с ключом, повтор
 при 429, готовность без ключа), а также проверки, что справочные вопросы не

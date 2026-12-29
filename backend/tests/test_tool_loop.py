@@ -840,6 +840,9 @@ async def test_informational_question_gets_no_plan_tool_or_plan_hint(
         "Можешь мне подобрать мировые системы контроля пристегнут ли водитель?",
     )
     assert "update_plan" not in provider.tools
+    assert "run_subagent" not in provider.tools
+    assert "research" not in provider.tools
+    assert "browser_read" not in provider.tools
     assert not any(
         item.role == "system" and "Планирование шагов" in item.content for item in provider.messages
     )

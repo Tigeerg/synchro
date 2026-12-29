@@ -73,10 +73,10 @@ async def test_prepare_chat_adds_answer_quality_hint_once_by_default(
         "структура",
         "язык пользователя",
         "для кода",
-        "ошибку",
-        "обзорах",
-        "подтверждено",
-        "дисклеймеры",
+        "ограничения",
+        "рассуждения",
+        "обзорный",
+        "дисклеймеров",
     ):
         assert marker in ANSWER_QUALITY_INSTRUCTION.lower(), marker
 

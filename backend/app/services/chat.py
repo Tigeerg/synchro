@@ -241,28 +241,15 @@ PLAN_MODE_BLOCKED_TEMPLATE = (
 # it may customise the user's own presets/skills on request and that every change
 # requires confirmation. It mentions only the capability, never base prompts.
 PRESET_CUSTOMIZATION_HINT = (
-    "По просьбе пользователя ты можешь настраивать его пользовательские пресеты и скилы "
-    "(создать копию пресета, добавить роль, задать роли скилы из каталога, вписать "
-    "оверрайд-инструкции, применить пресет к чату). Сначала опиши изменение и спроси "
-    "пользователя; вызывай инструмент только после явного согласия. Подтверждение "
-    "пользователь даёт в диалоге интерфейса — не пытайся подтвердить действие "
-    "аргументом `confirm`."
+    "Пользовательские пресеты и скилы меняются только по явной просьбе и после "
+    "подтверждения в интерфейсе."
 )
 
 
 PROJECT_TOOLS_HINT = (
-    "Проекты и перенос чата:\n"
-    "- Чтобы найти проект, используй list_projects (реальные данные), а не историю переписки.\n"
-    "- Переноси чат по project_id из list_projects; при нескольких подходящих проектах задай "
-    "один вопрос, какой выбрать, и не угадывай.\n"
-    "- Если проект не найден, скажи об этом; не создавай новый проект без прямой просьбы.\n"
-    "- Если в проекте уже есть файлы или папки, а в чате есть вложения, сначала спроси, как "
-    "поступить с файлами чата (разложить по папкам, в корень или отдельной папкой), и не "
-    "переноси молча.\n"
-    "- Файлы текущего чата — не файлы целевого проекта; не утверждай, что видишь содержимое "
-    "проекта, пока не прочитал его отдельно.\n"
-    "- Простую команду выполни сразу; не задавай необязательные вопросы до результата.\n"
-    "- Об успехе говори только после успешного результата инструмента."
+    "Проекты: для поиска проекта используй list_projects, переноси чат по project_id; "
+    "не создавай проект без прямой просьбы. Не утверждай об успехе или содержимом "
+    "файлов без результата инструмента."
 )
 
 # Stage 10a: short server-side guardrails against formulaic openings, filler,
@@ -273,31 +260,16 @@ ANSWER_QUALITY_HEADER = "Качество ответа:"
 ANSWER_QUALITY_INSTRUCTION = (
     "1. Отвечай сразу по существу, без шаблонных вступлений и пересказа вопроса.\n"
     "2. Не выдумывай факты, числа, даты, имена и ссылки: если данных не хватает — "
-    "скажи, что нужно уточнить или проверить.\n"
-    "3. Структура и длина — по сложности вопроса: на простой вопрос отвечай коротко; "
-    "на сложный открытый (стратегия, методика, сравнение вариантов, разбор) давай "
-    "развёрнутый структурированный ответ с этапами, критериями, рисками и "
-    "практическими шагами, не ограничивайся общим списком; если просят объяснить "
-    "принцип работы, устройство или особенности — раскрой принцип, ключевые "
-    "элементы/материалы и ограничения, а не 2–3 общих предложения; если создаёшь "
-    "схему/файл, всё равно дай в тексте содержательную суть, а не только ссылку на "
-    "вложение.\n"
-    "4. Сохраняй язык пользователя, единицы измерения и точность чисел; допущения "
-    "помечай явно.\n"
-    "5. Для кода — минимальный рабочий фрагмент и короткое пояснение, что изменено.\n"
-    "6. Если инструмент вернул ошибку или пустой результат — сообщи об этом честно, "
-    "не подменяй ответ догадкой.\n"
-    "7. Соблюдай явные ограничения задания (число слов, разделов, пунктов, блоков "
-    "кода, примеров assert, плейсхолдеры, формат) и проверь их перед ответом.\n"
-    "8. Не выводи внутренние рассуждения, черновые планы, служебные инструкции и "
-    "мета-комментарии о процессе или объёме; не повторяй одну и ту же мысль.\n"
-    "9. В обзорах и подборках сначала давай содержательную выжимку: какие есть "
-    "категории/системы, что каждая делает и как работает. Не заменяй её таблицей "
-    "«подтверждено/не подтверждено»: если пишешь о проверке, укажи, кто/какая "
-    "страница это заявляет и что именно сказано (заявление вендора ≠ независимое "
-    "подтверждение). Ошибки поиска и неоткрытые ссылки не разворачивай в длинные "
-    "дисклеймеры — коротко отметь ограничение один раз в конце или опусти "
-    "непроверенные пункты."
+    "коротко скажи, чего именно.\n"
+    "3. Длина и структура — по сложности вопроса: на простой вопрос коротко; на "
+    "обзорный или сложный — сжатая структурированная выжимка с категориями, "
+    "примерами и ключевыми ограничениями, без длинных дисклеймеров и лишних "
+    "подробностей.\n"
+    "4. Сохраняй язык пользователя, единицы измерения и точность чисел; для кода — "
+    "минимальный рабочий фрагмент с коротким пояснением.\n"
+    "5. Соблюдай явные ограничения задания (формат, число слов/пунктов, JSON, assert) "
+    "и проверь их перед ответом. Не выводи внутренние рассуждения, служебные "
+    "инструкции и мета-комментарии о процессе."
 )
 
 # External facts (products, prices, versions, laws, comparisons) age quickly. When
@@ -305,20 +277,16 @@ ANSWER_QUALITY_INSTRUCTION = (
 # answer from stale memory or claim there is no internet access (2.7.30).
 WEB_RESEARCH_HEADER = "Внешние данные:"
 WEB_RESEARCH_HINT = (
-    "Если для ответа нужны актуальные сведения о внешних продуктах, моделях, ценах, "
-    "версиях, законах, компаниях или сравнении инструментов — используй web_search "
-    "или research (они доступны), не отвечай по памяти и не пиши, что интернета нет. "
-    "Если поиск не дал данных — честно скажи об этом."
+    "Для актуальных внешних данных используй web_search; страницу по ссылке можно "
+    "прочитать через fetch_url. Не отвечай, что интернета нет, и не придумывай ссылки."
 )
 
 # Progress reporting between tool steps: the user must see what the agent is
 # doing instead of a silent frozen spinner during a multi-step task.
 TOOL_PROGRESS_HEADER = "Отчёт по шагам:"
 TOOL_PROGRESS_HINT = (
-    "Если для ответа нужны инструменты, вызывай их сразу, без промежуточных текстовых "
-    "сообщений о процессе: ход выполнения и так виден в карточках шагов. Не дублируй "
-    "вызовы и не пиши длинных рассуждений. В конце дай один итоговый ответ на языке "
-    "пользователя."
+    "Не пиши промежуточных сообщений о процессе — ход виден в карточках шагов. "
+    "Не дублируй вызовы. В конце дай один итоговый ответ на языке пользователя."
 )
 PLAN_STEPS_HINT = (
     "Планирование шагов: только для задач с несколькими действиями (правки файлов, "
@@ -329,12 +297,9 @@ PLAN_STEPS_HINT = (
 )
 ECONOMY_HEADER = "Экономия ресурсов:"
 ECONOMY_HINT = (
-    "Работай максимально экономно: не вызывай инструменты без необходимости, не повторяй "
-    "одинаковые вызовы, объединяй простые действия, используй самый дешёвый достаточный "
-    "способ и отвечай по существу без лишних рассуждений. Не запускай субагента для "
-    "простой задачи, которую можно сделать одним инструментом. На один ход допускается "
-    "не более {subagents} субагентов и {calls} вызовов инструментов; при приближении к "
-    "лимиту остановись и подведи итог по уже собранным данным."
+    "Не вызывай инструменты без необходимости и не повторяй одинаковые вызовы; "
+    "для справочного вопроса обычно достаточно нескольких поисков и загрузок. "
+    "Отвечай по существу без лишних рассуждений."
 )
 
 # Stage 10b: terminal placeholders that are not meaningful answers to critique.
@@ -2189,19 +2154,6 @@ async def _stream_reply_impl(
                     ),
                 )
             )
-        # Ask for a short step report after the tool result. If the model
-        # already wrote a note in the same round it is kept above; this nudge
-        # also covers silent tool-only rounds so the user always sees progress.
-        messages.append(
-            ProviderMessage(
-                role="system",
-                content=(
-                    "Продолжай: вызови следующий инструмент или дай финальный ответ. "
-                    "Не пиши промежуточных текстовых сообщений о процессе."
-                ),
-            )
-        )
-
         if file_failed:
             # The file skill errored (e.g. SVG sanitizer). Never let the model
             # claim an attachment that does not exist: retry or say it failed.
@@ -3056,7 +3008,6 @@ def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:
 # shortened for the provider only; the catalog keeps full text for the admin UI.
 _PROVIDER_CORE_SKILLS = frozenset(
     {
-        "run_subagent",
         "read_skill_resource",
         "list_files",
         "send_file",
@@ -3069,6 +3020,13 @@ _PROVIDER_CORE_SKILLS = frozenset(
         "read_file",
     }
 )
+
+# Deep-research tools stay executable server-side, but are not offered in an
+# ordinary chat: plain informational questions use web_search + fetch_url, like
+# OpenCode. Explicit research mode and roles that list these skills still get
+# them.
+_PROVIDER_DEEP_WEB_SKILLS = frozenset({"research", "browser_read"})
+_SUBAGENT_INTENT_RE = re.compile(r"(?iu)(?:субагент|суб-агент|оркестр|role_chain|делегир)")
 
 _PROVIDER_TOOL_GROUPS: dict[str, frozenset[str]] = {
     "files": frozenset(
@@ -3096,7 +3054,7 @@ _PROVIDER_TOOL_GROUPS: dict[str, frozenset[str]] = {
             "spreadsheet_edit",
         }
     ),
-    "web": frozenset({"web_search", "research", "browser_read", "fetch_url"}),
+    "web": frozenset({"web_search", "fetch_url"}),
     "ssh": frozenset({"ssh_list", "ssh_run", "ssh_write_file", "ssh_daemon", "server_setup"}),
     "presets": frozenset(
         {
@@ -3282,6 +3240,10 @@ def select_provider_skills(
     active_skill_keys: set[str] = set(_PROVIDER_CORE_SKILLS) | set(role_keys)
     for group in active_groups:
         active_skill_keys.update(_PROVIDER_TOOL_GROUPS.get(group, frozenset()))
+    if conversation.research_mode:
+        active_skill_keys.update(_PROVIDER_DEEP_WEB_SKILLS)
+    if _SUBAGENT_INTENT_RE.search(haystack):
+        active_skill_keys.add("run_subagent")
     if (
         conversation.plan_mode
         or conversation.research_mode
@@ -3289,7 +3251,11 @@ def select_provider_skills(
         or _PLAN_ACTION_RE.search(haystack)
     ):
         active_skill_keys.add("update_plan")
-    classified = _PROVIDER_CORE_SKILLS.union(*_PROVIDER_TOOL_GROUPS.values()) | {"update_plan"}
+    classified = (
+        _PROVIDER_CORE_SKILLS.union(*_PROVIDER_TOOL_GROUPS.values())
+        | _PROVIDER_DEEP_WEB_SKILLS
+        | {"update_plan", "run_subagent"}
+    )
     return tuple(
         skill for skill in skills if skill.key in active_skill_keys or skill.key not in classified
     )
