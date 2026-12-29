@@ -2795,13 +2795,17 @@ def _resolve_skills(
     catalog = {skill.key: skill for skill in load_skills()}
     always = [catalog[key] for key in CHAT_MANAGEMENT_SKILL_KEYS if key in catalog]
     # Every chat gets the Focus Chain plan tool (OpenCode todo), an isolated
-    # subagent tool, progressive-disclosure skill resources and the UI
-    # interaction checklist, even when the role does not list them explicitly.
+    # subagent tool, progressive-disclosure skill resources, the UI interaction
+    # checklist and the core file/code tools, even when the role does not list
+    # them explicitly (OpenCode-like always-available tools).
     for key in (
         "update_plan",
         "run_subagent",
         "read_skill_resource",
         "ui_interaction_design",
+        "write_file",
+        "apply_diff",
+        "run_python",
     ):
         if key in catalog:
             always.append(catalog[key])

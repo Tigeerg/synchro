@@ -239,4 +239,10 @@ async def test_plain_chat_provider_tools_include_chart_and_read_file(app, owner:
         context.settings,
     )
     keys = {skill.key for skill in provider}
-    assert {"create_chart", "read_file"} <= keys
+    assert {
+        "create_chart",
+        "read_file",
+        "write_file",
+        "apply_diff",
+        "run_python",
+    } <= keys
