@@ -24,9 +24,12 @@ import httpx
 from app.services.errors import ValidationError
 
 _MAX_BYTES = 3_000_000
+_PDF_MAX_BYTES = 8_000_000
+_PDF_MAX_PAGES = 200
 _TIMEOUT = 15.0
 _MAX_REDIRECTS = 3
 _ALLOWED_PREFIXES = ("text/", "application/json", "application/xml", "application/xhtml")
+_PDF_TYPES = frozenset({"application/pdf"})
 _HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 _MIN_MAIN_CHARS = 20
 _META_CHARSET_RE = re.compile(
@@ -432,6 +435,31 @@ _FETCH_RETRY_DELAY_SECONDS = 0.25
 _TRANSIENT_STATUS_RE = re.compile(r"HTTP (?:429|5\d\d)\b")
 
 
+def _extract_pdf_text(data: bytes) -> str:
+    """Extract readable text from a fetched PDF without writing it to disk."""
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    try:
+        reader = PdfReader(BytesIO(data))
+        if reader.is_encrypted:
+            try:
+                reader.decrypt("")
+            except Exception as exc:  # noqa: BLE001 - encrypted PDF is a clear error
+                raise ValidationError("PDF защищён паролем") from exc
+        pages = list(reader.pages)[:_PDF_MAX_PAGES]
+        chunks = [page.extract_text() or "" for page in pages]
+    except ValidationError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - malformed PDFs must not crash fetch
+        raise ValidationError("не удалось извлечь текст из PDF") from exc
+    text = "\n".join(chunk for chunk in chunks if chunk.strip())
+    if not text.strip():
+        raise ValidationError("в PDF нет извлекаемого текста")
+    return text
+
+
 def _retryable_fetch_error(exc: ValidationError) -> bool:
     """429/5xx responses are worth one retry; 4xx/private/type errors are not."""
     return bool(_TRANSIENT_STATUS_RE.search(str(exc)))
@@ -460,20 +488,25 @@ async def _fetch_once(
             raise ValidationError(f"remote server returned HTTP {response.status_code}")
         raw_content_type = response.headers.get("content-type") or ""
         base_type = raw_content_type.split(";", 1)[0].strip().lower()
-        if base_type and not base_type.startswith(_ALLOWED_PREFIXES):
+        is_pdf = base_type in _PDF_TYPES
+        if base_type and not is_pdf and not base_type.startswith(_ALLOWED_PREFIXES):
             raise ValidationError(f"unsupported content type: {base_type}")
+        max_bytes = _PDF_MAX_BYTES if is_pdf else _MAX_BYTES
         buffer = bytearray()
         async for chunk in response.aiter_bytes():
             buffer.extend(chunk)
-            if len(buffer) > _MAX_BYTES:
+            if len(buffer) > max_bytes:
                 raise ValidationError("response is too large")
         data = bytes(buffer)
-        decoded = decode_bytes(data, raw_content_type)
         content_type = base_type or "text/plain"
-        if content_type in _HTML_TYPES or content_type.startswith("application/xhtml"):
-            title, full_text = extract_readable_html(decoded)
+        if is_pdf:
+            title, full_text = "", _extract_pdf_text(data)
         else:
-            title, full_text = "", decoded
+            decoded = decode_bytes(data, raw_content_type)
+            if content_type in _HTML_TYPES or content_type.startswith("application/xhtml"):
+                title, full_text = extract_readable_html(decoded)
+            else:
+                title, full_text = "", decoded
         text, truncated, next_offset = paginate_text(full_text, offset=offset, max_chars=max_chars)
         final_url = str(response.url) if response.url else current
         return "result", {

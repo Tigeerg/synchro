@@ -181,6 +181,47 @@ async def test_fetch_url_plain_json_is_unchanged_and_binary_rejected() -> None:
         await fetch_url("https://8.8.8.8/img.png", transport=httpx.MockTransport(binary_handler))
 
 
+async def test_fetch_url_extracts_text_from_pdf(monkeypatch) -> None:  # noqa: ANN001
+    async def pdf_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/pdf"},
+            content=b"%PDF-1.7 fake",
+            request=request,
+        )
+
+    monkeypatch.setattr(
+        url_fetch_service, "_extract_pdf_text", lambda data: "Datasheet text page 1\nPage 2"
+    )
+    result = await fetch_url(
+        "https://8.8.8.8/spec.pdf",
+        max_chars=13,
+        transport=httpx.MockTransport(pdf_handler),
+    )
+    assert result["content_type"] == "application/pdf"
+    assert result["text"] == "Datasheet tex"
+    assert result["truncated"] is True
+    assert result["next_offset"] == 13
+
+
+async def test_fetch_url_rejects_empty_pdf(monkeypatch) -> None:  # noqa: ANN001
+    async def pdf_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/pdf"},
+            content=b"%PDF-1.7 fake",
+            request=request,
+        )
+
+    monkeypatch.setattr(
+        url_fetch_service,
+        "_extract_pdf_text",
+        lambda data: (_ for _ in ()).throw(ValidationError("в PDF нет извлекаемого текста")),
+    )
+    with pytest.raises(ValidationError, match="в PDF нет извлекаемого текста"):
+        await fetch_url("https://8.8.8.8/empty.pdf", transport=httpx.MockTransport(pdf_handler))
+
+
 async def test_fetch_url_redirects_stay_safe_and_bounded() -> None:
     seen: list[str] = []
 
