@@ -462,13 +462,17 @@ SYNCHRO_FETCH_RATE_LIMIT_WINDOW_SECONDS=60  # 1–3600 секунд
 перезапуска backend окно сбрасывается; при нескольких воркерах нужен общий store
 (см. TODO).
 
-Поиск (`web_search`) идёт через SearXNG (`deploy/searxng/settings.yml`): помимо
-движков по умолчанию включён `bing` (`disabled: false`), потому что стандартные
-движки с IP сервера часто получают `timeout`/`suspended`. Если SearXNG вернул пустой
-список и непустой `unresponsive_engines`, `web_search` пробует MediaWiki-фолбэк и
-только потом отдаёт ошибку «поиск временно недоступен». Пустой ответ без ошибки
-означает, что поиск действительно не нашёл совпадений. После правки settings.yml
-нужно перезапустить контейнер `searxng`.
+Поиск (`web_search`, `research`) по умолчанию идёт через Firecrawl Search API v2:
+`SYNCHRO_WEB_SEARCH_PROVIDER=firecrawl`, endpoint
+`https://api.firecrawl.dev/v2/search` (`sources: ["web"]`). API-ключ не обязателен —
+стартовые лимиты Firecrawl работают без ключа, как в OpenCode; для повышенных
+лимитов задайте `SYNCHRO_FIRECRAWL_API_KEY` (передаётся как `Bearer`). Таймаут
+поиска 20 с; 429/5xx и сетевые ошибки повторяются один раз. Один вызов
+`web_search` — один запрос Firecrawl (2 кредита Firecrawl за 10 результатов по
+его тарифу), `research` может сделать до 4 поисковых запросов. Провайдеры
+`searxng` (свой контейнер) и `yandex` (Yandex Search API v2, платный) остаются
+альтернативами; движок Bing в SearXNG отключён — с IP сервера он отдавал
+нерелевантную выдачу.
 
 SSRF и DNS pinning (`services/url_fetch.py`): проверяются только `http`/`https` без
 `userinfo`, порты — только 80 для `http` и 443 для `https` (иные, включая 8080/8443/22,

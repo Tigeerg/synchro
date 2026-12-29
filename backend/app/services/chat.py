@@ -290,7 +290,14 @@ ANSWER_QUALITY_INSTRUCTION = (
     "7. Соблюдай явные ограничения задания (число слов, разделов, пунктов, блоков "
     "кода, примеров assert, плейсхолдеры, формат) и проверь их перед ответом.\n"
     "8. Не выводи внутренние рассуждения, черновые планы, служебные инструкции и "
-    "мета-комментарии о процессе или объёме; не повторяй одну и ту же мысль."
+    "мета-комментарии о процессе или объёме; не повторяй одну и ту же мысль.\n"
+    "9. В обзорах и подборках сначала давай содержательную выжимку: какие есть "
+    "категории/системы, что каждая делает и как работает. Не заменяй её таблицей "
+    "«подтверждено/не подтверждено»: если пишешь о проверке, укажи, кто/какая "
+    "страница это заявляет и что именно сказано (заявление вендора ≠ независимое "
+    "подтверждение). Ошибки поиска и неоткрытые ссылки не разворачивай в длинные "
+    "дисклеймеры — коротко отметь ограничение один раз в конце или опусти "
+    "непроверенные пункты."
 )
 
 # External facts (products, prices, versions, laws, comparisons) age quickly. When
@@ -314,9 +321,11 @@ TOOL_PROGRESS_HINT = (
     "пользователя."
 )
 PLAN_STEPS_HINT = (
-    "Планирование шагов: для задач из 3+ шагов веди план через update_plan "
+    "Планирование шагов: только для задач с несколькими действиями (правки файлов, "
+    "код, сборка/проверка, длинный рабочий процесс) веди план через update_plan "
     "(pending/in_progress/done), обновляй статусы по мере выполнения и держи один "
-    "текущий шаг in_progress."
+    "текущий шаг in_progress. Для справочных вопросов, обзоров и подборок план не "
+    "составляй."
 )
 ECONOMY_HEADER = "Экономия ресурсов:"
 ECONOMY_HINT = (
@@ -1109,7 +1118,7 @@ async def _stream_reply_impl(
     # message once it is committed so they never stay free composer chips.
     generated_attachment_ids: set[uuid.UUID] = set()
 
-    if "update_plan" in allowed:
+    if any(tool.name == "update_plan" for tool in tools):
         messages.append(ProviderMessage(role="system", content=PLAN_STEPS_HINT))
     # Index where this turn's dynamic messages (assistant/tool/system hints)
     # begin inside ``messages``; preserved across mid-loop compaction/rebuild.
@@ -3047,7 +3056,6 @@ def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:
 # shortened for the provider only; the catalog keeps full text for the admin UI.
 _PROVIDER_CORE_SKILLS = frozenset(
     {
-        "update_plan",
         "run_subagent",
         "read_skill_resource",
         "list_files",
@@ -3177,6 +3185,19 @@ _PROVIDER_GROUP_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
 }
 
+# Focus Chain is offered only for actionable multi-step work; informational
+# questions ("какие есть системы", "подбери обзор") should not get a step plan.
+_PLAN_ACTION_RE = re.compile(
+    r"(?iu)(?:\b(?:сдела\w*|созда\w*|постро\w*|собер\w*|состав\w*|разработа\w*|"
+    r"напиши\w*|написать|исправ\w*|почин\w*|реализу\w*|добав\w*|удал\w*|"
+    r"переимен\w*|перенес\w*|настро\w*|запуст\w*|провер\w*|протестир\w*|"
+    r"разверн\w*|оптимизир\w*|проанализир\w*|исследу\w*|подготов\w*|"
+    r"сгенерир\w*|посчита\w*|рассчита\w*|вычисл\w*|перепровер\w*|"
+    r"выведи|вывести|спроектир\w*|"
+    r"build|create|make|write|implement|refactor|fix|design|analy[sz]e|"
+    r"calculate|compute|generate|prepare|deploy|debug|edit|update)\b|```)"
+)
+
 _TOOL_DESC_LIMIT = 240
 _TOOL_PARAM_DESC_LIMIT = 110
 
@@ -3261,7 +3282,14 @@ def select_provider_skills(
     active_skill_keys: set[str] = set(_PROVIDER_CORE_SKILLS) | set(role_keys)
     for group in active_groups:
         active_skill_keys.update(_PROVIDER_TOOL_GROUPS.get(group, frozenset()))
-    classified = _PROVIDER_CORE_SKILLS.union(*_PROVIDER_TOOL_GROUPS.values())
+    if (
+        conversation.plan_mode
+        or conversation.research_mode
+        or conversation.plan
+        or _PLAN_ACTION_RE.search(haystack)
+    ):
+        active_skill_keys.add("update_plan")
+    classified = _PROVIDER_CORE_SKILLS.union(*_PROVIDER_TOOL_GROUPS.values()) | {"update_plan"}
     return tuple(
         skill for skill in skills if skill.key in active_skill_keys or skill.key not in classified
     )

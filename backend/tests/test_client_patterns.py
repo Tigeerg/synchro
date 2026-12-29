@@ -115,6 +115,42 @@ def test_plain_calc_turn_sends_a_small_scoped_tool_set() -> None:
     assert compact_chars < full_chars * 0.3
 
 
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Можешь мне подобрать мировые системы контроля пристегнут ли водитель?",
+        "Какие есть системы контроля ремня безопасности водителя?",
+        "Расскажи, как работают OEM-системы контроля пристёгнутости.",
+    ],
+)
+def test_informational_prompts_do_not_offer_plan_tool(prompt: str) -> None:
+    settings = _web_settings()
+    conversation = _plain_conversation()
+    all_skills = _resolve_skills(conversation, settings)
+    selected = select_provider_skills(
+        all_skills,
+        conversation,
+        [ProviderMessage(role="user", content=prompt)],
+        settings,
+    )
+    keys = {skill.key for skill in selected}
+    assert "update_plan" not in keys
+
+
+def test_research_mode_still_offers_plan_tool() -> None:
+    settings = _web_settings()
+    conversation = _plain_conversation()
+    conversation.research_mode = True
+    all_skills = _resolve_skills(conversation, settings)
+    selected = select_provider_skills(
+        all_skills,
+        conversation,
+        [ProviderMessage(role="user", content="обзор рынка")],
+        settings,
+    )
+    assert "update_plan" in {skill.key for skill in selected}
+
+
 def test_research_turn_exposes_direct_fetch_and_web_tools() -> None:
     settings = _web_settings()
     conversation = _plain_conversation()

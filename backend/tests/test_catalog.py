@@ -62,6 +62,13 @@ def test_system_prompt_prefers_inline_tables_and_charts() -> None:
     assert "create_chart" in prompt
 
 
+def test_researcher_prompt_demands_concise_output_and_no_plan_skill() -> None:
+    agent = loader.get_agent("researcher")
+    assert agent is not None
+    assert "методологических преамбул" in agent.system_prompt
+    assert "update_plan" not in agent.skills
+
+
 def test_lookup_helpers() -> None:
     preset = loader.get_preset("software_development")
     assert preset is not None

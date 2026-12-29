@@ -239,7 +239,7 @@ SSH-управление своими серверами (`ssh_list`, `ssh_run`,
 | Документы / готовый файл | `documents`, `accounting` | documentalist, accountant, layout_designer |
 | Расчёты / сверки | `accounting`, `personal_finance` | accountant (`unit_economics`, `reconcile_lists`, `create_chart`) |
 | Схемы / архитектура | `documents`, `software_development` | documentalist (`create_diagram`/`render_svg`), architect |
-| Исследование / поиск | `research_learning` | researcher (`web_search`, `fetch_url`, `create_chart`, `update_plan`) |
+| Исследование / поиск | `research_learning` | researcher (`web_search`, `fetch_url`, `create_chart`; без `update_plan`, отчёт краткий — суть и источники) |
 | Почта / дела / календарь | `personal_assistant` | secretary (tasks/notes/events; без почты) |
 | Код / сборка | `software_development` | developer, architect, tester |
 | Маркетинг / контент | `marketing_sales` | marketer |

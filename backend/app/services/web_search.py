@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import html
 import re
@@ -13,6 +14,9 @@ from app.services.errors import ServiceError
 
 # Bounds on a single web search call to the model tool.
 MAX_RESULTS = 10
+# Yandex Search API v2 can briefly answer 429/5xx; retry once before failing.
+_SEARCH_RETRY_DELAY_SECONDS = 1.0
+_SEARCH_RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 # Fallback when SearXNG returns zero results (its upstream engines are often
 # rate-limited/CAPTCHA from a datacenter IP). Wikipedia's search API needs no
@@ -157,6 +161,76 @@ def _decode_yandex_results(raw_b64: str, limit: int) -> list[dict]:
     return results
 
 
+def _parse_firecrawl_results(payload: object, limit: int) -> list[dict]:
+    """Map Firecrawl v2 search JSON into unified {title, url, snippet} dicts."""
+    if not isinstance(payload, dict):
+        return []
+    data = payload.get("data")
+    if isinstance(data, dict):
+        raw_items = data.get("web")
+    elif isinstance(data, list):
+        raw_items = data
+    else:
+        raw_items = None
+    if not isinstance(raw_items, list):
+        return []
+    results: list[dict] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        if not url:
+            continue
+        title = str(item.get("title") or url).strip()
+        snippet = str(item.get("description") or item.get("snippet") or "").strip()
+        results.append({"title": title, "url": url, "snippet": snippet[:500]})
+        if len(results) >= limit:
+            break
+    return results
+
+
+async def _search_firecrawl(
+    settings: Settings, query: str, limit: int, client: httpx.AsyncClient
+) -> list[dict]:
+    headers = {"Content-Type": "application/json"}
+    api_key = ""
+    if settings.firecrawl_api_key is not None:
+        api_key = settings.firecrawl_api_key.get_secret_value().strip()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    body = {"query": query, "limit": limit, "sources": ["web"]}
+    last_error: WebSearchError | None = None
+    last_cause: Exception | None = None
+    for attempt in range(2):
+        try:
+            response = await client.post(
+                settings.firecrawl_search_endpoint, json=body, headers=headers
+            )
+        except httpx.HTTPError as exc:
+            last_error = WebSearchError("web search request failed")
+            last_cause = exc
+        else:
+            last_cause = None
+            if response.status_code == 200:
+                try:
+                    payload = response.json()
+                except ValueError as exc:
+                    raise WebSearchError("web search returned invalid JSON") from exc
+                if isinstance(payload, dict) and payload.get("success") is False:
+                    raise WebSearchError("web search returned an error")
+                return _parse_firecrawl_results(payload, limit)
+            last_error = WebSearchError(f"web search failed with HTTP {response.status_code}")
+            if response.status_code not in _SEARCH_RETRYABLE_STATUSES:
+                raise last_error
+        if attempt == 0:
+            await asyncio.sleep(_SEARCH_RETRY_DELAY_SECONDS)
+    if last_error is None:  # pragma: no cover - loop always sets an error on failure
+        raise WebSearchError("web search request failed")
+    if last_cause is not None:
+        raise last_error from last_cause
+    raise last_error
+
+
 def _parse_searxng_results(payload: object, limit: int) -> list[dict]:
     """Map a SearXNG JSON response into unified {title, url, snippet} dicts."""
     if not isinstance(payload, dict):
@@ -223,18 +297,35 @@ async def _search_yandex(
         "responseFormat": "FORMAT_XML",
     }
     headers = {"Authorization": f"Api-Key {key}"}
-    try:
-        response = await client.post(settings.yandex_search_endpoint, json=body, headers=headers)
-    except httpx.HTTPError as exc:
-        raise WebSearchError("web search request failed") from exc
-    if response.status_code != 200:
-        raise WebSearchError(f"web search failed with HTTP {response.status_code}")
-    try:
-        payload = response.json()
-    except ValueError as exc:
-        raise WebSearchError("web search returned invalid JSON") from exc
-    raw = payload.get("rawData") if isinstance(payload, dict) else None
-    return _decode_yandex_results(raw or "", limit)
+    last_error: WebSearchError | None = None
+    last_cause: Exception | None = None
+    for attempt in range(2):
+        try:
+            response = await client.post(
+                settings.yandex_search_endpoint, json=body, headers=headers
+            )
+        except httpx.HTTPError as exc:
+            last_error = WebSearchError("web search request failed")
+            last_cause: Exception | None = exc
+        else:
+            last_cause = None
+            if response.status_code == 200:
+                try:
+                    payload = response.json()
+                except ValueError as exc:
+                    raise WebSearchError("web search returned invalid JSON") from exc
+                raw = payload.get("rawData") if isinstance(payload, dict) else None
+                return _decode_yandex_results(raw or "", limit)
+            last_error = WebSearchError(f"web search failed with HTTP {response.status_code}")
+            if response.status_code not in _SEARCH_RETRYABLE_STATUSES:
+                raise last_error
+        if attempt == 0:
+            await asyncio.sleep(_SEARCH_RETRY_DELAY_SECONDS)
+    if last_error is None:  # pragma: no cover - loop always sets an error on failure
+        raise WebSearchError("web search request failed")
+    if last_cause is not None:
+        raise last_error from last_cause
+    raise last_error
 
 
 async def run_web_search(
@@ -258,6 +349,8 @@ async def run_web_search(
             transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
         )
     try:
+        if settings.web_search_provider == "firecrawl":
+            return await _search_firecrawl(settings, query, bounded, client)  # type: ignore[arg-type]
         if settings.web_search_provider == "searxng":
             search_error: WebSearchError | None = None
             try:

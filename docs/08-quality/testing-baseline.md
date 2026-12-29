@@ -170,6 +170,13 @@ backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent --base-url h
 изменения кода (например, `contains_all`, `not_contains`, `regex_all`,
 `min_words/max_words`, `json_valid`, `require_all_tools`, `forbid_tools`).
 
+В `2.7.35` добавлены тесты провайдера Firecrawl (`test_web_search.py`: разбор
+`data.web`/списка, запрос без ключа без Authorization, Bearer с ключом, повтор
+при 429, готовность без ключа), а также проверки, что справочные вопросы не
+получают `update_plan`/подсказку плана, а рабочие задачи получают
+(`test_client_patterns.py`, `test_tool_loop.py`); обновлены проверки правила 9
+и краткого промпта `researcher` (`test_answer_quality.py`, `test_catalog.py`).
+
 В `2.7.34` добавлены тесты `web_search` (ошибка при пустом SearXNG с
 недоступными движками, пустой результат без сбоев) и жёсткого лимита веб-вызовов:
 после лимита инструменты убираются из набора, лишние веб-вызовы отбрасываются

@@ -534,13 +534,18 @@ class Settings(BaseSettings):
     yandex_tts_format: Literal["mp3", "oggopus", "lpcm"] = "mp3"
     yandex_tts_endpoint: str = "https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize"
     # Web search tool (model function calling). Provider-pluggable, mirroring how
-    # OpenCode does it: "searxng" uses a self-hosted meta-search container (free,
-    # no key); "yandex" uses Yandex Search API v2 (billed per request, covered by
-    # the Yandex Cloud grant); "none" disables the tool.
+    # OpenCode does it: "firecrawl" uses Firecrawl Search API v2 (works without
+    # a key on the starter tier; FIRECRAWL_API_KEY raises rate limits);
+    # "searxng" uses a self-hosted meta-search container; "yandex" uses Yandex
+    # Search API v2 (billed per request); "none" disables the tool.
     web_search_enabled: bool = True
-    web_search_provider: Literal["searxng", "yandex", "none"] = "searxng"
+    web_search_provider: Literal["firecrawl", "searxng", "yandex", "none"] = "firecrawl"
     web_search_max_results: int = 5
-    web_search_timeout_seconds: float = 12.0
+    web_search_timeout_seconds: float = 20.0
+    # Firecrawl Search API v2. The key is optional: anonymous requests work on
+    # the starter limits, a key raises limits.
+    firecrawl_api_key: SecretStr | None = None
+    firecrawl_search_endpoint: str = "https://api.firecrawl.dev/v2/search"
     # Self-hosted SearXNG JSON API base URL (internal Docker network).
     searxng_url: str = "http://searxng:8080"
     # Yandex Search API v2 fallback; credentials default to the SpeechKit
@@ -597,6 +602,8 @@ class Settings(BaseSettings):
         """True when web search is enabled and the selected provider is usable."""
         if not self.web_search_enabled or self.web_search_provider == "none":
             return False
+        if self.web_search_provider == "firecrawl":
+            return bool(self.firecrawl_search_endpoint.strip())
         if self.web_search_provider == "searxng":
             return bool(self.searxng_url.strip())
         key, folder = self.yandex_search_credentials

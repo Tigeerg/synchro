@@ -811,6 +811,76 @@ async def test_repeated_file_edit_calls_are_capped_per_turn(
     assert [name for name, _ in events][-1] == "done"
 
 
+async def test_informational_question_gets_no_plan_tool_or_plan_hint(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    class SimpleProvider:
+        name = "simple-info"
+
+        def __init__(self) -> None:
+            self.tools: set[str] = set()
+            self.messages: list[ProviderMessage] = []
+
+        async def stream(self, messages, model, tools=()):
+            self.tools = {spec.name for spec in tools}
+            self.messages = list(messages)
+            yield ProviderChunk(text="Краткий обзор систем.", model=model)
+            yield ProviderChunk(input_tokens=1, output_tokens=1, model=model)
+
+        async def complete(self, messages, model, tools=()):
+            raise AssertionError("complete is not used in the normal loop")
+
+    provider = SimpleProvider()
+    app.state.provider = provider
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(
+        client,
+        owner["headers"],
+        conversation["id"],
+        "Можешь мне подобрать мировые системы контроля пристегнут ли водитель?",
+    )
+    assert "update_plan" not in provider.tools
+    assert not any(
+        item.role == "system" and "Планирование шагов" in item.content for item in provider.messages
+    )
+    assert events[-1][0] == "done"
+
+
+async def test_actionable_task_gets_plan_tool_and_hint(
+    client: httpx.AsyncClient, owner: dict, app
+) -> None:
+    class SimpleProvider:
+        name = "simple-action"
+
+        def __init__(self) -> None:
+            self.tools: set[str] = set()
+            self.messages: list[ProviderMessage] = []
+
+        async def stream(self, messages, model, tools=()):
+            self.tools = {spec.name for spec in tools}
+            self.messages = list(messages)
+            yield ProviderChunk(text="Готово.", model=model)
+            yield ProviderChunk(input_tokens=1, output_tokens=1, model=model)
+
+        async def complete(self, messages, model, tools=()):
+            raise AssertionError("complete is not used in the normal loop")
+
+    provider = SimpleProvider()
+    app.state.provider = provider
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(
+        client,
+        owner["headers"],
+        conversation["id"],
+        "Посчитай продажи за три месяца и выведи таблицу.",
+    )
+    assert "update_plan" in provider.tools
+    assert any(
+        item.role == "system" and "Планирование шагов" in item.content for item in provider.messages
+    )
+    assert events[-1][0] == "done"
+
+
 async def test_web_tool_calls_are_capped_per_turn(
     client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
 ) -> None:

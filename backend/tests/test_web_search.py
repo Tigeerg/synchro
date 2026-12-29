@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 from urllib.parse import unquote
 
 import httpx
@@ -39,6 +40,130 @@ def _settings(**overrides: object) -> Settings:
     }
     base.update(overrides)
     return Settings(**base)  # type: ignore[arg-type]
+
+
+# --- Firecrawl provider ---------------------------------------------------
+
+
+def test_parse_firecrawl_results_dict_and_list_shapes() -> None:
+    from app.services.web_search import _parse_firecrawl_results
+
+    payload = {
+        "success": True,
+        "data": {
+            "web": [
+                {
+                    "url": "https://a.example",
+                    "title": "A",
+                    "description": "описание",
+                },
+                {"url": "https://b.example", "title": "B"},
+                {"url": "", "title": "skip"},
+            ]
+        },
+    }
+    results = _parse_firecrawl_results(payload, 5)
+    assert [r["url"] for r in results] == ["https://a.example", "https://b.example"]
+    assert results[0]["snippet"] == "описание"
+
+    legacy = {"success": True, "data": [{"url": "https://c.example", "title": "C"}]}
+    assert [r["url"] for r in _parse_firecrawl_results(legacy, 5)] == ["https://c.example"]
+
+
+async def test_run_web_search_firecrawl_without_key_sends_no_auth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = request.read().decode()
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "data": {
+                    "web": [
+                        {
+                            "url": "https://ex.org",
+                            "title": "Ex",
+                            "description": "сниппет",
+                        }
+                    ]
+                },
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(web_search_provider="firecrawl")
+    try:
+        results = await run_web_search(settings, "Samsara seatbelt", 4, client=client)
+    finally:
+        await client.aclose()
+    assert results == [{"title": "Ex", "url": "https://ex.org", "snippet": "сниппет"}]
+    assert seen["url"] == "https://api.firecrawl.dev/v2/search"
+    assert seen["auth"] is None
+    body = json.loads(seen["body"])
+    assert body["query"] == "Samsara seatbelt"
+    assert body["limit"] == 4
+    assert body["sources"] == ["web"]
+
+
+async def test_run_web_search_firecrawl_with_key_sends_bearer() -> None:
+    seen: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("authorization")
+        return httpx.Response(200, json={"success": True, "data": {"web": []}})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(
+        web_search_provider="firecrawl",
+        firecrawl_api_key="fc-test-key",
+    )
+    try:
+        results = await run_web_search(settings, "q", 3, client=client)
+    finally:
+        await client.aclose()
+    assert results == []
+    assert seen["auth"] == "Bearer fc-test-key"
+
+
+async def test_run_web_search_firecrawl_retries_429_then_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(429, text="rate limit")
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "data": {"web": [{"url": "https://ex.org", "title": "Ex"}]},
+            },
+        )
+
+    monkeypatch.setattr("app.services.web_search._SEARCH_RETRY_DELAY_SECONDS", 0.0)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(web_search_provider="firecrawl")
+    try:
+        results = await run_web_search(settings, "q", 3, client=client)
+    finally:
+        await client.aclose()
+    assert calls["n"] == 2
+    assert [r["url"] for r in results] == ["https://ex.org"]
+
+
+def test_firecrawl_provider_is_ready_without_api_key() -> None:
+    assert _settings(web_search_provider="firecrawl").web_search_ready is True
+    assert (
+        _settings(web_search_enabled=False, web_search_provider="firecrawl").web_search_ready
+        is False
+    )
 
 
 # --- Yandex provider ------------------------------------------------------
@@ -86,16 +211,62 @@ async def test_run_web_search_yandex_returns_results() -> None:
     assert "FORMAT_XML" in seen["body"]
 
 
-async def test_run_web_search_yandex_http_error() -> None:
+async def test_run_web_search_yandex_http_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = {"n": 0}
+
     async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
         return httpx.Response(500, text="boom")
 
+    monkeypatch.setattr("app.services.web_search._SEARCH_RETRY_DELAY_SECONDS", 0.0)
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     try:
         with pytest.raises(WebSearchError):
             await run_web_search(_settings(), "q", 5, client=client)
     finally:
         await client.aclose()
+    assert calls["n"] == 2
+
+
+async def test_run_web_search_yandex_retries_429_then_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = base64.b64encode(_XML.encode()).decode()
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(429, text="rate limit")
+        return httpx.Response(200, json={"rawData": raw})
+
+    monkeypatch.setattr("app.services.web_search._SEARCH_RETRY_DELAY_SECONDS", 0.0)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        results = await run_web_search(_settings(), "q", 3, client=client)
+    finally:
+        await client.aclose()
+    assert calls["n"] == 2
+    assert len(results) == 2
+
+
+async def test_run_web_search_yandex_does_not_retry_client_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(400, text="bad request")
+
+    monkeypatch.setattr("app.services.web_search._SEARCH_RETRY_DELAY_SECONDS", 0.0)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(WebSearchError):
+            await run_web_search(_settings(), "q", 5, client=client)
+    finally:
+        await client.aclose()
+    assert calls["n"] == 1
 
 
 # --- SearXNG provider -----------------------------------------------------
