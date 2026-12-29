@@ -309,7 +309,8 @@ async def test_allowlist_allows_whitelisted_tool(app, owner, client) -> None:
 # --- overlay injection into the system prompt ---------------------------------
 
 
-async def test_skill_overlay_injected_and_disabled_removes_it(app, owner, client) -> None:
+async def test_skill_overlay_is_not_injected_into_base_chat(app, owner, client) -> None:
+    """User-skill overlays are disabled in the OpenCode-base chat (2.8.0)."""
     skill = await _create_skill(
         client,
         owner["headers"],
@@ -317,6 +318,7 @@ async def test_skill_overlay_injected_and_disabled_removes_it(app, owner, client
         tool_allowlist=[],
         instruction_body="OVERLAY_BODY_MARKER always use footnotes.",
     )
+    assert skill["id"]
     conversation = await _new_chat(client, owner["headers"], agent_key="curator")
 
     provider = _CaptureProvider(text="Принято.")
@@ -324,19 +326,8 @@ async def test_skill_overlay_injected_and_disabled_removes_it(app, owner, client
     response = await _stream(client, owner["headers"], conversation["id"], "hello")
     assert response.status_code == 200, response.text
     joined = "\n".join(m.content for m in provider.seen if getattr(m, "role", None) == "system")
-    assert "OVERLAY_BODY_MARKER" in joined
-    assert "[Пользовательский скилл: Audit helper]" in joined
-
-    # Disabling the skill removes the overlay on the next stream.
-    await client.patch(
-        f"/api/v1/user-skills/{skill['id']}", json={"enabled": False}, headers=owner["headers"]
-    )
-    provider2 = _CaptureProvider(text="Принято.")
-    app.state.provider = provider2
-    response2 = await _stream(client, owner["headers"], conversation["id"], "hello again")
-    assert response2.status_code == 200, response2.text
-    joined2 = "\n".join(m.content for m in provider2.seen if getattr(m, "role", None) == "system")
-    assert "OVERLAY_BODY_MARKER" not in joined2
+    assert "OVERLAY_BODY_MARKER" not in joined
+    assert "[Пользовательский скилл: Audit helper]" not in joined
 
 
 # --- progressive-disclosure resources -----------------------------------------

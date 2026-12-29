@@ -10,9 +10,7 @@ Run: python -m pytest tests/test_client_patterns.py -q
 
 from __future__ import annotations
 
-import json
 import uuid
-from dataclasses import asdict
 from io import BytesIO
 
 import httpx
@@ -28,7 +26,6 @@ from app.services.attachments import attach_file, get_or_create_attachments_proj
 from app.services.chat import (
     _provider_tool_specs,
     _resolve_skills,
-    _tool_specs,
     select_provider_skills,
 )
 from app.services.file_versions import _BytesStream
@@ -85,219 +82,26 @@ XLSX_PROMPT = (
 CODE_PROMPT = "Напиши на Python функцию normalize_phone(value: str) -> str и 5 примеров assert."
 
 
-def test_plain_calc_turn_sends_a_small_scoped_tool_set() -> None:
+def test_all_resolved_tools_are_offered_every_turn() -> None:
     settings = _web_settings()
     conversation = _plain_conversation()
     all_skills = _resolve_skills(conversation, settings)
-    all_keys = {skill.key for skill in all_skills}
-    assert {"spreadsheet_edit", "web_search", "fetch_url", "ssh_run"} <= all_keys
-
-    selected = select_provider_skills(
-        all_skills,
-        conversation,
-        [ProviderMessage(role="user", content=CALC_PROMPT)],
-        settings,
-    )
-    keys = {skill.key for skill in selected}
-    assert {"list_files", "update_plan", "read_skill_resource"} <= keys
-    # Web tools stay available like in OpenCode; spreadsheet, ssh and preset
-    # tools stay out for a pure calculation.
-    assert {"web_search", "fetch_url"} <= keys
-    assert "spreadsheet_edit" not in keys
-    assert "browser_read" not in keys
-    assert "ssh_run" not in keys
-    assert "create_user_preset" not in keys
-
-    full_chars = len(json.dumps([asdict(s) for s in _tool_specs(all_skills)], default=str))
-    compact_chars = len(
-        json.dumps([asdict(s) for s in _provider_tool_specs(selected)], default=str)
-    )
-    # Base payload still drops by at least ~65% on a plain chat (was ~17k tokens).
-    assert compact_chars < full_chars * 0.35
-
-
-@pytest.mark.parametrize(
-    "prompt",
-    [
+    expected = {skill.key for skill in all_skills}
+    assert {"web_search", "fetch_url", "spreadsheet_edit", "ssh_run"} <= expected
+    for prompt in (
+        CALC_PROMPT,
         "Можешь мне подобрать мировые системы контроля пристегнут ли водитель?",
-        "Какие есть системы контроля ремня безопасности водителя?",
-        "Расскажи, как работают OEM-системы контроля пристёгнутости.",
-    ],
-)
-def test_informational_prompts_do_not_offer_plan_tool(prompt: str) -> None:
-    settings = _web_settings()
-    conversation = _plain_conversation()
-    all_skills = _resolve_skills(conversation, settings)
-    selected = select_provider_skills(
-        all_skills,
-        conversation,
-        [ProviderMessage(role="user", content=prompt)],
-        settings,
-    )
-    keys = {skill.key for skill in selected}
-    assert "update_plan" not in keys
-
-
-def test_real_overview_prompt_exposes_basic_web_tools_without_subagents() -> None:
-    settings = _web_settings()
-    conversation = _plain_conversation()
-    all_skills = _resolve_skills(conversation, settings)
-    selected = select_provider_skills(
-        all_skills,
-        conversation,
-        [
-            ProviderMessage(
-                role="user",
-                content="Можешь мне подобрать мировые системы контроля пристегнут ли водитель?",
-            )
-        ],
-        settings,
-    )
-    keys = {skill.key for skill in selected}
-    assert {"web_search", "fetch_url"} <= keys
-    assert "research" not in keys
-    assert "browser_read" not in keys
-    assert "run_subagent" not in keys
-    assert "update_plan" not in keys
-
-
-def test_english_factual_question_always_gets_web_tools() -> None:
-    settings = _web_settings()
-    conversation = _plain_conversation()
-    all_skills = _resolve_skills(conversation, settings)
-    selected = select_provider_skills(
-        all_skills,
-        conversation,
-        [
-            ProviderMessage(
-                role="user",
-                content=(
-                    "What painting was stolen from The Louvre exactly 56 years "
-                    "before the birth of activist and songwriter Serj Tankian?"
-                ),
-            )
-        ],
-        settings,
-    )
-    keys = {skill.key for skill in selected}
-    assert {"web_search", "fetch_url"} <= keys
-    assert "research" not in keys
-    assert "browser_read" not in keys
-
-
-def test_research_mode_still_offers_plan_and_deep_web_tools() -> None:
-    settings = _web_settings()
-    conversation = _plain_conversation()
-    conversation.research_mode = True
-    all_skills = _resolve_skills(conversation, settings)
-    selected = select_provider_skills(
-        all_skills,
-        conversation,
-        [ProviderMessage(role="user", content="обзор рынка")],
-        settings,
-    )
-    keys = {skill.key for skill in selected}
-    assert "update_plan" in keys
-    assert {"research", "browser_read", "web_search", "fetch_url"} <= keys
-
-
-def test_research_turn_exposes_direct_fetch_and_web_tools() -> None:
-    settings = _web_settings()
-    conversation = _plain_conversation()
-    all_skills = _resolve_skills(conversation, settings)
-    selected = select_provider_skills(
-        all_skills,
-        conversation,
-        [ProviderMessage(role="user", content=RESEARCH_PROMPT)],
-        settings,
-    )
-    keys = {skill.key for skill in selected}
-    assert {"fetch_url", "web_search"} <= keys
-    assert "research" not in keys
-    assert "browser_read" not in keys
-    assert "run_subagent" not in keys
-    assert "spreadsheet_edit" not in keys
-    # fetch_url must be in the resolved catalog for every normal chat when web is on.
-    assert "fetch_url" in {skill.key for skill in all_skills}
-
-
-@pytest.mark.parametrize(
-    "prompt",
-    [
-        "Какой SoM-модуль подойдёт для промышленного планшета? Рассматриваю Forlinx и Ebyte.",
-        "Какой ИИ-агент хорошо справится с проектированием несложных печатных плат?",
-        "Имеет ли смысл менять наш OCCT на Solidcore?",
-        "Какой максимальный налоговый вычет при покупке квартиры?",
-    ],
-)
-def test_external_research_prompts_expose_web_tools(prompt: str) -> None:
-    settings = _web_settings()
-    conversation = _plain_conversation()
-    all_skills = _resolve_skills(conversation, settings)
-    selected = select_provider_skills(
-        all_skills,
-        conversation,
-        [ProviderMessage(role="user", content=prompt)],
-        settings,
-    )
-    keys = {skill.key for skill in selected}
-    assert {"fetch_url", "web_search"} <= keys
-    assert "research" not in keys
-    assert "browser_read" not in keys
-    assert "run_subagent" not in keys
-
-
-def test_xlsx_turn_exposes_spreadsheet_tools_without_ssh() -> None:
-    settings = _web_settings()
-    conversation = _plain_conversation()
-    all_skills = _resolve_skills(conversation, settings)
-    selected = select_provider_skills(
-        all_skills,
-        conversation,
-        [ProviderMessage(role="user", content=XLSX_PROMPT)],
-        settings,
-    )
-    keys = {skill.key for skill in selected}
-    assert {"spreadsheet_edit", "spreadsheet_read", "doc_generate", "list_files"} <= keys
-    assert {"web_search", "fetch_url"} <= keys
-    assert "ssh_run" not in keys
-
-
-def test_code_turn_exposes_coding_tools_without_office() -> None:
-    settings = _web_settings()
-    conversation = _plain_conversation()
-    all_skills = _resolve_skills(conversation, settings)
-    selected = select_provider_skills(
-        all_skills,
-        conversation,
-        [ProviderMessage(role="user", content=CODE_PROMPT)],
-        settings,
-    )
-    keys = {skill.key for skill in selected}
-    # Plain chat has no role-specific run_python, but the code turn enables the
-    # file/script group; office tools stay out, web tools remain like OpenCode.
-    assert {"list_files", "read_lines", "read_chat_file", "search_files"} <= keys
-    assert "spreadsheet_edit" not in keys
-    assert {"web_search", "fetch_url"} <= keys
-    assert "ssh_run" not in keys
-
-
-def test_followup_continue_keeps_tools_from_recent_user_turns() -> None:
-    settings = _web_settings()
-    conversation = _plain_conversation()
-    all_skills = _resolve_skills(conversation, settings)
-    selected = select_provider_skills(
-        all_skills,
-        conversation,
-        [
-            ProviderMessage(role="user", content=XLSX_PROMPT),
-            ProviderMessage(role="assistant", content="Готово."),
-            ProviderMessage(role="user", content="продолжай"),
-        ],
-        settings,
-    )
-    keys = {skill.key for skill in selected}
-    assert "spreadsheet_edit" in keys
+        "What painting was stolen from The Louvre exactly 56 years before Serj Tankian?",
+        XLSX_PROMPT,
+        CODE_PROMPT,
+    ):
+        selected = select_provider_skills(
+            all_skills,
+            conversation,
+            [ProviderMessage(role="user", content=prompt)],
+            settings,
+        )
+        assert {skill.key for skill in selected} == expected
 
 
 def test_compact_tool_description_shortens_but_keeps_first_sentence() -> None:

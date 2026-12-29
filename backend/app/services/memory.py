@@ -13,19 +13,12 @@ from app.core.database import Database
 from app.models.chat import CONVERSATION_MODE_FLOW, Conversation, Message, MessageRole
 from app.services.ai.base import ChatProvider, ProviderError, ProviderMessage
 from app.services.ai.mock import SUMMARY_MARKER
+from app.services.opencode_prompt import OPENCODE_SYSTEM_PROMPT
 from app.services.usage_accrual import accrue_summary_usage
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SYSTEM_PROMPT = (
-    "You are Synchro, an interactive AI assistant that helps the user with questions and tasks. "
-    "Answer in the user's language. Be direct and to the point, with no unnecessary preamble or "
-    "postamble. Use the available tools when they help you get accurate results; do not repeat "
-    "the same call without a reason. For complex, open-ended or engineering questions, give a "
-    "complete, well-structured answer with concrete details, examples and key limitations; for "
-    "simple questions, keep it short. If you are unsure or lack data, say so; never invent facts, "
-    "numbers or links."
-)
+DEFAULT_SYSTEM_PROMPT = OPENCODE_SYSTEM_PROMPT
 SUMMARY_SYSTEM_PROMPT = (
     f"{SUMMARY_MARKER}. Preserve decisions, facts, names, preferences and open questions. "
     "Write a compact summary that another assistant can use as context."

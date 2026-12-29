@@ -43,8 +43,6 @@ from app.services.ai.base import (
     ToolCall,
     ToolSpec,
 )
-from app.services.answer_constraints import check_answer_constraints, constraint_reminder
-from app.services.answer_critic import auto_critique_reason, critique_answer
 from app.services.branches import build_branch_context
 from app.services.context_compaction import (
     compact_conversation,
@@ -132,10 +130,10 @@ _WEB_TOOL_SKILLS = frozenset({"web_search", "research", "fetch_url", "browser_re
 # OpenCode-style research needs room to verify details (specs, laws, prices)
 # instead of stopping after a handful of searches; the overall per-turn tool
 # budget still bounds the loop.
-_MAX_WEB_TOOL_CALLS_PER_TURN = 40
-# Plain chats get the same room as research chats: a hard low cap made answers
-# shallow and cut off verification mid-way.
-_PLAIN_CHAT_WEB_TOOL_CALLS = 40
+_MAX_WEB_TOOL_CALLS_PER_TURN = 200
+# OpenCode has no special low web-call cap; only the overall turn budget bounds
+# the loop. Keep the same high ceiling for research and plain chats.
+_PLAIN_CHAT_WEB_TOOL_CALLS = 200
 # Latency-heavy stateless read-only tools: safe to run concurrently in one round.
 _PARALLEL_SAFE_SKILLS = frozenset(
     {
@@ -1049,10 +1047,6 @@ async def _stream_reply_impl(
     session.info["turn_subagent_calls"] = 0
 
     messages = list(prepared.context)
-    user_prompt = next(
-        (item.content for item in reversed(prepared.context) if item.role == "user"), ""
-    )
-    constraint_note = constraint_reminder(user_prompt)
     input_tokens = 0
     output_tokens = 0
     cost_rub = 0.0
@@ -1080,7 +1074,6 @@ async def _stream_reply_impl(
     malformed_tool_retries = 0
     raw_markup_retries = 0
     degenerate_retries = 0
-    constraint_retries = 0
     stop_hook_retries = 0
     last_finish: str | None = None
     truncated = False
@@ -1119,8 +1112,6 @@ async def _stream_reply_impl(
     # message once it is committed so they never stay free composer chips.
     generated_attachment_ids: set[uuid.UUID] = set()
 
-    if any(tool.name == "update_plan" for tool in tools):
-        messages.append(ProviderMessage(role="system", content=PLAN_STEPS_HINT))
     # Index where this turn's dynamic messages (assistant/tool/system hints)
     # begin inside ``messages``; preserved across mid-loop compaction/rebuild.
     dynamic_start = len(messages)
@@ -1137,7 +1128,6 @@ async def _stream_reply_impl(
     loop_compaction_attempts = 0
 
     for round_number in range(max_rounds):
-        _set_constraint_reminder(messages, constraint_note)
         step_id = await agent_journal.start_step(journal_session, journal_run_id, round_number)
         context_recovered = False
 
@@ -1563,36 +1553,6 @@ async def _stream_reply_impl(
                 + (round_leading_separator if round_text.strip() else "")
                 + round_text
             ).strip()
-            if round_text.strip() and user_prompt:
-                violations = check_answer_constraints(user_prompt, candidate_text)
-                if not violations:
-                    code_error = await _check_code_asserts(user_prompt, candidate_text, settings)
-                    if code_error:
-                        violations.append(code_error)
-                if violations:
-                    logger.warning(
-                        "answer_constraints_violated conversation=%s violations=%s",
-                        conversation.id,
-                        violations,
-                    )
-                    if constraint_retries < _MAX_ANSWER_CONSTRAINT_RETRIES:
-                        constraint_retries += 1
-                        yield ChatEvent(kind="replace", data={"text": candidate_prefix.strip()})
-                        if candidate_prefix.strip():
-                            needs_transcript_separator = True
-                        messages.append(
-                            ProviderMessage(
-                                role="system",
-                                content=(
-                                    "Ответ не прошёл проверку ограничений задания: "
-                                    + "; ".join(violations)
-                                    + ". Пришли исправленный ответ целиком, строго соблюдая "
-                                    "все ограничения задания. Не добавляй служебных пояснений "
-                                    "о проверке."
-                                ),
-                            )
-                        )
-                        continue
             stop_warnings: list[str] = []
             if candidate_text:
                 blocking_hooks, warned_hooks = await _run_stop_hooks(
@@ -2479,164 +2439,6 @@ async def _stream_reply_impl(
                 # file names were appended after the last delta.
                 yield ChatEvent(kind="replace", data={"text": final_text})
 
-    # Stage 10b: second-pass answer critic. Explicit critic_mode reviews every
-    # meaningful non-branch answer; with auto mode (default) complex answers
-    # (long/code/multi-tool/research) are reviewed even without the toggle.
-    # Failure is fail-open (the original answer is kept).
-    stripped_final = final_text.strip()
-    user_message = None
-    try:
-        user_message_uuid = uuid.UUID(prepared.user_message_id)
-    except (ValueError, AttributeError, TypeError):
-        user_message_uuid = None
-    if user_message_uuid is not None:
-        user_message = await session.get(Message, user_message_uuid)
-    question_text = user_message.content if user_message is not None else ""
-    explicit_critique = bool(conversation.critic_mode)
-    auto_reason: str | None = None
-    if not explicit_critique and settings is not None and settings.answer_critic_auto:
-        auto_reason = auto_critique_reason(
-            question_text,
-            final_text,
-            tool_calls=tool_calls_executed,
-            research_mode=bool(conversation.research_mode),
-            web_tools=web_tool_calls,
-            min_chars=settings.answer_critic_auto_min_chars,
-        )
-    critique_reason = "explicit" if explicit_critique else auto_reason
-    should_critique = (
-        bool(critique_reason)
-        and branch is None
-        and bool(stripped_final)
-        and stripped_final != PENDING_CONFIRMATION_TEXT
-        and not (generated_attachment_ids and stripped_final.startswith(SAVED_FILES_PREFIX))
-    )
-    if should_critique and user_message is not None:
-        critic_model = (settings.critic_model if settings is not None else "") or response_model
-        critic_evidence = _collect_critic_evidence(messages)
-        try:
-            outcome, critic_input, critic_output, critic_cost = await critique_answer(
-                provider,
-                settings,
-                critic_model,
-                user_message.content,
-                final_text,
-                evidence=critic_evidence,
-            )
-        except Exception:
-            logger.warning(
-                "answer_critic_failed",
-                extra={"conversation_id": str(conversation.id)},
-                exc_info=True,
-            )
-        else:
-            input_tokens += critic_input
-            output_tokens += critic_output
-            cost_rub += critic_cost
-            accepted_revision = False
-            if outcome is not None and outcome.replaces and outcome.revised_text:
-                violations = check_answer_constraints(question_text, outcome.revised_text)
-                if not violations and user_message is not None:
-                    code_error = await _check_code_asserts(
-                        question_text, outcome.revised_text, settings
-                    )
-                    if code_error:
-                        violations.append(code_error)
-                if violations:
-                    logger.warning(
-                        "answer_critic_revision_rejected",
-                        extra={
-                            "conversation_id": str(conversation.id),
-                            "violations": violations,
-                        },
-                    )
-                else:
-                    final_text = outcome.revised_text
-                    accepted_revision = True
-                    tool_parts = [part for part in turn_parts if part.get("type") == "tool"]
-                    turn_parts = [*tool_parts, {"type": "text", "text": final_text}]
-                    yield ChatEvent(kind="replace", data={"text": final_text})
-            logger.info(
-                "answer_critic_done",
-                extra={
-                    "conversation_id": str(conversation.id),
-                    "reason": critique_reason,
-                    "verdict": outcome.verdict if outcome is not None else "unparsed",
-                    "issues": len(outcome.issues) if outcome is not None else 0,
-                    "replaced": accepted_revision,
-                },
-            )
-
-    # Final deterministic gate: no finished answer may ship with an explicit
-    # constraint violation if one focused repair call can fix it. Fail-open: the
-    # original answer is kept when repair is unavailable or still invalid.
-    gate_text = final_text.strip()
-    can_repair = (
-        branch is None
-        and user_message is not None
-        and bool(question_text)
-        and bool(gate_text)
-        and gate_text != PENDING_CONFIRMATION_TEXT
-        and not (generated_attachment_ids and gate_text.startswith(SAVED_FILES_PREFIX))
-    )
-    if can_repair:
-        final_violations = check_answer_constraints(question_text, gate_text)
-        try:
-            from app.services.doc_retrieval import (
-                DOC_RETRIEVAL_HEADER,
-                verify_retrieval_citations,
-            )
-
-            retrieval_msg = next(
-                (
-                    message.content
-                    for message in messages
-                    if message.role == "system" and DOC_RETRIEVAL_HEADER in message.content
-                ),
-                "",
-            )
-            if retrieval_msg:
-                final_violations.extend(verify_retrieval_citations(gate_text, retrieval_msg))
-        except Exception:  # noqa: BLE001 - citation verification is best-effort
-            logger.warning("doc_citation_verification_failed", exc_info=True)
-        if not final_violations:
-            code_error = await _check_code_asserts(question_text, gate_text, settings)
-            if code_error:
-                final_violations.append(code_error)
-        if final_violations:
-            logger.warning(
-                "answer_final_constraints_violated conversation=%s violations=%s",
-                conversation.id,
-                final_violations,
-            )
-            try:
-                from app.services.answer_refine import repair_answer
-
-                repair = await repair_answer(
-                    provider,
-                    settings,
-                    response_model,
-                    question_text,
-                    final_text,
-                    final_violations,
-                )
-            except Exception:  # noqa: BLE001 - final repair is fail-open
-                logger.warning("answer_repair_failed", exc_info=True)
-                repair = None
-            if repair is not None:
-                input_tokens += repair.input_tokens
-                output_tokens += repair.output_tokens
-                cost_rub += repair.cost_rub
-                if repair.changed:
-                    final_text = repair.content
-                    tool_parts = [part for part in turn_parts if part.get("type") == "tool"]
-                    turn_parts = [*tool_parts, {"type": "text", "text": final_text}]
-                    yield ChatEvent(kind="replace", data={"text": final_text})
-                    logger.info(
-                        "answer_constraints_repaired conversation=%s",
-                        conversation.id,
-                    )
-
     last_sequence = (
         await session.scalar(
             select(func.max(Message.sequence)).where(
@@ -3255,60 +3057,13 @@ def select_provider_skills(
     context: Sequence[ProviderMessage],
     settings: Settings | None = None,
 ) -> tuple[Skill, ...]:
-    """Choose which resolved tools to send to the model on this turn.
+    """Return all resolved tools for the turn.
 
-    Role skills and the small core set are always included; chat-management
-    groups are added only when the latest user messages (or attachments /
-    research mode) mention them. Unclassified skills are kept.
+    Ported from OpenCode: the model always sees every available tool and decides
+    itself when to call one. No keyword/regExp tool scoping, no hidden second
+    pass. Role/allowlist resolution already happened in ``_resolve_skills``.
     """
-    try:
-        role_keys = {skill.key for skill in skills_for_agent(conversation.agent_key)}
-    except RuntimeError:
-        role_keys = set()
-    user_messages = [message.content for message in context if message.role == "user"][-3:]
-    attachment_context = any(
-        message.role == "system"
-        and (
-            "Файлы проекта:" in message.content
-            or "Файлы чата" in message.content
-            or "Вложения" in message.content
-        )
-        for message in context
-    )
-    haystack = "\n".join(user_messages)
-    active_groups: set[str] = set()
-    # Like OpenCode, web tools are always offered when web search is ready:
-    # a keyword regex misses ordinary factual questions (including non-Russian
-    # ones), leaving the model without search and forcing guesses.
-    if conversation.research_mode or settings is None or settings.web_search_ready:
-        active_groups.add("web")
-    if attachment_context:
-        active_groups.update({"files", "office"})
-    for group, pattern in _PROVIDER_GROUP_PATTERNS.items():
-        if pattern.search(haystack):
-            active_groups.add(group)
-    active_skill_keys: set[str] = set(_PROVIDER_CORE_SKILLS) | set(role_keys)
-    for group in active_groups:
-        active_skill_keys.update(_PROVIDER_TOOL_GROUPS.get(group, frozenset()))
-    if conversation.research_mode:
-        active_skill_keys.update(_PROVIDER_DEEP_WEB_SKILLS)
-    if _SUBAGENT_INTENT_RE.search(haystack):
-        active_skill_keys.add("run_subagent")
-    if (
-        conversation.plan_mode
-        or conversation.research_mode
-        or conversation.plan
-        or _PLAN_ACTION_RE.search(haystack)
-    ):
-        active_skill_keys.add("update_plan")
-    classified = (
-        _PROVIDER_CORE_SKILLS.union(*_PROVIDER_TOOL_GROUPS.values())
-        | _PROVIDER_DEEP_WEB_SKILLS
-        | {"update_plan", "run_subagent"}
-    )
-    return tuple(
-        skill for skill in skills if skill.key in active_skill_keys or skill.key not in classified
-    )
+    return tuple(skills)
 
 
 async def _user_skill_overlays(
@@ -3599,62 +3354,6 @@ async def _rebuild_chat_context(
     return context
 
 
-def _set_constraint_reminder(messages: list[ProviderMessage], reminder: str) -> None:
-    """Keep one explicit-constraints reminder as the last system message.
-
-    Re-inserted before every model call (including after tool rounds) so the
-    final answer is generated with the user's counts/formats fresh in context;
-    older copies are removed to avoid prompt bloat.
-    """
-    if not reminder:
-        return
-    messages[:] = [
-        message
-        for message in messages
-        if not (
-            message.role == "system" and message.content.startswith(FINAL_CONSTRAINTS_HEADER + "\n")
-        )
-    ]
-    messages.append(
-        ProviderMessage(
-            role="system",
-            content=FINAL_CONSTRAINTS_HEADER + "\n" + reminder,
-        )
-    )
-
-
-def _collect_critic_evidence(
-    messages: Sequence[ProviderMessage],
-    *,
-    limit_chars: int = 6000,
-) -> str:
-    """Collect tool outputs and retrieved/attachment snippets for the critic."""
-    from app.services.doc_retrieval import DOC_RETRIEVAL_HEADER
-
-    parts: list[str] = []
-    used = 0
-    for message in reversed(messages):
-        if used >= limit_chars:
-            break
-        text = ""
-        if message.role == "tool" and message.content.strip():
-            name = message.name or "tool"
-            text = f"[{name}]\n{message.content.strip()[:1800]}"
-        elif message.role == "system" and message.content.startswith(TURN_CONTEXT_HEADER):
-            for marker in (DOC_RETRIEVAL_HEADER, ATTACHMENT_CONTEXT_HEADER):
-                start = message.content.find(marker)
-                if start >= 0:
-                    text += message.content[start : start + 1800]
-        if not text:
-            continue
-        remaining = limit_chars - used
-        if len(text) > remaining:
-            text = text[:remaining]
-        parts.append(text)
-        used += len(text)
-    return "\n\n".join(reversed(parts))
-
-
 async def _append_thread_tail(
     context: list[ProviderMessage],
     session: AsyncSession,
@@ -3673,12 +3372,6 @@ async def _append_thread_tail(
     messages. The stable base prompt stays separate for provider caching.
     """
     blocks: list[str] = [block for block in leading_blocks if block and block.strip()]
-    tools_context = await _recent_tool_context(session, conversation, settings, branch_id=branch_id)
-    if tools_context:
-        blocks.append(tools_context)
-    plan_context = _plan_context(conversation)
-    if plan_context:
-        blocks.append(plan_context)
     if conversation.research_mode:
         blocks.append(RESEARCH_CONTEXT_HEADER + "\n" + RESEARCH_INSTRUCTION)
     if conversation.plan_mode:
@@ -3690,24 +3383,6 @@ async def _append_thread_tail(
             project = None
         if project is not None and (project.mode or "files") == "code":
             blocks.append(CODE_MODE_HEADER + "\n" + CODE_MODE_INSTRUCTION)
-    blocks.append(_platform_hints_text(settings))
-    if user is not None:
-        from app.services.agent_tuning import tuning_context
-        from app.services.user_memory import build_memory_context
-
-        try:
-            memory_block = await build_memory_context(
-                session, user.id, conversation.project_id, settings
-            )
-        except Exception:  # noqa: BLE001 - memory is an optional aid
-            logger.warning("memory_context_failed", exc_info=True)
-            memory_block = ""
-        if memory_block:
-            blocks.append(memory_block)
-        tuning_block = await tuning_context(session, user.id)
-        if tuning_block:
-            blocks.append(tuning_block)
-    blocks.extend(await _user_skill_overlays(session, user, conversation.agent_key))
     if blocks:
         context.append(
             ProviderMessage(
