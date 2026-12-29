@@ -249,7 +249,7 @@ class Settings(BaseSettings):
     # BUG-027: bound the wait for the FIRST stream event (reasoning or content)
     # so a stalled provider surfaces a clear error instead of an endless
     # "модель печатает ответ". Shorter than the full request timeout.
-    ai_first_token_timeout_seconds: float = 75.0
+    ai_first_token_timeout_seconds: float = 120.0
     ai_max_output_tokens: int = 8192
     default_model: str = "gemini-3.8-flash"
     # Image generation (Idea 1.3): OpenAI-compatible POST /images/generations

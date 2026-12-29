@@ -138,6 +138,37 @@ def test_frames_answer_normalization_and_matching() -> None:
     assert not suites.frame_answer_matches("I do not know.", "Jane Ballou")
 
 
+def test_frames_judge_uses_reasoning_when_content_empty() -> None:
+    import asyncio
+
+    class _Response:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "",
+                            "reasoning": '{"correct": true, "reason": "ok"}',
+                        }
+                    }
+                ]
+            }
+
+    class _Client:
+        async def post(self, *args, **kwargs) -> _Response:  # noqa: ANN002, ANN003
+            return _Response()
+
+    result = asyncio.run(
+        suites.judge_frames_answer(
+            _Client(), "http://judge", "key", "model", prompt="q", gold="21", answer="21"
+        )
+    )
+    assert result == {"correct": True, "reason": "ok"}
+
+
 def test_ifeval_report_aggregates_prompt_and_instruction_scores() -> None:
     rows = [
         {

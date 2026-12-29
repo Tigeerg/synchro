@@ -38,6 +38,64 @@ def _word_bounds(prompt: str) -> tuple[int, int] | None:
     return None
 
 
+_EN_UPPER_RE = re.compile(
+    r"(?i)\b(?:all\s+capital(?:\s+letters)?|all\s+uppercase|in\s+all\s+caps|all\s+caps|"
+    r"all\s+letters\s+(?:in\s+)?(?:capital|uppercase))\b"
+)
+_EN_LOWER_RE = re.compile(
+    r"(?i)\b(?:all\s+lowercase|all\s+lower\s+case|all\s+letters\s+(?:in\s+)?(?:lower|lowercase)|"
+    r"no\s+capital\s+letters|no\s+uppercase\s+letters)\b"
+)
+_EN_NO_COMMA_RE = re.compile(
+    r"(?i)(?:\bno\s+commas?\b|\bwithout\s+commas?\b|"
+    r"\b(?:do\s+not|don't)\s+use\s+(?:any\s+)?commas?\b|\bavoid\s+(?:using\s+)?commas?\b)"
+)
+_EN_SENTENCE_RE = re.compile(
+    r"(?i)\b(less\s+than|fewer\s+than|under|at\s+most|no\s+more\s+than|exactly|at\s+least)"
+    r"\s+(\d+)\s+sentences?\b"
+)
+_EN_SENTENCE_COUNT_RE = re.compile(r"[^.!?]+(?:[.!?]+(?:\s|$)|$)")
+
+
+def _english_sentence_count(text: str) -> int:
+    return len(
+        [part for part in _EN_SENTENCE_COUNT_RE.findall(text) if part.strip(" \n\t.!?\"'")] or []
+    )
+
+
+def _english_constraint_violations(prompt: str, answer: str) -> list[str]:
+    violations: list[str] = []
+    upper = bool(_EN_UPPER_RE.search(prompt))
+    lower = bool(_EN_LOWER_RE.search(prompt)) and not upper
+    if upper:
+        if any(char.isalpha() and ord(char) < 128 and char.islower() for char in answer):
+            violations.append("all English letters must be uppercase (use 1980S, not 1980s)")
+    elif lower:
+        if any(char.isalpha() and ord(char) < 128 and char.isupper() for char in answer):
+            violations.append("all English letters must be lowercase")
+    if _EN_NO_COMMA_RE.search(prompt) and "," in answer:
+        violations.append("the answer must not contain commas")
+    sentence = _EN_SENTENCE_RE.search(prompt)
+    if sentence:
+        relation = sentence.group(1).lower()
+        expected = int(sentence.group(2))
+        count = _english_sentence_count(answer)
+        ok = (
+            count < expected
+            if relation in {"less than", "fewer than", "under"}
+            else count <= expected
+            if relation in {"at most", "no more than"}
+            else count == expected
+            if relation == "exactly"
+            else count >= expected
+        )
+        if not ok:
+            violations.append(
+                f"answer has {count} sentences, prompt requires {relation} {expected} sentences"
+            )
+    return violations
+
+
 def check_answer_constraints(prompt: str, answer: str) -> list[str]:
     """Return human-readable violations of explicit constraints in ``prompt``.
 
@@ -156,6 +214,7 @@ def check_answer_constraints(prompt: str, answer: str) -> list[str]:
             "одной фразой подтверди, что источники открылись, или честно скажи, "
             "что источник не удалось открыть"
         )
+    violations.extend(_english_constraint_violations(prompt, answer))
     return violations
 
 
@@ -210,6 +269,15 @@ def constraint_reminder(prompt: str) -> str:
             lines.append("плейсхолдеры: " + ", ".join(placeholders))
     if re.search(r"\bдай\s+ссылк|\bссылки\s+на\s+использован", low):
         lines.append("ссылки: только реальные URL из результатов инструментов")
+    if _EN_UPPER_RE.search(prompt):
+        lines.append("all English letters must be uppercase (years too: 1980S, not 1980s)")
+    elif _EN_LOWER_RE.search(prompt):
+        lines.append("all English letters must be lowercase (no capital letters)")
+    if _EN_NO_COMMA_RE.search(prompt):
+        lines.append("no commas anywhere in the answer")
+    sentence = _EN_SENTENCE_RE.search(prompt)
+    if sentence:
+        lines.append(f"sentences: {sentence.group(1).lower()} {sentence.group(2)}")
     if not lines:
         return ""
     return "Перед финальным ответом проверь явные ограничения пользователя:\n- " + "\n- ".join(

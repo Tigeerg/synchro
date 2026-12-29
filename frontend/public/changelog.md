@@ -3,6 +3,27 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [2.7.49] - 2026-12-29
+
+### Исправлено (устойчивость длинных ответов и инструкции)
+
+- `ai_first_token_timeout_seconds` поднят с 75 до 120 с: на `frames_142` длинный
+  reasoning после серии поисков обрывался ошибкой «провайдер не начал отвечать
+  за 75 с»; 120 с дают модели завершить размышление, не убирая watchdog.
+- `answer_constraints`: добавлены английские явные ограничения — «all capital
+  letters / all uppercase / all lowercase», «without commas / no commas», «less
+  than / at most / exactly / at least N sentences». Они попадают в
+  `constraint_reminder` перед ответом и проверяются финальным шлюзом (например,
+  `1980s` в all-caps ответе теперь ловится и исправляется).
+- `scripts/eval/public_suites.py`: FRAMES-судья берёт `reasoning_content`/
+  `reasoning` при пустом `content`, увеличил `max_tokens` до 1500 и делает
+  повтор — раньше часть верных ответов получала `judge_no_json` и считалась
+  неверной. Итог исправленного FRAMES-суда: Synchro `2.7.47` 7/10, OpenCode
+  7/10, baseline `2.7.43` 7/10.
+- IFEval-20 на `2.7.47`: 19/20 (95%), инструкций 29/30 (96,7%); OpenCode — 20/20.
+  Единственный провал Synchro — одна строчная `s` в «1980s» в ответе all-caps
+  (закрыто английской проверкой регистра из этого релиза).
+
 ## [2.7.48] - 2026-12-29
 
 ### Исправлено (`fetch_url`: PDF под `application/octet-stream`)

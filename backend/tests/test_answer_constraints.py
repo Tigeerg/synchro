@@ -170,3 +170,18 @@ def test_constraint_reminder_lists_only_explicit_limits() -> None:
     assert "один блок ```python" in reminder
     assert "5 отдельных простых assert" in reminder
     assert "[Компания]" in reminder
+
+
+def test_english_caps_commas_and_sentence_limits() -> None:
+    prompt = "Write an essay about Alvin and the Chipmunks in English and in all capital letters."
+    assert check_answer_constraints(prompt, "ALVIN AND THE CHIPMUNKS IN 1980S.") == []
+    assert check_answer_constraints(prompt, "Alvin and the Chipmunks in 1980s.")
+    assert check_answer_constraints(prompt, "ALVIN AND THE CHIPMUNKS IN 1980s.")
+    assert check_answer_constraints("Write a post without commas.", "One two three.") == []
+    assert check_answer_constraints("Write a post without commas.", "One, two.")
+    assert check_answer_constraints("Write less than 3 sentences.", "One. Two.") == []
+    assert check_answer_constraints("Write less than 3 sentences.", "One. Two. Three.")
+    assert check_answer_constraints("Write exactly 2 sentences.", "One. Two.") == []
+    assert check_answer_constraints("Write exactly 2 sentences.", "One. Two. Three.")
+    assert "uppercase" in constraint_reminder(prompt)
+    assert "no commas" in constraint_reminder("Write a post without commas.")

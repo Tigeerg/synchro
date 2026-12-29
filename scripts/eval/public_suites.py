@@ -480,37 +480,49 @@ async def judge_frames_answer(
     payload = {
         "model": model,
         "temperature": 0,
-        "max_tokens": 400,
+        "max_tokens": 1500,
         "messages": [
             {"role": "system", "content": FRAMES_JUDGE_SYSTEM},
             {
                 "role": "user",
                 "content": (
                     f"Question:\n{prompt}\n\nGold answer:\n{gold}\n\n"
-                    f"Model answer:\n{answer[:12000]}"
+                    f"Model answer:\n{answer[:12000]}\n\n"
+                    'Ответь строго JSON: {"correct": true|false, "reason": "кратко"}'
                 ),
             },
         ],
     }
-    response = await client.post(
-        base.rstrip("/") + "/chat/completions",
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        json=payload,
-    )
-    response.raise_for_status()
-    body = response.json()
-    text = body["choices"][0]["message"].get("content") or ""
-    start = text.find("{")
-    end = text.rfind("}")
-    if start >= 0 and end > start:
-        try:
-            parsed = json.loads(text[start : end + 1])
-            return {
-                "correct": bool(parsed.get("correct")),
-                "reason": str(parsed.get("reason") or ""),
-            }
-        except json.JSONDecodeError:
-            pass
+    text = ""
+    for _attempt in range(2):
+        response = await client.post(
+            base.rstrip("/") + "/chat/completions",
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+        )
+        response.raise_for_status()
+        body = response.json()
+        message = body["choices"][0]["message"]
+        text = (
+            message.get("content")
+            or message.get("reasoning_content")
+            or message.get("reasoning")
+            or ""
+        )
+        start = text.find("{")
+        end = text.rfind("}")
+        if start >= 0 and end > start:
+            try:
+                parsed = json.loads(text[start : end + 1])
+                return {
+                    "correct": bool(parsed.get("correct")),
+                    "reason": str(parsed.get("reason") or ""),
+                }
+            except json.JSONDecodeError:
+                pass
     return {"correct": False, "reason": "judge_no_json: " + text[:200]}
 
 
