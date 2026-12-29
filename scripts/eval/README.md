@@ -36,6 +36,7 @@
   - внутри backend-контейнера сам берёт токен владельца из БД; снаружи — `--token` или `SYNCHRO_BENCH_TOKEN`;
   - поддерживает `--repeats N`, `--task id`, многоходовые `turns`, загрузку `fixtures` (вложения) и проекты (`project`, `project_permissions`, `project_files` — снимок файлов проекта после хода), скачивает артефакты в `--out-dir/files_rN`.
 - `run_judge.py` — pairwise LLM-судья (по умолчанию `qwen3.7-flash`, другая ИИ-семья; 3 повтора × 2 порядка A/B) для сравнения Synchro с экспортом OpenCode; ключ платформы берётся из БД или задаётся `--api-base/--api-key`.
+- `public_suites.py` — готовые публичные наборы для внешней отладки: **IFEval** (`google/IFEval`, 541 промпт, Apache-2.0) с детерминированным скорером 25 типов инструкций и **FRAMES** (`google/frames-benchmark`, 824 многошаговых вопроса, Apache-2.0) с LLM-судьёй `qwen3.7-flash` и разбивкой по типам рассуждений. Скачивает датасеты в `_scratch/public_evals/`, готовит `tasks.json` под `run_bench.py` и оценивает результат.
 - `summarize.py` — сводка по результатам: pass@1/pass@k по задачам, p50/p95 времени задачи, медианная стоимость/время прогона, проверка гейтов из `baseline.json`.
 - `baseline.json` — эталонный снимок (версия, дата, метрики и пороги гейта). После осознанного изменения качества/скорости обновляйте его осознанно (и фиксируйте в CHANGELOG).
 
@@ -71,6 +72,31 @@ python scripts/eval/summarize.py --results _scratch/bench/eval/result_r1.json \
 backend\.venv\Scripts\python.exe scripts\qa\run_all.py --mode agent `
   --base-url http://127.0.0.1:8000/api/v1 --token "<access-token>" --repeats 3
 ```
+
+### Публичные наборы IFEval и FRAMES
+
+IFEval проверяет точное следование инструкциям (объём, формат, ключевые слова,
+JSON, списки, регистр) без судьи; FRAMES — многошаговый поиск и фактологию по
+Википедии (оценка LLM-судьёй).
+
+```powershell
+# подготовка задач (скачает датасет в _scratch/public_evals при первом запуске)
+backend\.venv\Scripts\python.exe scripts\eval\public_suites.py prepare-ifeval \
+  --out _scratch/public_evals/ifeval_tasks_20.json --limit 20
+backend\.venv\Scripts\python.exe scripts\eval\public_suites.py prepare-frames \
+  --out _scratch/public_evals/frames_tasks_10.json --limit 10
+
+# прогон через run_bench.py (как обычные задачи по --tasks)
+# затем оценка:
+backend\.venv\Scripts\python.exe scripts\eval\public_suites.py evaluate-ifeval \
+  --result _scratch/public_evals/ifeval_out/result_r1.json --json-out _scratch/public_evals/ifeval_score.json
+docker exec -e PYTHONPATH=/app synchro-backend-1 python /tmp/public_suites.py evaluate-frames \
+  --result /tmp/frames_out/result_r1.json --cache-dir /tmp/public_evals \
+  --json-out /tmp/frames_score.json
+```
+
+Для `evaluate-frames` без платформенной БД передайте `--api-base` и `--api-key`;
+судья по умолчанию — `qwen3.7-flash`, повторы задаются `--judge-repeats`.
 
 ### Судья (опционально, для сравнения с OpenCode)
 
