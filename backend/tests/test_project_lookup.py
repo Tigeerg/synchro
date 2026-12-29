@@ -214,7 +214,7 @@ async def test_flow_chat_move_is_refused_before_any_change(ctx) -> None:
     assert ctx.conversation.project_id is None
 
 
-async def test_project_hint_is_added_even_with_snapshot_prompt(ctx) -> None:
+async def test_project_hint_is_not_injected_in_base_chat(ctx) -> None:
     ctx.conversation.system_prompt = "old snapshot without project instructions"
     await ctx.session.commit()
 
@@ -225,13 +225,13 @@ async def test_project_hint_is_added_even_with_snapshot_prompt(ctx) -> None:
         ChatRequest(content="перенеси чат в синхро"),
         allowed_models=["test-model"],
     )
-    assert any(
+    assert not any(
         PROJECT_TOOLS_HINT in message.content
         for message in prepared.context
         if message.role == "system"
     )
 
     rebuilt = await _rebuild_chat_context(ctx.session, ctx.conversation, ctx.settings)
-    assert any(
+    assert not any(
         PROJECT_TOOLS_HINT in message.content for message in rebuilt if message.role == "system"
     )

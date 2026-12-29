@@ -811,7 +811,7 @@ async def test_repeated_file_edit_calls_are_capped_per_turn(
     assert [name for name, _ in events][-1] == "done"
 
 
-async def test_informational_question_gets_no_plan_tool_or_plan_hint(
+async def test_informational_question_gets_all_tools_without_plan_hint(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
     class SimpleProvider:
@@ -839,17 +839,14 @@ async def test_informational_question_gets_no_plan_tool_or_plan_hint(
         conversation["id"],
         "Можешь мне подобрать мировые системы контроля пристегнут ли водитель?",
     )
-    assert "update_plan" not in provider.tools
-    assert "run_subagent" not in provider.tools
-    assert "research" not in provider.tools
-    assert "browser_read" not in provider.tools
+    assert {"update_plan", "run_subagent", "research"} <= provider.tools
     assert not any(
         item.role == "system" and "Планирование шагов" in item.content for item in provider.messages
     )
     assert events[-1][0] == "done"
 
 
-async def test_actionable_task_gets_plan_tool_and_hint(
+async def test_actionable_task_gets_plan_tool_without_forced_hint(
     client: httpx.AsyncClient, owner: dict, app
 ) -> None:
     class SimpleProvider:
@@ -878,7 +875,7 @@ async def test_actionable_task_gets_plan_tool_and_hint(
         "Посчитай продажи за три месяца и выведи таблицу.",
     )
     assert "update_plan" in provider.tools
-    assert any(
+    assert not any(
         item.role == "system" and "Планирование шагов" in item.content for item in provider.messages
     )
     assert events[-1][0] == "done"
