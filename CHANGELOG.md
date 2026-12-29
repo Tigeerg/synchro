@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### CI
+
+- GitHub Actions обновлены до Node 24-совместимых версий: `actions/checkout@v7`,
+  `actions/setup-python@v7`, `actions/setup-node@v7` — предупреждения о
+  deprecation Node.js 20 больше не появляются.
+
 ### Изменено (подготовка к open source)
 
 - Добавлена лицензия **MIT** (`LICENSE`) и руководство для контрибьюторов
