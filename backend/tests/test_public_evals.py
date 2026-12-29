@@ -80,6 +80,12 @@ def test_ifeval_lists_sections_placeholders_postscript_and_multi() -> None:
         "at least 2 highlighted sections",
     )
     assert _check(
+        "detectable_format:number_highlighted_sections",
+        {"num_highlights": 1},
+        "*italic text*",
+        "Include one italic text section. Make your entire response less than 30 words.",
+    )
+    assert _check(
         "detectable_content:number_placeholders",
         {"num_placeholders": 2},
         "[name] and [address]",

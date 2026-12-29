@@ -477,8 +477,9 @@ def _long_answer() -> str:
 
 
 async def test_auto_critic_reviews_long_answer_without_toggle(
-    app, client: httpx.AsyncClient, owner: dict
+    app, client: httpx.AsyncClient, owner: dict, monkeypatch
 ) -> None:
+    monkeypatch.setattr(app.state.settings, "answer_critic_auto", True)
     conversation_id, prepared = await _prepare_turn(app, client, owner, critic_mode=False)
     long_answer = _long_answer()
     provider = CriticProvider(

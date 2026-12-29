@@ -358,10 +358,11 @@ class Settings(BaseSettings):
     # Model for the per-chat second-pass answer critic (stage 10b). Empty uses
     # the model that produced the answer.
     critic_model: str = ""
-    # Auto answer check (2.7.25): complex final answers are reviewed by the
-    # critic even without the per-chat critic_mode toggle. The explicit toggle
-    # still forces review of every answer; short simple replies stay cheap.
-    answer_critic_auto: bool = True
+    # Auto answer check (stage 10b): off by default for OpenCode-like one-pass
+    # answers. The explicit per-chat critic_mode toggle and the manual "Проверить
+    # ответ" action still run the critic; set SYNCHRO_ANSWER_CRITIC_AUTO=true to
+    # review every long answer automatically.
+    answer_critic_auto: bool = False
     answer_critic_auto_min_chars: int = Field(default=800, ge=100, le=20000)
     # Built-in hook (v1): run the workspace tests before git_commit and block the
     # commit if they fail. Off by default.

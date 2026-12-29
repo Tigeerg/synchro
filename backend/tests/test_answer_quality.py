@@ -77,6 +77,7 @@ async def test_prepare_chat_adds_answer_quality_hint_once_by_default(
         "рассуждения",
         "обзорный",
         "дисклеймеров",
+        "не создавай файлы",
     ):
         assert marker in ANSWER_QUALITY_INSTRUCTION.lower(), marker
 

@@ -278,14 +278,10 @@ def check_ifeval_instruction(
         return _count_relation(prompt, count, int(kwargs.get("num_bullets") or 0), None)
     if instruction == "detectable_format:number_highlighted_sections":
         count = len(HIGHLIGHT_RE.findall(text))
-        return _count_relation(
-            prompt, count, int(kwargs.get("num_highlights") or 0), None
-        )
+        return count >= int(kwargs.get("num_highlights") or 0)
     if instruction == "detectable_content:number_placeholders":
         count = len(PLACEHOLDER_RE.findall(text))
-        return _count_relation(
-            prompt, count, int(kwargs.get("num_placeholders") or 0), None
-        )
+        return count >= int(kwargs.get("num_placeholders") or 0)
     if instruction == "detectable_format:multiple_sections":
         splitter = str(kwargs.get("section_spliter") or "SECTION")
         count = len(
