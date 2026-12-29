@@ -219,7 +219,12 @@ async def _search_firecrawl(
                 if isinstance(payload, dict) and payload.get("success") is False:
                     raise WebSearchError("web search returned an error")
                 return _parse_firecrawl_results(payload, limit)
-            last_error = WebSearchError(f"web search failed with HTTP {response.status_code}")
+            if response.status_code == 429:
+                last_error = WebSearchError(
+                    "web search rate limit reached; answer using the results already collected"
+                )
+            else:
+                last_error = WebSearchError(f"web search failed with HTTP {response.status_code}")
             if response.status_code not in _SEARCH_RETRYABLE_STATUSES:
                 raise last_error
         if attempt == 0:

@@ -131,6 +131,9 @@ _REPEAT_LIMITED_FILE_SKILLS = _FILE_PRODUCING_SKILLS | _EDIT_FILE_SKILLS
 _WEB_TOOL_SKILLS = frozenset({"web_search", "research", "fetch_url", "browser_read"})
 # Enough for deep research (several searches + pages) while still bounding loops.
 _MAX_WEB_TOOL_CALLS_PER_TURN = 16
+# An ordinary informational chat needs a few targeted searches, not a deep-research
+# sprint: keep the plain-chat budget close to OpenCode's 5-7 searches.
+_PLAIN_CHAT_WEB_TOOL_CALLS = 8
 # Latency-heavy stateless read-only tools: safe to run concurrently in one round.
 _PARALLEL_SAFE_SKILLS = frozenset(
     {
@@ -1082,6 +1085,11 @@ async def _stream_reply_impl(
     content_started = False
     pending_confirmation = False
     max_rounds = effective_tool_rounds(settings, conversation.research_mode)
+    web_call_limit = (
+        _MAX_WEB_TOOL_CALLS_PER_TURN
+        if conversation.research_mode
+        else min(_MAX_WEB_TOOL_CALLS_PER_TURN, _PLAIN_CHAT_WEB_TOOL_CALLS)
+    )
     # Attachment rows created by skills during this reply; bound to the assistant
     # message once it is committed so they never stay free composer chips.
     generated_attachment_ids: set[uuid.UUID] = set()
@@ -1217,7 +1225,7 @@ async def _stream_reply_impl(
             # Once the web-call budget is spent, stop offering web tools so the
             # model finalizes from collected data instead of looping on blocked calls.
             round_tools = tools
-            if web_tool_calls >= _MAX_WEB_TOOL_CALLS_PER_TURN:
+            if web_tool_calls >= web_call_limit:
                 round_tools = tuple(tool for tool in tools if tool.name not in _WEB_TOOL_SKILLS)
                 if not web_budget_notified:
                     web_budget_notified = True
@@ -1721,7 +1729,7 @@ async def _stream_reply_impl(
         # model may still emit calls to web tool names remembered from history.
         # Do not execute or record those blocked calls; keep the remaining budget
         # for the calls we can serve and finalize the answer after this round.
-        remaining_web_calls = max(0, _MAX_WEB_TOOL_CALLS_PER_TURN - web_tool_calls)
+        remaining_web_calls = max(0, web_call_limit - web_tool_calls)
         web_calls_in_round = [call for call in calls if call.name in _WEB_TOOL_SKILLS]
         overflow_web_calls = len(web_calls_in_round) > remaining_web_calls
         if overflow_web_calls:
@@ -1804,7 +1812,7 @@ async def _stream_reply_impl(
             )
             within_budget = (
                 tool_calls_executed + len(calls) <= max_tool_calls
-                and web_tool_calls + web_count <= _MAX_WEB_TOOL_CALLS_PER_TURN
+                and web_tool_calls + web_count <= web_call_limit
             )
             if fresh and no_failed_url and within_budget:
                 for call in calls:
@@ -1914,13 +1922,13 @@ async def _stream_reply_impl(
                     attachment_ids=cached.attachment_ids,
                     detail=cached.detail,
                 )
-            elif call.name in _WEB_TOOL_SKILLS and web_tool_calls >= _MAX_WEB_TOOL_CALLS_PER_TURN:
+            elif call.name in _WEB_TOOL_SKILLS and web_tool_calls >= web_call_limit:
                 web_limit_blocked = True
                 outcome = ToolOutcome(
                     status="error",
                     content=(
                         f"Лимит веб-вызовов на этот ход исчерпан "
-                        f"({_MAX_WEB_TOOL_CALLS_PER_TURN}). Не вызывай fetch_url, web_search, "
+                        f"({web_call_limit}). Не вызывай fetch_url, web_search, "
                         "browser_read или research снова: опирайся на уже полученные данные, "
                         "при необходимости вызови create_chart или render_svg и дай ответ."
                     ),
@@ -2031,6 +2039,15 @@ async def _stream_reply_impl(
                 )
             if outcome.status == "pending":
                 pending_confirmation = True
+            if (
+                outcome.status == "error"
+                and call.name in _WEB_TOOL_SKILLS
+                and "rate limit" in f"{outcome.summary or ''} {outcome.content or ''}".lower()
+            ):
+                # Firecrawl answered 429 even after a retry: stop offering web
+                # tools and finalize from what the searches already collected.
+                web_limit_blocked = True
+                web_tool_calls = web_call_limit
             if (
                 outcome.status == "error"
                 and not file_skill_limit_blocked

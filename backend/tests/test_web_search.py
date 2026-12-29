@@ -158,6 +158,26 @@ async def test_run_web_search_firecrawl_retries_429_then_succeeds(
     assert [r["url"] for r in results] == ["https://ex.org"]
 
 
+async def test_run_web_search_firecrawl_persistent_429_says_rate_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(429, text="rate limit")
+
+    monkeypatch.setattr("app.services.web_search._SEARCH_RETRY_DELAY_SECONDS", 0.0)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(web_search_provider="firecrawl")
+    try:
+        with pytest.raises(WebSearchError, match="rate limit"):
+            await run_web_search(settings, "q", 3, client=client)
+    finally:
+        await client.aclose()
+    assert calls["n"] == 2
+
+
 def test_firecrawl_provider_is_ready_without_api_key() -> None:
     assert _settings(web_search_provider="firecrawl").web_search_ready is True
     assert (

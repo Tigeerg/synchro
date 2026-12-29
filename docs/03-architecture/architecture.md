@@ -970,6 +970,16 @@ Flow-чате пришла картинка, а закреплённая мод�
 вложение нового хода всегда имеет приоритет. Это устраняет ответ модели «картинку
 прочитать не могу» после отправки текстового продолжения без повторного вложения.
 
+## 51. Лимит веб-вызовов обычного чата и 429 Firecrawl (2.7.39)
+
+В `_stream_reply_impl` лимит веб-вызовов на ход зависит от режима:
+`_PLAIN_CHAT_WEB_TOOL_CALLS = 8` для обычного чата и 16 для `research_mode`
+(через `web_call_limit`, с сохранением monkeypatch-константы
+`_MAX_WEB_TOOL_CALLS_PER_TURN`). При постоянном `429` Firecrawl возвращает
+`WebSearchError("web search rate limit reached; answer using the results already
+collected")`; loop ловит `rate limit`, снимает веб-инструменты и переходит к
+финальному ответу по собранным данным (`web_limit_blocked → web_budget_exhausted`).
+
 ## 50. Скоуп веб-инструментов для подборок (2.7.38)
 
 В `_PROVIDER_GROUP_PATTERNS["web"]` добавлены формы `подобр\w*`, `подборк\w*`,
