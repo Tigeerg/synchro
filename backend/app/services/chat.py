@@ -3028,6 +3028,7 @@ def _tool_specs(skills: Sequence[Skill]) -> tuple[ToolSpec, ...]:
 # shortened for the provider only; the catalog keeps full text for the admin UI.
 _PROVIDER_CORE_SKILLS = frozenset(
     {
+        "get_chat_settings",
         "read_skill_resource",
         "list_files",
         "send_file",
