@@ -298,11 +298,13 @@ WEB_RESEARCH_HINT = (
     "ключевые страницы читай через fetch_url. Для технических подборок проверяй "
     "официальные datasheet и сайты производителей, сверяй точные партномера и "
     "характеристики; при противоречии источников отдавай приоритет официальной "
-    "документации и не выдавай сомнительные данные за факт. Для вопросов-мнений, "
-    "прогнозов, сценариев и общих рассуждений не вызывай web_search: отвечай по "
-    "существу на основе устойчивых принципов и не подменяй анализ непроверенными "
-    "точными цифрами (капитализация, индексы, даты IPO и т.п.). Не выдумывай факты "
-    "и ссылки и не пиши, что интернета нет."
+    "документации и не выдавай сомнительные данные за факт. Если ты не уверен в "
+    "точном факте (имя, число, дата, название, характеристика) или для ответа нужно "
+    "сопоставить несколько фактов/источников — используй web_search и fetch_url, не "
+    "угадывай по памяти. Для вопросов-мнений, прогнозов, сценариев и общих "
+    "рассуждений не вызывай web_search: отвечай по существу на основе устойчивых "
+    "принципов и не подменяй анализ непроверенными точными цифрами (капитализация, "
+    "индексы, даты IPO и т.п.). Не выдумывай факты и ссылки и не пиши, что интернета нет."
 )
 
 # Progress reporting between tool steps: the user must see what the agent is
@@ -3270,7 +3272,10 @@ def select_provider_skills(
     )
     haystack = "\n".join(user_messages)
     active_groups: set[str] = set()
-    if conversation.research_mode:
+    # Like OpenCode, web tools are always offered when web search is ready:
+    # a keyword regex misses ordinary factual questions (including non-Russian
+    # ones), leaving the model without search and forcing guesses.
+    if conversation.research_mode or settings is None or settings.web_search_ready:
         active_groups.add("web")
     if attachment_context:
         active_groups.update({"files", "office"})

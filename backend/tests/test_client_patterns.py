@@ -100,9 +100,10 @@ def test_plain_calc_turn_sends_a_small_scoped_tool_set() -> None:
     )
     keys = {skill.key for skill in selected}
     assert {"list_files", "update_plan", "read_skill_resource"} <= keys
-    # No spreadsheet, web, ssh or preset tools for a pure calculation.
+    # Web tools stay available like in OpenCode; spreadsheet, ssh and preset
+    # tools stay out for a pure calculation.
+    assert {"web_search", "fetch_url"} <= keys
     assert "spreadsheet_edit" not in keys
-    assert "web_search" not in keys
     assert "browser_read" not in keys
     assert "ssh_run" not in keys
     assert "create_user_preset" not in keys
@@ -111,8 +112,8 @@ def test_plain_calc_turn_sends_a_small_scoped_tool_set() -> None:
     compact_chars = len(
         json.dumps([asdict(s) for s in _provider_tool_specs(selected)], default=str)
     )
-    # Base payload drops by at least ~70% on a plain chat (was ~17k tokens).
-    assert compact_chars < full_chars * 0.3
+    # Base payload still drops by at least ~65% on a plain chat (was ~17k tokens).
+    assert compact_chars < full_chars * 0.35
 
 
 @pytest.mark.parametrize(
@@ -222,7 +223,7 @@ def test_external_research_prompts_expose_web_tools(prompt: str) -> None:
     assert "run_subagent" not in keys
 
 
-def test_xlsx_turn_exposes_spreadsheet_tools_without_web_or_ssh() -> None:
+def test_xlsx_turn_exposes_spreadsheet_tools_without_ssh() -> None:
     settings = _web_settings()
     conversation = _plain_conversation()
     all_skills = _resolve_skills(conversation, settings)
@@ -234,11 +235,11 @@ def test_xlsx_turn_exposes_spreadsheet_tools_without_web_or_ssh() -> None:
     )
     keys = {skill.key for skill in selected}
     assert {"spreadsheet_edit", "spreadsheet_read", "doc_generate", "list_files"} <= keys
-    assert "web_search" not in keys
+    assert {"web_search", "fetch_url"} <= keys
     assert "ssh_run" not in keys
 
 
-def test_code_turn_exposes_coding_tools_without_office_or_web() -> None:
+def test_code_turn_exposes_coding_tools_without_office() -> None:
     settings = _web_settings()
     conversation = _plain_conversation()
     all_skills = _resolve_skills(conversation, settings)
@@ -250,10 +251,10 @@ def test_code_turn_exposes_coding_tools_without_office_or_web() -> None:
     )
     keys = {skill.key for skill in selected}
     # Plain chat has no role-specific run_python, but the code turn enables the
-    # file/script group; office and web tools stay out.
+    # file/script group; office tools stay out, web tools remain like OpenCode.
     assert {"list_files", "read_lines", "read_chat_file", "search_files"} <= keys
     assert "spreadsheet_edit" not in keys
-    assert "web_search" not in keys
+    assert {"web_search", "fetch_url"} <= keys
     assert "ssh_run" not in keys
 
 
