@@ -64,46 +64,10 @@
   на Rust (без Python), оболочка Tauri (WebView с нашим веб-UI); разделы 9–15 — черновик
   Этапа 3.1 (роли клиентов, каталог возможностей, просмотрщик документов), разделы 16–17 —
   продуктовые режимы и задел под биллинг, контракт ещё не заморожен.
-- [docs/analysis/python-to-rust-go.md](docs/analysis/python-to-rust-go.md) — анализ перехода
-  сервера с Python на Rust/C/Go (что даёт, когда начинать).
-- [docs/analysis/agent-skills.md](docs/analysis/agent-skills.md) — обзор готовых агентных
-  скиллов из сети (Anthropic/Vercel/docs), рейтинг под проект и план слияния с нашими
-  пресетами/ролями и `.opencode/skills/*` (2026-11-11).
-- [docs/analysis/hermes-agent.md](docs/analysis/hermes-agent.md) — разбор Hermes Agent
-  (Nous Research): learning loop, мессенджеры, Kanban; пересечение с Synchro и что взять
-  (идеи 2.6, 2.7, 7.3).
-- [docs/analysis/openclaw.md](docs/analysis/openclaw.md) — разбор OpenClaw («Коготь») и Cline:
-  локальный gateway, каналы, память, скиллы, кейс секретаря (обещания/сводка), что подсмотреть.
-- [docs/analysis/openjarvis.md](docs/analysis/openjarvis.md) — разбор OpenJarvis (Stanford):
-  локальный персональный ИИ-агент, пять примитивов, learning loop по трассам и локальная
-  модель как исполнитель; что взять Synchro (идеи 7.22 и 5.4, задачи L0–L3 и LM1–LM3).
-- [docs/analysis/optimization-layers.md](docs/analysis/optimization-layers.md) — уровни
-  оптимизации ИИ-системы (RAG, роутинг, semantic cache, CoT/reflection, квантование,
-  LoRA/дистилляция, мультиагентные паттерны): суть, наличие, как интегрировать.
-- [docs/analysis/agents-landscape.md](docs/analysis/agents-landscape.md) — Synchro vs
-  coding-агенты и фреймворки 2026 (OpenCode, Cline, Roo Code, Aider, OpenHands и др.):
-  сравнение по слоям, где сильны/слабы, что взять, позиционирование.
-- [docs/analysis/agent-mechanisms.md](docs/analysis/agent-mechanisms.md) — технический
-  разбор механизмов: tool loop, права/подтверждения, контекст/компакция, ветвление,
-  checkpoints, правки файлов, repo map, песочница, MCP, оркестрация, стриминг,
-  роутинг моделей, LSP, git — как у аналогов и как у нас (файлы/символы), что брать;
-  4 схемы архитектуры механизмов и словарь терминов.
-- [docs/analysis/agent-mechanisms-review-2026-12.md](docs/analysis/agent-mechanisms-review-2026-12.md) —
-  ревизия агентного ядра 2.7.16 по коду: карта механизмов, сравнение с OpenCode /
-  Claude Code / Cline, найденные разрывы P0–P2, приоритетный план и новый тестовый
-  контур (baseline + eval).
 - [docs/08-quality/testing-baseline.md](docs/08-quality/testing-baseline.md) — базовый
   тестовый контур: 13 пользовательских сценариев `backend/tests/baseline`, критические
   регрессии по BUG/BR, 16 задач «умности» `scripts/eval`, `scripts/qa/run_all.py` и
   эталонный снимок `scripts/eval/baseline.json`.
-- [docs/analysis/ai-experience-survey.md](docs/analysis/ai-experience-survey.md) — опросник
-  фокус-группы: опыт работы с ИИ, боли, готовность платить, формат обучения; паспорт
-  исследования и мини-версия; связанные материалы в `scripts/survey/`.
-- [docs/analysis/dev-gateway.md](docs/analysis/dev-gateway.md) — смежный продукт для
-  dev-команд: OpenAI-совместимый шлюз под инструментом разработчика, ключница/failover,
-  прозрачный учёт расхода; профи-разработчики — не ЦА (2026-11-11).
-- [docs/analysis/context-management.md](docs/analysis/context-management.md) — анализ
-  окон контекста и сжатия (2.6.8/2.7.4), реализация и дальнейшие шаги.
 - [docs/06-contracts/step-3.1-voice-design.md](docs/06-contracts/step-3.1-voice-design.md) —
   контракт Этапа 3.1, Задача Д (заморожен): маршрутизация речи на устройство
   (`speech.stt`/`speech.tts`), агент `kind=mcp`, облачный фолбэк.
@@ -164,9 +128,6 @@
 - [docs/06-contracts/step-2.7.3.1-deidentification-design.md](docs/06-contracts/step-2.7.3.1-deidentification-design.md) —
   черновик Этапа 2.7.3.1: деидентификация (защита от угадывания компании), уровни L1–L3,
   ресурсы локальной деидентификации (правила/NER/LLM) для desktop/MCP.
-- [docs/06-contracts/step-2.7.4-large-context-design.md](docs/06-contracts/step-2.7.4-large-context-design.md) —
-  контракт Этапа 2.7.4: большие файлы и длинный контекст (реализовано, см.
-  `docs/analysis/context-management.md`).
 - [docs/archive/contracts/viewer-load-plan.md](docs/archive/contracts/viewer-load-plan.md) — **выполнен** (0.99.14):
   снижение нагрузки просмотрщика документов (предвычисление обезличенного текста, HTTP-кэш
   `/text`, `.doc` без LibreOffice); открыт только лимит частоты (P1.1).
@@ -210,8 +171,6 @@
 - [docs/06-contracts/project-canvas-design.md](docs/06-contracts/project-canvas-design.md) — контракт
   «Холст проекта»: визуальная настройка ролей/людей/скилов/связей (этап 1), цепочка+ревью
   (этап 2), React Flow.
-- [docs/01-business/packages.md](docs/01-business/packages.md) — каталог пакетов готовых решений (первый —
-  «Бизнес-документы»), товар слоя 2.
 - [docs/06-contracts/package-business-documents-design.md](docs/06-contracts/package-business-documents-design.md) —
   контракт пакета «Бизнес-документы» (пресет `business_documents`, роль `account_reviewer`,
   инструкции, шаблоны, критерии приёмки), к реализации.
@@ -226,14 +185,9 @@
   контракт ещё не заморожен.
 - [docs/03-architecture/design-system.md](docs/03-architecture/design-system.md) — темы, светлая палитра и доступность.
 - [docs/07-operations/performance.md](docs/07-operations/performance.md) — измерения, узкие места и план ускорения.
-- [docs/01-business/business-model.md](docs/01-business/business-model.md) — сегменты, себестоимость, тарифы,
-  мультиклиентность и юридические риски.
 - [docs/00-overview/product-overview.md](docs/00-overview/product-overview.md) — витрина продукта простыми
   словами: что это, возможности, конкуренты, кейсы, термины (для владельца, бизнеса
   и новых людей без техфона); рядом — блок-схемы `.drawio`.
-- [docs/02-marketing/go-to-market.md](docs/02-marketing/go-to-market.md) — рынок, конкуренты и позиционирование
-  (МашаGPT, GigaChat/Алиса, международные и OSS) + маркетинговая упаковка преимуществ
-  (шпаргалка для текстов и продаж).
 - [docs/05-roadmap/ideas.md](docs/05-roadmap/ideas.md) — идеи развития сервиса (2026-11, с приоритетами).
 
 ## Процесс работы (`docs/09-process/`)
@@ -391,8 +345,7 @@ Piper. В `0.65.4` добавлена также
 В `0.73.0`: продуктовый скилл `create_diagram` приведён к стилю `synchro-drawio` —
 наконечники стрелок с выемкой (notched), плавные Безье для обходных рёбер, мягкая
 тень на карточках. Интеграция протестированных внешних скиллов в продукты:
-`doc_generate` (настоящие DOCX/XLSX/PDF) и `create_diagram` уже в каталоге; план
-слияния остальных — `docs/analysis/agent-skills.md`.
+`doc_generate` (настоящие DOCX/XLSX/PDF) и `create_diagram` уже в каталоге.
 В `0.82.0`: продуктовый скилл `doc_generate` получил форматы Markdown/HTML (открытие
 с оформлением в браузере); скилы разработки усилены (FastAPI-идиомы, React Best
 Practices, чек-лист ревью, grill-me для lead, новый `rust`).
@@ -440,7 +393,6 @@ admin-эндпоинты) и паритет-харнесс с OpenCode (S6).
 per-model лимит вывода `model_output_tokens` (reasoning-модели не обрываются).
 В `0.127.0`–`0.144.0`: сведение SVG и `.drawio` к единой геометрии и стилю (общие
 `compute_layout`/`plan_edges`, waypoints, точки выхода/входа, форма ромба/пилюли).
-Добавлен анализ `docs/analysis/optimization-layers.md`.
 В `1.38.0`: папки в файлах (BUG-023) — скилы `list_files`/`create_folder`/`move_file` и
 `folder` у генераторов; учёт расхода (BUG-025) — наценка на фактическую стоимость
 платформенного ключа (чат и картинки), async-STT с наценкой, квоты учитывают
@@ -530,7 +482,7 @@ CI (ruff/pytest/typecheck/vitest/build/docs) зелёный.
 и локальный сервис, каталог возможностей и маршрутизация, просмотрщик документов;
 черновик — разделы 9–15 `docs/06-contracts/step-3-design.md`) и 4.5.1 (журнал дел и задач: задачи,
 события, заметки — автономное ядро личного секретаря; черновик —
-`docs/06-contracts/step-4.5.1-design.md`). Бизнес-выводы — в `docs/01-business/business-model.md`.
+`docs/06-contracts/step-4.5.1-design.md`).
 
 ## Как разговаривать с распорядителем
 
@@ -546,9 +498,9 @@ CI (ruff/pytest/typecheck/vitest/build/docs) зелёный.
 backend/    FastAPI-оркестратор, async SQLAlchemy, Alembic, тесты
 frontend/   React + Vite + TypeScript + Tailwind, PWA
 desktop/    Desktop-агент — Этап 3 (Rust): `desktop/agent`, `desktop/mcp`
-docs/       для человека (charter, architecture, roadmap, обзор, бизнес),
+docs/       для человека (charter, architecture, roadmap, обзор),
             подпапки: `design/` (контракты шагов), `ops/` (эксплуатация),
-            `process/` (правила), `analysis/`, `archive/`
+            `process/` (правила), `archive/`
 scripts/    деплой, smoke-тест, резервное копирование
 .opencode/  Агенты, скилы, конфиг OpenCode
 ```
@@ -616,7 +568,6 @@ cargo build --release
 | `backend/app/models`, `backend/alembic` | `docs/03-architecture/architecture.md` |
 | `frontend/src` | `docs/03-architecture/design-system.md` |
 | `VERSION`, `CHANGELOG.md` | `docs/05-roadmap/roadmap.md` |
-| `docs/01-business/business-model.md` | `docs/00-overview/product-overview.md`, `docs/02-marketing/go-to-market.md` |
 
 **Проверки перед коммитом:**
 - `python scripts/docs/check_links.py` → 0 битых;

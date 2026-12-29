@@ -228,8 +228,8 @@ SSH-управление своими серверами (`ssh_list`, `ssh_run`,
 
 ## 9.1. Разбор пресетов и ролей по данным опроса (2026-11)
 
-Основа — [`../analysis/ai-experience-survey.md`](../analysis/ai-experience-survey.md) (раздел
-«Результаты опроса») и кейсы [`../01-business/business-model.md`](../01-business/business-model.md)
+Основа — `../analysis/ai-experience-survey.md` (раздел
+«Результаты опроса») и кейсы `../01-business/business-model.md`
 §1. Сверено с `presets.yaml` (12) и `agents.yaml` (16).
 
 ### Что уже покрыто

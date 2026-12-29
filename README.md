@@ -116,13 +116,11 @@ npm.cmd run build
 
 **Вся карта раздела — [`docs/README.md`](docs/README.md).** Основное:
 
-Для владельца и бизнеса:
+Для владельца и продукта:
 - [`docs/00-overview/product-overview.md`](docs/00-overview/product-overview.md) — витрина простыми словами.
 - [`docs/00-overview/charter.md`](docs/00-overview/charter.md) — устав: цели, не-цели, принципы, риски.
 - [`docs/03-architecture/architecture.md`](docs/03-architecture/architecture.md) — архитектура, компоненты, ADR, схемы.
 - [`docs/05-roadmap/roadmap.md`](docs/05-roadmap/roadmap.md) — план фаз и шагов.
-- [`docs/01-business/business-model.md`](docs/01-business/business-model.md) — сегменты, тарифы, риски.
-- [`docs/02-marketing/go-to-market.md`](docs/02-marketing/go-to-market.md) — конкуренты и позиционирование.
 - [`docs/05-roadmap/ideas.md`](docs/05-roadmap/ideas.md) — бэклог идей и порядок работ.
 
 Для разработки:

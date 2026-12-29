@@ -9,6 +9,9 @@
 
 - Добавлена лицензия **MIT** (`LICENSE`) и руководство для контрибьюторов
   (`CONTRIBUTING.md`); README обновлён под текущее состояние.
+- Из публичного репозитория исключены внутренние материалы: `docs/01-business`,
+  `docs/02-marketing`, `docs/analysis`, их PDF-версии, бизнес/маркетинг-схемы и
+  `scripts/survey` (ссылки и `docs/MANIFEST.yaml` обновлены).
 - Из документов и истории git обезличены личные email и адреса серверов;
   `scripts/deploy.ps1` и `scripts/build_images.ps1` больше не содержат
   захардкоженный адрес сервера — его задают параметром `-Server` или переменной
@@ -6623,7 +6626,7 @@
     `voice-mcp`) → один [`docs/06-contracts/step-3.1-voice-design.md`](docs/06-contracts/step-3.1-voice-design.md)
     с разделами A/Б/Г/Д;
   - `competitive-analysis.md` + `marketing-usps.md` → один
-    [`docs/02-marketing/go-to-market.md`](docs/02-marketing/go-to-market.md) (рынок, конкуренты, позиционирование и
+    `docs/02-marketing/go-to-market.md` (рынок, конкуренты, позиционирование и
     маркетинговая упаковка).
   Ссылки во всех документах обновлены; блок-схема актуализирована.
 - **Блок-схема документации переименована** `docs-map.svg` → `documentation-map.svg`. Причина:

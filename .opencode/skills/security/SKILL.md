@@ -44,7 +44,7 @@ description: Security review and threat modelling for the Synchro codebase — o
   владельца, десериализацию недоверенного ввода, отключённые или ослабленные проверки.
 - Внешние скиллы и зависимости: сначала сканер (например, `npx snyk agent-scan <папка>`),
   потом чтение `SKILL.md` и **каждого** скрипта; в продукт — только как рецепт в наш
-  обработчик (см. [agent-skills.md](../../../docs/analysis/agent-skills.md)).
+  обработчик (см. agent-skills.md).
 
 ## 4. Формат отчёта
 

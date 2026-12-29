@@ -1,19 +1,14 @@
 # Документация Synchro — карта
 
-> Быстрый вход в `docs/`. 11 канонических веток: у каждой темы один дом, детали — внутри
-> ветки. Всё на русском; код, комментарии и коммиты — на английском.
-
-![Карта документации](assets/docs.map.svg)
-
-<sub>*Карта: 11 веток и архив. Исходник — `assets/docs.map.svg`.*</sub>
+> Быстрый вход в `docs/`. У каждой темы один дом, детали — внутри ветки. Всё на
+> русском; код, комментарии и коммиты — на английском. Внутренние бизнес-, маркетинг- и
+> аналитические материалы в публичный репозиторий не входят.
 
 ## Ветки
 
 | # | Ветка | О чём | Детали |
 |---|---|---|---|
 | 00 | [Общее описание](00-overview/README.md) | что это, для кого, боли, отличия | `product-overview.md`, `charter.md` |
-| 01 | [Бизнес-стратегия](01-business/README.md) | сегменты, тарифный пул, экономика | `business-model.md`, `packages.md` |
-| 02 | [Маркетинг и рынок](02-marketing/README.md) | конкуренты, позиционирование, упаковка | `go-to-market.md` |
 | 03 | [Архитектура](03-architecture/README.md) | компоненты, данные, потоки, ADR | `architecture.md`, `api-contract.md` |
 | 04 | [Агенты и скиллы](04-agents/README.md) | пресеты, роли, скиллы, tool loop | `04-agents/presets-and-team.md`, `04-agents/skills-internals.md` |
 | 05 | [План выполнения](05-roadmap/README.md) | этапы, приоритеты, бэклог | `roadmap.md`, `ideas.md` |
@@ -32,13 +27,12 @@
   [05 · План](05-roadmap/README.md).
 - **Агент** → `AGENTS.md`, [09 · Процесс](09-process/README.md), `MANIFEST.yaml`.
 - **Разработчик** → [03 · Архитектура](03-architecture/README.md), [04 · Агенты](04-agents/README.md).
-- **Бизнес** → [01 · Бизнес](01-business/README.md), [02 · Маркетинг](02-marketing/README.md).
 
 ## PDF (`pdf/`)
 
-- **Ветки:** `pdf/00-overview.pdf` … `pdf/11-glossary.pdf` (каждая — со схемами).
-- **Крупные документы:** `product-overview`, `business-model`, `roadmap`, `go-to-market`,
-  `charter`, `workflow`, `roles`, `operations`, `design-system`, `packages`,
+- **Ветки:** `pdf/00-overview.pdf`, `pdf/03-architecture.pdf` … `pdf/11-glossary.pdf` (каждая — со схемами).
+- **Крупные документы:** `product-overview`, `roadmap`,
+  `charter`, `workflow`, `roles`, `operations`, `design-system`,
   `presets-and-team`.
 - Сборка: `python scripts/docs/build_pdf.py <док> <out>`
 

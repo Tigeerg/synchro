@@ -300,7 +300,7 @@ _Открытых дефектов нет._
 - **Статус:** `частично исправлен (1.38.0, 1.40.0, 1.42.0, 1.43.0)` — см. «Сделано» ниже
 - **Область:** backend
 - **Версия фикса:** 1.38.0/1.40.0/1.42.0/1.43.0 (частично)
-- **Полный разбор:** [`docs/analysis/usage-accounting.md`](../analysis/usage-accounting.md).
+- **Полный разбор:** `docs/analysis/usage-accounting.md`.
 - **Сделано в 1.38.0:**
   1. **Наценка на exact больше не теряется.** `openai_compatible` получил `price_markup`
      (`ProviderConfig.charge_markup`); `_platform_resolved_provider` передаёт
