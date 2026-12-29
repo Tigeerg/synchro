@@ -278,7 +278,7 @@ async def test_usage_is_recorded_once(app, client, owner) -> None:
         assert float(user.total_cost_rub) == 0.25
 
 
-async def test_prepare_chat_uses_journal_history(app, client, owner) -> None:
+async def test_prepare_chat_does_not_inject_synchro_journal_history(app, client, owner) -> None:
     _enable(app)
     chat = await _create_project_chat(client, owner["headers"])
     await _stream(client, owner["headers"], chat["id"])
@@ -297,9 +297,8 @@ async def test_prepare_chat_uses_journal_history(app, client, owner) -> None:
         )
 
     system_texts = [message.content for message in prepared.context if message.role == "system"]
-    assert any(
-        "История инструментов" in text and "get_current_time" in text for text in system_texts
-    )
+    assert not any("История инструментов" in text for text in system_texts)
+    assert system_texts and system_texts[0]
 
 
 async def test_journal_disabled_writes_nothing(app, client, owner) -> None:

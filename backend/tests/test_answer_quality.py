@@ -43,9 +43,7 @@ async def _system_context(app, client, owner, *, settings=None) -> list[str]:
         return [m.content for m in prepared.context if m.role == "system"]
 
 
-async def test_plain_chat_has_opencode_prompt_without_synchro_blocks(
-    app, client, owner
-) -> None:
+async def test_plain_chat_has_opencode_prompt_without_synchro_blocks(app, client, owner) -> None:
     context = await _system_context(app, client, owner)
     assert context and context[0] == OPENCODE_SYSTEM_PROMPT
     joined = "\n".join(context)

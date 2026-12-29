@@ -1240,6 +1240,3 @@ async def test_followup_turn_keeps_recent_image_without_reattachment(
             assert base64.b64encode(png_second).decode("ascii") in fresh_user.images[0]
     finally:
         settings.vision_models = previous_vision_models
-
-
-
