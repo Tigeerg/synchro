@@ -161,6 +161,30 @@ def test_real_overview_prompt_exposes_basic_web_tools_without_subagents() -> Non
     assert "update_plan" not in keys
 
 
+def test_english_factual_question_always_gets_web_tools() -> None:
+    settings = _web_settings()
+    conversation = _plain_conversation()
+    all_skills = _resolve_skills(conversation, settings)
+    selected = select_provider_skills(
+        all_skills,
+        conversation,
+        [
+            ProviderMessage(
+                role="user",
+                content=(
+                    "What painting was stolen from The Louvre exactly 56 years "
+                    "before the birth of activist and songwriter Serj Tankian?"
+                ),
+            )
+        ],
+        settings,
+    )
+    keys = {skill.key for skill in selected}
+    assert {"web_search", "fetch_url"} <= keys
+    assert "research" not in keys
+    assert "browser_read" not in keys
+
+
 def test_research_mode_still_offers_plan_and_deep_web_tools() -> None:
     settings = _web_settings()
     conversation = _plain_conversation()
