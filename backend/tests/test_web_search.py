@@ -140,6 +140,41 @@ async def test_run_web_search_searxng_returns_results() -> None:
     assert "format=json" in seen["url"] and "q=" in seen["url"]
 
 
+async def test_searxng_unresponsive_engines_raise_instead_of_empty() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "searxng":
+            return httpx.Response(
+                200,
+                json={
+                    "results": [],
+                    "unresponsive_engines": [["duckduckgo", "timeout"]],
+                },
+            )
+        return httpx.Response(200, json={"query": {"search": []}})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(web_search_provider="searxng", searxng_url="http://searxng:8080")
+    try:
+        with pytest.raises(WebSearchError, match="temporarily unavailable"):
+            await run_web_search(settings, "q", 3, client=client)
+    finally:
+        await client.aclose()
+
+
+async def test_searxng_empty_without_failures_returns_empty() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "searxng":
+            return httpx.Response(200, json={"results": [], "unresponsive_engines": []})
+        return httpx.Response(200, json={"query": {"search": []}})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(web_search_provider="searxng", searxng_url="http://searxng:8080")
+    try:
+        assert await run_web_search(settings, "q", 3, client=client) == []
+    finally:
+        await client.aclose()
+
+
 async def test_run_web_search_not_configured() -> None:
     settings = _settings(web_search_provider="none")
     with pytest.raises(WebSearchError):

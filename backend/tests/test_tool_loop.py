@@ -837,15 +837,48 @@ async def test_web_tool_calls_are_capped_per_turn(
         )
         for index in range(1, 4)
     ]
-    app.state.provider = _MultiRoundProvider(calls)
+
+    class FinalProvider(_MultiRoundProvider):
+        final_calls = 0
+
+        async def complete(  # type: ignore[override]
+            self,
+            messages: list[ProviderMessage],
+            model: str,
+            tools: tuple[ToolSpec, ...] = (),
+        ) -> ProviderResult:
+            if not any(
+                item.role == "system" and "Лимит веб-вызовов" in item.content for item in messages
+            ):
+                return ProviderResult(text="Чат", input_tokens=0, output_tokens=0, model=model)
+            self.final_calls += 1
+            return ProviderResult(
+                text="Готовый ответ по собранным данным.",
+                input_tokens=1,
+                output_tokens=1,
+                cost_rub=0.0,
+                model=model,
+            )
+
+    provider = FinalProvider(calls)
+    app.state.provider = provider
     conversation = await create_plain_conversation(client, owner["headers"])
     events = await stream_message(
         client, owner["headers"], conversation["id"], "найди и построй график"
     )
     done = [data for name, data in events if name == "tool" and data["phase"] == "done"]
-    assert [event["status"] for event in done] == ["ok", "error", "error"]
-    assert all("лимит веб-вызовов" in event["summary"] for event in done[1:])
+    assert [event["status"] for event in done] == ["ok"]
     assert len(executed) == 1
+    assert provider.final_calls == 1
+    names = [name for name, _ in events]
+    assert "error" not in names
+    visible = ""
+    for name, data in events:
+        if name == "delta":
+            visible += data["text"]
+        elif name == "replace":
+            visible = data["text"]
+    assert "Готовый ответ по собранным данным." in visible
 
 
 async def test_web_tools_are_removed_from_provider_after_limit(
@@ -880,6 +913,8 @@ async def test_web_tools_are_removed_from_provider_after_limit(
             super().__init__(scripted)
             self.tools_seen: list[set[str]] = []
             self.messages_seen: list[list[ProviderMessage]] = []
+            self.final_messages: list[ProviderMessage] = []
+            self.final_calls = 0
 
         async def stream(self, messages, model, tools=()):
             self.tools_seen.append({spec.name for spec in tools})
@@ -887,18 +922,126 @@ async def test_web_tools_are_removed_from_provider_after_limit(
             async for chunk in super().stream(messages, model, tools):
                 yield chunk
 
+        async def complete(  # type: ignore[override]
+            self,
+            messages: list[ProviderMessage],
+            model: str,
+            tools: tuple[ToolSpec, ...] = (),
+        ) -> ProviderResult:
+            if not any(
+                item.role == "system" and "Лимит веб-вызовов" in item.content for item in messages
+            ):
+                return ProviderResult(text="Чат", input_tokens=0, output_tokens=0, model=model)
+            self.final_calls += 1
+            self.final_messages = list(messages)
+            return ProviderResult(
+                text="Итог по собранным данным.",
+                input_tokens=1,
+                output_tokens=1,
+                cost_rub=0.0,
+                model=model,
+            )
+
     provider = RecordingProvider(calls)
     app.state.provider = provider
     conversation = await create_plain_conversation(client, owner["headers"])
-    await stream_message(client, owner["headers"], conversation["id"], "найди и построй график")
+    events = await stream_message(
+        client, owner["headers"], conversation["id"], "найди и построй график"
+    )
     assert provider.tools_seen
     assert "fetch_url" in provider.tools_seen[0]
     assert all("fetch_url" not in seen for seen in provider.tools_seen[1:])
     assert len(executed) == 1
+    assert provider.final_calls == 1
+    done = [data for name, data in events if name == "tool" and data["phase"] == "done"]
+    assert [event["status"] for event in done] == ["ok"]
     assert any(
         item.role == "system" and "Не выводи вызов инструмента текстом" in item.content
         for item in provider.messages_seen[-1]
     )
+    assert any(
+        item.role == "system" and "Лимит веб-вызовов на этот ход исчерпан" in item.content
+        for item in provider.final_messages
+    )
+
+
+async def test_web_calls_over_remaining_budget_are_dropped_and_finalized(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executed: list[dict] = []
+
+    async def handler(context, arguments):
+        executed.append(arguments)
+        return SkillResult(summary="page fetched")
+
+    fetch_skill = Skill(
+        key="fetch_url",
+        name="Fetch URL",
+        description="Fetch page",
+        danger="safe",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr("app.services.chat.skills_for_agent", lambda agent_key: (fetch_skill,))
+    monkeypatch.setattr("app.services.chat.get_handler", lambda key: handler)
+    monkeypatch.setattr("app.services.chat._MAX_WEB_TOOL_CALLS_PER_TURN", 1)
+
+    class TwoCallsProvider:
+        name = "scripted-two-web-calls"
+
+        def __init__(self) -> None:
+            self.calls = 0
+            self.complete_calls = 0
+
+        async def stream(self, messages, model, tools=()):
+            self.calls += 1
+            yield ProviderChunk(
+                tool_calls=(
+                    ToolCall(
+                        id="web-1",
+                        name="fetch_url",
+                        arguments=json.dumps({"url": "https://e/1"}),
+                    ),
+                    ToolCall(
+                        id="web-2",
+                        name="fetch_url",
+                        arguments=json.dumps({"url": "https://e/2"}),
+                    ),
+                ),
+                model=model,
+            )
+            yield ProviderChunk(input_tokens=2, output_tokens=1, model=model)
+
+        async def complete(self, messages, model, tools=()):
+            if not any(
+                item.role == "system" and "Лимит веб-вызовов" in item.content for item in messages
+            ):
+                return ProviderResult(text="Чат", input_tokens=0, output_tokens=0, model=model)
+            self.complete_calls += 1
+            return ProviderResult(
+                text="Итог по одному источнику.",
+                input_tokens=1,
+                output_tokens=1,
+                cost_rub=0.0,
+                model=model,
+            )
+
+    provider = TwoCallsProvider()
+    app.state.provider = provider
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "найди данные")
+
+    assert len(executed) == 1
+    assert provider.calls == 1
+    assert provider.complete_calls == 1
+    done = [data for name, data in events if name == "tool" and data["phase"] == "done"]
+    assert [event["status"] for event in done] == ["ok"]
+    visible = ""
+    for name, data in events:
+        if name == "delta":
+            visible += data["text"]
+        elif name == "replace":
+            visible = data["text"]
+    assert "Итог по одному источнику." in visible
 
 
 def test_raw_tool_markup_detection_and_stripping() -> None:

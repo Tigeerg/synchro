@@ -196,7 +196,15 @@ async def _search_searxng(
         payload = response.json()
     except ValueError as exc:
         raise WebSearchError("web search returned invalid JSON") from exc
-    return _parse_searxng_results(payload, limit)
+    results = _parse_searxng_results(payload, limit)
+    if not results and isinstance(payload, dict):
+        unresponsive = payload.get("unresponsive_engines")
+        if isinstance(unresponsive, list) and unresponsive:
+            # SearXNG answered 200 but every engine failed (timeouts, rate
+            # limits). Surface an error after the Wikipedia fallback instead
+            # of pretending the search simply found nothing.
+            raise WebSearchError("web search engines are temporarily unavailable")
+    return results
 
 
 async def _search_yandex(

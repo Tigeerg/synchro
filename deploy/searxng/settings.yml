@@ -16,3 +16,9 @@ search:
   formats:
     - html
     - json
+
+engines:
+  # Bing is disabled in the SearXNG defaults; keep it enabled as a fallback
+  # when the default engines are rate-limited or time out from the VPS IP.
+  - name: bing
+    disabled: false

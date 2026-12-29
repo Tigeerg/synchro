@@ -1082,6 +1082,7 @@ async def _stream_reply_impl(
     repetition_aborted = False
     rounds_exhausted = False
     budget_exhausted = False
+    web_budget_exhausted = False
     tool_calls_executed = 0
     web_tool_calls = 0
     web_budget_notified = False
@@ -1739,12 +1740,31 @@ async def _stream_reply_impl(
             truncated = last_finish in {"length", "max_tokens"}
             break
 
+        # The web-call budget is spent: web tools are no longer offered, but a
+        # model may still emit calls to web tool names remembered from history.
+        # Do not execute or record those blocked calls; keep the remaining budget
+        # for the calls we can serve and finalize the answer after this round.
+        remaining_web_calls = max(0, _MAX_WEB_TOOL_CALLS_PER_TURN - web_tool_calls)
+        web_calls_in_round = [call for call in calls if call.name in _WEB_TOOL_SKILLS]
+        overflow_web_calls = len(web_calls_in_round) > remaining_web_calls
+        if overflow_web_calls:
+            kept_web_calls = 0
+            filtered_calls: list[ToolCall] = []
+            for call in calls:
+                if call.name not in _WEB_TOOL_SKILLS:
+                    filtered_calls.append(call)
+                elif kept_web_calls < remaining_web_calls:
+                    filtered_calls.append(call)
+                    kept_web_calls += 1
+            calls = filtered_calls
+
         # A long tool call (e.g. create_diagram with many nodes) can be cut by the
         # output-token limit: the streamed JSON arguments arrive incomplete, the
         # handler rejects them and the user is left retrying by hand. Detect that
         # BEFORE executing anything and ask once for a compact retry.
         if (
-            (_has_malformed_arguments(calls) or last_finish in {"length", "max_tokens"})
+            calls
+            and (_has_malformed_arguments(calls) or last_finish in {"length", "max_tokens"})
             and malformed_tool_retries < 1
             and (round_number + 1 < max_rounds)
         ):
@@ -1784,13 +1804,14 @@ async def _stream_reply_impl(
         if round_text != raw_round_text:
             yield ChatEvent(kind="replace", data={"text": "".join(final_parts).strip()})
 
-        messages.append(
-            ProviderMessage(
-                role="assistant",
-                content=round_text,
-                tool_calls=tuple(calls),
+        if calls:
+            messages.append(
+                ProviderMessage(
+                    role="assistant",
+                    content=round_text,
+                    tool_calls=tuple(calls),
+                )
             )
-        )
         max_tool_calls = settings.agent_max_tool_calls_per_turn if settings is not None else 80
         parallel_outcomes: dict[int, ToolOutcome] = {}
         if len(calls) > 1 and all(call.name in _PARALLEL_SAFE_SKILLS for call in calls):
@@ -2134,20 +2155,20 @@ async def _stream_reply_impl(
         if budget_exhausted:
             break
 
-        if web_limit_blocked:
+        if overflow_web_calls or web_limit_blocked:
+            web_budget_exhausted = True
             web_budget_notified = True
             messages.append(
                 ProviderMessage(
                     role="system",
                     content=(
-                        "Лимит веб-вызовов на этот ход исчерпан. Не вызывай больше "
-                        "fetch_url/web_search/browser_read/research и не выводи вызов "
-                        "инструмента текстом: используй уже полученные данные, при "
-                        "необходимости вызови create_chart или render_svg и дай короткий "
-                        "итоговый ответ."
+                        "Лимит веб-вызовов на этот ход исчерпан. Веб-инструменты "
+                        "отключены; дай финальный ответ по существу на основе уже "
+                        "собранной информации, не вызывая инструменты."
                     ),
                 )
             )
+            break
         if repeat_blocked_round:
             messages.append(
                 ProviderMessage(
@@ -2253,9 +2274,15 @@ async def _stream_reply_impl(
         not final_answer_complete
         and not pending_confirmation
         and not repetition_aborted
-        and (rounds_exhausted or truncated or budget_exhausted)
+        and (rounds_exhausted or truncated or budget_exhausted or web_budget_exhausted)
     ):
-        if budget_exhausted:
+        if web_budget_exhausted:
+            final_hint = (
+                "Лимит веб-вызовов на этот ход исчерпан. Не вызывай инструменты. "
+                "Дай пользователю финальный ответ по существу на основе уже собранной "
+                "информации; если данных не хватает — честно скажи, чего именно не хватает."
+            )
+        elif budget_exhausted:
             final_hint = (
                 "Лимит шагов или бюджета этого ответа исчерпан. Не вызывай инструменты. "
                 "Дай пользователю финальный ответ по существу на основе уже собранной "
@@ -2299,6 +2326,7 @@ async def _stream_reply_impl(
                 truncated = False
                 rounds_exhausted = False
                 budget_exhausted = False
+                web_budget_exhausted = False
 
     if final_text and _looks_like_raw_tool_markup(final_text):
         final_text = _strip_raw_tool_markup(final_text)
@@ -2321,9 +2349,17 @@ async def _stream_reply_impl(
         not final_answer_complete
         and final_text
         and not pending_confirmation
-        and (budget_exhausted or rounds_exhausted or truncated or repetition_aborted)
+        and (
+            budget_exhausted
+            or web_budget_exhausted
+            or rounds_exhausted
+            or truncated
+            or repetition_aborted
+        )
     ):
-        if budget_exhausted:
+        if web_budget_exhausted:
+            notice_reason = "достигнут лимит веб-вызовов этого ответа"
+        elif budget_exhausted:
             notice_reason = "достигнут лимит бюджета этого ответа"
         elif repetition_aborted:
             notice_reason = "модель начала повторяться"
@@ -2372,7 +2408,13 @@ async def _stream_reply_impl(
             _record_text_segment(final_text)
 
     if not final_text:
-        if budget_exhausted:
+        if web_budget_exhausted:
+            code = "web_budget_exhausted"
+            message = (
+                "Достигнут лимит веб-вызовов на этот ответ, финальный ответ не "
+                "сформирован. Напишите «продолжи», чтобы я продолжил с этого места."
+            )
+        elif budget_exhausted:
             code = "budget_exhausted"
             message = (
                 "Достигнут лимит бюджета на этот ответ. Уточните задачу или разбейте её "
