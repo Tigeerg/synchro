@@ -137,6 +137,29 @@ def test_informational_prompts_do_not_offer_plan_tool(prompt: str) -> None:
     assert "update_plan" not in keys
 
 
+def test_real_overview_prompt_exposes_basic_web_tools_without_subagents() -> None:
+    settings = _web_settings()
+    conversation = _plain_conversation()
+    all_skills = _resolve_skills(conversation, settings)
+    selected = select_provider_skills(
+        all_skills,
+        conversation,
+        [
+            ProviderMessage(
+                role="user",
+                content="Можешь мне подобрать мировые системы контроля пристегнут ли водитель?",
+            )
+        ],
+        settings,
+    )
+    keys = {skill.key for skill in selected}
+    assert {"web_search", "fetch_url"} <= keys
+    assert "research" not in keys
+    assert "browser_read" not in keys
+    assert "run_subagent" not in keys
+    assert "update_plan" not in keys
+
+
 def test_research_mode_still_offers_plan_and_deep_web_tools() -> None:
     settings = _web_settings()
     conversation = _plain_conversation()
