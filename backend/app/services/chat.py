@@ -129,11 +129,13 @@ _REPEAT_LIMITED_FILE_SKILLS = _FILE_PRODUCING_SKILLS | _EDIT_FILE_SKILLS
 # model uses the collected pages and answers/charts instead of exhausting the
 # turn token budget.
 _WEB_TOOL_SKILLS = frozenset({"web_search", "research", "fetch_url", "browser_read"})
-# Enough for deep research (several searches + pages) while still bounding loops.
-_MAX_WEB_TOOL_CALLS_PER_TURN = 16
-# An ordinary informational chat needs a few targeted searches, not a deep-research
-# sprint: keep the plain-chat budget close to OpenCode's 5-7 searches.
-_PLAIN_CHAT_WEB_TOOL_CALLS = 8
+# OpenCode-style research needs room to verify details (specs, laws, prices)
+# instead of stopping after a handful of searches; the overall per-turn tool
+# budget still bounds the loop.
+_MAX_WEB_TOOL_CALLS_PER_TURN = 40
+# Plain chats get the same room as research chats: a hard low cap made answers
+# shallow and cut off verification mid-way.
+_PLAIN_CHAT_WEB_TOOL_CALLS = 40
 # Latency-heavy stateless read-only tools: safe to run concurrently in one round.
 _PARALLEL_SAFE_SKILLS = frozenset(
     {
@@ -263,11 +265,12 @@ ANSWER_QUALITY_HEADER = "Качество ответа:"
 ANSWER_QUALITY_INSTRUCTION = (
     "1. Отвечай сразу по существу, без шаблонных вступлений и пересказа вопроса.\n"
     "2. Не выдумывай факты, числа, даты, имена и ссылки: если данных не хватает — "
-    "коротко скажи, чего именно.\n"
-    "3. Длина и структура — по сложности вопроса: на простой вопрос коротко; на "
-    "обзорный или сложный — сжатая структурированная выжимка с категориями, "
-    "примерами и ключевыми ограничениями, без длинных дисклеймеров и лишних "
-    "подробностей.\n"
+    "прямо скажи, чего именно.\n"
+    "3. Полнота важнее краткости: структура и длина ответа — по сложности вопроса. "
+    "Если вопрос обзорный, инженерный или сложный — давай развёрнутый "
+    "структурированный ответ с категориями, конкретными деталями, примерами и "
+    "ключевыми ограничениями: не сокращай его ради экономии слов и обходись "
+    "без длинных дисклеймеров.\n"
     "4. Сохраняй язык пользователя, единицы измерения и точность чисел; для кода — "
     "минимальный рабочий фрагмент с коротким пояснением.\n"
     "5. Соблюдай явные ограничения задания (формат, число слов/пунктов, JSON, assert) "
@@ -280,11 +283,11 @@ ANSWER_QUALITY_INSTRUCTION = (
 # answer from stale memory or claim there is no internet access (2.7.30).
 WEB_RESEARCH_HEADER = "Внешние данные:"
 WEB_RESEARCH_HINT = (
-    "Если вопрос касается конкретных внешних компаний, продуктов, цен, законов, "
-    "характеристик, новостей или сравнения/подборки — обязательно проверь данные "
-    "через web_search (обычно 2–5 точных запросов); ключевые страницы при "
-    "необходимости прочитай через fetch_url. Не отвечай только по памяти, не пиши, "
-    "что интернета нет, и не придумывай ссылки."
+    "Для конкретных внешних данных (компании, продукты, цены, законы, "
+    "характеристики, новости, сравнения) доступны web_search и fetch_url. "
+    "Используй их, когда без проверки ответ может быть устаревшим или неточным; "
+    "ключевые страницы читай через fetch_url. Не выдумывай факты и ссылки и не "
+    "пиши, что интернета нет."
 )
 
 # Progress reporting between tool steps: the user must see what the agent is
@@ -301,11 +304,11 @@ PLAN_STEPS_HINT = (
     "текущий шаг in_progress. Для справочных вопросов, обзоров и подборок план не "
     "составляй."
 )
-ECONOMY_HEADER = "Экономия ресурсов:"
+ECONOMY_HEADER = "Работа с инструментами:"
 ECONOMY_HINT = (
-    "Не вызывай инструменты без необходимости и не повторяй одинаковые вызовы; "
-    "для справочного вопроса обычно достаточно нескольких поисков и загрузок. "
-    "Отвечай по существу без лишних рассуждений."
+    "Не повторяй одинаковые вызовы с теми же аргументами и не дублируй уже "
+    "полученные данные. Если для точного ответа нужны дополнительные сведения, "
+    "используй инструменты столько, сколько нужно, и доводи проверку до конца."
 )
 
 # Stage 10b: terminal placeholders that are not meaningful answers to critique.
