@@ -3,6 +3,18 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [2.7.41] - 2026-12-29
+
+### Исправлено (гонка resolve подтверждений — флак CI)
+
+- `POST /conversations/{id}/pending-tools/{pid}/resolve` после проигранной
+  атомарной гонки (`rowcount != 1`) делал `session.rollback()`, а затем
+  обращался к `pending.id` — просроченный ORM-объект запускал синхронную
+  lazy-загрузку и падал с `MissingGreenlet` (500 вместо согласованного
+  состояния). В обеих ветках (`reject`/`approve`) теперь используется
+  `pending_id` (plain UUID). Тест
+  `test_concurrent_approve_and_reject_resolve_once` стабильно проходит 15/15.
+
 ## [Unreleased]
 
 ### CI

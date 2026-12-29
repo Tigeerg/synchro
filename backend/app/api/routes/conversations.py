@@ -962,7 +962,9 @@ async def resolve_pending_tool(
         )
         if rejected.rowcount != 1:
             await session.rollback()
-            return await _pending_state_response(session, pending.id, requested_approve=False)
+            # A rollback expires ORM instances; use the plain UUID route param
+            # instead of ``pending.id`` to avoid a sync lazy-load (MissingGreenlet).
+            return await _pending_state_response(session, pending_id, requested_approve=False)
         await session.commit()
         row = await session.get(PendingTool, pending.id)
         if row is None:
@@ -989,7 +991,8 @@ async def resolve_pending_tool(
     )
     if claimed.rowcount != 1:
         await session.rollback()
-        return await _pending_state_response(session, pending.id, requested_approve=True)
+        # Same reason as the reject branch: ``pending`` is expired after rollback.
+        return await _pending_state_response(session, pending_id, requested_approve=True)
     await session.commit()
     pending = await session.get(PendingTool, pending.id)
     if pending is None:
