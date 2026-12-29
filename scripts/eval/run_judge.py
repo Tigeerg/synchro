@@ -110,7 +110,7 @@ async def ask_judge(
             {"role": "system", "content": SYSTEM},
             {
                 "role": "user",
-                "content": f"Задание:\n{prompt}\n\nОтвет A:\n{a[:14000]}\n\nОтвет B:\n{b[:14000]}",
+                "content": f"Задание:\n{prompt}\n\nОтвет A:\n{a[:50000]}\n\nОтвет B:\n{b[:50000]}",
             },
         ],
     }
