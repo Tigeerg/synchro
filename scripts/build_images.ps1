@@ -1,5 +1,5 @@
 param(
-    [string]$Server = "root@YOUR_SERVER_IP",
+    [string]$Server = $env:SYNCHRO_SERVER,
     [int]$Port = 22,
     [string]$KeyPath = "$env:USERPROFILE\.ssh\id_ed25519",
     [string]$RemoteDir = "/opt/synchro"
@@ -9,6 +9,9 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 $Archive = Join-Path $env:TEMP "synchro-images.tar"
 
+if (-not $Server) {
+    throw "Server is not set: pass -Server root@host or set SYNCHRO_SERVER"
+}
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw "Docker Desktop is required. Install it and reopen the terminal."
 }
