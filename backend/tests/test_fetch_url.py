@@ -222,6 +222,26 @@ async def test_fetch_url_rejects_empty_pdf(monkeypatch) -> None:  # noqa: ANN001
         await fetch_url("https://8.8.8.8/empty.pdf", transport=httpx.MockTransport(pdf_handler))
 
 
+async def test_fetch_url_sniffs_pdf_behind_octet_stream(monkeypatch) -> None:  # noqa: ANN001
+    async def octet_handler(request: httpx.Request) -> httpx.Response:
+        content = b"%PDF-1.7 text" if request.url.path == "/doc.pdf" else b"\x00\x01binary"
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/octet-stream"},
+            content=content,
+            request=request,
+        )
+
+    monkeypatch.setattr(url_fetch_service, "_extract_pdf_text", lambda data: "Sniffed PDF text")
+    result = await fetch_url(
+        "https://8.8.8.8/doc.pdf", transport=httpx.MockTransport(octet_handler)
+    )
+    assert result["content_type"] == "application/pdf"
+    assert result["text"] == "Sniffed PDF text"
+    with pytest.raises(ValidationError, match="unsupported content type: application/octet-stream"):
+        await fetch_url("https://8.8.8.8/blob.bin", transport=httpx.MockTransport(octet_handler))
+
+
 async def test_fetch_url_redirects_stay_safe_and_bounded() -> None:
     seen: list[str] = []
 

@@ -30,6 +30,7 @@ _TIMEOUT = 15.0
 _MAX_REDIRECTS = 3
 _ALLOWED_PREFIXES = ("text/", "application/json", "application/xml", "application/xhtml")
 _PDF_TYPES = frozenset({"application/pdf"})
+_OCTET_TYPES = frozenset({"application/octet-stream", "binary/octet-stream"})
 _HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 _MIN_MAIN_CHARS = 20
 _META_CHARSET_RE = re.compile(
@@ -489,16 +490,22 @@ async def _fetch_once(
         raw_content_type = response.headers.get("content-type") or ""
         base_type = raw_content_type.split(";", 1)[0].strip().lower()
         is_pdf = base_type in _PDF_TYPES
-        if base_type and not is_pdf and not base_type.startswith(_ALLOWED_PREFIXES):
+        maybe_pdf = is_pdf or base_type in _OCTET_TYPES
+        if base_type and not maybe_pdf and not base_type.startswith(_ALLOWED_PREFIXES):
             raise ValidationError(f"unsupported content type: {base_type}")
-        max_bytes = _PDF_MAX_BYTES if is_pdf else _MAX_BYTES
+        max_bytes = _PDF_MAX_BYTES if maybe_pdf else _MAX_BYTES
         buffer = bytearray()
         async for chunk in response.aiter_bytes():
             buffer.extend(chunk)
             if len(buffer) > max_bytes:
                 raise ValidationError("response is too large")
         data = bytes(buffer)
-        content_type = base_type or "text/plain"
+        if not is_pdf and base_type in _OCTET_TYPES:
+            if data.lstrip()[:5] == b"%PDF-":
+                is_pdf = True
+            else:
+                raise ValidationError(f"unsupported content type: {base_type}")
+        content_type = "application/pdf" if is_pdf else (base_type or "text/plain")
         if is_pdf:
             title, full_text = "", _extract_pdf_text(data)
         else:

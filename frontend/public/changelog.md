@@ -3,6 +3,15 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [2.7.48] - 2026-12-29
+
+### Исправлено (`fetch_url`: PDF под `application/octet-stream`)
+
+- Если сайт отдаёт PDF с `Content-Type: application/octet-stream` или
+  `binary/octet-stream`, `fetch_url` теперь проверяет сигнатуру `%PDF-` и
+  извлекает текст через `pypdf` (до 8 МБ). Настоящие бинарные файлы по-прежнему
+  отклоняются с `unsupported content type`. Тест добавлен.
+
 ## [2.7.47] - 2026-12-29
 
 ### Исправлено (веб-инструменты всегда доступны, как в OpenCode)
