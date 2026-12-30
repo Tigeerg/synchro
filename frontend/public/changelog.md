@@ -3,6 +3,21 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [2.8.5] - 2026-12-30
+
+### Исправлено и добавлено (надёжность SearXNG, архитектурная схема OpenCode)
+
+- SearXNG-фолбэк теперь по умолчанию опрашивает только надёжный движок
+  `google cse` (`SYNCHRO_SEARXNG_ENGINES`, пусто — все включённые движки):
+  запросы ускорились с 0.8–3 с до ~0.3 с и перестали тащить капчу/таймауты
+  DuckDuckGo, Brave и Wikidata. При временной ошибке SearXNG — один повтор
+  через 0.4 с перед Wikipedia.
+- Добавлена объяснительная архитектура OpenCode V2:
+  `docs/03-architecture/opencode-architecture.md` + схема
+  `opencode-architecture.svg` (путь запроса по слоям, точки подключения
+  skills/plugins/MCP/permissions/snapshots/compaction/graphify, словарь
+  терминов и таблица соответствий OpenCode ↔ Synchro).
+
 ## [2.8.4] - 2026-12-30
 
 ### Добавлено (обогащение выдачи SearXNG текстом страниц)

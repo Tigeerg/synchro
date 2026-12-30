@@ -3,7 +3,7 @@
 # status: active | draft | archive
 # owner:  роль, которая отвечает за актуальность (lead | builder | product-ux | verifier)
 version: 1
-updated: 2026-12-26
+updated: 2026-12-30
 revision_plan: docs/09-process/docs-revision-plan.md
 style_guide: docs/09-process/docs-style.md
 
@@ -167,6 +167,17 @@ docs:
     sources: [backend/app, frontend/src, desktop]
     depends_on: [api-contract]
     updated: 2026-11-15
+
+  - id: opencode-architecture
+    path: docs/03-architecture/opencode-architecture.md
+    title: "Архитектура OpenCode V2: от запроса до ответа"
+    audience: [owner, agent, developer]
+    canonical_for: [opencode-architecture, opencode-glossary]
+    status: active
+    owner: lead
+    sources: [docs/03-architecture/opencode-architecture.svg, "https://opencode.ai/docs/"]
+    depends_on: [architecture]
+    updated: 2026-12-30
 
   - id: api-contract
     path: docs/03-architecture/api-contract.md

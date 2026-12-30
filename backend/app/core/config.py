@@ -554,6 +554,10 @@ class Settings(BaseSettings):
     firecrawl_search_endpoint: str = "https://api.firecrawl.dev/v2/search"
     # Self-hosted SearXNG JSON API base URL (internal Docker network).
     searxng_url: str = "http://searxng:8080"
+    # Comma-separated SearXNG engine filter. From the server's IP almost every
+    # upstream engine is captcha-blocked; Google CSE is the one reliable engine.
+    # Empty string falls back to all enabled engines of the SearXNG instance.
+    searxng_engines: str = "google cse"
     # Yandex Search API v2 fallback; credentials default to the SpeechKit
     # key/folder when dedicated ones are unset.
     yandex_search_api_key: SecretStr | None = None

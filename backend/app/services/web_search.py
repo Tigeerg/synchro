@@ -269,11 +269,17 @@ async def _search_searxng(
     settings: Settings, query: str, limit: int, client: httpx.AsyncClient
 ) -> list[dict]:
     base = settings.searxng_url.strip().rstrip("/")
+    params: dict[str, object] = {
+        "q": query,
+        "format": "json",
+        "language": "auto",
+        "safesearch": 1,
+    }
+    engines = settings.searxng_engines.strip()
+    if engines:
+        params["engines"] = engines
     try:
-        response = await client.get(
-            f"{base}/search",
-            params={"q": query, "format": "json", "language": "auto", "safesearch": 1},
-        )
+        response = await client.get(f"{base}/search", params=params)
     except httpx.HTTPError as exc:
         raise WebSearchError("web search request failed") from exc
     if response.status_code != 200:
@@ -402,15 +408,20 @@ async def _searxng_then_wikipedia(
     """
     fallback_error: WebSearchError | None = None
     if settings.searxng_url.strip():
-        try:
-            results = await _search_searxng(settings, query, bounded, client)
-        except WebSearchError as exc:
-            fallback_error = exc
-        else:
-            if results:
-                return results, None
-            wiki = await _search_wikipedia(query, bounded, client)
-            return wiki, None
+        for attempt in range(2):
+            try:
+                results = await _search_searxng(settings, query, bounded, client)
+            except WebSearchError as exc:
+                fallback_error = exc
+                if attempt == 0:
+                    await asyncio.sleep(0.4)
+                    continue
+            else:
+                if results:
+                    return results, None
+                wiki = await _search_wikipedia(query, bounded, client)
+                return wiki, None
+            break
     else:
         wiki = await _search_wikipedia(query, bounded, client)
         if wiki:
