@@ -741,7 +741,9 @@ Tool events include `call_id` so repeated calls of the same skill stay separate 
 `detail` (e.g. sandbox output) and `action` are carried live as well. Reasoning parts are
 rendered inside the collapsed progress panel, not as a separate page-level block.
 `web_search` on a Firecrawl failure/429 transparently falls back to SearXNG, then
-Wikipedia; `web_search_max_results` defaults to 8 and snippets keep up to 1500 chars. `run_subagent` runs an isolated role (`task`, optional
+Wikipedia; `web_search_max_results` defaults to 8 and snippets keep up to 1500 chars.
+SearXNG/fallback results append readable excerpts of the top `web_search_enrich_pages`
+pages (default 3, `web_search_enrich_chars` 900) to `snippet`. `run_subagent` runs an isolated role (`task`, optional
 `role`, default `researcher`) with only the task prompt, no messages appended to the current
 chat, aux usage kind `subagent`, and returns `{role, text, truncated, usage}` (text ≤ 8000
 chars). `update_plan` is available in every chat. Interim progress notes written by the

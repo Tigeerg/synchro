@@ -3,6 +3,21 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [2.8.4] - 2026-12-30
+
+### Добавлено (обогащение выдачи SearXNG текстом страниц)
+
+- `run_web_search` после SearXNG/фолбэка дописывает к `snippet` топ-результатов
+  читаемый фрагмент страницы: `_enrich_results` параллельно скачивает
+  `web_search_enrich_pages` (по умолчанию 3) страниц через SSRF-безопасный
+  `url_fetch.fetch_url` (до 900 знаков, таймаут 8 с). Ошибки/таймауты страниц
+  не ломают поиск; 0 отключает обогащение. Google CSE через SearXNG даёт
+  короткие сниппеты (~150 знаков), теперь модель получает и текст страниц —
+  глубина ближе к OpenCode без ключей и новых контейнеров.
+- Конфиг: `web_search_enrich_pages`, `web_search_enrich_chars`,
+  `web_search_enrich_timeout_seconds`; тесты на обогащение и отказ страницы;
+  обновлены `operations.md`, `architecture.md` (§52), `api-contract.md`.
+
 ## [2.8.3] - 2026-12-30
 
 ### Исправлено (поиск без лимита, компактный «Ход выполнения», размышления)

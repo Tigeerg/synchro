@@ -466,15 +466,18 @@ SYNCHRO_FETCH_RATE_LIMIT_WINDOW_SECONDS=60  # 1–3600 секунд
 
 Поиск (`web_search`, `research`) по умолчанию идёт через Firecrawl Search API v2:
 `SYNCHRO_WEB_SEARCH_PROVIDER=firecrawl`, endpoint
-`https://api.firecrawl.dev/v2/search` (`sources: ["web"]`). API-ключ не обязателен —
-стартовые лимиты Firecrawl работают без ключа, как в OpenCode; для повышенных
-лимитов задайте `SYNCHRO_FIRECRAWL_API_KEY` (передаётся как `Bearer`). Таймаут
-поиска 20 с; 429/5xx и сетевые ошибки повторяются один раз. Один вызов
-`web_search` — один запрос Firecrawl (2 кредита Firecrawl за 10 результатов по
-его тарифу), `research` может сделать до 4 поисковых запросов. Провайдеры
-`searxng` (свой контейнер) и `yandex` (Yandex Search API v2, платный) остаются
-альтернативами; движок Bing в SearXNG отключён — с IP сервера он отдавал
-нерелевантную выдачу.
+`https://api.firecrawl.dev/v2/search` (`sources: ["web"]`), таймаут 20 с, до 8
+результатов (`SYNCHRO_WEB_SEARCH_MAX_RESULTS`), хайлайты до 1500 знаков. API-ключ
+не обязателен; бесплатный тариф Firecrawl ограничен 10 запросами `/search` в
+минуту на команду — для повышенных лимитов задайте `SYNCHRO_FIRECRAWL_API_KEY`
+(передаётся как `Bearer`). На 429/ошибке/пустом ответе Firecrawl `run_web_search`
+прозрачно переходит на свой SearXNG (`SYNCHRO_SEARXNG_URL`, контейнер `searxng`;
+из его движков с IP сервера стабильно отвечает Google CSE), затем на Wikipedia;
+жёсткое отключение веб-инструментов на весь ход после 429 убрано. Выдача
+SearXNG/фолбэка обогащается текстом топ-`web_search_enrich_pages` страниц (по
+умолчанию 3, `web_search_enrich_chars=900`, таймаут 8 с; 0 отключает) через
+SSRF-безопасный `url_fetch`. `research` может сделать до 4 поисковых запросов;
+`yandex` (Yandex Search API v2, платный) остаётся отдельной альтернативой.
 
 SSRF и DNS pinning (`services/url_fetch.py`): проверяются только `http`/`https` без
 `userinfo`, порты — только 80 для `http` и 443 для `https` (иные, включая 8080/8443/22,

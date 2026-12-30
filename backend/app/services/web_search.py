@@ -340,6 +340,55 @@ async def _search_yandex(
     raise last_error
 
 
+async def _fetch_page_excerpt(url: str, max_chars: int, timeout_seconds: float) -> str:
+    """Best-effort readable excerpt of a search result page (SSRF-safe fetch)."""
+    if not url.strip():
+        return ""
+    from app.services.url_fetch import fetch_url
+
+    try:
+        page = await asyncio.wait_for(
+            fetch_url(url, max_chars=max_chars),
+            timeout=max(1.0, timeout_seconds),
+        )
+    except Exception:  # noqa: BLE001 - enrichment must never fail the search
+        return ""
+    text = " ".join(str(page.get("text") or "").split())
+    return text[:max_chars]
+
+
+async def _enrich_results(results: list[dict], settings: Settings) -> list[dict]:
+    """Append page excerpts to the top SearXNG/fallback results.
+
+    SearXNG returns short snippets (~150 chars); fetching the top pages gives
+    the model the depth of OpenCode's full-content websearch without paid keys.
+    """
+    pages = max(0, min(int(settings.web_search_enrich_pages), len(results)))
+    if pages == 0:
+        return results
+    excerpts = await asyncio.gather(
+        *(
+            _fetch_page_excerpt(
+                str(results[index].get("url") or ""),
+                settings.web_search_enrich_chars,
+                settings.web_search_enrich_timeout_seconds,
+            )
+            for index in range(pages)
+        )
+    )
+    enriched: list[dict] = []
+    for index, item in enumerate(results):
+        excerpt = excerpts[index] if index < len(excerpts) else ""
+        if not excerpt:
+            enriched.append(item)
+            continue
+        base = str(item.get("snippet") or "").strip()
+        page_block = "Фрагмент страницы:\n" + excerpt
+        snippet = f"{base}\n\n{page_block}" if base else page_block
+        enriched.append({**item, "snippet": snippet})
+    return enriched
+
+
 async def _searxng_then_wikipedia(
     settings: Settings,
     query: str,
@@ -417,7 +466,7 @@ async def run_web_search(
                         len(fallback),
                         primary_error,
                     )
-                    return fallback
+                    return await _enrich_results(fallback, settings)
                 if fallback_error is None:
                     return []
                 raise primary_error from fallback_error
@@ -431,6 +480,7 @@ async def run_web_search(
             )
             if fallback:
                 logger.info("web_search_fallback primary=firecrawl empty results=%s", len(fallback))
+                return await _enrich_results(fallback, settings)
             return fallback
         if settings.web_search_provider == "searxng":
             results, search_error = await _searxng_then_wikipedia(
@@ -440,7 +490,7 @@ async def run_web_search(
                 client,  # type: ignore[arg-type]
             )
             if results:
-                return results
+                return await _enrich_results(results, settings)
             if search_error is not None:
                 raise search_error
             return []

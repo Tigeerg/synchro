@@ -543,6 +543,11 @@ class Settings(BaseSettings):
     web_search_provider: Literal["firecrawl", "searxng", "yandex", "none"] = "firecrawl"
     web_search_max_results: int = 8
     web_search_timeout_seconds: float = 20.0
+    # Enrich the top results of SearXNG/fallback searches with readable page
+    # text (like OpenCode's websearch): 0 disables, 2-3 pages is the sweet spot.
+    web_search_enrich_pages: int = Field(default=3, ge=0, le=5)
+    web_search_enrich_chars: int = Field(default=900, ge=100, le=3000)
+    web_search_enrich_timeout_seconds: float = 8.0
     # Firecrawl Search API v2. The key is optional: anonymous requests work on
     # the starter limits, a key raises limits.
     firecrawl_api_key: SecretStr | None = None

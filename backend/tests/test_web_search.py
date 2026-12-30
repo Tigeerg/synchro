@@ -37,6 +37,8 @@ def _settings(**overrides: object) -> Settings:
         "web_search_provider": "yandex",
         "yandex_tts_api_key": "search-key",
         "yandex_tts_folder_id": "folder-1",
+        # Page enrichment makes real network calls; unit tests opt in explicitly.
+        "web_search_enrich_pages": 0,
     }
     base.update(overrides)
     return Settings(**base)  # type: ignore[arg-type]
@@ -367,6 +369,74 @@ async def test_run_web_search_searxng_returns_results() -> None:
 
     assert results == [{"title": "Ex", "url": "https://ex.org", "snippet": "текст"}]
     assert "format=json" in seen["url"] and "q=" in seen["url"]
+
+
+async def test_searxng_results_are_enriched_with_page_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[str, int]] = []
+
+    async def fake_excerpt(url: str, max_chars: int, timeout_seconds: float) -> str:
+        seen.append((url, max_chars))
+        return (
+            "Полезный текст страницы про ремни" if "a.example" in url or "b.example" in url else ""
+        )
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {"url": "https://a.example", "title": "A", "content": "короткий"},
+                    {"url": "https://b.example", "title": "B", "content": "второй"},
+                    {"url": "https://c.example", "title": "C", "content": "третий"},
+                ]
+            },
+        )
+
+    monkeypatch.setattr("app.services.web_search._fetch_page_excerpt", fake_excerpt)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(
+        web_search_provider="searxng",
+        searxng_url="http://searxng:8080",
+        web_search_enrich_pages=2,
+        web_search_enrich_chars=700,
+    )
+    try:
+        results = await run_web_search(settings, "q", 5, client=client)
+    finally:
+        await client.aclose()
+    assert seen == [("https://a.example", 700), ("https://b.example", 700)]
+    assert "Фрагмент страницы:" in results[0]["snippet"]
+    assert "Полезный текст страницы" in results[0]["snippet"]
+    assert "Фрагмент страницы:" in results[1]["snippet"]
+    assert results[2]["snippet"] == "третий"
+
+
+async def test_searxng_enrichment_failure_keeps_original_snippet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_excerpt(url: str, max_chars: int, timeout_seconds: float) -> str:
+        return ""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"results": [{"url": "https://a.example", "title": "A", "content": "сниппет"}]},
+        )
+
+    monkeypatch.setattr("app.services.web_search._fetch_page_excerpt", fake_excerpt)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(
+        web_search_provider="searxng",
+        searxng_url="http://searxng:8080",
+        web_search_enrich_pages=2,
+    )
+    try:
+        results = await run_web_search(settings, "q", 5, client=client)
+    finally:
+        await client.aclose()
+    assert results == [{"title": "A", "url": "https://a.example", "snippet": "сниппет"}]
 
 
 async def test_searxng_unresponsive_engines_raise_instead_of_empty() -> None:
