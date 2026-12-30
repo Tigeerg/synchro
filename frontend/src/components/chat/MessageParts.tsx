@@ -12,10 +12,14 @@ interface MessagePartsProps {
   running?: boolean
 }
 
+type PartsBlock =
+  | { type: 'text'; text: string }
+  | { type: 'progress'; tools: StreamToolEvent[]; reasoning: string }
+
 /**
- * Renders ordered assistant parts (text blocks + tool steps) exactly the same
- * way live and after reload: text → steps → text in chronological order.
- * Consecutive tool parts are grouped into one expandable StepsProgress.
+ * Renders ordered assistant parts (text blocks + progress blocks) exactly the
+ * same way live and after reload. Consecutive tool/reasoning parts are grouped
+ * into one compact Progress panel (collapsed by default).
  */
 export function MessageParts({
   parts,
@@ -24,9 +28,7 @@ export function MessageParts({
   running = false,
 }: MessagePartsProps): JSX.Element | null {
   const blocks = useMemo(() => {
-    const list: Array<
-      { type: 'text'; text: string } | { type: 'tools'; tools: StreamToolEvent[] }
-    > = []
+    const list: PartsBlock[] = []
     for (const part of parts) {
       if (part.type === 'text') {
         const text = (part.text ?? '').trim()
@@ -41,6 +43,19 @@ export function MessageParts({
         }
         continue
       }
+      if (part.type === 'reasoning') {
+        const text = (part.text ?? '').trim()
+        if (!text) {
+          continue
+        }
+        const last = list[list.length - 1]
+        if (last?.type === 'progress') {
+          last.reasoning = last.reasoning ? `${last.reasoning}\n\n${text}` : text
+        } else {
+          list.push({ type: 'progress', tools: [], reasoning: text })
+        }
+        continue
+      }
       if (!part.skill) {
         continue
       }
@@ -51,12 +66,13 @@ export function MessageParts({
         ...(part.tool_run_id ? { callId: part.tool_run_id } : {}),
         ...(part.summary ? { summary: part.summary } : {}),
         ...(part.detail ? { detail: part.detail } : {}),
+        ...(part.action ? { action: part.action } : {}),
       }
       const last = list[list.length - 1]
-      if (last?.type === 'tools') {
+      if (last?.type === 'progress') {
         last.tools.push(event)
       } else {
-        list.push({ type: 'tools', tools: [event] })
+        list.push({ type: 'progress', tools: [event], reasoning: '' })
       }
     }
     return list
@@ -76,7 +92,8 @@ export function MessageParts({
           <div key={`${idPrefix}-tool-${index}`} className="px-0.5">
             <StepsProgress
               tools={block.tools}
-              running={running && block.tools.some((tool) => tool.status === 'running')}
+              reasoning={block.reasoning}
+              running={running && index === blocks.length - 1}
               id={`${idPrefix}-steps-${index}`}
             />
           </div>

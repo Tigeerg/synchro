@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import html
+import logging
 import re
 import xml.etree.ElementTree as ET
 from urllib.parse import quote
@@ -12,8 +13,13 @@ import httpx
 from app.core.config import Settings
 from app.services.errors import ServiceError
 
+logger = logging.getLogger(__name__)
+
 # Bounds on a single web search call to the model tool.
 MAX_RESULTS = 10
+# Firecrawl returns query-relevant highlights (often 1-2k chars); keep enough
+# context per hit so one search is actually useful instead of a one-line teaser.
+_MAX_SNIPPET_CHARS = 1500
 # Yandex Search API v2 can briefly answer 429/5xx; retry once before failing.
 _SEARCH_RETRY_DELAY_SECONDS = 1.0
 _SEARCH_RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -73,7 +79,7 @@ def _parse_wikipedia_results(payload: object, api_url: str, limit: int) -> list[
             continue
         url = f"{base}/wiki/{quote(title.replace(' ', '_'))}"
         snippet = _strip_html(str(item.get("snippet") or ""))
-        results.append({"title": title, "url": url, "snippet": snippet[:500]})
+        results.append({"title": title, "url": url, "snippet": snippet[:_MAX_SNIPPET_CHARS]})
         if len(results) >= limit:
             break
     return results
@@ -155,7 +161,7 @@ def _decode_yandex_results(raw_b64: str, limit: int) -> list[dict]:
         if passages is not None:
             parts = ["".join(p.itertext()).strip() for p in passages.iter("passage")]
             snippet = " ".join(part for part in parts if part)
-        results.append({"title": title or url, "url": url, "snippet": snippet[:500]})
+        results.append({"title": title or url, "url": url, "snippet": snippet[:_MAX_SNIPPET_CHARS]})
         if len(results) >= limit:
             break
     return results
@@ -183,7 +189,7 @@ def _parse_firecrawl_results(payload: object, limit: int) -> list[dict]:
             continue
         title = str(item.get("title") or url).strip()
         snippet = str(item.get("description") or item.get("snippet") or "").strip()
-        results.append({"title": title, "url": url, "snippet": snippet[:500]})
+        results.append({"title": title, "url": url, "snippet": snippet[:_MAX_SNIPPET_CHARS]})
         if len(results) >= limit:
             break
     return results
@@ -221,7 +227,8 @@ async def _search_firecrawl(
                 return _parse_firecrawl_results(payload, limit)
             if response.status_code == 429:
                 last_error = WebSearchError(
-                    "web search rate limit reached; answer using the results already collected"
+                    "web search is temporarily unavailable (provider rate limit); "
+                    "use the results already collected"
                 )
             else:
                 last_error = WebSearchError(f"web search failed with HTTP {response.status_code}")
@@ -252,7 +259,7 @@ def _parse_searxng_results(payload: object, limit: int) -> list[dict]:
             continue
         title = str(item.get("title") or url).strip()
         snippet = str(item.get("content") or "").strip()
-        results.append({"title": title, "url": url, "snippet": snippet[:500]})
+        results.append({"title": title, "url": url, "snippet": snippet[:_MAX_SNIPPET_CHARS]})
         if len(results) >= limit:
             break
     return results
@@ -265,7 +272,7 @@ async def _search_searxng(
     try:
         response = await client.get(
             f"{base}/search",
-            params={"q": query, "format": "json", "language": "ru", "safesearch": 1},
+            params={"q": query, "format": "json", "language": "auto", "safesearch": 1},
         )
     except httpx.HTTPError as exc:
         raise WebSearchError("web search request failed") from exc
@@ -333,13 +340,53 @@ async def _search_yandex(
     raise last_error
 
 
+async def _searxng_then_wikipedia(
+    settings: Settings,
+    query: str,
+    bounded: int,
+    client: httpx.AsyncClient,
+) -> tuple[list[dict], WebSearchError | None]:
+    """Fallback chain: self-hosted SearXNG, then Wikipedia.
+
+    Returns ``(results, error)``: ``error`` is set only when every attempted
+    provider failed (an empty result from a healthy provider returns no error).
+    """
+    fallback_error: WebSearchError | None = None
+    if settings.searxng_url.strip():
+        try:
+            results = await _search_searxng(settings, query, bounded, client)
+        except WebSearchError as exc:
+            fallback_error = exc
+        else:
+            if results:
+                return results, None
+            wiki = await _search_wikipedia(query, bounded, client)
+            return wiki, None
+    else:
+        wiki = await _search_wikipedia(query, bounded, client)
+        if wiki:
+            return wiki, None
+        return [], WebSearchError("searxng fallback is not configured")
+    wiki = await _search_wikipedia(query, bounded, client)
+    if wiki:
+        return wiki, None
+    return [], fallback_error
+
+
 async def run_web_search(
     settings: Settings,
     query: str,
     limit: int,
     client: httpx.AsyncClient | None = None,
 ) -> list[dict]:
-    """Search the web with the configured provider; return [{title, url, snippet}]."""
+    """Search the web with the configured provider; return [{title, url, snippet}].
+
+    Firecrawl's free plan caps ``/search`` at 10 requests/minute per team, while
+    an agent turn can legitimately burst dozens of queries. On a Firecrawl
+    failure or empty answer we transparently fall back to the self-hosted
+    SearXNG instance (then Wikipedia) instead of failing the call or burning a
+    "search limit" error into the answer.
+    """
     if not settings.web_search_ready:
         raise WebSearchError("web search is not configured")
 
@@ -355,19 +402,45 @@ async def run_web_search(
         )
     try:
         if settings.web_search_provider == "firecrawl":
-            return await _search_firecrawl(settings, query, bounded, client)  # type: ignore[arg-type]
-        if settings.web_search_provider == "searxng":
-            search_error: WebSearchError | None = None
             try:
-                results = await _search_searxng(settings, query, bounded, client)  # type: ignore[arg-type]
-            except WebSearchError as exc:
-                results = []
-                search_error = exc
+                results = await _search_firecrawl(settings, query, bounded, client)  # type: ignore[arg-type]
+            except WebSearchError as primary_error:
+                fallback, fallback_error = await _searxng_then_wikipedia(
+                    settings,
+                    query,
+                    bounded,
+                    client,  # type: ignore[arg-type]
+                )
+                if fallback:
+                    logger.info(
+                        "web_search_fallback primary=firecrawl results=%s reason=%s",
+                        len(fallback),
+                        primary_error,
+                    )
+                    return fallback
+                if fallback_error is None:
+                    return []
+                raise primary_error from fallback_error
             if results:
                 return results
-            fallback = await _search_wikipedia(query, bounded, client)
+            fallback, _ = await _searxng_then_wikipedia(
+                settings,
+                query,
+                bounded,
+                client,  # type: ignore[arg-type]
+            )
             if fallback:
-                return fallback
+                logger.info("web_search_fallback primary=firecrawl empty results=%s", len(fallback))
+            return fallback
+        if settings.web_search_provider == "searxng":
+            results, search_error = await _searxng_then_wikipedia(
+                settings,
+                query,
+                bounded,
+                client,  # type: ignore[arg-type]
+            )
+            if results:
+                return results
             if search_error is not None:
                 raise search_error
             return []

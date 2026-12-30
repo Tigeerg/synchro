@@ -12,6 +12,7 @@ import type {
 import { branchesByParentMap } from '../../lib/branches'
 import { attachmentsByMessage } from '../../lib/attachments'
 import { CHAT_SUGGESTION_KEYS } from '../../lib/constants'
+import { toolVerbKey } from '../../lib/toolSteps'
 import { AlertIcon, ChevronLeftIcon, SparklesIcon } from '../ui/Icons'
 import { Spinner } from '../ui/Spinner'
 import { Button } from '../ui/Button'
@@ -132,6 +133,18 @@ function MessageListImpl({
   const isEmpty = messages.length === 0 && !optimisticUser && !loading && !loadError
   const byParent = useMemo(() => branchesByParentMap(branches), [branches])
   const byMessage = useMemo(() => attachmentsByMessage(attachments), [attachments])
+  const runningTool = tools.find((step) => step.status === 'running')
+  const runningVerb = runningTool
+    ? (() => {
+        const key = toolVerbKey(runningTool.skill)
+        return key ? t(key) : runningTool.skill
+      })()
+    : ''
+  const runningActionLabel = runningTool?.action
+    ? `${runningVerb}: ${runningTool.action}`
+    : runningVerb
+  const reasoningActive =
+    streaming && parts.length > 0 && parts[parts.length - 1]?.type === 'reasoning'
 
   return (
     <div className="mx-auto w-full max-w-3xl px-3 pb-8 pt-4 sm:px-6">
@@ -257,17 +270,6 @@ function MessageListImpl({
           />
         ) : null}
 
-        {reasoning ? (
-          <details className="px-0.5">
-            <summary className="cursor-pointer select-none text-[12px] font-medium text-content-muted">
-              {t('chat.reasoning')}
-            </summary>
-            <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-content-muted">
-              {reasoning}
-            </pre>
-          </details>
-        ) : null}
-
         {streaming || streamText || tool || tools.length > 0 || streamError || stopped ? (
           <div
             className={`flex animate-fade-up gap-3${streaming ? ' streaming-active' : ''}`}
@@ -283,11 +285,9 @@ function MessageListImpl({
                   label={
                     runStage === 'queued'
                       ? t('chat.serverQueued')
-                      : tools.some((step) => step.status === 'running')
-                        ? t('chat.activityTool', {
-                            name: tools.find((step) => step.status === 'running')?.skill ?? '',
-                          })
-                        : !streamText && reasoning
+                      : runningTool
+                        ? runningActionLabel
+                        : reasoningActive || (!streamText && reasoning)
                           ? t('chat.activityThinking')
                           : streamText
                             ? t('chat.activityWriting')

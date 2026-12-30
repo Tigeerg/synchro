@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { StreamToolEvent } from '../../api/types'
 import { cn } from '../../lib/cn'
-import { buildSteps } from '../../lib/toolSteps'
+import { buildSteps, toolVerbKey, type ToolStep } from '../../lib/toolSteps'
 import { useWorkspace } from '../../workspace/WorkspaceContext'
 import { ActivityIcon, AlertIcon, CheckIcon, ChevronDownIcon } from '../ui/Icons'
 
@@ -10,28 +10,55 @@ interface StepsProgressProps {
   tools: StreamToolEvent[]
   /** Whether the stream is still producing output (drives the running indicator). */
   running: boolean
+  /** Model reasoning for this block (shown inside the expanded panel). */
+  reasoning?: string
   /** Stable id used to link the toggle button to the step list. */
   id?: string
 }
 
-export function StepsProgress({ tools, running, id = 'stream-progress' }: StepsProgressProps): JSX.Element | null {
+export function StepsProgress({
+  tools,
+  running,
+  reasoning = '',
+  id = 'stream-progress',
+}: StepsProgressProps): JSX.Element | null {
   const { t } = useTranslation()
   const { skills } = useWorkspace()
-  // Expanded by default: the user should always see which steps the agent is
-  // taking (and that it is working) instead of a frozen spinner.
-  const [open, setOpen] = useState(true)
+  // Compact like Gemini/OpenCode: one short status line, details on demand.
+  const [open, setOpen] = useState(false)
   const steps = useMemo(() => buildSteps(tools), [tools])
+  const reasoningText = reasoning.trim()
 
-  if (steps.length === 0) {
+  if (steps.length === 0 && !reasoningText) {
     return null
   }
 
   const nameOf = (skill: string): string =>
     skills.find((item) => item.key === skill)?.name ?? skill
 
-  const hasRunning = steps.some((step) => step.status === 'running')
+  const verbOf = (step: ToolStep): string => {
+    const key = toolVerbKey(step.skill)
+    return key ? t(key) : nameOf(step.skill)
+  }
+  const actionLine = (step: ToolStep): string => {
+    const verb = verbOf(step)
+    return step.action ? `${verb}: ${step.action}` : verb
+  }
+
+  const runningStep = steps.find((step) => step.status === 'running')
+  const hasRunning = Boolean(runningStep)
   const hasError = steps.some((step) => step.status === 'error')
-  const statusLabel = hasRunning || (running && steps.length > 0)
+  const active = hasRunning || (Boolean(reasoningText) && running && steps.length === 0)
+
+  const headline = hasRunning
+    ? actionLine(runningStep as ToolStep)
+    : active
+      ? t('chat.activityThinking')
+      : steps.length > 0
+        ? t('steps.title')
+        : t('chat.reasoning')
+
+  const statusLabel = hasRunning || running
     ? t('steps.running')
     : hasError
       ? t('steps.error')
@@ -55,18 +82,42 @@ export function StepsProgress({ tools, running, id = 'stream-progress' }: StepsP
           aria-hidden="true"
           className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-180')}
         />
-        <ActivityIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-soft" />
-        <span className="truncate font-medium text-content">{t('steps.title')}</span>
-        <span className="shrink-0">{t('steps.count', { count: steps.length })}</span>
-        <span aria-hidden="true" className="ml-auto flex shrink-0 items-center gap-1.5">
+        <ActivityIcon
+          aria-hidden="true"
+          className={cn(
+            'h-3.5 w-3.5 shrink-0 text-accent-soft',
+            active && 'animate-pulse',
+          )}
+        />
+        <span className="min-w-0 flex-1 truncate text-left font-medium text-content">
+          {headline}
+        </span>
+        {steps.length > 0 ? (
+          <>
+            <span className="shrink-0">{t('steps.count', { count: steps.length })}</span>
+            <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5">
+              <span
+                className={cn(
+                  'inline-block h-1.5 w-1.5 rounded-full',
+                  hasRunning
+                    ? 'animate-pulse bg-accent-soft'
+                    : hasError
+                      ? 'bg-red-400'
+                      : 'bg-mint',
+                )}
+              />
+              <span>{statusLabel}</span>
+            </span>
+          </>
+        ) : (
           <span
+            aria-hidden="true"
             className={cn(
-              'inline-block h-1.5 w-1.5 rounded-full',
-              hasRunning ? 'animate-pulse bg-accent-soft' : hasError ? 'bg-red-400' : 'bg-mint',
+              'inline-block h-1.5 w-1.5 shrink-0 rounded-full',
+              active ? 'animate-pulse bg-accent-soft' : 'bg-mint',
             )}
           />
-          <span>{statusLabel}</span>
-        </span>
+        )}
       </button>
 
       <ul
@@ -75,8 +126,16 @@ export function StepsProgress({ tools, running, id = 'stream-progress' }: StepsP
         hidden={!open}
         className="mt-1.5 space-y-1.5 rounded-lg border border-line bg-elevated/[0.04] px-2.5 py-2"
       >
+        {reasoningText ? (
+          <li className="min-w-0 text-xs">
+            <div className="mb-1 font-medium text-content-muted">{t('chat.reasoning')}</div>
+            <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md border border-line bg-black/[0.2] px-2 py-1.5 font-mono text-[11px] leading-relaxed text-content-muted">
+              {reasoningText}
+            </pre>
+          </li>
+        ) : null}
         {steps.map((step, index) => {
-          const name = nameOf(step.skill)
+          const verb = verbOf(step)
           return (
             <li
               key={step.callId ?? `${step.skill}-${index}`}
@@ -93,13 +152,16 @@ export function StepsProgress({ tools, running, id = 'stream-progress' }: StepsP
               />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
-                  <span className="truncate font-medium text-content">{name}</span>
+                  <span className="truncate font-medium text-content">{verb}</span>
                   {step.skill === 'run_python' ? (
                     <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-content-muted">
                       {t('tool.sandbox')}
                     </span>
                   ) : null}
                 </span>
+                {step.action ? (
+                  <span className="block break-words text-content-muted">{step.action}</span>
+                ) : null}
                 {step.status === 'running' ? (
                   <span className="block text-content-muted">{t('steps.running')}</span>
                 ) : (

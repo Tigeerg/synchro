@@ -666,6 +666,64 @@ async def test_interim_progress_text_is_streamed_and_persisted(
     assert parts[2]["text"] == "Готово: всё проверено."
 
 
+class _ReasoningProgressProvider:
+    """Emits reasoning around a tool call and reports the tool query as action."""
+
+    name = "scripted-reasoning-progress"
+
+    async def stream(
+        self,
+        messages: list[ProviderMessage],
+        model: str,
+        tools: tuple[ToolSpec, ...] = (),
+    ) -> AsyncIterator[ProviderChunk]:
+        if not any(item.role == "tool" for item in messages):
+            yield ProviderChunk(reasoning="Думаю над проверкой. ", model=model)
+            yield ProviderChunk(
+                text="Проверяю.",
+                tool_calls=(ToolCall(id="r1", name="probe_skill", arguments='{"query": "abc"}'),),
+                model=model,
+            )
+        else:
+            yield ProviderChunk(reasoning="Данных достаточно.", model=model)
+            yield ProviderChunk(text="Готово.", model=model)
+        yield ProviderChunk(input_tokens=2, output_tokens=1, model=model)
+
+    async def complete(self, messages, model, tools=()):  # type: ignore[no-untyped-def]
+        raise AssertionError("complete is not used in the normal tool loop")
+
+
+async def test_reasoning_parts_and_tool_action_are_persisted(
+    client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _probe_monkeypatch(monkeypatch)
+    app.state.provider = _ReasoningProgressProvider()
+    conversation = await create_plain_conversation(client, owner["headers"])
+    events = await stream_message(client, owner["headers"], conversation["id"], "проверь")
+    reasoning_stream = "".join(
+        str(data.get("text") or "") for name, data in events if name == "reasoning"
+    )
+    assert "Думаю над проверкой." in reasoning_stream
+    assert "Данных достаточно." in reasoning_stream
+    tool_done = next(
+        data for name, data in events if name == "tool" and data.get("phase") == "done"
+    )
+    assert tool_done["action"] == "abc"
+
+    messages = await client.get(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=owner["headers"],
+    )
+    items = messages.json()["items"]
+    parts = items[1]["parts"]
+    assert [part["type"] for part in parts] == ["reasoning", "text", "tool", "reasoning", "text"]
+    assert parts[0]["text"] == "Думаю над проверкой."
+    assert parts[1]["text"] == "Проверяю."
+    assert parts[2]["action"] == "abc"
+    assert parts[3]["text"] == "Данных достаточно."
+    assert parts[4]["text"] == "Готово."
+
+
 async def test_exhausted_tool_rounds_gives_final_tool_free_answer(
     client: httpx.AsyncClient, owner: dict, app, monkeypatch: pytest.MonkeyPatch
 ) -> None:

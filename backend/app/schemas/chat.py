@@ -253,15 +253,16 @@ class MessageStepRead(BaseModel):
 
 
 class MessagePartRead(BaseModel):
-    """One ordered assistant message part (text block or tool step)."""
+    """One ordered assistant message part (text, reasoning block or tool step)."""
 
-    type: Literal["text", "tool"]
+    type: Literal["text", "tool", "reasoning"]
     text: str | None = None
     tool_run_id: uuid.UUID | None = None
     skill: str | None = None
     status: Literal["running", "ok", "error", "pending"] | None = None
     summary: str | None = None
     detail: str | None = None
+    action: str | None = None
 
 
 class MessageRead(ORMModel):

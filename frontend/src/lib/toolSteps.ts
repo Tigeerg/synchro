@@ -9,6 +9,38 @@ export interface ToolStep {
   status: ToolStepStatus
   summary?: string
   detail?: string
+  /** Short safe action hint (search query, page host, file path…). */
+  action?: string
+}
+
+const TOOL_VERB_KEYS: Record<string, string> = {
+  web_search: 'steps.actions.webSearch',
+  research: 'steps.actions.research',
+  fetch_url: 'steps.actions.fetchUrl',
+  browser_read: 'steps.actions.fetchUrl',
+  read_file: 'steps.actions.readFile',
+  write_file: 'steps.actions.writeFile',
+  apply_diff: 'steps.actions.editFile',
+  edit_file: 'steps.actions.editFile',
+  list_files: 'steps.actions.listFiles',
+  search_files: 'steps.actions.searchFiles',
+  run_python: 'steps.actions.runPython',
+  run_project_tests: 'steps.actions.runPython',
+  create_chart: 'steps.actions.createChart',
+  create_diagram: 'steps.actions.createDiagram',
+  create_drawio: 'steps.actions.createDiagram',
+  render_svg: 'steps.actions.renderSvg',
+  doc_generate: 'steps.actions.createDoc',
+  doc_edit: 'steps.actions.createDoc',
+  spreadsheet_read: 'steps.actions.spreadsheet',
+  spreadsheet_edit: 'steps.actions.spreadsheet',
+  send_file: 'steps.actions.sendFile',
+  update_plan: 'steps.actions.updatePlan',
+}
+
+/** i18n key for a human-readable verb of a tool, or null to use its name. */
+export function toolVerbKey(skill: string): string | null {
+  return TOOL_VERB_KEYS[skill] ?? null
 }
 
 /**
@@ -42,6 +74,9 @@ export function buildSteps(tools: readonly StreamToolEvent[]): ToolStep[] {
     }
     if (event.detail) {
       step.detail = event.detail
+    }
+    if (event.action) {
+      step.action = event.action
     }
     return step
   })

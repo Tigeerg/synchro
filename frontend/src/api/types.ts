@@ -766,15 +766,17 @@ export interface MessageStep {
   detail?: string | null
 }
 
-/** Ordered assistant message part: text block or tool step. */
+/** Ordered assistant message part: text block, reasoning note or tool step. */
 export interface MessagePart {
-  type: 'text' | 'tool'
+  type: 'text' | 'tool' | 'reasoning'
   text?: string | null
   tool_run_id?: string | null
   skill?: string | null
   status?: 'running' | 'ok' | 'error' | 'pending' | null
   summary?: string | null
   detail?: string | null
+  /** Short safe action hint (search query, page host, file path…). */
+  action?: string | null
 }
 
 export interface Message {
@@ -1422,6 +1424,8 @@ export interface StreamToolEvent {
   callId?: string
   summary?: string
   detail?: string
+  /** Short safe action hint (search query, page host, file path…). */
+  action?: string
   /** Set for a confirm-gated call awaiting the user's decision. */
   pendingToolId?: string
   /** Tool arguments awaiting confirmation (shown in the approve dialog). */

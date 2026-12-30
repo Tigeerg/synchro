@@ -687,6 +687,7 @@ type Message = {
 };
 type MessagePart =
   | { type: "text"; text: string }
+  | { type: "reasoning"; text: string }
   | {
       type: "tool";
       tool_run_id: string;
@@ -694,6 +695,8 @@ type MessagePart =
       status: "running" | "ok" | "error" | "pending";
       summary?: string | null;
       detail?: string | null;
+      /** Short safe action hint: query, page host, file path… */
+      action?: string | null;
     };
 ```
 
@@ -713,11 +716,14 @@ data: {"text":"..."}
 event: replace
 data: {"text":"..."}
 
-event: tool
-data: {"phase":"start","skill":"search_history","status":"running"}
+event: reasoning
+data: {"text":"..."}
 
 event: tool
-data: {"phase":"done","skill":"search_history","status":"ok","summary":"найдено 3"}
+data: {"phase":"start","skill":"search_history","status":"running","call_id":"call_1","action":"query"}
+
+event: tool
+data: {"phase":"done","skill":"search_history","status":"ok","call_id":"call_1","summary":"найдено 3","action":"query"}
 
 event: done
 data: {"message_id":"...","model":"...","title":"...","usage":{"input_tokens":0,"output_tokens":0,"cost_rub":0}}
@@ -729,9 +735,13 @@ data: {"code":"provider_error","message":"..."}
 The server persists the user message before streaming and the assistant message before
 `done`. On provider failure the user message remains and `error` is sent. Intermediate
 assistant/tool turns are not stored as raw `messages`, but the final assistant message keeps
-ordered `parts` (text blocks interleaved with tool steps) and a `steps` projection for
-clients; they are restored after reload. Tool events include `call_id` so repeated calls of
-the same skill stay separate steps. `run_subagent` runs an isolated role (`task`, optional
+ordered `parts` (text blocks, per-round `reasoning` blocks and tool steps with a short
+safe `action` hint) and a `steps` projection for clients; they are restored after reload.
+Tool events include `call_id` so repeated calls of the same skill stay separate steps;
+`detail` (e.g. sandbox output) and `action` are carried live as well. Reasoning parts are
+rendered inside the collapsed progress panel, not as a separate page-level block.
+`web_search` on a Firecrawl failure/429 transparently falls back to SearXNG, then
+Wikipedia; `web_search_max_results` defaults to 8 and snippets keep up to 1500 chars. `run_subagent` runs an isolated role (`task`, optional
 `role`, default `researcher`) with only the task prompt, no messages appended to the current
 chat, aux usage kind `subagent`, and returns `{role, text, truncated, usage}` (text ≤ 8000
 chars). `update_plan` is available in every chat. Interim progress notes written by the

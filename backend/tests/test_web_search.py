@@ -69,6 +69,13 @@ def test_parse_firecrawl_results_dict_and_list_shapes() -> None:
     legacy = {"success": True, "data": [{"url": "https://c.example", "title": "C"}]}
     assert [r["url"] for r in _parse_firecrawl_results(legacy, 5)] == ["https://c.example"]
 
+    long_highlight = {
+        "success": True,
+        "data": {"web": [{"url": "https://d.example", "title": "D", "description": "x" * 2000}]},
+    }
+    parsed = _parse_firecrawl_results(long_highlight, 5)
+    assert len(parsed[0]["snippet"]) == 1500
+
 
 async def test_run_web_search_firecrawl_without_key_sends_no_auth(
     monkeypatch: pytest.MonkeyPatch,
@@ -114,8 +121,10 @@ async def test_run_web_search_firecrawl_with_key_sends_bearer() -> None:
     seen: dict = {}
 
     async def handler(request: httpx.Request) -> httpx.Response:
-        seen["auth"] = request.headers.get("authorization")
-        return httpx.Response(200, json={"success": True, "data": {"web": []}})
+        if request.url.host == "api.firecrawl.dev":
+            seen["auth"] = request.headers.get("authorization")
+            return httpx.Response(200, json={"success": True, "data": {"web": []}})
+        return httpx.Response(200, json={"results": []})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     settings = _settings(
@@ -161,21 +170,50 @@ async def test_run_web_search_firecrawl_retries_429_then_succeeds(
 async def test_run_web_search_firecrawl_persistent_429_says_rate_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = {"n": 0}
+    calls = {"firecrawl": 0}
 
     async def handler(request: httpx.Request) -> httpx.Response:
-        calls["n"] += 1
+        if request.url.host == "api.firecrawl.dev":
+            calls["firecrawl"] += 1
         return httpx.Response(429, text="rate limit")
 
     monkeypatch.setattr("app.services.web_search._SEARCH_RETRY_DELAY_SECONDS", 0.0)
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    settings = _settings(web_search_provider="firecrawl")
+    settings = _settings(web_search_provider="firecrawl", searxng_url="")
     try:
-        with pytest.raises(WebSearchError, match="rate limit"):
+        with pytest.raises(WebSearchError, match="temporarily unavailable"):
             await run_web_search(settings, "q", 3, client=client)
     finally:
         await client.aclose()
-    assert calls["n"] == 2
+    assert calls["firecrawl"] == 2
+
+
+async def test_run_web_search_firecrawl_429_falls_back_to_searxng(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hosts: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        if request.url.host == "api.firecrawl.dev":
+            return httpx.Response(429, text="rate limit")
+        if request.url.host == "searxng":
+            return httpx.Response(
+                200,
+                json={"results": [{"url": "https://ex.org", "title": "Ex", "content": "текст"}]},
+            )
+        return httpx.Response(200, json={"query": {"search": []}})
+
+    monkeypatch.setattr("app.services.web_search._SEARCH_RETRY_DELAY_SECONDS", 0.0)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    settings = _settings(web_search_provider="firecrawl", searxng_url="http://searxng:8080")
+    try:
+        results = await run_web_search(settings, "q", 3, client=client)
+    finally:
+        await client.aclose()
+    assert results == [{"title": "Ex", "url": "https://ex.org", "snippet": "текст"}]
+    assert "api.firecrawl.dev" in hosts
+    assert "searxng" in hosts
 
 
 def test_firecrawl_provider_is_ready_without_api_key() -> None:

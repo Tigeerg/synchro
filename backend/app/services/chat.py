@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1066,6 +1067,15 @@ async def _stream_reply_impl(
         else:
             turn_parts.append({"type": "text", "text": segment})
 
+    def _record_reasoning_segment(segment: str) -> None:
+        cleaned = segment.strip()
+        if not cleaned:
+            return
+        if turn_parts and turn_parts[-1].get("type") == "reasoning":
+            turn_parts[-1]["text"] = str(turn_parts[-1].get("text") or "") + "\n\n" + cleaned
+        else:
+            turn_parts.append({"type": "reasoning", "text": cleaned})
+
     produced_chars = 0
     checkpoint_at = 0
     empty_retries = 0
@@ -1209,6 +1219,7 @@ async def _stream_reply_impl(
         # truncation; reasoning from an earlier tool round must not turn an
         # exhausted tool-round turn into "reasoning hit the limit" (BR-0028..31).
         round_reasoning = False
+        round_reasoning_pieces: list[str] = []
         round_text_started = False
         round_leading_separator = ""
         round_repetition = False
@@ -1227,6 +1238,7 @@ async def _stream_reply_impl(
                 round_model = active_model
                 round_content_started = False
                 round_reasoning = False
+                round_reasoning_pieces = []
                 round_text_started = False
                 round_leading_separator = ""
                 round_repetition = False
@@ -1295,6 +1307,7 @@ async def _stream_reply_impl(
                         if reasoning_guard.feed(chunk.reasoning):
                             content_started = True
                             round_content_started = True
+                            round_reasoning_pieces.append(chunk.reasoning)
                             yield ChatEvent(kind="reasoning", data={"text": chunk.reasoning})
                         else:
                             round_repetition = True
@@ -1460,6 +1473,11 @@ async def _stream_reply_impl(
 
         if context_recovered:
             continue
+
+        # Keep each round's reasoning as an ordered message part so the UI can
+        # show it inside the collapsed progress panel both live and after reload.
+        if not round_repetition and round_reasoning_pieces:
+            _record_reasoning_segment("".join(round_reasoning_pieces))
 
         input_tokens += round_input
         output_tokens += round_output
@@ -1801,6 +1819,9 @@ async def _stream_reply_impl(
             )
             if fresh and no_failed_url and within_budget:
                 for call in calls:
+                    call_action = _tool_action_description(
+                        call.name, _safe_arguments(call.arguments)
+                    )
                     yield ChatEvent(
                         kind="tool",
                         data={
@@ -1808,6 +1829,7 @@ async def _stream_reply_impl(
                             "skill": call.name,
                             "status": "running",
                             "call_id": call.id,
+                            **({"action": call_action} if call_action else {}),
                         },
                     )
                 parallel_outcomes = await _execute_parallel_tool_calls(
@@ -1827,6 +1849,7 @@ async def _stream_reply_impl(
         web_limit_blocked = False
         repeat_blocked_round = False
         for call_index, call in enumerate(calls):
+            call_action = _tool_action_description(call.name, _safe_arguments(call.arguments))
             if call_index not in parallel_outcomes:
                 yield ChatEvent(
                     kind="tool",
@@ -1835,6 +1858,7 @@ async def _stream_reply_impl(
                         "skill": call.name,
                         "status": "running",
                         "call_id": call.id,
+                        **({"action": call_action} if call_action else {}),
                     },
                 )
             journal_call_id = await agent_journal.record_call_proposed(
@@ -1857,6 +1881,7 @@ async def _stream_reply_impl(
                     "skill": call.name,
                     "status": "running",
                     "call_id": call.id,
+                    **({"action": call_action} if call_action else {}),
                 },
             )
             file_skill_limit_blocked = False
@@ -2016,6 +2041,7 @@ async def _stream_reply_impl(
                     "status": outcome.status,
                     "call_id": call.id,
                     "summary": outcome.summary[:500],
+                    **({"action": call_action} if call_action else {}),
                 },
             )
             if outcome.status == "pending" and journal_run_id is not None:
@@ -2024,15 +2050,6 @@ async def _stream_reply_impl(
                 )
             if outcome.status == "pending":
                 pending_confirmation = True
-            if (
-                outcome.status == "error"
-                and call.name in _WEB_TOOL_SKILLS
-                and "rate limit" in f"{outcome.summary or ''} {outcome.content or ''}".lower()
-            ):
-                # Firecrawl answered 429 even after a retry: stop offering web
-                # tools and finalize from what the searches already collected.
-                web_limit_blocked = True
-                web_tool_calls = web_call_limit
             if (
                 outcome.status == "error"
                 and not file_skill_limit_blocked
@@ -2087,6 +2104,7 @@ async def _stream_reply_impl(
                     "status": outcome.status,
                     "call_id": call.id,
                     "summary": outcome.summary[:MAX_TOOL_SUMMARY_CHARS],
+                    **({"action": call_action} if call_action else {}),
                     **detail,
                     **(
                         {"pending_tool_id": str(outcome.pending_tool_id)}
@@ -2108,6 +2126,8 @@ async def _stream_reply_impl(
                     "status": outcome.status,
                     "summary": outcome.summary[:500] if outcome.summary else None,
                 }
+                if call_action:
+                    tool_part["action"] = call_action
                 if outcome.detail:
                     tool_part["detail"] = outcome.detail
                 turn_parts.append(tool_part)
@@ -4484,6 +4504,82 @@ def _safe_arguments(raw: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         return {"raw": _truncate(raw_text, MAX_RAW_ARGUMENTS_CHARS)}
     return value
+
+
+def _short_action_text(value: object, limit: int = 120) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(value.split())
+    return text[:limit] if text else ""
+
+
+def _tool_action_description(skill_key: str, arguments: dict[str, Any]) -> str:
+    """Short safe action hint for the progress UI (query, file, page host…)."""
+    if skill_key in {"web_search", "research"}:
+        return _short_action_text(
+            arguments.get("query") or arguments.get("q") or arguments.get("topic"),
+            limit=140,
+        )
+    if skill_key in {"fetch_url", "browser_read"}:
+        urls: list[str] = []
+        raw_url = arguments.get("url")
+        if isinstance(raw_url, str) and raw_url.strip():
+            urls.append(raw_url.strip())
+        raw_urls = arguments.get("urls")
+        if isinstance(raw_urls, list):
+            urls.extend(item.strip() for item in raw_urls if isinstance(item, str) and item.strip())
+        hosts: list[str] = []
+        for url in urls:
+            try:
+                host = urlparse(url).netloc
+            except ValueError:
+                host = ""
+            if host and host not in hosts:
+                hosts.append(host)
+        if hosts:
+            suffix = f" +{len(hosts) - 3}" if len(hosts) > 3 else ""
+            return ", ".join(hosts[:3]) + suffix
+        return ""
+    if skill_key in {"run_python", "run_project_tests"}:
+        code = _short_action_text(
+            arguments.get("code") or arguments.get("command") or arguments.get("cmd"),
+            limit=160,
+        )
+        if code:
+            first_line = code.splitlines()[0].strip()
+            return first_line[:90]
+        return ""
+    if skill_key in {
+        "read_file",
+        "write_file",
+        "apply_diff",
+        "edit_file",
+        "delete_file",
+        "rename_file",
+        "move_file",
+        "list_files",
+        "search_files",
+        "create_folder",
+    }:
+        return _short_action_text(
+            arguments.get("path")
+            or arguments.get("file")
+            or arguments.get("name")
+            or arguments.get("filename")
+            or arguments.get("folder")
+            or arguments.get("new_name"),
+            limit=120,
+        )
+    return _short_action_text(
+        arguments.get("title")
+        or arguments.get("description")
+        or arguments.get("name")
+        or arguments.get("query")
+        or arguments.get("path")
+        or arguments.get("filename")
+        or arguments.get("url"),
+        limit=120,
+    )
 
 
 def _pending_action(arguments: dict[str, Any]) -> str:

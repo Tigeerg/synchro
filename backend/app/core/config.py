@@ -541,7 +541,7 @@ class Settings(BaseSettings):
     # Search API v2 (billed per request); "none" disables the tool.
     web_search_enabled: bool = True
     web_search_provider: Literal["firecrawl", "searxng", "yandex", "none"] = "firecrawl"
-    web_search_max_results: int = 5
+    web_search_max_results: int = 8
     web_search_timeout_seconds: float = 20.0
     # Firecrawl Search API v2. The key is optional: anonymous requests work on
     # the starter limits, a key raises limits.

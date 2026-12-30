@@ -28,36 +28,38 @@ describe('StepsProgress', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('is expanded by default so the user sees the steps in progress', () => {
+  it('is collapsed by default and opens on click', () => {
     render(<StepsProgress tools={tools} running={false} />)
     expect(screen.getByText('Progress')).toBeDefined()
     expect(screen.getByText('1 step')).toBeDefined()
-    const list = screen.getByRole('list')
-    expect(list.hasAttribute('hidden')).toBe(false)
-    expect(within(list).getByText('Web search')).toBeDefined()
-    expect(within(list).getByText('Done')).toBeDefined()
-    expect(within(list).getByText(/3 results/)).toBeDefined()
-  })
-
-  it('collapses on click and hides the step list', () => {
-    render(<StepsProgress tools={tools} running={false} />)
-    const button = screen.getByRole('button', { expanded: true })
+    const button = screen.getByRole('button', { expanded: false })
+    const list = document.getElementById('stream-progress-list')
+    expect(list?.hasAttribute('hidden')).toBe(true)
     fireEvent.click(button)
-    expect(button.getAttribute('aria-expanded')).toBe('false')
-    expect(document.getElementById('stream-progress-list')?.hasAttribute('hidden')).toBe(true)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(list?.hasAttribute('hidden')).toBe(false)
+    expect(within(list as HTMLElement).getByText('Searching the web')).toBeDefined()
+    expect(within(list as HTMLElement).getByText('Done')).toBeDefined()
+    expect(within(list as HTMLElement).getByText(/3 results/)).toBeDefined()
   })
 
-  it('shows a running status while a step is in progress', () => {
+  it('shows the active action and its query in the compact header', () => {
     const runningTools: StreamToolEvent[] = [
-      event({ skill: 'web_search', phase: 'start', status: 'running' }),
+      event({
+        skill: 'web_search',
+        phase: 'start',
+        status: 'running',
+        action: 'aftermarket seatbelt interlock',
+      }),
     ]
     render(<StepsProgress tools={runningTools} running />)
-    expect(within(screen.getByRole('button')).getByText('Running')).toBeDefined()
+    expect(screen.getByText('Searching the web: aftermarket seatbelt interlock')).toBeDefined()
   })
 
   it('shows an error status for failed steps', () => {
     const failed: StreamToolEvent[] = [event({ skill: 'web_search', phase: 'done', status: 'error' })]
     render(<StepsProgress tools={failed} running={false} />)
+    fireEvent.click(screen.getByRole('button'))
     expect(within(screen.getByRole('list')).getByText('Error')).toBeDefined()
   })
 
@@ -66,7 +68,9 @@ describe('StepsProgress', () => {
       event({ skill: 'run_python', phase: 'done', status: 'ok', summary: 'exit 0' }),
     ]
     render(<StepsProgress tools={sandbox} running={false} />)
+    fireEvent.click(screen.getByRole('button'))
     expect(within(screen.getByRole('list')).getByText('sandbox')).toBeDefined()
+    expect(within(screen.getByRole('list')).getByText('Running code')).toBeDefined()
   })
 
   it('renders the sandbox stdout detail for run_python steps', () => {
@@ -74,6 +78,20 @@ describe('StepsProgress', () => {
       event({ skill: 'run_python', phase: 'done', status: 'ok', summary: 'exit 0', detail: '42' }),
     ]
     render(<StepsProgress tools={sandbox} running={false} />)
+    fireEvent.click(screen.getByRole('button'))
     expect(screen.getByText('42')).toBeDefined()
+  })
+
+  it('keeps reasoning inside the collapsed panel and shows it on expand', () => {
+    const { container } = render(
+      <StepsProgress tools={[]} reasoning="Let me search vendors." running />,
+    )
+    expect(screen.getByText('Thinking…')).toBeDefined()
+    const list = document.getElementById('stream-progress-list')
+    expect(list?.hasAttribute('hidden')).toBe(true)
+    fireEvent.click(screen.getByRole('button'))
+    expect(list?.hasAttribute('hidden')).toBe(false)
+    expect(screen.getByText('Reasoning')).toBeDefined()
+    expect(container.textContent).toContain('Let me search vendors.')
   })
 })

@@ -106,6 +106,8 @@ function parseToolEvent(payload: unknown): StreamToolEvent | null {
     return null
   }
   const summary = stringField(payload, 'summary')
+  const detail = stringField(payload, 'detail')
+  const action = stringField(payload, 'action')
   const callId = stringField(payload, 'call_id')
   const pendingToolId = stringField(payload, 'pending_tool_id')
   const rawArguments = payload['arguments']
@@ -115,6 +117,8 @@ function parseToolEvent(payload: unknown): StreamToolEvent | null {
     status: status as StreamToolStatus,
     ...(callId ? { callId } : {}),
     ...(summary ? { summary } : {}),
+    ...(detail ? { detail } : {}),
+    ...(action ? { action } : {}),
     ...(pendingToolId ? { pendingToolId } : {}),
     ...(isRecord(rawArguments) ? { arguments: rawArguments } : {}),
   }

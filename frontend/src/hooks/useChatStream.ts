@@ -154,7 +154,20 @@ function appendLiveTool(parts: MessagePart[], event: StreamToolEvent): void {
     status: event.status,
     ...(event.summary ? { summary: event.summary } : {}),
     ...(event.detail ? { detail: event.detail } : {}),
+    ...(event.action ? { action: event.action } : {}),
   })
+}
+
+function appendLiveReasoning(parts: MessagePart[], text: string): void {
+  if (!text) {
+    return
+  }
+  const last = parts[parts.length - 1]
+  if (last?.type === 'reasoning') {
+    last.text = `${last.text ?? ''}${text}`
+  } else {
+    parts.push({ type: 'reasoning', text })
+  }
 }
 
 const INITIAL_STATE: InternalState = {
@@ -371,6 +384,8 @@ function mapRunToolEvent(payload: Record<string, unknown>): StreamToolEvent | nu
     return null
   }
   const summary = typeof payload.summary === 'string' ? payload.summary : null
+  const detail = typeof payload.detail === 'string' ? payload.detail : null
+  const action = typeof payload.action === 'string' ? payload.action : null
   const callId = typeof payload.call_id === 'string' ? payload.call_id : null
   const pendingToolId = typeof payload.pending_tool_id === 'string' ? payload.pending_tool_id : null
   const rawArguments = payload.arguments
@@ -380,6 +395,8 @@ function mapRunToolEvent(payload: Record<string, unknown>): StreamToolEvent | nu
     status,
     ...(callId ? { callId } : {}),
     ...(summary ? { summary } : {}),
+    ...(detail ? { detail } : {}),
+    ...(action ? { action } : {}),
     ...(pendingToolId ? { pendingToolId } : {}),
     ...(isRecord(rawArguments) ? { arguments: rawArguments } : {}),
   }
@@ -522,6 +539,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
       }))
 
       let accumulated = ''
+      let accumulatedReasoning = ''
       let completed = false
       let streamError: string | null = null
       let wasStopped = false
@@ -535,6 +553,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
         patchState(id, (current) => ({
           ...current,
           text: accumulated,
+          reasoning: accumulatedReasoning,
           parts: liveParts.length > 0 ? liveParts.map((part) => ({ ...part })) : current.parts,
         }))
       }
@@ -551,6 +570,7 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
           patchState(id, (current) => ({
             ...current,
             text: accumulated,
+            reasoning: accumulatedReasoning,
             parts: liveParts.length > 0 ? liveParts.map((part) => ({ ...part })) : current.parts,
           }))
         }, STREAM_RENDER_INTERVAL_MS)
@@ -589,9 +609,9 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
               if (text.startsWith(accumulated)) {
                 appendLiveText(liveParts, text.slice(accumulated.length))
               } else {
-                const toolParts = liveParts.filter((part) => part.type === 'tool')
+                const nonTextParts = liveParts.filter((part) => part.type !== 'text')
                 liveParts.length = 0
-                liveParts.push(...toolParts, { type: 'text', text })
+                liveParts.push(...nonTextParts, { type: 'text', text })
               }
               accumulated = text
               if (runtime.runId === runId) {
@@ -599,11 +619,10 @@ export function useChatStreams(userId: string | null = null): ChatStreamsApi {
               }
             },
             onReasoning: (text) => {
+              accumulatedReasoning += text
+              appendLiveReasoning(liveParts, text)
               if (runtime.runId === runId) {
-                patchState(id, (current) => ({
-                  ...current,
-                  reasoning: current.reasoning + text,
-                }))
+                scheduleTextFlush()
               }
             },
             onTool: (event) => {
