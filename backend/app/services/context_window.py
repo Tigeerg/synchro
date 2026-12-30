@@ -12,10 +12,11 @@ from app.services.provider_resolution import resolve_conversation_profile
 from app.services.token_estimate import estimate_tokens
 
 # Fixed shape of the reported per-part breakdown (Step 2.6.8). "system" is the
-# conversation system prompt plus the server rules sent every turn, "memory" is
-# the Flow notes/style block, rolling summary or recent tool history, "recent"
-# is the in-window message history, and attachments/rules come from their own
-# context builders (rules also include the code-mode repository map).
+# conversation system prompt, "memory" is the Flow notes/style block or rolling
+# summary, "recent" is the in-window message history, and attachments/rules
+# come from their own context builders (rules also include the code-mode
+# repository map). Synchro-only prompt overlays were removed from the plain chat
+# path in 2.8.0, so the estimate must not count them anymore.
 CONTEXT_PART_KEYS: tuple[str, ...] = ("system", "memory", "recent", "attachments", "rules")
 
 
@@ -58,36 +59,6 @@ async def estimate_conversation_context(
             system_parts.append(content)
         else:
             memory_parts.append(content)
-    # The real request also carries server-side rules every turn (quality rules,
-    # economy, project tool hints). Include them so the indicator does not
-    # pretend the system prompt is only the stored conversation prompt.
-    try:
-        from app.services.chat import _append_platform_hints
-
-        hint_messages: list = []
-        _append_platform_hints(hint_messages, settings)
-        system_parts.extend(item.content for item in hint_messages if item.content)
-    except Exception:  # noqa: BLE001 - estimate must stay best-effort
-        pass
-    # Recent tool results are injected as a bounded system block too.
-    try:
-        from app.services.chat import _recent_tool_context
-
-        tools_context = await _recent_tool_context(session, conversation, settings, branch_id=None)
-        if tools_context:
-            memory_parts.append(tools_context)
-    except Exception:  # noqa: BLE001 - estimate must stay best-effort
-        pass
-    try:
-        from app.services.user_memory import build_memory_context
-
-        memory_block = await build_memory_context(
-            session, conversation.user_id, conversation.project_id, settings
-        )
-        if memory_block:
-            memory_parts.append(memory_block)
-    except Exception:  # noqa: BLE001 - estimate must stay best-effort
-        pass
     attachments_text = await build_attachments_context(session, conversation, settings)
     rules_text = await build_project_rules_context(session, conversation, settings)
     try:

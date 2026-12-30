@@ -8,8 +8,6 @@ import pytest
 from app.models.chat import Conversation, FlowNote, Message, MessageRole
 from app.models.workspace import WorkspaceFile
 from app.services.chat import (
-    _append_platform_hints,
-    _recent_tool_context,
     build_attachments_context,
     build_project_rules_context,
 )
@@ -108,18 +106,15 @@ async def test_context_matches_actual_builder_output(
         conv = await session.get(Conversation, cid)
         assert conv is not None
         messages = await build_context(session, conv, app.state.settings)
-        hint_messages: list = []
-        _append_platform_hints(hint_messages, app.state.settings)
-        tools_context = await _recent_tool_context(
-            session, conv, app.state.settings, branch_id=None
-        )
         attachments_text = await build_attachments_context(session, conv, app.state.settings)
         rules_text = await build_project_rules_context(session, conv, app.state.settings)
 
-    system_parts = [messages[0].content, *(item.content for item in hint_messages)]
+    # Removed Synchro overlays (platform hints, recent tool history, user
+    # memory) must not be counted: the estimate mirrors build_context + the
+    # real attachments/rules builders only.
+    system_parts = [messages[0].content]
     memory_parts = [
-        *(m.content for index, m in enumerate(messages) if index > 0 and m.role == "system"),
-        *([tools_context] if tools_context else []),
+        m.content for index, m in enumerate(messages) if index > 0 and m.role == "system"
     ]
     recent_parts = [m.content for m in messages if m.role != "system"]
     expected = {
