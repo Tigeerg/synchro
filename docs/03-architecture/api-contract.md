@@ -1018,6 +1018,28 @@ type SearchHit = {
 };
 ```
 
+## Client-side search bridge (2.9.0)
+
+When the server-side search chain (`Firecrawl → SearXNG → Wikipedia`) fails or
+returns no results, `run_web_search_for_user` may ask a connected client of the
+same user to search from the user's IP (keyless Parallel/Exa MCP). The client
+long-polls for tasks and posts normalized results back:
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/client-search/claim` | `{wait_seconds?: 0..3}` (default 1.5) | `{task: {id, query, limit} \| null}` |
+| POST | `/client-search/{request_id}/result` | `{results: [{title?, url, snippet?}], error?: string}` | `{accepted: true}` or 404 |
+
+Both endpoints require auth (owner-scoped for the user); tasks are user-scoped,
+bounded (≤10 results, URL must be http/https, snippet ≤1500 chars) and expire
+after `client_search_timeout_seconds` (default 15 s) if no result arrives. If no
+client is polling, the request returns `null` immediately and the original
+server error is preserved. `SYNCHRO_CLIENT_SEARCH_ENABLED=false` disables the
+bridge. The web client runs 3 background workers only while a reply streams and
+calls Exa (`mcp.exa.ai/mcp`) then Parallel (`search.parallel.ai/mcp`) directly;
+the production CSP allows `connect-src 'self' https://mcp.exa.ai
+https://search.parallel.ai`.
+
 ## Usage
 
 `GET /usage/summary` →

@@ -13,6 +13,7 @@ from app.api.routes import (
     bug_reports,
     capabilities,
     catalog_models,
+    client_search,
     conversations,
     devices,
     export_import,
@@ -56,6 +57,7 @@ api_router.include_router(memories.router)
 api_router.include_router(attachments.router)
 api_router.include_router(automations.router)
 api_router.include_router(branches.router)
+api_router.include_router(client_search.router)
 api_router.include_router(conversations.router)
 api_router.include_router(flow.router)
 api_router.include_router(oauth.router)

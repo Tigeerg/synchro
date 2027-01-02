@@ -558,6 +558,11 @@ class Settings(BaseSettings):
     # upstream engine is captcha-blocked; Google CSE is the one reliable engine.
     # Empty string falls back to all enabled engines of the SearXNG instance.
     searxng_engines: str = "google cse"
+    # Client-side search fallback: when the server search chain fails, ask a
+    # connected browser/desktop client to search from the user's IP (keyless
+    # Parallel/Exa MCP). Disabled per-server if needed.
+    client_search_enabled: bool = True
+    client_search_timeout_seconds: float = 15.0
     # Yandex Search API v2 fallback; credentials default to the SpeechKit
     # key/folder when dedicated ones are unset.
     yandex_search_api_key: SecretStr | None = None

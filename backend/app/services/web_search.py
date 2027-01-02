@@ -433,6 +433,48 @@ async def _searxng_then_wikipedia(
     return [], fallback_error
 
 
+async def run_web_search_for_user(
+    settings: Settings,
+    query: str,
+    limit: int,
+    *,
+    user_id: str | None = None,
+) -> list[dict]:
+    """Server search first; if it fails/returns nothing, ask the user's client.
+
+    The client bridge (browser/desktop) searches from the user's IP via keyless
+    Parallel/Exa MCP and posts results back. When no client is connected the
+    helper does not wait and preserves the original server error/empty result.
+    """
+    server_error: WebSearchError | None = None
+    try:
+        results = await run_web_search(settings, query, limit)
+    except WebSearchError as exc:
+        results = []
+        server_error = exc
+    if results:
+        return results
+    if settings.client_search_enabled and user_id:
+        from app.services.client_search import client_search_service
+
+        client_results = await client_search_service.request(
+            user_id,
+            query,
+            limit,
+            settings.client_search_timeout_seconds,
+        )
+        if client_results:
+            logger.info(
+                "client_search_fallback query=%r results=%s",
+                query[:80],
+                len(client_results),
+            )
+            return client_results
+    if server_error is not None:
+        raise server_error
+    return results
+
+
 async def run_web_search(
     settings: Settings,
     query: str,

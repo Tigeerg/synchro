@@ -479,6 +479,15 @@ SearXNG/фолбэка обогащается текстом топ-`web_search_
 SSRF-безопасный `url_fetch`. `research` может сделать до 4 поисковых запросов;
 `yandex` (Yandex Search API v2, платный) остаётся отдельной альтернативой.
 
+Клиентский фолбэк (`2.9.0`): если серверная цепочка поиска упала или вернула
+пусто, `run_web_search_for_user` может попросить подключённый браузер/десктоп
+пользователя выполнить поиск с его IP (keyless Parallel/Exa MCP). Web-клиент
+держит 3 long-poll воркера к `/api/v1/client-search/claim` только пока идёт
+ответ; браузер сам вызывает `mcp.exa.ai/mcp` и `search.parallel.ai/mcp`
+(production CSP `connect-src` разрешает эти два origin). Если вкладки нет или
+она не ответила за `SYNCHRO_CLIENT_SEARCH_TIMEOUT_SECONDS` (15 с), возвращается
+исходная серверная ошибка. Выключатель: `SYNCHRO_CLIENT_SEARCH_ENABLED=false`.
+
 SSRF и DNS pinning (`services/url_fetch.py`): проверяются только `http`/`https` без
 `userinfo`, порты — только 80 для `http` и 443 для `https` (иные, включая 8080/8443/22,
 отклоняются с `ValidationError`). `resolve_public_host` один раз резолвит хост

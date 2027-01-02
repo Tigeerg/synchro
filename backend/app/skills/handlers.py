@@ -268,14 +268,15 @@ async def get_current_time(context: SkillContext, arguments: dict[str, Any]) -> 
 
 async def web_search(context: SkillContext, arguments: dict[str, Any]) -> SkillResult:
     # Imported lazily to keep the service graph acyclic, like other handlers.
-    from app.services.web_search import WebSearchError, run_web_search
+    from app.services.web_search import WebSearchError, run_web_search_for_user
 
     data = _as_object(arguments)
     query = _string_arg(data, "query", required=True)
     limit = _int_arg(data, "limit", default=5, minimum=1, maximum=10)
     settings = context.settings or get_settings()
+    user_id = str(context.user.id) if context.user is not None else None
     try:
-        results = await run_web_search(settings, query or "", limit)
+        results = await run_web_search_for_user(settings, query or "", limit, user_id=user_id)
     except WebSearchError as exc:
         raise SkillError(str(exc)) from exc
     return SkillResult(summary=f"найдено {len(results)}", payload={"items": results})
@@ -5102,7 +5103,7 @@ async def research(context: SkillContext, arguments: dict[str, Any]) -> SkillRes
     """Search the web with several queries and return sources with page excerpts."""
     from app.services.fetch_rate_limit import FetchRateLimitError, enforce_fetch_rate_limit
     from app.services.research import ResearchError, run_research
-    from app.services.web_search import WebSearchError, run_web_search
+    from app.services.web_search import WebSearchError, run_web_search_for_user
 
     data = _as_object(arguments)
     query = _string_arg(data, "query", required=True, max_length=400)
@@ -5131,8 +5132,10 @@ async def research(context: SkillContext, arguments: dict[str, Any]) -> SkillRes
     if not settings.web_search_ready:
         raise SkillError("веб-поиск не настроен")
 
+    user_id = str(context.user.id) if context.user is not None else None
+
     async def search_fn(search_query: str, limit: int) -> list[dict[str, Any]]:
-        return await run_web_search(settings, search_query, limit)
+        return await run_web_search_for_user(settings, search_query, limit, user_id=user_id)
 
     async def fetch_fn(page_url: str, *, max_chars: int = 6000, offset: int = 0) -> dict[str, Any]:
         return await _fetch_public_with_fallback(

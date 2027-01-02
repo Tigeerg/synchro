@@ -3,6 +3,28 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [2.9.0] - 2026-12-30
+
+### Добавлено (клиентский фолбэк веб-поиска через браузер/ПК пользователя)
+
+- Когда серверная цепочка `Firecrawl → SearXNG → Wikipedia` падает или возвращает
+  пусто, `run_web_search_for_user` может делегировать поиск подключённому
+  клиенту пользователя: он ищет с домашнего IP через keyless `mcp.exa.ai/mcp`
+  (полный текст) и `search.parallel.ai/mcp` — как OpenCode, без Cloudflare 403.
+- Backend: `services/client_search.py` (user-scoped очередь задач, таймаут 15 с,
+  санитайзер недоверенных результатов) и эндпоинты
+  `POST /api/v1/client-search/claim` + `POST /api/v1/client-search/{id}/result`.
+  Если клиент не подключён, запрос возвращает `None` сразу и сохраняет исходную
+  серверную ошибку; `SYNCHRO_CLIENT_SEARCH_ENABLED=false` отключает мост.
+- Web-клиент: `useClientSearchBridge` запускает 3 long-poll воркера только пока
+  идёт ответ; `lib/browserSearch.ts` вызывает Exa/Parallel напрямую из браузера
+  (CORS `ACAO: *`), `nginx.conf` CSP `connect-src` разрешает два поисковых
+  origin. Тот же протокол claim/result можно реализовать в десктоп/мобильном
+  клиенте без изменений backend.
+- Тесты: backend `test_client_search.py` (очередь, claim/submit, таймаут,
+  санитайзер, fallback только при ошибке сервера); frontend
+  `browserSearch.test.ts` (разбор Exa SSE и Parallel JSON, fallback Exa→Parallel).
+
 ## [2.8.5] - 2026-12-30
 
 ### Исправлено и добавлено (надёжность SearXNG, архитектурная схема OpenCode)

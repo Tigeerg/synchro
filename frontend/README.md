@@ -22,7 +22,7 @@ cd frontend
 
 | Переменная | По умолчанию | Назначение |
 |---|---|---|
-| `VITE_API_URL` | `/api/v1` | Базовый путь API. Должен быть same-origin в production из-за CSP `connect-src 'self'`. |
+| `VITE_API_URL` | `/api/v1` | Базовый путь API. В production должен быть same-origin: CSP `connect-src` разрешает только `'self'` и два поисковых MCP-origin (`mcp.exa.ai`, `search.parallel.ai`) для клиентского фолбэка поиска. |
 
 Скопируйте `.env.example` в `.env.local` только если нужен другой адрес API.
 Секретов во фронтенде нет: в бандл попадают только публичные настройки.

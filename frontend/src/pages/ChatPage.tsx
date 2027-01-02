@@ -28,6 +28,7 @@ import { useAutoScroll } from '../hooks/useAutoScroll'
 import { DEFAULT_CONFIRM_TEMP_ALLOW_MINUTES } from '../lib/toolConfirmArgs'
 import { useBranches } from '../hooks/useBranches'
 import { useChatStreams } from '../hooks/useChatStream'
+import { useClientSearchBridge } from '../hooks/useClientSearchBridge'
 import { useToolConfirmations } from '../hooks/useToolConfirmations'
 import {
   attachmentsApi,
@@ -141,6 +142,7 @@ export function ChatPage(): JSX.Element {
   // running in another chat. Render the active chat's stream state only.
   const streams = useChatStreams(user?.id ?? null)
   const stream = streams.get(conversationId)
+  useClientSearchBridge(Boolean(stream.streaming), user?.id ?? null)
   // Draft attachments are shown in the composer only if they were added in the
   // current view session; older free attachments stay in "Файлы чата" (BUG-028).
   const sessionStartedAtRef = useRef(Date.now())
